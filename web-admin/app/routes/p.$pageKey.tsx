@@ -6,6 +6,7 @@
 
 import { useLoaderData } from 'react-router';
 import type { LoaderFunctionArgs } from 'react-router';
+import { initialPathDecision } from '~/shared/services/pageInitialization';
 import { getTokenFromRequest } from '~/shared/services/session';
 import { DynamicPageRenderer } from '~/framework/meta/rendering/pages/DynamicPageRenderer';
 import { DynamicPageUnavailable } from '~/framework/meta/rendering/pages/DynamicPageUnavailable';
@@ -16,7 +17,7 @@ type LoaderData = {
   accessError: string | null;
 };
 
-export const loader = async ({ params, request }: LoaderFunctionArgs) => {
+export const loader = async ({ params, request, context }: LoaderFunctionArgs) => {
   const { pageKey } = params;
   if (!pageKey) {
     throw new Response('Page key is required', { status: 400 });
@@ -24,7 +25,10 @@ export const loader = async ({ params, request }: LoaderFunctionArgs) => {
 
   try {
     const token = await getTokenFromRequest(request);
-    const accessError = await resolveDynamicPageAccessError(request, token, pageKey);
+    const decision = await context?.get(initialPathDecision);
+    const accessError = token && decision?.pagePath === `/p/${pageKey}`
+      ? (decision.allowed ? null : 'Access denied')
+      : await resolveDynamicPageAccessError(request, token, pageKey);
     return { tableName: pageKey, accessError } satisfies LoaderData;
   } catch (error) {
     console.error('Failed to load dynamic page:', error);

@@ -1,6 +1,8 @@
+import { listProjection } from './listProjection';
 import type { FieldConfig } from '~/framework/meta/schemas/types';
 import { completeListReadRequest } from './listReadRequest';
 import { resolveListReadErrorMessage } from '~/framework/meta/utils/listReadErrors';
+import { ListMetadataContext } from './ListMetadataContext';
 import React, { useCallback, useEffect } from 'react';
 import type { SetURLSearchParams } from 'react-router';
 import {
@@ -27,6 +29,7 @@ import type { DynamicEntity } from './listPageTypes';
 import { type ListSortFilterQuery } from './listViewConfig';
 
 interface ListDataLoaderInput {
+  allMatchingSelected: boolean;
   locale: string;
   rememberSubmittedFilters: (filters: Record<string, any>) => void;
   getSubmittedFilters: () => Record<string, any>;
@@ -41,16 +44,19 @@ interface ListDataLoaderInput {
   setPageState: React.Dispatch<
     React.SetStateAction<{
       filters: Record<string, any>;
-      pagination: { current: number; pageSize: number; total: number };
+      pagination: import('./listPageStateUtils').ListPaginationState;
     }>
   >;
   tableName: string;
-  pagination: { current: number; pageSize: number; total: number };
+  pagination: import('./listPageStateUtils').ListPaginationState;
   activeSorts: SortConfig[];
   lastScheduledSortFilterValuesRef: React.RefObject<ListSortFilterQuery | undefined>;
   chipFiltersRef: React.RefObject<ViewFilterConfig[]>;
   auditUserDisplayFields: string | undefined;
   tableBlock: any;
+  listExtensions?: unknown;
+  activeViewType?: ViewType;
+  effectiveViewConfig?: ViewConfig | null;
   getTabFilter: () => ListQueryFilterCondition | null;
   buildFiltersParam: (
     tabCondition: ListQueryFilterCondition | null,
@@ -87,6 +93,7 @@ export function useListDataLoader({
   readApiRequest,
   clearApiReadFailure,
   loadDataSeqRef,
+  allMatchingSelected,
   schema,
   skipListData,
   setData,
@@ -100,6 +107,9 @@ export function useListDataLoader({
   chipFiltersRef,
   auditUserDisplayFields,
   tableBlock,
+  listExtensions,
+  activeViewType,
+  effectiveViewConfig,
   getTabFilter,
   buildFiltersParam,
   modelFieldMapRef,
@@ -122,6 +132,14 @@ export function useListDataLoader({
   listSchemaFieldNameSet,
   pendingSavedViewFiltersRef,
 }: ListDataLoaderInput, late: { filterBlock?: { fields?: FieldConfig[] } }) {
+  const metadata = React.useContext(ListMetadataContext);
+  const projection = React.useMemo(
+    () => !namedQueryCode && !listExtensions && !auditUserDisplayFields && activeViewType === 'table'
+      ? listProjection(schema, tableBlock, effectiveViewConfig)
+      : undefined,
+    [schema, tableBlock, effectiveViewConfig, namedQueryCode, listExtensions, auditUserDisplayFields, activeViewType],
+  );
+
   // Load data from API - P2-1 fix: use destructured pagination
   const loadData = useCallback(
     async (params?: ListLoadDataParams) => {
@@ -193,8 +211,13 @@ export function useListDataLoader({
             queryParams.page = requestedPageZeroBased;
             queryParams.size = requestedPageSize;
           } else {
+            const mode = params?.exact || allMatchingSelected ? 'exact' : (tableBlock?.table?.pagination ?? tableBlock?.pagination)?.countMode;
+            if (mode && mode !== 'onDemand') queryParams.countMode = mode;
             queryParams.pageNum = requestedPageNum;
             queryParams.pageSize = requestedPageSize;
+            if (projection && typeof window !== 'undefined' && window.innerWidth >= 1024) {
+              queryParams.listFields = projection;
+            }
             if (auditUserDisplayFields) {
               queryParams.auditUserDisplayFields = auditUserDisplayFields;
             }
@@ -203,7 +226,7 @@ export function useListDataLoader({
           if (isApiDatasource) {
             // For API datasources, pass filter values as individual query params
             applyApiUserFilters(queryParams, submittedFilters || {}, late.filterBlock?.fields);
-            applyApiTabCondition(queryParams, getTabFilter());
+            applyApiTabCondition(queryParams, (params?.tabCondition !== undefined ? params.tabCondition : getTabFilter()));
             if (requestedSorts.length === 1) {
               queryParams.sortField = requestedSorts[0].fieldCode;
               queryParams.sortOrder = requestedSorts[0].direction;
@@ -213,7 +236,7 @@ export function useListDataLoader({
             }
           } else {
             // For standard dynamic tables, use JSON filters array
-            const tabCondition = getTabFilter();
+            const tabCondition = (params?.tabCondition !== undefined ? params.tabCondition : getTabFilter());
             const filtersParam = buildFiltersParam(
               tabCondition,
               submittedFilters,
@@ -252,9 +275,15 @@ export function useListDataLoader({
           apiDatasource: Boolean(isApiDatasource),
           retry: Boolean(retryRequest),
         });
+        const first = metadata?.model === (schema.modelCode || tableName)
+          ? metadata?.takeFirst?.(isApiDatasource || retryRequest || params?.background || namedQueryCode
+              ? {} : request.queryParams)
+          : undefined;
         const result = isApiDatasource
           ? await readApiRequest(request, isLatestRequest, fetchCurrentActorRequest)
-          : await fetchCurrentActorRequest(request);
+          : first
+            ? { code: '0', message: '', data: first as unknown as PaginationResult<DynamicEntity> }
+            : await fetchCurrentActorRequest(request);
 
         // A newer loadData was issued while this request was in flight — this
         // response (and its pagination) is stale; drop it instead of letting
@@ -283,7 +312,7 @@ export function useListDataLoader({
           } else {
             const records = responseData.records ?? [];
             const currentPage = Number(responseData.page ?? requestedPageNum) || requestedPageNum;
-            const total = Number(responseData.total ?? 0);
+            const total = responseData.total ?? null;
             setData(records);
             setDataReady(true);
             setPageState((prev) => ({
@@ -291,6 +320,8 @@ export function useListDataLoader({
               pagination: {
                 ...prev.pagination,
                 total,
+                hasNext: responseData.hasNext,
+                hasPrevious: responseData.hasPrevious,
                 current: currentPage,
               },
             }));
@@ -320,12 +351,15 @@ export function useListDataLoader({
       getSubmittedFilters,
       readApiRequest,
       clearApiReadFailure,
+      allMatchingSelected,
       pagination.current,
       pagination.pageSize,
       getTabFilter,
       buildFiltersParam,
       namedQueryCode,
       tableBlock,
+      metadata,
+      projection,
       auditUserDisplayFields,
       activeSorts,
       skipListData,

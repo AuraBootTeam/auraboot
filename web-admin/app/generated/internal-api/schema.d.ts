@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 5b052d408dd0fc431472554071c8aa97f8770f826ac24c5090d93f5b10d7591e
+ * Contract SHA-256: b41ca452f5bd16f48da8d88c85f22b2c14a0c2d6a6eb80f962135582ffba4725
  */
 export interface paths {
     "/api/activities": {
@@ -9444,6 +9444,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dynamic/{pageKey}/list-initial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load model display metadata and saved view settings in one snapshot */
+        get: operations["initializeModelList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dynamic/{pageKey}/list-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load display fields and the current tenant's editor recovery policy */
+        get: operations["getListMetadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dynamic/{pageKey}/meta": {
         parameters: {
             query?: never;
@@ -9476,6 +9510,23 @@ export interface paths {
          * @description 根据模型元数据返回页面基础字段信息
          */
         get: operations["getPageMetadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dynamic/{pageKey}/page-initial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a published page and authorized list settings in one snapshot */
+        get: operations["initializePageList"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9518,6 +9569,23 @@ export interface paths {
          * @description 获取页面数据的统计信息
          */
         post: operations["getStats"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dynamic/{pageKey}/updated-window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Continue the default updated_at DESC, pid ASC order without an offset */
+        get: operations["updatedWindow"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12747,6 +12815,57 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getMenusByRole"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/menu/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read current user information and authorized navigation together */
+        get: operations["getCurrentNavigation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/menu/session/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the authenticated home shell and personal workbench */
+        get: operations["initializeHome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/menu/session/initial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Initialize the authenticated home or list shell in one request */
+        get: operations["initializePage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -24365,6 +24484,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/user-engagement/workbench": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load current user's menu favorites and recent page visits */
+        get: operations["workbench"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/user-notes": {
         parameters: {
             query?: never;
@@ -25344,6 +25480,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/views/initial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load the list switcher, effective default and optional quick filters */
+        get: operations["initializeListViews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/views/my-teams": {
         parameters: {
             query?: never;
@@ -25607,6 +25760,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["triggerForConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workbench/initial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read inbox statistics and personal workbench shortcuts */
+        get: operations["initial"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -27166,6 +27336,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseCurrentNavigation: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["CurrentNavigation"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseDashboardDataResponse: {
             code?: string;
             context?: unknown;
@@ -27907,6 +28085,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["HistoryPage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseHomeInitialization: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["HomeInitialization"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -28848,6 +29034,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListInitialization: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ListInitialization"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListInstallationGrantView: {
             code?: string;
             context?: unknown;
@@ -29008,6 +29202,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["MessageSearchResult"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListMetadata: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ListMetadata"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -30197,6 +30399,22 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["PageChangeRequestResponse"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponsePageInitialization: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["PageInitialization"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponsePageListInitialization: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["PageListInitialization"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -31441,6 +31659,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseUpdatedWindow: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["UpdatedWindow"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseUpgradeTenantBindingResponse: {
             code?: string;
             context?: unknown;
@@ -31586,6 +31812,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseViewInitialization: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ViewInitialization"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseViewModelSummaryDTO: {
             code?: string;
             context?: unknown;
@@ -31630,6 +31864,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["WebhookSubscription"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseWorkbenchInitial: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["WorkbenchInitial"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -33710,6 +33952,12 @@ export interface components {
             menuName?: string;
             /** Format: int64 */
             menuParentId?: number;
+        };
+        CurrentNavigation: {
+            agentInstalled?: boolean;
+            entitlementsDisabled?: boolean;
+            identity?: components["schemas"]["UserInfoResponse"];
+            menus?: components["schemas"]["Menu"][];
         };
         Cursor: {
             label?: string;
@@ -36980,6 +37228,14 @@ export interface components {
             /** Format: int32 */
             y?: number;
         };
+        HomeInitialization: {
+            dashboard?: components["schemas"]["DashboardDTO"];
+            engagements?: components["schemas"]["UserEngagementDTO"][];
+            messageTag?: string;
+            preview?: components["schemas"]["InboxItemResponse"][];
+            shell?: components["schemas"]["PageInitialization"];
+            statistics?: components["schemas"]["WorkbenchStatsDTO"];
+        };
         HotloadResult: {
             error?: string;
             errorDetail?: string;
@@ -37392,6 +37648,13 @@ export interface components {
             subtitle?: string;
             summary?: string;
             title?: string;
+        };
+        InitialRows: {
+            fields?: string;
+            model?: string;
+            result?: components["schemas"]["PaginationResultMapStringObject"];
+            sortField?: string;
+            sortOrder?: string;
         };
         Ink: {
             align?: string;
@@ -37942,6 +38205,14 @@ export interface components {
             employeeCode?: string;
             memberPid: string;
             positionPid?: string;
+        };
+        ListInitialization: {
+            metadata?: components["schemas"]["ListMetadata"];
+            views?: components["schemas"]["ViewInitialization"];
+        };
+        ListMetadata: {
+            fields?: components["schemas"]["MetaFieldDTO"][];
+            recoveryPolicy?: components["schemas"]["JsonNode"];
         };
         LiteralOperand: {
             type: "LiteralOperand";
@@ -40162,6 +40433,19 @@ export interface components {
             slotId?: string;
             targetPageKey?: string;
         };
+        PageInitialization: {
+            accessPolicy?: components["schemas"]["AccessPolicyResponse"];
+            allowed?: boolean;
+            bootstrapStatus?: components["schemas"]["BootstrapStatusResponse"];
+            messages?: {
+                [key: string]: unknown;
+            };
+            navigation?: components["schemas"]["CurrentNavigation"];
+            pagePath?: string;
+            /** Format: int32 */
+            pendingCount?: number;
+            spaces?: components["schemas"]["UserSpaceDTO"][];
+        };
         PageIntrospection: {
             kind?: string;
             modelCode?: string;
@@ -40171,6 +40455,12 @@ export interface components {
             /** Format: int32 */
             schemaVersion?: number;
             status?: string;
+        };
+        PageListInitialization: {
+            dictionaries?: components["schemas"]["DictDataResult"][];
+            initialRows?: components["schemas"]["InitialRows"];
+            page?: components["schemas"]["PageSchemaDTO"];
+            settings?: components["schemas"]["ListInitialization"];
         };
         PageMetaResponse: {
             availableViews?: string[];
@@ -40615,6 +40905,8 @@ export interface components {
             pageSize?: number;
         };
         PaginationResultCommandAuditLogDTO: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40622,11 +40914,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["CommandAuditLogDTO"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultDataChangeLog: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40634,11 +40928,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["DataChangeLog"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultEmployeeProvisionOption: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40646,11 +40942,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["EmployeeProvisionOption"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultMapStringObject: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40660,11 +40958,13 @@ export interface components {
                 [key: string]: unknown;
             }[];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultMemberSearchOption: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40672,11 +40972,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["MemberSearchOption"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultNamedQueryDTO: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40684,11 +40986,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["NamedQueryDTO"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultNotificationDTO: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40696,11 +41000,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["NotificationDTO"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultOrgEmployeeDTO: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40708,11 +41014,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["OrgEmployeeDTO"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultPageSchemaListDTO: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40720,11 +41028,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["PageSchemaListDTO"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultReconciliationItemDTO: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40732,11 +41042,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["ReconciliationItemDTO"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultReconciliationRunDTO: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40744,11 +41056,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["ReconciliationRunDTO"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultRoleMemberDTO: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40756,11 +41070,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["RoleMemberDTO"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultScheduledTaskLog: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40768,11 +41084,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["ScheduledTaskLog"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultSourceChoice: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40780,11 +41098,13 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["SourceChoice"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         PaginationResultWebClientError: {
+            hasNext?: boolean;
+            hasPrevious?: boolean;
             nextCursor?: string | null;
             /** Format: int32 */
             page?: number;
@@ -40792,9 +41112,9 @@ export interface components {
             pageSize?: number;
             records?: components["schemas"]["WebClientError"][];
             /** Format: int64 */
-            total?: number;
+            total?: number | null;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages?: number | null;
         };
         Pair: {
             after?: components["schemas"]["DatasetEnginePreview"];
@@ -41959,6 +42279,7 @@ export interface components {
         PreferencesDTO: {
             dateFormat?: string;
             datetimeFormat?: string;
+            tenantDisplay?: components["schemas"]["TenantDisplay"];
             timeFormat?: string;
             timezone?: string;
         };
@@ -45499,6 +45820,10 @@ export interface components {
             control?: components["schemas"]["TemplateControl"];
             results?: components["schemas"]["DatasetEnginePreview"][];
         };
+        TenantDisplay: {
+            tenantId?: string;
+            theme?: components["schemas"]["JsonNode"];
+        };
         TenantLoginChannel: {
             channel?: string;
             enabled?: boolean;
@@ -45798,6 +46123,17 @@ export interface components {
             conversations?: components["schemas"]["ConversationUnread"][];
             /** Format: int64 */
             totalUnread?: number;
+        };
+        UpdatedWindow: {
+            afterPid?: string;
+            /** Format: date-time */
+            afterUpdatedAt?: string;
+            hasMore?: boolean;
+            records?: {
+                [key: string]: unknown;
+            }[];
+            /** Format: int64 */
+            total?: number;
         };
         UpdateInstallationScopesRequest: {
             scopes: string[];
@@ -46268,6 +46604,11 @@ export interface components {
             treeParentField?: string | null;
             treeTitleField?: string | null;
         };
+        ViewInitialization: {
+            accessible?: components["schemas"]["SavedViewDTO"][];
+            pins?: components["schemas"]["ChipPinDTO"][];
+            selected?: components["schemas"]["SavedViewDTO"];
+        };
         ViewModelSummaryDTO: {
             baseEntityCode?: string;
             code?: string;
@@ -46482,6 +46823,10 @@ export interface components {
             candidate?: components["schemas"]["ArmMetrics"];
             /** Format: date-time */
             windowStart?: string;
+        };
+        WorkbenchInitial: {
+            engagements?: components["schemas"]["UserEngagementDTO"][];
+            statistics?: components["schemas"]["WorkbenchStatsDTO"];
         };
         WorkbenchStatsDTO: {
             stats?: {
@@ -61207,12 +61552,15 @@ export interface operations {
             query?: {
                 /** @description Comma-separated audit user fields to resolve for this visible list, limited to created_by and updated_by */
                 auditUserDisplayFields?: string;
+                countMode?: "onDemand" | "exact" | "none";
                 /** @description Public pid cursor for keyset pagination. Pass the nextCursor value from the previous response to fetch the next page efficiently. When provided, pageNum is ignored and WHERE pid > cursor is used instead of OFFSET. */
                 cursor?: string;
                 /** @description 字段过滤条件 JSON 数组, e.g. [{"fieldName":"status","operator":"EQ","value":"DRAFT"}] */
                 filters?: string;
                 /** @description 关键词搜索 */
                 keyword?: string;
+                /** @description Optional comma-separated field hints for ordinary physical lists */
+                listFields?: string;
                 /** @description 页码 */
                 pageNum?: number;
                 /** @description 每页大小 */
@@ -61242,6 +61590,53 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePaginationResultMapStringObject"];
+                };
+            };
+        };
+    };
+    initializeModelList: {
+        parameters: {
+            query?: {
+                includePins?: boolean;
+                viewPageKey?: string;
+            };
+            header?: never;
+            path: {
+                pageKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListInitialization"];
+                };
+            };
+        };
+    };
+    getListMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMetadata"];
                 };
             };
         };
@@ -61288,6 +61683,31 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    initializePageList: {
+        parameters: {
+            query?: {
+                /** @description Include eligible default desktop rows */
+                firstPage?: boolean;
+            };
+            header?: never;
+            path: {
+                pageKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageListInitialization"];
                 };
             };
         };
@@ -61348,6 +61768,35 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    updatedWindow: {
+        parameters: {
+            query?: {
+                afterPid?: string;
+                afterUpdatedAt?: string;
+                exactTotal?: boolean;
+                filters?: string;
+                keyword?: string;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                pageKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseUpdatedWindow"];
                 };
             };
         };
@@ -64642,6 +65091,7 @@ export interface operations {
     list_37: {
         parameters: {
             query?: {
+                includeTotal?: boolean;
                 itemType?: string;
                 pageNum?: number;
                 pageSize?: number;
@@ -66818,6 +67268,72 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListMenu"];
+                };
+            };
+        };
+    };
+    getCurrentNavigation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCurrentNavigation"];
+                };
+            };
+        };
+    };
+    initializeHome: {
+        parameters: {
+            query: {
+                locale: string;
+                messageTag?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseHomeInitialization"];
+                };
+            };
+        };
+    };
+    initializePage: {
+        parameters: {
+            query: {
+                locale: string;
+                pagePath?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageInitialization"];
                 };
             };
         };
@@ -87405,6 +87921,26 @@ export interface operations {
             };
         };
     };
+    workbench: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListUserEngagementDTO"];
+                };
+            };
+        };
+    };
     get: {
         parameters: {
             query?: never;
@@ -90662,6 +91198,102 @@ export interface operations {
             };
         };
     };
+    initializeListViews: {
+        parameters: {
+            query: {
+                includePins?: boolean;
+                modelCode: string;
+                pageKey?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseViewInitialization"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Unsupported request media */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Invalid business request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
     getMyTeams: {
         parameters: {
             query?: never;
@@ -91407,6 +92039,26 @@ export interface operations {
                     "*/*": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    initial: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWorkbenchInitial"];
                 };
             };
         };

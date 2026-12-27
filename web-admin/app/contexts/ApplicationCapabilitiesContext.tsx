@@ -9,9 +9,10 @@ interface CapabilitySnapshot { agent: AgentInstallationState; loading: boolean; 
 const Context = createContext<CapabilitySnapshot>({ agent: 'unknown', loading: true, refresh: () => {} });
 export const useApplicationCapabilities = () => useContext(Context);
 
-export function ApplicationCapabilitiesProvider({ children }: { children: ReactNode }) {
+export function ApplicationCapabilitiesProvider({ children, initialInstalled }: { children: ReactNode; initialInstalled?: boolean }) {
   const { user, isAuthenticated } = useAuth();
   const session = `${user?.id ?? ''}:${user?.tenantId ?? ''}:${user?.jwt ?? ''}:${isAuthenticated}`;
+  const [initial] = useState(() => ({ session, installed: initialInstalled }));
   const [revision, setRevision] = useState(0);
   const [snapshot, setSnapshot] = useState({ session: '', agent: 'unknown' as AgentInstallationState, loading: true });
   const refresh = useCallback(() => setRevision(value => value + 1), []);
@@ -23,6 +24,11 @@ export function ApplicationCapabilitiesProvider({ children }: { children: ReactN
       setSnapshot({ session, agent: 'unknown', loading: false });
       return () => controller.abort();
     }
+    // Use only the initial session's verified fact. Focus, reconnect and manual refresh still go live.
+    if (revision === 0 && initial.session === session && typeof initial.installed === 'boolean') {
+      setSnapshot({ session, agent: initial.installed ? 'installed' : 'not_installed', loading: false });
+      return () => controller.abort();
+    }
     const timeout = setTimeout(() => controller.abort(), 5000);
     void discoverApplication(controller.signal).then(result => {
       if (cancelled) return;
@@ -30,7 +36,7 @@ export function ApplicationCapabilitiesProvider({ children }: { children: ReactN
       else setSnapshot(current => current.session === session ? { session, agent: 'unknown', loading: false } : current);
     }).finally(() => clearTimeout(timeout));
     return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
-  }, [session, isAuthenticated, revision]);
+  }, [session, isAuthenticated, revision, initial]);
   useEffect(() => {
     window.addEventListener('online', refresh);
     window.addEventListener('focus', refresh);

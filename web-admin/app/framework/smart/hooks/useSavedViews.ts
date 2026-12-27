@@ -28,6 +28,7 @@ export interface UseSavedViewsOptions {
   scopeFilter?: ViewScope | 'all';
   /** Whether to automatically load views on mount (default: true) */
   autoLoad?: boolean;
+  initialize?: () => Promise<[SavedView[], SavedView | null]>;
 }
 
 /**
@@ -105,7 +106,7 @@ export interface UseSavedViewsResult {
  * });
  */
 export function useSavedViews(options: UseSavedViewsOptions): UseSavedViewsResult {
-  const { modelCode, pageKey, scopeFilter = 'all', autoLoad = true } = options;
+  const { modelCode, pageKey, scopeFilter = 'all', autoLoad = true, initialize } = options;
 
   const [views, setViews] = useState<SavedView[]>([]);
   const [accessibleViews, setAccessibleViews] = useState<SavedView[]>([]);
@@ -115,27 +116,32 @@ export function useSavedViews(options: UseSavedViewsOptions): UseSavedViewsResul
   const mountedRef = useRef(true);
   const selectedViewPidRef = useRef<string | null>(null);
   // A null PID can be an explicit choice, rather than an initial load awaiting selection.
-  const defaultSelectionRef = useRef<
-    Pick<UseSavedViewsOptions, 'modelCode' | 'pageKey' | 'scopeFilter'> | null
-  >(null);
+  const defaultSelectionRef = useRef<Pick<
+    UseSavedViewsOptions,
+    'modelCode' | 'pageKey' | 'scopeFilter'
+  > | null>(null);
 
   /**
    * Load all accessible views and default view
    */
+  const sequence = useRef(0);
   const loadViews = useCallback(async () => {
+    // Legacy callers allow an earlier StrictMode read to populate a pending selection.
+    const id = initialize ? ++sequence.current : sequence.current;
     setLoading(true);
     setError(null);
 
     try {
       const queryParams = { modelCode, pageKey };
 
-      // Fetch accessible views and default view in parallel
-      const [accessibleViews, defaultView] = await Promise.all([
-        savedViewService.getAccessibleViews(queryParams),
-        savedViewService.getDefaultView(queryParams),
-      ]);
+      const [accessibleViews, defaultView] = initialize
+        ? await initialize()
+        : await Promise.all([
+            savedViewService.getAccessibleViews(queryParams),
+            savedViewService.getDefaultView(queryParams),
+          ]);
 
-      if (!mountedRef.current) return;
+      if (id !== sequence.current || !mountedRef.current) return;
 
       const scopedViews =
         scopeFilter === 'all'
@@ -177,15 +183,15 @@ export function useSavedViews(options: UseSavedViewsOptions): UseSavedViewsResul
       selectedViewPidRef.current = nextView?.pid ?? null;
       setCurrentView(nextView);
     } catch (err) {
-      if (mountedRef.current) {
+      if (id === sequence.current && mountedRef.current) {
         setError(err instanceof Error ? err : new Error('Failed to load views'));
       }
     } finally {
-      if (mountedRef.current) {
+      if (id === sequence.current && mountedRef.current) {
         setLoading(false);
       }
     }
-  }, [modelCode, pageKey, scopeFilter]);
+  }, [modelCode, pageKey, scopeFilter, initialize]);
 
   /**
    * Select a view by PID

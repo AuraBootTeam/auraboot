@@ -55,3 +55,47 @@ describe('bootstrap', () => {
     expect(k.routeRegistry.getAll().map(r => r.key)).toContain('demo.home')
   })
 })
+
+it('prepares widget and column validators before activating schema-bearing plugins', async () => {
+  const k = createKernel()
+  const propsSchema = { type: 'object', required: ['amount'] }
+  k.pluginLoader.install(definePlugin({
+    manifest: { code: 'core.sample', name: 'Demo', version: '0.1.0', kind: 'core' },
+    setup(ctx) {
+      ctx.registerWidget({ type: 'money-input', component: () => null, propsSchema })
+      ctx.registerColumnRenderer({ type: 'amount', component: () => null, propsSchema })
+    },
+  }))
+  k.pluginLoader.enable('core.sample')
+  expect(await k.pluginLoader.activateAll()).toEqual(['core.sample'])
+  expect(k.widgetRegistry.validate('money-input', {}).valid).toBe(false)
+  expect(k.columnRegistry.validate('amount', {}).valid).toBe(false)
+  expect(k.widgetRegistry.validate('money-input', { amount: 1 }).valid).toBe(true)
+})
+
+it('refuses to activate a plugin with a malformed schema', async () => {
+  const k = createKernel()
+  k.pluginLoader.install(definePlugin({
+    manifest: { code: 'core.invalid', name: 'Invalid', version: '0.1.0', kind: 'core' },
+    setup(ctx) {
+      ctx.registerWidget({ type: 'invalid', component: () => null, propsSchema: { type: 'unknown-type' } })
+    },
+  }))
+  k.pluginLoader.enable('core.invalid')
+  expect(await k.pluginLoader.activateAll()).toEqual([])
+  expect(k.pluginLoader.list()[0]?.inactiveReason).toContain('invalid propsSchema')
+  expect(k.widgetRegistry.resolve('invalid')).toBeUndefined()
+})
+
+it('supports direct synchronous schema registration through every public kernel entry', () => {
+  const shared = resetKernel()
+  expect(getKernel()).toBe(shared)
+  for (const kernel of [createKernel(), shared]) {
+    const propsSchema = { type: 'object', required: ['amount'] }
+    kernel.widgetRegistry.register({ type: 'money', component: null, propsSchema })
+    kernel.columnRegistry.register({ type: 'amount', component: null, propsSchema })
+    expect(kernel.widgetRegistry.validate('money', {}).valid).toBe(false)
+    expect(kernel.columnRegistry.validate('amount', { amount: 1 }).valid).toBe(true)
+    expect(() => kernel.widgetRegistry.register({ type: 'bad', component: null, propsSchema: { type: 'invalid' } })).toThrow(/invalid propsSchema/)
+  }
+})

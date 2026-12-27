@@ -44,14 +44,14 @@ describe('dynamicService', () => {
 
   describe('findByPage', () => {
     it('GETs /api/dynamic/:code/list using one-based pageNum and pageSize', async () => {
-      const raw = { records: [{ id: 'r1' }], total: 1, page: 0, pageSize: 20, totalPages: 1 };
+      const raw = { records: [{ id: 'r1' }], total: 1, page: 1, pageSize: 20, totalPages: 1 };
       getMock.mockResolvedValue(ok(raw));
 
-      const result = await dynamicService.findByPage('order', { page: 0, size: 20 });
+      const result = await dynamicService.findByPage('order', { pageNum: 1, pageSize: 20 });
 
       expect(getMock).toHaveBeenCalledWith(
         '/api/dynamic/order/list',
-        { pageNum: '1', pageSize: '20' },
+        { pageNum: '1', pageSize: '20', countMode: 'onDemand' },
         undefined,
         undefined,
       );
@@ -61,39 +61,39 @@ describe('dynamicService', () => {
 
     it('appends optional keyword / sort params', async () => {
       getMock.mockResolvedValue(
-        ok({ records: [], total: 0, page: 0, pageSize: 10, totalPages: 0 }),
+        ok({ records: [], total: 0, page: 1, pageSize: 10, totalPages: 0 }),
       );
 
       await dynamicService.findByPage('order', {
-        page: 1,
-        size: 10,
+        pageNum: 2,
+        pageSize: 10,
         keyword: 'foo',
-        sortBy: 'name',
-        sortDirection: 'asc',
+        sortField: 'name',
+        sortOrder: 'asc',
       });
 
       const params = getMock.mock.calls[0][1];
       expect(params.pageNum).toBe('2');
       expect(params.pageSize).toBe('10');
       expect(params.keyword).toBe('foo');
-      expect(params.sortBy).toBe('name');
-      expect(params.sortDirection).toBe('asc');
+      expect(params.sortField).toBe('name');
+      expect(params.sortOrder).toBe('asc');
     });
 
     it('normalises missing backend fields to defaults', async () => {
       getMock.mockResolvedValue(ok({}));
 
-      const result = await dynamicService.findByPage('order', { page: 0, size: 20 });
+      const result = await dynamicService.findByPage('order', { pageNum: 1, pageSize: 20 });
 
       expect(result.records).toEqual([]);
-      expect(result.total).toBe(0);
+      expect(result.total).toBeNull();
       expect(result.pageSize).toBe(20);
     });
 
     it('throws on failure', async () => {
       getMock.mockResolvedValue(fail('DB error'));
 
-      await expect(dynamicService.findByPage('order', { page: 0, size: 20 })).rejects.toThrow(
+      await expect(dynamicService.findByPage('order', { pageNum: 1, pageSize: 20 })).rejects.toThrow(
         'DB error',
       );
     });

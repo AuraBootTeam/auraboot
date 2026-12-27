@@ -51,6 +51,10 @@ public interface InboxService {
     IPage<InboxItem> listByUser(Long userId, Long tenantId, java.util.List<String> itemTypes,
                                  String status, int pageNum, int pageSize);
 
+    /** Bounded preview with identical visibility predicates and no count query. */
+    IPage<InboxItem> listWithoutTotal(Long userId, Long tenantId, java.util.List<String> itemTypes,
+                                     String status, int pageNum, int pageSize);
+
     /**
      * Get unread counts grouped by item type.
      */

@@ -6,6 +6,17 @@ import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.exception.RootUnCheckedException;
 import com.auraboot.framework.menu.entity.Menu;
+import com.auraboot.framework.tenant.service.UserSpaceService;
+import com.auraboot.framework.tenant.dto.UserSpaceDTO;
+import com.auraboot.framework.i18n.service.I18nService;
+import com.auraboot.framework.inbox.service.InboxService;
+import com.auraboot.framework.inbox.dto.InboxItemResponse;
+import com.auraboot.framework.dashboard.service.DashboardService;
+import com.auraboot.framework.dashboard.service.WorkbenchStatsService;
+import com.auraboot.framework.dashboard.dto.DashboardDTO;
+import com.auraboot.framework.dashboard.dto.WorkbenchStatsDTO;
+import com.auraboot.framework.engagement.service.UserEngagementService;
+import com.auraboot.framework.engagement.dto.UserEngagementDTO;
 import com.auraboot.framework.menu.service.MenuService;
 import com.auraboot.framework.permission.annotation.AuthenticatedAccess;
 import com.auraboot.framework.permission.annotation.RequirePermission;
@@ -36,6 +47,144 @@ public class MenuController {
 
     @Autowired
     private com.auraboot.framework.menu.service.PlatformManagementNavigation platformNavigation;
+
+    @Autowired
+    private UserSpaceService spaces;
+    @Autowired
+    private I18nService messages;
+    @Autowired
+    private InboxService inbox;
+
+    @Autowired
+    private com.auraboot.framework.saas.config.service.SystemConfigService config;
+    @Autowired
+    private com.auraboot.framework.saas.bootstrap.BootstrapEngineService bootstrap;
+    @Autowired
+    private com.auraboot.framework.saas.config.service.SystemModeService mode;
+
+    @Autowired
+    private com.auraboot.framework.menu.service.ShellReads shellReads;
+
+    public record PageInitialization(MenuService.CurrentNavigation navigation,
+                                     List<UserSpaceDTO> spaces, Map<String, Object> messages,
+                                     Integer pendingCount, String pagePath, Boolean allowed,
+                                     com.auraboot.framework.saas.bootstrap.dto.BootstrapStatusResponse bootstrapStatus,
+                                     com.auraboot.framework.auth.dto.AccessPolicyResponse accessPolicy) {}
+
+    @Autowired private DashboardService dashboards;
+    @Autowired private WorkbenchStatsService statistics;
+    @Autowired private UserEngagementService engagements;
+
+    public record HomeInitialization(PageInitialization shell, DashboardDTO dashboard,
+            WorkbenchStatsDTO statistics, List<UserEngagementDTO> engagements, List<InboxItemResponse> preview,
+            String messageTag) {}
+
+    // The i18n service replaces the map on reload. Weak identity keys prevent
+    // reuse after eviction and never retain old translations or login details.
+    private final com.github.benmanes.caffeine.cache.Cache<Map<String, Object>, String> messageTags =
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder().weakKeys().maximumSize(256).build();
+
+    // One verified request principal for both loaders and the initial widget reads.
+    // Never replay a session verdict on the stream or on subsequent interactions.
+    @GetMapping("/session/home")
+    @ResponseBody
+    @RequirePermission(MetaPermission.DASHBOARD_READ)
+    @Operation(summary = "Read the authenticated home shell and personal workbench")
+    public ApiResponse<HomeInitialization> initializeHome(@CurrentUserId Long userId, @RequestParam String locale,
+            @RequestParam(required = false) String messageTag,
+            jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        Long tenant = MetaContext.getCurrentTenantId();
+        if (tenant == null || userId == null || !userId.equals(MetaContext.getCurrentUserId())
+                || !locale.matches("[a-zA-Z0-9_-]{1,40}")) {
+            return ApiResponse.error("Invalid home initialization context");
+        }
+        return shellReads.initialize(tenant, userId, () -> {
+            var dashboard = dashboards.existingHomeWorkbench();
+            if (dashboard == null) dashboard = dashboards.getOrCreateWorkbench();
+            var types = new java.util.HashSet<String>();
+            if (dashboard.getWidgets() != null) {
+                dashboard.getWidgets().forEach(widget -> types.add(widget.path("type").asText()));
+            }
+            var counts = types.contains("StatsRowWidget") ? optionalRead("counts", statistics::homeCounts) : null;
+            var shell = readPage(tenant, userId, locale, null, counts).getData();
+            var tag = shell.messages() == null ? null
+                    : messageTags.get(shell.messages(), ignored -> java.util.UUID.randomUUID().toString());
+            if (tag != null && tag.equals(messageTag)) {
+                shell = new PageInitialization(shell.navigation(), shell.spaces(), null, shell.pendingCount(),
+                        shell.pagePath(), shell.allowed(), shell.bootstrapStatus(), shell.accessPolicy());
+            }
+            var shortcuts = types.contains("ShortcutsWidget") || types.contains("RecentWidget")
+                    ? optionalRead("engagements", () -> engagements.workbench(userId, tenant)) : null;
+            var preview = types.contains("InboxWidget") ? optionalRead("preview", () ->
+                    inbox.listWithoutTotal(userId, tenant, null, "pending", 1, 8).getRecords().stream()
+                            .map(InboxItemResponse::from).toList()) : null;
+            return ApiResponse.success(new HomeInitialization(shell, dashboard,
+                    counts == null ? null : counts.statistics(), shortcuts, preview, tag));
+        });
+    }
+
+    @GetMapping("/session/initial")
+    @ResponseBody
+    @Operation(summary = "Initialize the authenticated home or list shell in one request")
+    public ApiResponse<PageInitialization> initializePage(
+            @CurrentUserId Long userId, @RequestParam String locale,
+            @RequestParam(required = false) String pagePath,
+            jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        if (!locale.matches("[a-zA-Z0-9_-]{1,40}") ||
+                (pagePath != null && !pagePath.matches("/p/[a-zA-Z0-9_-]{1,255}"))) {
+            return ApiResponse.error("Invalid page initialization parameters");
+        }
+        Long tenant = MetaContext.getCurrentTenantId();
+        return shellReads == null ? readPage(tenant, userId, locale, pagePath, null)
+                : shellReads.initialize(tenant, userId, () -> readPage(tenant, userId, locale, pagePath, null));
+    }
+
+    private ApiResponse<PageInitialization> readPage(Long tenant, Long userId, String locale, String pagePath,
+            WorkbenchStatsService.HomeCounts counts) {
+        // Space resolution also reads deployment mode and the default tenant.
+        optionalRead("page settings", () -> {
+            config.preloadPageSettings();
+            return true;
+        });
+        var userSpaces = optionalRead("spaces", () -> spaces.listForUser(userId));
+        var navigation = menuService.getCurrentNavigation();
+        // Navigation and access checks are mandatory. Optional display data may fall
+        // back to its original endpoint without re-fetching or weakening identity.
+        Boolean allowed = pagePath == null ? null
+                : mayOpen(menuService.getByPath(tenant, pagePath), userId, tenant);
+        return ApiResponse.success(new PageInitialization(navigation,
+                userSpaces,
+                optionalRead("messages", () -> messages.getI18nData(locale)),
+                counts != null ? Integer.valueOf(counts.visiblePending()) : tenant == null ? null : optionalRead("pending", () -> inbox.getPendingCount(userId, tenant)),
+                pagePath, allowed,
+                optionalRead("bootstrap", () -> com.auraboot.framework.saas.bootstrap.PublicPageSettings.status(config, bootstrap)),
+                optionalRead("policy", () -> com.auraboot.framework.saas.bootstrap.PublicPageSettings.policy(mode))));
+    }
+
+    private static <T> T optionalRead(String part, java.util.function.Supplier<T> read) {
+        try {
+            return read.get();
+        } catch (RuntimeException error) {
+            org.slf4j.LoggerFactory.getLogger(MenuController.class)
+                    .warn("Page initialization omitted {} ({})", part, error.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private boolean mayOpen(Menu menu, Long userId, Long tenantId) {
+        return menu == null || menu.getPermissionCode() == null || menu.getPermissionCode().isBlank()
+                || menuService.hasMenuPermission(userId, menu.getPermissionCode(), tenantId);
+    }
+
+    @GetMapping("/session")
+    @ResponseBody
+    @Operation(summary = "Read current user information and authorized navigation together")
+    public ApiResponse<MenuService.CurrentNavigation> getCurrentNavigation(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        return ApiResponse.success(menuService.getCurrentNavigation());
+    }
 
     /**
      * 获取当前用户的菜单树
@@ -171,10 +320,7 @@ public class MenuController {
             @RequestParam("path") String path) {
         Long tenantId = MetaContext.getCurrentTenantId();
         Menu menu = menuService.getByPath(tenantId, path);
-        if (menu != null
-                && menu.getPermissionCode() != null
-                && !menu.getPermissionCode().isBlank()
-                && !menuService.hasMenuPermission(userId, menu.getPermissionCode(), tenantId)) {
+        if (!mayOpen(menu, userId, tenantId)) {
             throw new RootUnCheckedException(ResponseCode.FORBIDDEN, "Access denied for menu path: " + path);
         }
         return ApiResponse.success(menu);

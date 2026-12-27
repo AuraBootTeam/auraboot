@@ -191,3 +191,15 @@ describe('PDA acknowledgements lost after submission', () => {
     expect(await full.result).toBe(response);
   });
 });
+
+it('preloads the small branded PNG without fetching the fallback ICO', async () => {
+  const { listeners, cache } = worker();
+  const tasks: Promise<unknown>[] = [];
+  listeners.get('install')!({ waitUntil: (task: Promise<unknown>) => tasks.push(task) });
+  await Promise.all(tasks);
+  const assets = cache.addAll.mock.calls[0][0] as string[];
+  expect(assets).toContain('/favicon-32x32.png');
+  expect(assets).not.toContain('/favicon.ico');
+  const manifest = JSON.parse(readFileSync(new URL('../../../../public/manifest.json', import.meta.url), 'utf8'));
+  expect(manifest.icons).toContainEqual({ src: 'favicon-32x32.png', sizes: '32x32', type: 'image/png' });
+});

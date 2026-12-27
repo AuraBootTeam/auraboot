@@ -101,6 +101,57 @@ describe('UserMenuWidget', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('uses root spaces and loads identities only when opened', async () => {
+    rootLoaderData.value = {
+      ...authedRootData,
+      spaces: [{ spaceType: 'business', tenantId: 't-2', tenantName: 'Second' }],
+      accessPolicy: { deploymentMode: 'multi', actorSwitchEnabled: true },
+    };
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({
+        data: [
+          {
+            partyId: 'p-1',
+            partyMembershipId: 'm-1',
+            displayName: 'Purchaser',
+            lifecycleStatus: 'active',
+            membershipStatus: 'active',
+          },
+        ],
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <UserMenuWidget />
+      </MemoryRouter>,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'User avatar' }));
+    expect(screen.getByTestId('tenant-switch-t-2')).toBeInTheDocument();
+    expect(await screen.findByTestId('actor-switch-p-1')).toBeEnabled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe('/api/actors');
+  });
+
+  it('retries missing spaces on open and aborts when closed', async () => {
+    rootLoaderData.value = { ...authedRootData, spaces: [] };
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ data: [{ spaceType: 'business', tenantId: 't-3', tenantName: 'Third' }] }),
+    );
+    render(
+      <MemoryRouter>
+        <UserMenuWidget />
+      </MemoryRouter>,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'User avatar' }));
+    expect(await screen.findByTestId('tenant-switch-t-3')).toBeInTheDocument();
+    const [path, init] = vi.mocked(fetch).mock.calls[0];
+    expect(path).toBe('/api/tenant-selection/my-spaces');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(init?.signal?.aborted).toBe(true);
+  });
+
   it('skips identity lookups in simplified mode', async () => {
     render(
       <MemoryRouter>
@@ -108,9 +159,8 @@ describe('UserMenuWidget', () => {
       </MemoryRouter>,
     );
 
-    await Promise.resolve();
-    expect(fetch).not.toHaveBeenCalledWith('/api/tenant-selection/my-spaces');
-    expect(fetch).not.toHaveBeenCalledWith('/api/actors');
+    fireEvent.click(screen.getByRole('button', { name: 'User avatar' }));
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('renders a full-width identity row in the sidebar variant', () => {

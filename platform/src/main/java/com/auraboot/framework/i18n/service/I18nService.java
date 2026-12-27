@@ -102,9 +102,9 @@ public class I18nService {
         }
 
         // Cache the result with tenant-aware key
-        i18nCache.put(cacheKey, result);
-
-        return result;
+        var immutable = java.util.Collections.unmodifiableMap(result);
+        i18nCache.put(cacheKey, immutable);
+        return immutable;
     }
 
     /**

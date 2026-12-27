@@ -3,7 +3,7 @@
  *
  * Central mapping from WidgetType to chart component.
  * Now uses SharedChartFactory (unified registry) instead of local WIDGET_COMPONENTS.
- * All components are lazy-loaded for code splitting.
+ * Only lazy registrations need their own loading boundary.
  */
 
 import React, { Suspense, useSyncExternalStore } from 'react';
@@ -149,26 +149,29 @@ function RenderedWidget({
     className: autoHeight ? 'h-auto' : 'h-full',
   };
 
+  const content = <Component {...componentProps} />;
   return (
     <div
       data-widget-id={widget.id}
       data-widget-type={widget.type}
       className={autoHeight ? 'h-auto' : 'h-full'}
     >
-      <Suspense
-        fallback={
-          <div
-            role="status"
-            aria-live="polite"
-            data-testid="dashboard-widget-loading"
-            className="flex h-full items-center justify-center text-sm text-gray-400"
-          >
-            {getLocalizedText({ zh: '加载中…', en: 'Loading…' }, locale, t)}
-          </div>
-        }
-      >
-        <Component {...componentProps} />
-      </Suspense>
+      {typeof Component === 'function' ? content : (
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="dashboard-widget-loading"
+              className="flex h-full items-center justify-center text-sm text-gray-400"
+            >
+              {getLocalizedText({ zh: '加载中…', en: 'Loading…' }, locale, t)}
+            </div>
+          }
+        >
+          {content}
+        </Suspense>
+      )}
     </div>
   );
 }

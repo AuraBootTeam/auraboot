@@ -5,6 +5,8 @@
  * Falls back to visible menu entries when no favorites are configured.
  */
 
+import { useContext } from 'react';
+import { HomeScope } from './HomeScope';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useI18n } from '~/contexts/I18nContext';
 import {
@@ -95,6 +97,7 @@ export function ShortcutsWidget({
 }: ShortcutsWidgetProps) {
   const { t } = useI18n();
   const rootData = useRootLoaderData();
+  const scope = useContext(HomeScope) ?? rootData;
   const [items, setItems] = useState<ShortcutItem[]>([]);
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -149,7 +152,7 @@ export function ShortcutsWidget({
     }
 
     setLoading(true);
-    const favorites = await listFavorites('menu');
+    const favorites = await listFavorites('menu', scope);
     const visibleFavorites = filterToVisibleMenus(favorites.map(mapEngagementToShortcut));
     if (visibleFavorites.length > 0) {
       setItems(visibleFavorites);
@@ -160,7 +163,7 @@ export function ShortcutsWidget({
       setIsFromFavorites(false);
     }
     setLoading(false);
-  }, [filterToVisibleMenus, menuShortcuts, overrideShortcuts, personalizable]);
+  }, [filterToVisibleMenus, menuShortcuts, overrideShortcuts, personalizable, scope]);
 
   useEffect(() => {
     loadFavorites();

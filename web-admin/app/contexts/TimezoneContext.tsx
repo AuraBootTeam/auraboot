@@ -32,7 +32,9 @@ export function TimezoneProvider({
   initialTimezone?: string;
   skipTenantPreferences?: boolean;
 }) {
-  const { preferences, isAuthenticated } = useAuth();
+  const { preferences, isAuthenticated, user } = useAuth();
+  const tenantId = user?.tenantId;
+  const resolved = tenantId != null && preferences?.tenantDisplay?.tenantId === String(tenantId);
 
   const [timezone, setTimezone] = useState<string>(() => {
     if (initialTimezone) return initialTimezone;
@@ -51,7 +53,7 @@ export function TimezoneProvider({
 
   useEffect(() => {
     let cancelled = false;
-    if (skipTenantPreferences || !isAuthenticated) {
+    if (resolved || skipTenantPreferences || !isAuthenticated) {
       setTenantPrefs({});
       return () => {
         cancelled = true;
@@ -74,12 +76,13 @@ export function TimezoneProvider({
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, skipTenantPreferences]);
+  }, [isAuthenticated, skipTenantPreferences, resolved, tenantId]);
 
   useEffect(() => {
     const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     // Resolution chain: user personal preference → tenant policy → browser.
-    const tz = preferences?.timezone || tenantPrefs?.timezone || browserTz;
+    const fallback = resolved || !isAuthenticated || skipTenantPreferences ? null : tenantPrefs;
+    const tz = preferences?.timezone || fallback?.timezone || browserTz;
     setTimezone(tz);
     persistTimezone(tz);
 
@@ -87,11 +90,11 @@ export function TimezoneProvider({
       date: preferences?.dateFormat || DEFAULT_DATE_TIME_FORMATS.date,
       datetime:
         preferences?.datetimeFormat ||
-        tenantPrefs?.datetimeFormat ||
+        fallback?.datetimeFormat ||
         DEFAULT_DATE_TIME_FORMATS.datetime,
       time: preferences?.timeFormat || DEFAULT_DATE_TIME_FORMATS.time,
     });
-  }, [preferences, tenantPrefs]);
+  }, [preferences, tenantPrefs, resolved, isAuthenticated, skipTenantPreferences]);
 
   return (
     <TimezoneContext.Provider value={{ timezone, formats }}>{children}</TimezoneContext.Provider>

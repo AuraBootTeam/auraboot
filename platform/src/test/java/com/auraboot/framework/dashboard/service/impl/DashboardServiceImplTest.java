@@ -148,12 +148,11 @@ class DashboardServiceImplTest {
         ((ObjectNode) existing.getWidgets().get(1)).put("y", 1);
         ((ObjectNode) existing.getWidgets().get(2)).put("y", 1);
         ((ObjectNode) existing.getWidgets().get(3)).put("y", 4);
-        when(dashboardMapper.findWorkbench(10L, "u-1")).thenReturn(existing);
         Dashboard contribution = fixture(null, "global", null);
         contribution.setCode("team_note");
         contribution.setStatus(StatusConstants.PUBLISHED);
         contribution.setWidgets(objectMapper.createArrayNode().add(widget("note", 0, 2)));
-        when(dashboardMapper.findWorkbenchContributions(10L)).thenReturn(List.of(contribution));
+        when(dashboardMapper.findWorkbenchSources(10L, "u-1")).thenReturn(List.of(existing, contribution));
 
         var workbench = service.getOrCreateWorkbench();
 
@@ -602,7 +601,7 @@ class DashboardServiceImplTest {
     @DisplayName("getOrCreateWorkbench returns existing when present")
     void workbenchExisting() {
         Dashboard wb = fixture("wb", "workbench", "u-1");
-        when(dashboardMapper.findWorkbench(10L, "u-1")).thenReturn(wb);
+        when(dashboardMapper.findWorkbenchSources(10L, "u-1")).thenReturn(List.of(wb));
         assertEquals("wb", service.getOrCreateWorkbench().getPid());
         verify(dashboardMapper, never()).insertDashboard(any());
     }
@@ -624,8 +623,7 @@ class DashboardServiceImplTest {
         contributionWidgets.add(widget("people", 3, 2));
         contribution.setWidgets(contributionWidgets);
 
-        when(dashboardMapper.findWorkbench(10L, "u-1")).thenReturn(wb);
-        when(dashboardMapper.findWorkbenchContributions(10L)).thenReturn(List.of(contribution));
+        when(dashboardMapper.findWorkbenchSources(10L, "u-1")).thenReturn(List.of(wb, contribution));
 
         DashboardDTO result = service.getOrCreateWorkbench();
 
@@ -643,7 +641,7 @@ class DashboardServiceImplTest {
     @Test
     @DisplayName("getOrCreateWorkbench creates new when missing")
     void workbenchCreated() {
-        when(dashboardMapper.findWorkbench(10L, "u-1")).thenReturn(null);
+        when(dashboardMapper.findWorkbenchSources(10L, "u-1")).thenReturn(java.util.List.of());
         DashboardDTO dto = service.getOrCreateWorkbench();
         assertEquals("My Workbench", dto.getTitle());
         verify(dashboardMapper).insertDashboard(any(Dashboard.class));

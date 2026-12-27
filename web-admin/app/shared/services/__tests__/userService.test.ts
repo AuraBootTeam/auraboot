@@ -178,6 +178,136 @@ describe('fetchUserInfo', () => {
     fetchSpy.mockRestore();
   });
 
+  it('requires server confirmation of the exact translation bundle before reuse', async () => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    const request = new Request('http://localhost/home', { headers: { cookie: 'locale=tag-test' } });
+    const respond = (pid: string, messageTag: string, messages?: object) => {
+      const shell = { navigation: { identity: { user: { pid } }, menus: [] }, messages };
+      fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: { shell, messageTag, dashboard: {} } }));
+      return fetchUserInfo(request, true);
+    };
+    vi.stubGlobal('window', undefined);
+    try {
+      const first = await respond('a', 'v1', { title: 'A' });
+      const hit = await respond('a', 'v1');
+      expect(hit?.initial?.messages).toBe(first?.initial?.messages);
+      expect(String(fetchSpy.mock.calls[1][0])).toContain('messageTag=v1');
+      expect((await respond('b', 'v2'))?.initial?.messages).toBeUndefined();
+      expect((await respond('b', 'v2', { title: 'B' }))?.initial?.messages).toEqual({ title: 'B' });
+      expect((await respond('a', 'v1'))?.initial?.messages).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shares one home read per router request without copying identity into widgets', async () => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    const request = new Request('http://localhost/home');
+    const context = new RouterContextProvider();
+    const shell = { navigation: { identity: { user: { pid: 'caller', jwt: TOKEN } }, menus: [] } };
+    const dashboard = { widgets: [] };
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: { shell, dashboard, preview: [] } }));
+    const [a, b] = await Promise.all([getUserInfo(request, context, true), getUserInfo(request.clone(), context)]);
+    expect(a.initial?.home).toEqual({ dashboard, widgets: { preview: [] } });
+    expect(a.initial).toBe(b.initial);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toContain('/api/menu/session/home');
+  });
+
+  it('shares a private page initialization only within its loader context', async () => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    const request = new Request('http://localhost/p/orders', { headers: { cookie: 'locale=en-US' } });
+    const context = new RouterContextProvider();
+    const data = {
+      navigation: { identity: { user: { pid: 'caller', jwt: TOKEN } }, menus: [] },
+      messages: { title: 'Orders' }, spaces: [], pendingCount: 0, pagePath: '/p/orders', allowed: false,
+    };
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data }));
+    const [one, two] = await Promise.all([
+      getUserInfo(request, context, true), getUserInfo(request.clone(), context),
+    ]);
+    expect(one.initial).toEqual({
+      spaces: [], messages: data.messages, pendingCount: 0, access: { pagePath: '/p/orders', allowed: false },
+    });
+    expect(two).toEqual(one);
+    expect(one.user).not.toHaveProperty('jwt');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const url = new URL(String(fetchSpy.mock.calls[0][0]));
+    expect(url.pathname).toBe('/api/menu/session/initial');
+    expect(url.searchParams.get('locale')).toBe('en-US');
+    expect(url.searchParams.get('pagePath')).toBe('/p/orders');
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: { ...data, pagePath: '/p/other' } }));
+    const other = await getUserInfo(request, new RouterContextProvider(), true);
+    expect(other.initial?.access).toBeUndefined();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses legacy navigation only when the page endpoint is absent', async () => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    const request = new Request('http://localhost/p/orders');
+    fetchSpy.mockResolvedValueOnce(Response.json({}, { status: 404 }));
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: {
+      identity: { user: { pid: 'legacy' } }, menus: [],
+    } }));
+    expect(await fetchUserInfo(request, true)).toMatchObject({ user: { pid: 'legacy' }, menus: [] });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: '403' }, { status: 403 }));
+    await expect(fetchUserInfo(request, true)).rejects.toThrow();
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([403, 404])('home HTTP %i can only seed the separate shell', async (status) => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    fetchSpy.mockResolvedValueOnce(Response.json({}, { status }));
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: {
+      navigation: { identity: { user: { pid: 'caller' } }, menus: [] },
+    } }));
+    const info = await fetchUserInfo(new Request('http://localhost/home'), true);
+    expect(info?.initial?.home).toBeUndefined();
+    expect(info?.user.pid).toBe('caller');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.mock.calls[1][0])).toContain('/api/menu/session/initial');
+  });
+
+  it('does not retry an expired home session', async () => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    fetchSpy.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+    expect(await fetchUserInfo(new Request('http://localhost/home'), true)).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares the current navigation with cloned loaders and strips the token', async () => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    const context = new RouterContextProvider();
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: {
+      identity: { user: { pid: 'caller', jwt: TOKEN } }, menus: [], agentInstalled: false, entitlementsDisabled: true,
+    } }));
+    const [one, two] = await Promise.all([
+      getUserInfo(FAKE_REQUEST, context, true),
+      getUserInfo(FAKE_REQUEST.clone(), context),
+    ]);
+    expect(one).toMatchObject({ user: { pid: 'caller' }, menus: [], agentInstalled: false, entitlementsDisabled: true });
+    expect(one.user).not.toHaveProperty('jwt');
+    expect(two).toEqual(one);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toContain('/api/menu/session');
+  });
+
+  it('falls back to identity only on an unsupported navigation endpoint', async () => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    fetchSpy.mockResolvedValueOnce(Response.json({}, { status: 404 }));
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: { user: { pid: 'caller' } } }));
+    expect(await fetchUserInfo(FAKE_REQUEST, true)).toMatchObject({ user: { pid: 'caller' } });
+    expect(String(fetchSpy.mock.calls[1][0])).toContain('/api/auth/me');
+  });
+
+  it.each([403, 503])('never bypasses a failed navigation read (%s)', async (status) => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: 'denied' }, { status }));
+    await expect(fetchUserInfo(FAKE_REQUEST, true)).rejects.toThrow();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('returns null when no token is available', async () => {
     getTokenMock.mockResolvedValue(null);
 

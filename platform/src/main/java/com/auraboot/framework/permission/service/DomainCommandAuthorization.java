@@ -13,6 +13,9 @@ import java.util.function.Supplier;
 @Service
 @RequiredArgsConstructor
 public class DomainCommandAuthorization {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.permission.service.RuntimeAccessReads runtimeAccess;
+
     private final PermissionSnapshotCache snapshots;
     private final RolePermissionMapper bindings;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -29,7 +32,10 @@ public class DomainCommandAuthorization {
                         binding.employeeId(), binding.agentCode());
             }
         }
-        return bindings.findBusinessGrants(tenant, user, member, code);
+        if (runtimeAccess == null || member == null || user == null || code == null)
+            return bindings.findBusinessGrants(tenant, user, member, code);
+        return runtimeAccess.read(tenant, List.of("business-grants", user, member, code),
+                () -> bindings.findBusinessGrants(tenant, user, member, code));
     }
 
     private static final ThreadLocal<Frame> CURRENT = new ThreadLocal<>();

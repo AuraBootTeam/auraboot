@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class SessionManagementServiceImpl implements SessionManagementService {
+public class SessionManagementServiceImpl implements SessionManagementService, com.auraboot.framework.auth.service.SessionSnapshotValidator {
 
     private final UserSessionMapper userSessionMapper;
 
@@ -222,7 +222,21 @@ public class SessionManagementServiceImpl implements SessionManagementService {
     }
 
     @Override
+    public boolean validateAndTouch(String token, State state) {
+        if (!state.validAt(Instant.now())) return false;
+        touch(token, state::id);
+        return true;
+    }
+
+    @Override
     public void updateLastActive(String token) {
+        touch(token, () -> {
+            UserSession session = findByToken(token);
+            return session == null ? null : session.getId();
+        });
+    }
+
+    private void touch(String token, java.util.function.Supplier<Long> lookup) {
         String hash = hashToken(token);
         Instant now = Instant.now();
 
@@ -233,9 +247,9 @@ public class SessionManagementServiceImpl implements SessionManagementService {
         }
 
         MetaContext.runWithoutTenantFilter(() -> {
-            UserSession session = findByToken(token);
-            if (session != null) {
-                userSessionMapper.updateLastActive(session.getId());
+            Long id = lookup.get();
+            if (id != null) {
+                userSessionMapper.updateLastActive(id);
                 lastActiveThrottle.put(hash, now);
             }
         });

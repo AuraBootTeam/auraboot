@@ -1,3 +1,4 @@
+import { findListDictionaryItem } from './listDictionaries';
 import React, { useCallback, type RefObject } from 'react';
 import type { ColumnConfig } from '~/framework/meta/schemas/types';
 import type { ExpressionContext } from '~/framework/meta/runtime/expression/context';
@@ -119,7 +120,7 @@ export function useListCellRenderer({
       if (column.dictCode) {
         const dictItems = dictDataCache.current.get(column.dictCode);
         if (dictItems) {
-          const item = dictItems.find((i) => String(i.value) === String(value));
+          const item = findListDictionaryItem(dictItems, value);
           if (item) {
             // §3 / §1.3: dict-coded status renders as 色点 + 文字, not a filled pill.
             // A dict item may carry `extension.icon` (category dims like lead source)
@@ -192,6 +193,7 @@ export function useListCellRenderer({
       effectiveTimezone,
       modelFieldMap,
       referenceDisplayCache,
+      dictDataCache,
     ],
   );
 

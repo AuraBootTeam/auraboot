@@ -140,7 +140,9 @@ export function useListPageState(
     pagination: {
       current: urlPageNum ?? 1,
       pageSize: urlPageSize ?? 20,
-      total: 0,
+      total: null as number | null,
+      hasNext: false,
+      hasPrevious: false,
     },
   }));
 

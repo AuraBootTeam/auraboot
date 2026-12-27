@@ -5,7 +5,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 let mockPreferences: Record<string, unknown> | null = null;
 let mockIsAuthenticated = true;
 vi.mock('~/contexts/AuthContext', () => ({
-  useAuth: () => ({ preferences: mockPreferences, isAuthenticated: mockIsAuthenticated }),
+  useAuth: () => ({ user: { tenantId: 10 }, preferences: mockPreferences, isAuthenticated: mockIsAuthenticated }),
 }));
 
 const tenantGet = vi.fn();
@@ -16,6 +16,7 @@ vi.mock('~/shared/services/tenantPreferenceService', () => ({
   },
 }));
 
+import { TenantThemeProvider } from '../TenantThemeContext';
 import { TimezoneProvider, useTimezone } from '../TimezoneContext';
 
 function Probe() {
@@ -99,5 +100,32 @@ describe('TimezoneContext resolution chain', () => {
     renderProbe();
 
     await waitFor(() => expect(screen.getByTestId('tz').textContent).toBe('America/New_York'));
+  });
+});
+
+describe('tenant display snapshot', () => {
+  beforeEach(() => {
+    mockIsAuthenticated = true;
+    tenantGet.mockReset().mockResolvedValue(null);
+  });
+
+  it('uses the resolved timezone and theme without reloading each key', async () => {
+    mockPreferences = { tenantDisplay: { tenantId: '10', theme: { accent: '#123' } }, timezone: 'Asia/Tokyo' };
+    const tree = <TenantThemeProvider><TimezoneProvider><Probe /></TimezoneProvider></TenantThemeProvider>;
+    const view = render(tree);
+    expect(screen.getByTestId('tz')).toHaveTextContent('Asia/Tokyo');
+    expect(document.documentElement.style.getPropertyValue('--color-accent')).toBe('#123');
+    mockPreferences = { tenantDisplay: { tenantId: '10' }, timezone: null };
+    view.rerender(<TenantThemeProvider><TimezoneProvider><Probe /></TimezoneProvider></TenantThemeProvider>);
+    expect(document.documentElement.style.getPropertyValue('--color-accent')).toBe('');
+    expect(screen.getByTestId('tz')).toHaveTextContent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(tenantGet).not.toHaveBeenCalled();
+  });
+
+  it('reloads all keys when a snapshot belongs to a different tenant', async () => {
+    mockPreferences = { tenantDisplay: { tenantId: '9', theme: { accent: '#abc' } } };
+    render(<TenantThemeProvider><TimezoneProvider><Probe /></TimezoneProvider></TenantThemeProvider>);
+    await waitFor(() => expect(tenantGet).toHaveBeenCalledTimes(3));
+    expect(document.documentElement.style.getPropertyValue('--color-accent')).toBe('');
   });
 });

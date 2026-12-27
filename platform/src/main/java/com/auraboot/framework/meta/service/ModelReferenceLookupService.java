@@ -71,7 +71,7 @@ public class ModelReferenceLookupService {
             throw new AccessDeniedException("Reference target read access denied");
         }
         requireVisibleFields(member, target.getTargetEntity(), displayField, target.getValueField());
-        var found = data.list(target.getTargetEntity(), DynamicQueryRequest.builder().pageNum(1).pageSize(2)
+        var found = data.list(target.getTargetEntity(), DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(2)
                 .conditions(List.of(QueryCondition.builder().fieldName(displayField)
                         .operator(QueryCondition.Operator.EQ).value(displayValue).build())).build());
         if (found == null || found.getRecords() == null || found.getTotal() == null) {

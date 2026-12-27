@@ -1,6 +1,7 @@
 package com.auraboot.framework.meta.controller;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.permission.service.RuntimeAccessReads;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.common.util.LogSanitizer;
 import com.auraboot.framework.meta.dto.*;
@@ -171,22 +172,28 @@ public class DynamicController {
             @RequestParam(required = false) String auditUserDisplayFields,
 
             @Parameter(description = "Public pid cursor for keyset pagination. Pass the nextCursor value from the previous response to fetch the next page efficiently. When provided, pageNum is ignored and WHERE pid > cursor is used instead of OFFSET.")
-            @RequestParam(required = false) String cursor) {
+            @RequestParam(required = false) String cursor,
+
+            @Parameter(description = "Optional comma-separated field hints for ordinary physical lists")
+            @RequestParam(required = false) String listFields,
+            @RequestParam(defaultValue = "onDemand") DynamicQueryRequest.CountMode countMode) {
 
         log.info("分页查询数据: pageKey={}, pageNum={}, pageSize={}, keyword={}, filters={}, sortFields={}, queryCode={}, cursor={}",
             logSafe(pageKey), pageNum, pageSize, logSafe(keyword), logSafe(filters),
                 logSafe(sortFields), logSafe(queryCode), cursor);
 
-        String modelCode = resolveModelCode(pageKey);
+        var resolved = resolveModelCodeFromMapping(pageKey, () -> findListModelCodeQuietly(pageKey));
+        String modelCode = resolved.code();
         List<QueryCondition> conditions = resolveRuntimeFilterValues(parseFilters(filters), modelCode);
         List<SortField> parsedSortFields = parseSortFields(sortFields, sortField, sortOrder);
 
-        DynamicQueryRequest queryRequest = DynamicQueryRequest.builder()
+        DynamicQueryRequest queryRequest = DynamicQueryRequest.builder().countMode(countMode)
                 .pageNum(pageNum)
                 .pageSize(pageSize)
                 .keyword(keyword)
                 .conditions(conditions.isEmpty() ? null : conditions)
                 .sortFields(parsedSortFields.isEmpty() ? null : parsedSortFields)
+                .listFields(queryCode == null ? listFields : null)
                 .auditUserDisplayFields(parseAuditUserDisplayFields(auditUserDisplayFields))
                 .cursor(cursor)
                 .build();
@@ -204,7 +211,7 @@ public class DynamicController {
         // For VIEW models (no physical table), fallback to same-code NamedQuery when available.
         // This keeps /api/dynamic/{pageKey}/list usable for view-style pages.
         try {
-            Optional<ModelDefinition> modelOpt = metaModelService.getModelDefinition(modelCode);
+            Optional<ModelDefinition> modelOpt = resolved.direct().or(() -> metaModelService.getModelDefinition(modelCode));
             if (modelOpt.isPresent() && "view".equalsIgnoreCase(modelOpt.get().getModelType())) {
                 NamedQueryDTO namedQuery = namedQueryService.findByCode(modelCode);
                 if (namedQuery != null && namedQuery.getCode() != null && !namedQuery.getCode().isBlank()) {
@@ -217,8 +224,64 @@ public class DynamicController {
                     logSafe(modelCode), logSafe(e.getMessage()));
         }
 
-        PaginationResult<Map<String, Object>> result = dynamicDataService.list(modelCode, queryRequest);
-        return ApiResponse.success(PublicRecordSanitizer.sanitizePage(result));
+        return ApiResponse.success(readModelPage(modelCode, queryRequest));
+    }
+
+    private PaginationResult<Map<String, Object>> readModelPage(String modelCode, DynamicQueryRequest queryRequest) {
+        return PublicRecordSanitizer.sanitizePage(dynamicDataService.list(modelCode, queryRequest));
+    }
+
+    public record UpdatedWindow(List<Map<String, Object>> records, Long total, boolean hasMore,
+                                String afterPid, java.time.Instant afterUpdatedAt) {
+        public UpdatedWindow {
+            records = PublicRecordSanitizer.sanitizeRecords(records);
+        }
+    }
+
+    @GetMapping("/{pageKey}/updated-window")
+    @Operation(summary = "Continue the default updated_at DESC, pid ASC order without an offset")
+    @RequirePermission("model.{pageKey}.read")
+    public ApiResponse<UpdatedWindow> updatedWindow(
+            @PathVariable String pageKey,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(500) Integer pageSize,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String filters,
+            @RequestParam(required = false) @jakarta.validation.constraints.Size(max = 128) String afterPid,
+            @RequestParam(required = false) java.time.Instant afterUpdatedAt,
+            @RequestParam(defaultValue = "false") boolean exactTotal) {
+        if (pageSize == null || pageSize < 1 || pageSize > 500) {
+            return ApiResponse.error("Window size must be between 1 and 500");
+        }
+        if ((afterPid == null && afterUpdatedAt != null) || (afterPid != null && afterPid.isBlank())) {
+            return ApiResponse.error("Invalid window anchor");
+        }
+        String model = resolveModelCodeFromMapping(pageKey, () -> findListModelCodeQuietly(pageKey)).code();
+        var conditions = resolveRuntimeFilterValues(parseFilters(filters), model);
+        var query = DynamicQueryRequest.builder().pageNum(1).pageSize(Math.incrementExact(pageSize)).keyword(keyword)
+                .conditions(conditions.isEmpty() ? null : conditions).updatedWindow(true).recordsOnly(!exactTotal)
+                .countMode(exactTotal ? DynamicQueryRequest.CountMode.exact : DynamicQueryRequest.CountMode.none)
+                .keysetContinuation(afterPid == null ? null : new DynamicQueryRequest.KeysetContinuation(
+                        "updated_at", "DESC", afterUpdatedAt == null ? null : java.sql.Timestamp.from(afterUpdatedAt), afterPid))
+                .build();
+        var result = dynamicDataService.list(model, query);
+        var rows = result.getRecords();
+        boolean more = rows.size() > pageSize;
+        String pid = null;
+        java.time.Instant timestamp = null;
+        if (more) {
+            rows = rows.subList(0, pageSize);
+            var last = rows.getLast();
+            if (!(last.get("pid") instanceof String key) || key.isBlank() || !last.containsKey("updated_at")) {
+                return ApiResponse.error("Window requires readable pid and updated_at");
+            }
+            pid = key;
+            Object time = last.get("updated_at");
+            if (time instanceof java.util.Date date) timestamp = date.toInstant();
+            else if (time instanceof java.time.OffsetDateTime offset) timestamp = offset.toInstant();
+            else if (time instanceof java.time.Instant instant) timestamp = instant;
+            else if (time != null) return ApiResponse.error("Unsupported window timestamp");
+        }
+        return ApiResponse.success(new UpdatedWindow(rows, exactTotal ? result.getTotal() : null, more, pid, timestamp));
     }
 
     static List<String> parseAuditUserDisplayFields(String rawFields) {
@@ -280,26 +343,35 @@ public class DynamicController {
      * </ol>
      */
     private String resolveModelCode(String pageKey) {
-        return resolveModelCode(pageKey, null);
+        return resolveModel(pageKey, () -> findPageSchemaQuietly(pageKey)).code();
     }
 
-    private String resolveModelCode(String pageKey, PageSchemaDTO pageSchema) {
+    // Only reuse a successful lookup inside this controller invocation. A miss or
+    // failed lookup must still allow schema mapping and legacy suffix fallback.
+    private record ResolvedModel(String code, Optional<ModelDefinition> direct) {}
+
+    private ResolvedModel resolveModel(String pageKey, java.util.function.Supplier<PageSchemaDTO> schema) {
+        return resolveModelCodeFromMapping(pageKey, () -> {
+            PageSchemaDTO page = schema.get();
+            return page == null ? null : page.getModelCode();
+        });
+    }
+
+    private ResolvedModel resolveModelCodeFromMapping(String pageKey, java.util.function.Supplier<String> mapping) {
         String normalized = pageKey.replace("-", "_").toLowerCase();
         try {
-            if (metaModelService.getModelDefinition(normalized).isPresent()) {
-                return normalized;
+            var direct = metaModelService.getModelDefinition(normalized);
+            if (direct.isPresent()) {
+                return new ResolvedModel(normalized, direct);
             }
         } catch (Exception e) {
             log.debug("Model lookup failed for normalized pageKey '{}', falling back to PageKeyConverter: {}",
                     logSafe(normalized), logSafe(e.getMessage()));
         }
 
-        String schemaModelCode = pageSchemaModelCode(pageSchema != null ? pageSchema : findPageSchemaQuietly(pageKey));
-        if (schemaModelCode != null) {
-            return schemaModelCode;
-        }
-
-        return PageKeyConverter.toModelCode(pageKey);
+        String raw = mapping.get();
+        String mapped = raw == null || raw.isBlank() ? null : raw.replace("-", "_").toLowerCase();
+        return new ResolvedModel(mapped != null ? mapped : PageKeyConverter.toModelCode(pageKey), Optional.empty());
     }
 
     private List<QueryCondition> parseFilters(String filters) {
@@ -1185,10 +1257,11 @@ public class DynamicController {
 
         log.info("Get rich meta: pageKey={}", logSafe(pageKey));
         PageSchemaDTO pageSchema = findPageSchemaQuietly(pageKey);
-        String modelCode = resolveModelCode(pageKey, pageSchema);
+        var resolved = resolveModel(pageKey, () -> pageSchema);
+        String modelCode = resolved.code();
 
         // 1. Resolve model definition
-        Optional<ModelDefinition> modelOpt = metaModelService.getModelDefinition(modelCode);
+        Optional<ModelDefinition> modelOpt = resolved.direct().or(() -> metaModelService.getModelDefinition(modelCode));
         if (modelOpt.isEmpty()) {
             if (isSchemaOnlyPage(pageSchema)) {
                 return ApiResponse.success(schemaOnlyMeta(pageKey, pageSchema, modelCode));
@@ -1329,8 +1402,9 @@ public class DynamicController {
             @Parameter(description = "页面Key") @PathVariable String pageKey) {
         log.info("获取页面元数据: {}", logSafe(pageKey));
 
-        String modelCode = resolveModelCode(pageKey);
-        Optional<ModelDefinition> modelOpt = metaModelService.getModelDefinition(modelCode);
+        var resolved = resolveModel(pageKey, () -> findPageSchemaQuietly(pageKey));
+        String modelCode = resolved.code();
+        Optional<ModelDefinition> modelOpt = resolved.direct().or(() -> metaModelService.getModelDefinition(modelCode));
         if (modelOpt.isEmpty()) {
             return ApiResponse.error("模型不存在: " + modelCode);
         }
@@ -1378,13 +1452,199 @@ public class DynamicController {
      * to correctly display rich text, attachments, ratings, color pickers, etc.
      * Uses model-level read permission (not management permission).
      */
+    @Autowired
+    private com.auraboot.framework.tenant.service.TenantPreferenceService tenantPreferences;
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeAccessReads runtimeInputs;
+
+
+    public record ListMetadata(List<com.auraboot.framework.meta.dto.MetaFieldDTO> fields,
+                               com.fasterxml.jackson.databind.JsonNode recoveryPolicy) {}
+
+    @GetMapping("/{pageKey}/list-metadata")
+    @Operation(summary = "Load display fields and the current tenant's editor recovery policy")
+    @RequirePermission("model.{pageKey}.read")
+    public ApiResponse<ListMetadata> getListMetadata(@PathVariable String pageKey) {
+        var fields = getFieldMeta(pageKey).getData();
+        if (fields == null) return ApiResponse.error("Cannot load list fields");
+        Long tenant = MetaContext.getCurrentTenantId();
+        String key = "authoring.recovery.policy";
+        java.util.function.Supplier<com.fasterxml.jackson.databind.JsonNode> load = () -> {
+            var value = tenantPreferences.getPreference(tenant, key);
+            return value == null ? com.fasterxml.jackson.databind.node.NullNode.getInstance() : value;
+        };
+        var policy = runtimeInputs == null ? load.get()
+                : runtimeInputs.lookup(tenant, key, RuntimeAccessReads.Input.PREFERENCE, load);
+        return ApiResponse.success(new ListMetadata(fields, policy.deepCopy()));
+    }
+
+    @Autowired
+    private com.auraboot.framework.view.service.SavedViewService savedViews;
+    @Autowired
+    private com.auraboot.framework.view.service.SavedViewChipPinService savedPins;
+
+    public record ListInitialization(ListMetadata metadata,
+            com.auraboot.framework.view.controller.SavedViewController.ViewInitialization views) {}
+
+    @GetMapping("/{pageKey}/list-initial")
+    @Operation(summary = "Load model display metadata and saved view settings in one snapshot")
+    @RequirePermission("model.{pageKey}.read")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ApiResponse<ListInitialization> initializeModelList(@PathVariable String pageKey,
+            @RequestParam(required = false) String viewPageKey,
+            @RequestParam(defaultValue = "false") boolean includePins,
+            jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        Long actor = MetaContext.getCurrentUserId();
+        if (actor == null || !userPermissionService.hasPermission(actor,
+                com.auraboot.framework.permission.constants.MetaPermission.VIEW_READ)) {
+            throw new org.springframework.security.access.AccessDeniedException("Saved view read permission required");
+        }
+        return loadListSettings(pageKey, viewPageKey, includePins);
+    }
+
+    private ApiResponse<ListInitialization> loadListSettings(String pageKey, String viewPageKey, boolean includePins) {
+        var metadata = getListMetadata(pageKey).getData();
+        if (metadata == null) return ApiResponse.error("Cannot load list metadata");
+        var selection = savedViews.selection(pageKey, viewPageKey);
+        var views = new com.auraboot.framework.view.controller.SavedViewController.ViewInitialization(
+                selection.accessible(), selection.selected(),
+                includePins ? savedPins.listEffectivePins(pageKey, viewPageKey) : List.of());
+        return ApiResponse.success(new ListInitialization(metadata, views));
+    }
+
+    @Autowired
+    private com.auraboot.framework.meta.cache.RuntimePageDefinitions runtimePages;
+    @Autowired
+    private com.auraboot.framework.i18n.util.I18nLocaleResolver locales;
+
+    public record PageListInitialization(PageSchemaDTO page, ListInitialization settings,
+            List<com.auraboot.framework.meta.dto.DictDataResult> dictionaries, InitialRows initialRows) {}
+
+    public record InitialRows(String model, String fields, String sortField, String sortOrder,
+                              PaginationResult<Map<String,Object>> result) {
+        public InitialRows {
+            result = PublicRecordSanitizer.sanitizePage(result);
+        }
+    }
+
+    // The caller explicitly checks model.read before this internal call. Use the
+    // same list path for record filtering, masking and public record sanitization.
+    private InitialRows firstRows(PageSchemaDTO page, ListInitialization settings) {
+        if (settings == null || settings.views() == null || settings.views().selected() != null
+                || page.getDataSources() != null || page.getBlocks() == null
+                || (page.getLinkageRules() != null && !page.getLinkageRules().isEmpty())
+                || (page.getExtension() != null && page.getExtension().keySet().stream().anyMatch(k -> !"mobileUx".equals(k)))
+                || com.auraboot.framework.application.security.MachineDataAccessContext.isActive()
+                || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) return null;
+        var model = page.getModelCode();
+        var definition = metaModelService.getModelDefinition(model).orElse(null);
+        if (definition == null || !model.equals(definition.getCode())
+                || definition.getTableName() == null || !definition.getTableName().startsWith("mt_")
+                || "view".equalsIgnoreCase(definition.getModelType())) return null;
+        for (Object item : page.getBlocks()) {
+            if (!(item instanceof Map<?,?> block) || !"table".equals(block.get("blockType"))) continue;
+            if (!(block.get("columns") instanceof List<?> columns) || columns.isEmpty() || columns.size() > 128
+                    || block.get("dataSource") != null || block.get("filters") != null
+                    || !(block.get("defaultSort") instanceof Map<?,?> sort)
+                    || !(sort.get("field") instanceof String field) || !field.matches("[a-zA-Z_][a-zA-Z0-9_]{0,127}")
+                    || !(sort.get("order") instanceof String order) || !order.matches("(?i)asc|desc")) return null;
+            var names = new LinkedHashSet<String>();
+            for (var raw : columns) {
+                if (!(raw instanceof Map<?,?> column)) return null;
+                if (Boolean.TRUE.equals(column.get("isActionColumn"))) continue;
+                if (!java.util.Set.of("field", "width", "label", "sortable", "dictCode", "renderType", "hidden")
+                        .containsAll(column.keySet())) return null;
+                if (column.get("renderType") != null && !"tag".equals(column.get("renderType"))
+                        && !"text".equals(column.get("renderType"))) return null;
+                if (!(column.get("field") instanceof String name) || !name.matches("[a-zA-Z_][a-zA-Z0-9_]{0,127}")
+                        || name.equals("created_by") || name.equals("updated_by")) return null;
+                names.add(name);
+            }
+            String fields = String.join(",", names);
+            if (names.isEmpty() || fields.length() > 2048) return null;
+            String direction = order.toLowerCase(java.util.Locale.ROOT);
+            // Stay on the exact model that was authorized. Do not resolve a page alias again.
+            var mode = DynamicQueryRequest.CountMode.onDemand;
+            if (block.get("pagination") instanceof Map<?, ?> paging && paging.get("countMode") instanceof String value) {
+                try { mode = DynamicQueryRequest.CountMode.valueOf(value); }
+                catch (IllegalArgumentException invalid) { return null; }
+            }
+            var query = DynamicQueryRequest.builder().countMode(mode).pageNum(1).pageSize(20).listFields(fields)
+                    .sortFields(parseSortFields(null, field, direction)).build();
+            var result = dynamicDataService.list(model, query);
+            return result == null ? null : new InitialRows(model, fields, field, direction, result);
+        }
+        return null;
+    }
+
+    @GetMapping("/{pageKey}/page-initial")
+    @Parameter(name = "firstPage", in = io.swagger.v3.oas.annotations.enums.ParameterIn.QUERY,
+            description = "Include eligible default desktop rows", schema = @io.swagger.v3.oas.annotations.media.Schema(type = "boolean"))
+    @Operation(summary = "Read a published page and authorized list settings in one snapshot")
+    @RequirePermission(com.auraboot.framework.permission.constants.MetaPermission.PAGE_SCHEMA_READ)
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ApiResponse<PageListInitialization> initializePageList(@PathVariable String pageKey,
+            jakarta.servlet.http.HttpServletRequest request, jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        var page = runtimePages.project(pageKey, request);
+        var model = page.getModelCode();
+        var actor = MetaContext.getCurrentUserId();
+        if (!"list".equalsIgnoreCase(page.getKind()) || actor == null || !StringUtils.hasText(model)
+                || !model.matches("[a-zA-Z0-9_]+") || !pageKey.equals(page.getPageKey())
+                || !userPermissionService.hasPermission(actor, "model." + model + ".read")
+                || !userPermissionService.hasPermission(actor,
+                    com.auraboot.framework.permission.constants.MetaPermission.VIEW_READ)) {
+            return ApiResponse.success(new PageListInitialization(page, null, List.of(), null));
+        }
+        var settings = loadListSettings(model, pageKey, true).getData();
+        var requests = tableDictionaries(page);
+        var dictionaries = requests.isEmpty() ? List.<com.auraboot.framework.meta.dto.DictDataResult>of()
+                : dictService.batchLoadDictData(requests);
+        String locale = locales.resolveLocale(request);
+        dictionaries.forEach(entry -> com.auraboot.framework.meta.service.impl.DictLabelLocalizationHelper.localize(entry, locale));
+        return ApiResponse.success(new PageListInitialization(page, settings, dictionaries,
+                request != null && "true".equals(request.getParameter("firstPage")) ? firstRows(page, settings) : null));
+    }
+
+    static List<com.auraboot.framework.meta.dto.DictLoadRequest> tableDictionaries(PageSchemaDTO page) {
+        Set<String> codes = new LinkedHashSet<>();
+        if (page.getBlocks() == null) return List.of();
+        for (Object raw : page.getBlocks()) {
+            if (!(raw instanceof Map<?, ?> block) || !"table".equals(block.get("blockType"))) continue;
+            var table = block.get("table") instanceof Map<?, ?> nested ? nested : block;
+            if (!(table.get("columns") instanceof List<?> columns)) continue;
+            for (Object column : columns) {
+                if (column instanceof Map<?, ?> field && field.get("dictCode") instanceof String code
+                        && !code.isBlank() && codes.size() < 64) codes.add(code);
+            }
+        }
+        return codes.stream().map(code -> {
+            var request = new com.auraboot.framework.meta.dto.DictLoadRequest();
+            request.setCode(code);
+            request.setVersionStrategy("latest");
+            return request;
+        }).toList();
+    }
+
     @GetMapping("/{pageKey}/field-meta")
     @Operation(summary = "Get field metadata for rendering", description = "Returns field metadata including extension, dictCode, refTarget for page rendering")
     @RequirePermission("model.{pageKey}.read")
     public ApiResponse<List<com.auraboot.framework.meta.dto.MetaFieldDTO>> getFieldMeta(
             @Parameter(description = "Page key") @PathVariable String pageKey) {
-        PageSchemaDTO pageSchema = findPageSchemaQuietly(pageKey);
-        String modelCode = resolveModelCode(pageKey, pageSchema);
+        // Only schema aliases and schema-only fallbacks need this lookup. Memoize misses too.
+        class SchemaLookup implements java.util.function.Supplier<PageSchemaDTO> {
+            private Optional<PageSchemaDTO> page;
+            public PageSchemaDTO get() {
+                if (page == null) page = Optional.ofNullable(findPageSchemaQuietly(pageKey));
+                return page.orElse(null);
+            }
+        }
+        var schema = new SchemaLookup();
+        var resolved = resolveModel(pageKey, schema);
+        String modelCode = resolved.code();
         Long tenantId = MetaContext.exists() ? MetaContext.getCurrentTenantId() : null;
         if (applicationRuntimePrimaryEnabled && tenantId != null
                 && defaultApplicationCode != null && !defaultApplicationCode.isBlank()) {
@@ -1395,14 +1655,18 @@ public class DynamicController {
                 return ApiResponse.success(fields);
             }
         }
-        com.auraboot.framework.meta.dto.MetaModelDTO model = metaModelService.findByCode(modelCode);
-        if (model == null) {
-            if (isSchemaOnlyPage(pageSchema)) {
-                return ApiResponse.success(Collections.emptyList());
+        // Reuse the PID, not the fields: getModelFields checks the current metadata revision.
+        String pid = applicationRuntimePrimaryEnabled ? null
+                : resolved.direct().map(ModelDefinition::getBindingModelPid).orElse(null);
+        if (!StringUtils.hasText(pid)) {
+            var model = metaModelService.findByCode(modelCode);
+            if (model == null) {
+                if (isSchemaOnlyPage(schema.get())) return ApiResponse.success(Collections.emptyList());
+                return ApiResponse.error("Model not found: " + modelCode);
             }
-            return ApiResponse.error("Model not found: " + modelCode);
+            pid = model.getPid();
         }
-        List<com.auraboot.framework.meta.dto.MetaFieldDTO> fields = modelFieldBindingService.getModelFields(model.getPid());
+        var fields = modelFieldBindingService.getModelFields(pid);
         enrichDictOptions(fields);
         return ApiResponse.success(fields);
     }
@@ -1465,15 +1729,17 @@ public class DynamicController {
         if (fields == null || fields.isEmpty()) {
             return;
         }
-        for (com.auraboot.framework.meta.dto.MetaFieldDTO field : fields) {
-            String dictCode = field.getDictCode();
-            if (dictCode == null || dictCode.isBlank() || field.getOptions() != null) {
-                continue;
-            }
+        var byDictionary = fields.stream()
+                .filter(field -> field.getOptions() == null && field.getDictCode() != null && !field.getDictCode().isBlank())
+                .collect(java.util.stream.Collectors.groupingBy(
+                        com.auraboot.framework.meta.dto.MetaFieldDTO::getDictCode,
+                        LinkedHashMap::new, java.util.stream.Collectors.toList()));
+        for (var group : byDictionary.entrySet()) {
+            String dictCode = group.getKey();
             try {
-                List<Map<String, Object>> options = resolveDictItems(dictCode);
+                var options = resolveDictItems(dictCode);
                 if (!options.isEmpty()) {
-                    field.setOptions(options);
+                    group.getValue().forEach(field -> field.setOptions(options));
                 }
             } catch (Exception e) {
                 log.debug("Dict option resolution failed for {}: {}", logSafe(dictCode), logSafe(e.getMessage()));
@@ -1490,11 +1756,13 @@ public class DynamicController {
         }
     }
 
-    private String pageSchemaModelCode(PageSchemaDTO pageSchema) {
-        if (pageSchema == null || pageSchema.getModelCode() == null || pageSchema.getModelCode().isBlank()) {
+    private String findListModelCodeQuietly(String pageKey) {
+        try {
+            return pageSchemaService.findListModelCode(pageKey);
+        } catch (Exception e) {
+            log.debug("No list mapping for pageKey={}: {}", logSafe(pageKey), logSafe(e.getMessage()));
             return null;
         }
-        return pageSchema.getModelCode().replace("-", "_").toLowerCase();
     }
 
     private boolean isSchemaOnlyPage(PageSchemaDTO pageSchema) {

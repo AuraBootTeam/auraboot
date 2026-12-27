@@ -540,13 +540,16 @@ class PermissionSnapshotCacheTest {
     @Test
     void readAliasesLoadOncePerTenantIncludingAbsentCodes() {
         var codes = List.of("invoice:read", "invoice.read", "model.invoice.read");
-        when(permissionMapper.findLatestByCodes(100L, codes))
+        var batch = new java.util.ArrayList<>(codes);
+        batch.add("*");
+        when(permissionMapper.findLatestByCodes(100L, batch))
                 .thenReturn(List.of(permission(51L, "model.Invoice.read")));
         beginTransaction(true, TransactionDefinition.ISOLATION_REPEATABLE_READ);
         try {
             for (long tenant : List.of(100L, 200L, 100L)) {
                 cache.withFreshReads(() -> {
                     assertThat(cache.resourcePermissionCodes(tenant, "invoice", "read")).isEqualTo(codes);
+                    assertThat(cache.resolvePermissionId(tenant, "*")).isNull();
                     assertThat(cache.resolvePermissionId(tenant, "invoice:read")).isNull();
                     assertThat(cache.resolvePermissionId(tenant, "invoice.read")).isNull();
                     assertThat(cache.resolvePermissionId(tenant, "model.invoice.read"))
@@ -557,8 +560,8 @@ class PermissionSnapshotCacheTest {
         } finally {
             TransactionSynchronizationManager.clear();
         }
-        verify(permissionMapper).findLatestByCodes(100L, codes);
-        verify(permissionMapper).findLatestByCodes(200L, codes);
+        verify(permissionMapper).findLatestByCodes(100L, batch);
+        verify(permissionMapper).findLatestByCodes(200L, batch);
         verify(permissionMapper, never()).findByTenantIdAndCode(any(), any());
     }
 

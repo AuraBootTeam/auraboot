@@ -170,9 +170,9 @@ class DynamicDataServiceImplDataScopeRuntimeCoverageTest {
         when(fieldPermissionService.getFieldPermissions(MEMBER_ID, MODEL_CODE))
                 .thenReturn(FieldPermissionSet.allAllowed(java.util.Set.of("pid")));
 
-        service.list(MODEL_CODE, DynamicQueryRequest.builder()
+        service.list(MODEL_CODE, DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                 .pageNum(1)
-                .pageSize(20)
+                .pageSize(1) // A full page must still execute the scoped count.
                 .conditions(List.of())
                 .build());
 
@@ -219,9 +219,9 @@ class DynamicDataServiceImplDataScopeRuntimeCoverageTest {
                 .thenReturn(FieldPermissionSet.allAllowed(java.util.Set.of("pid")));
 
         try (DynamicDataQueryScope ignored = DynamicDataQueryScope.open()) {
-            DynamicQueryRequest request = DynamicQueryRequest.builder()
+            DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                     .pageNum(1)
-                    .pageSize(20)
+                    .pageSize(1) // A full page must still execute the scoped count.
                     .conditions(List.of())
                     .build();
             service.list(MODEL_CODE, request);

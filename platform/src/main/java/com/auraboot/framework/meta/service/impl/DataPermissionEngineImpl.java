@@ -26,10 +26,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.permission.service.RuntimeAccessReads;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -93,6 +93,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class DataPermissionEngineImpl implements DataPermissionEngine {
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeAccessReads runtimeInputs;
+
 
     private final DataPermissionPolicyMapper policyMapper;
     private final DataScopeEvaluator dataScopeEvaluator;
@@ -367,8 +370,6 @@ public class DataPermissionEngineImpl implements DataPermissionEngine {
     // ==================== Column-Level Masking ====================
 
     @Override
-    @Cacheable(value = "dataPermissionMaskRules",
-            key = "#tenantId + ':' + #modelCode + ':' + #userId")
     public List<FieldMaskRule> getFieldMaskRules(Long tenantId, String modelCode, Long userId) {
         Long memberId = MetaContext.exists() ? MetaContext.getCurrentMemberId() : null;
         if (memberId == null) {
@@ -418,7 +419,14 @@ public class DataPermissionEngineImpl implements DataPermissionEngine {
                 tenantId,
                 modelCode,
                 memberId,
-                () -> policyMapper.findEffectivePolicies(tenantId, modelCode, memberId));
+                () -> {
+                    if (runtimeInputs == null || !MetaContext.exists()
+                            || !Objects.equals(memberId, MetaContext.getCurrentMemberId()))
+                        return policyMapper.findEffectivePolicies(tenantId, modelCode, memberId);
+                    // Keep the private rows internal. All AST/row decisions still run per request.
+                    return runtimeInputs.lookup(tenantId, modelCode, RuntimeAccessReads.Input.POLICY,
+                            () -> policyMapper.findEffectivePolicies(tenantId, modelCode, memberId));
+                });
         if(policies.stream().anyMatch(policy->!DataPermissionPolicyVocabulary.supportedType(policy.getPolicyType())))
             throw new org.springframework.security.access.AccessDeniedException("Stored data permission policy type is unsupported");
         return policies;

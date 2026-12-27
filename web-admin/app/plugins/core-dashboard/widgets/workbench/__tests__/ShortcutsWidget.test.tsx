@@ -159,7 +159,7 @@ describe('ShortcutsWidget — redesign', () => {
     const rows = await findAllByTestId('shortcut-row');
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain('新建客户');
-    expect(listFavoritesMock).toHaveBeenCalledWith('menu');
+    expect(listFavoritesMock).toHaveBeenCalledWith('menu', rootLoaderData.value);
     expect(await findByTestId('shortcuts-customize-button')).not.toBeNull();
   });
 

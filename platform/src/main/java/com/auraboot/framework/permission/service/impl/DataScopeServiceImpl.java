@@ -51,6 +51,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @SuppressWarnings("java/log-injection")
 public class DataScopeServiceImpl implements DataScopeService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.permission.service.RuntimeAccessReads runtimeAccess;
+
     private final com.auraboot.framework.permission.service.RoleAuthorizationWriteLock authorizationWriteLock;
 
 
@@ -180,7 +183,8 @@ public class DataScopeServiceImpl implements DataScopeService {
         GrantMetadata metadata;
         if (ordinaryRead && "read".equals(action) && employee.isEmpty() && SnapshotTransactionMemo.isActive()) {
             var subject = new ReadSubject(tenant, user, memberId);
-            metadata = SnapshotTransactionMemo.get(subject, () -> readGrants(subject)).get(roleId);
+            metadata = SnapshotTransactionMemo.get(subject, () -> runtimeAccess == null
+                    ? readGrants(subject) : runtimeAccess.read(tenant, subject, () -> readGrants(subject))).get(roleId);
         } else {
             metadata = SnapshotTransactionMemo.get(key, () -> loadGrant(key));
         }

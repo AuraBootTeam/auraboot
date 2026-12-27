@@ -485,7 +485,7 @@ export const ListTable = React.memo(function ListTable({
   const enableVirtualization =
     !cards &&
     !loading &&
-    visibleData.length > VIRTUAL_THRESHOLD &&
+    visibleData.length >= VIRTUAL_THRESHOLD &&
     !groupedData &&
     !treeMode &&
     !rowExpansion;
@@ -495,7 +495,7 @@ export const ListTable = React.memo(function ListTable({
     count: enableVirtualization ? visibleData.length : 0,
     getScrollElement: () => scrollContainerRef.current,
     estimateSize: () => rowHeightCfg.px,
-    overscan: 10,
+    overscan: 5,
   });
 
   // i18n aria-labels for the tree expand/collapse chevron (T10). The runtime

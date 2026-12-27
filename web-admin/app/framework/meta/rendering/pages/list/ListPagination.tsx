@@ -13,7 +13,10 @@ export interface ListPaginationProps {
   workspace?: boolean;
   current: number;
   pageSize: number;
-  total: number;
+  total: number | null;
+  hasNext?: boolean;
+  hasPrevious?: boolean;
+  onRequestTotal?: () => Promise<void>;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
   t: (key: string) => string;
@@ -36,6 +39,9 @@ export function ListPagination({
   current,
   pageSize,
   total,
+  hasNext,
+  hasPrevious,
+  onRequestTotal,
   onPageChange,
   onPageSizeChange,
   t,
@@ -62,6 +68,9 @@ export function ListPagination({
           current={current}
           pageSize={pageSize}
           total={total}
+          hasNext={hasNext}
+          hasPrevious={hasPrevious}
+          onRequestTotal={onRequestTotal}
           onChange={onPageChange}
           onPageSizeChange={onPageSizeChange}
           t={t}

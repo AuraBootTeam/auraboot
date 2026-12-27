@@ -27,7 +27,7 @@ import { buildToolbarConditionContext } from './listSchemaPolicy';
 interface ListExportInput {
   runtime: SchemaRuntime | null;
   canUseButton: (button: ButtonConfig) => boolean;
-  pagination: { current: number; pageSize: number; total: number };
+  pagination: import('./listPageStateUtils').ListPaginationState;
   data: DynamicEntity[];
   filters: Record<string, any>;
   tableBulkActions: ButtonConfig[];

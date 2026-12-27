@@ -1,3 +1,4 @@
+import { lucideCatalog } from './app/tooling/lucide-catalog';
 import { reactRouter } from '@react-router/dev/vite';
 import tailwindcss from '@tailwindcss/vite';
 import fs from 'node:fs';
@@ -151,6 +152,7 @@ export default defineConfig({
   // optimizer cache there can mix stale React chunks between runtimes.
   cacheDir: viteCacheDir,
   plugins: [
+    lucideCatalog(),
     e2eCoveragePlugin,
     tailwindcss(),
     reactRouter(),
@@ -358,6 +360,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Shared dynamic-import glue must not pull a lazy vendor into the entry graph.
+          if (id === '\0vite/preload-helper.js') return 'preload-helper';
           // Isolate heavy vendor libraries into separate chunks
           // so they are only loaded when the consuming route is visited.
           if (id.includes('node_modules/xlsx')) return 'vendor-xlsx';

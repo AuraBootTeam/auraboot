@@ -8,12 +8,31 @@
  * 4. ✅ 权限信息实时从API获取（避免过期）
  */
 
+import { initializationParams, type PageInitialization } from './pageInitialization';
+import type { MenuItem } from './menu';
 import { createContext, type RouterContextProvider } from 'react-router';
 import { ErrorCodes } from '~/shared/services/http-client/types';
 import { ResultHelper, type User, type UserPermissions, type Preferences } from '~/utils/type';
 import { getTokenFromRequest } from '~/shared/services/session';
 import { fetchResult } from '~/shared/services/http-client';
 import { SSR_LOADER_FETCH_TIMEOUT_MS } from '~/utils/fetchTimeout';
+
+// A locale is only a candidate for validation. The authenticated server must
+// confirm its exact bundle tag on every page request, including tenant switches.
+type MessageBundle = { tag: string; messages: Record<string, string> };
+const bundles = new Map<string, MessageBundle>();
+
+function homeMessages(locale: string, raw: unknown, tag?: string, prior?: MessageBundle) {
+  if (raw == null && tag && prior?.tag === tag) return prior.messages;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const messages = raw as Record<string, string>;
+  if (tag && typeof window === 'undefined' && Object.values(messages).every(v => typeof v === 'string')) {
+    bundles.delete(locale);
+    if (bundles.size >= 8) bundles.delete(bundles.keys().next().value!);
+    bundles.set(locale, { tag, messages: Object.freeze(messages) });
+  }
+  return messages;
+}
 
 export class UserInfoUnavailableError extends Error {
   readonly code: string;
@@ -38,7 +57,11 @@ function withoutBrowserJwt(user: User): User {
  * - 所有信息从后端权威来源获取
  * - Token只用于身份验证
  */
-export async function fetchUserInfo(request: Request): Promise<{
+export async function fetchUserInfo(request: Request, includeMenus = false): Promise<{
+  initial?: PageInitialization;
+  menus?: MenuItem[];
+  agentInstalled?: boolean;
+  entitlementsDisabled?: boolean;
   user: User;
   permissions: UserPermissions;
   preferences: Preferences | null;
@@ -50,35 +73,87 @@ export async function fetchUserInfo(request: Request): Promise<{
   }
 
   try {
-    const result = await fetchResult<{
-      user: User;
-      permissions?: UserPermissions;
-      preferences?: Preferences | null;
-    }>(
-      '/api/auth/me',
-      { token, timeout: SSR_LOADER_FETCH_TIMEOUT_MS, signal: request.signal },
-      request,
-    );
-
-    // 后端返回格式: { code: "0", data: { user: {...}, permissions: {...} } }
-    if (!ResultHelper.isSuccess(result) || !result.data) {
-      console.error('Invalid response from /api/auth/me:', result);
-      if (result.httpStatus === 401 || result.code === ErrorCodes.UNAUTHORIZED) {
-        return null;
+    type Identity = { user: User; permissions?: UserPermissions; preferences?: Preferences | null };
+    type Navigation = {
+      identity: Identity;
+      menus: MenuItem[];
+      agentInstalled?: boolean;
+      entitlementsDisabled?: boolean;
+    };
+    const options = { token, timeout: SSR_LOADER_FETCH_TIMEOUT_MS, signal: request.signal };
+    const endpoint = includeMenus ? '/api/menu/session' : '/api/auth/me';
+    const params = includeMenus ? initializationParams(request) : null;
+    type Bundle = Omit<PageInitialization, 'access'> & {
+      navigation: Navigation;
+      pagePath?: string;
+      allowed?: boolean;
+    };
+    let initial: PageInitialization | undefined;
+    const readNavigation = async () => {
+      if (params) {
+        const url = new URL(request.url);
+        const prior = bundles.get(params.locale);
+        const home = url.pathname === '/home' && url.searchParams.get('workspace') !== 'analysis'
+          ? await fetchResult<{ shell: Bundle; messageTag?: string } & NonNullable<PageInitialization['home']>['widgets']
+              & Pick<NonNullable<PageInitialization['home']>, 'dashboard'>>(
+              '/api/menu/session/home',
+              { ...options, params: prior ? { ...params, messageTag: prior.tag } : params }, request,
+            )
+          : null;
+        // The shell is still available to users without dashboard.read. The route
+        // loader enforces dashboard access independently in that case.
+        const response = !home || home.httpStatus === 404 || home.httpStatus === 403
+          ? await fetchResult<Bundle>('/api/menu/session/initial', { ...options, params }, request)
+          : { ...home, data: home.data?.shell };
+        if (response.httpStatus !== 404) {
+          const data = response.data;
+          if (ResultHelper.isSuccess(response) && data?.navigation) {
+            const seed = home && ResultHelper.isSuccess(home) ? home.data : undefined;
+            initial = {
+              ...(seed?.dashboard && seed.shell === data ? { home: {
+                dashboard: seed.dashboard,
+                widgets: { engagements: seed.engagements, statistics: seed.statistics, preview: seed.preview },
+              } } : {}),
+              bootstrapStatus: typeof data.bootstrapStatus?.initialized === 'boolean' ? data.bootstrapStatus : undefined,
+              accessPolicy: data.accessPolicy?.deploymentMode ? data.accessPolicy : undefined,
+              spaces: Array.isArray(data.spaces) ? data.spaces : undefined,
+              messages: homeMessages(params.locale, data.messages, seed?.messageTag, prior),
+              pendingCount: typeof data.pendingCount === 'number' && Number.isSafeInteger(data.pendingCount)
+                && data.pendingCount >= 0 ? data.pendingCount : undefined,
+              access: data.pagePath && data.pagePath === params.pagePath && typeof data.allowed === 'boolean'
+                ? { pagePath: data.pagePath, allowed: data.allowed } : undefined,
+            };
+          }
+          return { ...response, data: data?.navigation };
+        }
       }
+      return fetchResult<Identity | Navigation>(endpoint, options, request);
+    };
+    const result = await readNavigation();
+    // Rolling deployment: only a missing endpoint can use the old two reads.
+    // Never retry denied, expired, malformed or unavailable responses as legacy.
+    if (includeMenus && result.httpStatus === 404) return fetchUserInfo(request);
+    if (!ResultHelper.isSuccess(result) || !result.data) {
+      if (result.httpStatus === 401 || result.code === ErrorCodes.UNAUTHORIZED) return null;
       throw new UserInfoUnavailableError(
         result.code,
         result.message || result.desc || 'Unable to resolve the authenticated user',
       );
     }
 
+    const navigation = 'identity' in result.data ? result.data : undefined;
+    const identity = 'identity' in result.data ? result.data.identity : result.data;
+    if (!identity?.user || (includeMenus && !Array.isArray(navigation?.menus))) {
+      throw new UserInfoUnavailableError(ErrorCodes.NETWORK_ERROR, 'Invalid session response');
+    }
     return {
-      user: withoutBrowserJwt(result.data.user),
-      permissions: result.data.permissions || {
-        roles: [],
-        permissions: [],
-      },
-      preferences: result.data.preferences || null,
+      ...(initial ? { initial } : {}),
+      user: withoutBrowserJwt(identity.user),
+      permissions: identity.permissions || { roles: [], permissions: [] },
+      preferences: identity.preferences || null,
+      ...(includeMenus && navigation ? { menus: navigation.menus } : {}),
+      ...(typeof navigation?.agentInstalled === 'boolean' ? { agentInstalled: navigation.agentInstalled } : {}),
+      ...(navigation?.entitlementsDisabled === true ? { entitlementsDisabled: true } : {}),
     };
   } catch (error) {
     if (error instanceof UserInfoUnavailableError) {
@@ -104,7 +179,12 @@ const userInfoLoaderContext = createContext<ReturnType<typeof fetchUserInfo> | n
 export async function getUserInfo(
   request: Request,
   loaderContext?: Readonly<RouterContextProvider>,
+  includeMenus = false,
 ): Promise<{
+  initial?: PageInitialization;
+  menus?: MenuItem[];
+  agentInstalled?: boolean;
+  entitlementsDisabled?: boolean;
   user: User | null;
   permissions: UserPermissions | null;
   preferences: Preferences | null;
@@ -113,7 +193,7 @@ export async function getUserInfo(
   // RouterContext is the stable identity; it is never shared between HTTP requests.
   let pending = loaderContext?.get(userInfoLoaderContext);
   if (!pending) {
-    pending = fetchUserInfo(request).catch((error) => {
+    pending = fetchUserInfo(request, includeMenus).catch((error) => {
       loaderContext?.set(userInfoLoaderContext, null);
       throw error;
     });
@@ -126,9 +206,13 @@ export async function getUserInfo(
   }
 
   return {
+    ...(fullInfo.initial ? { initial: fullInfo.initial } : {}),
     user: fullInfo.user,
     permissions: fullInfo.permissions,
     preferences: fullInfo.preferences,
+    ...(fullInfo.menus ? { menus: fullInfo.menus } : {}),
+    ...(fullInfo.agentInstalled !== undefined ? { agentInstalled: fullInfo.agentInstalled } : {}),
+    ...(fullInfo.entitlementsDisabled ? { entitlementsDisabled: true } : {}),
   };
 }
 

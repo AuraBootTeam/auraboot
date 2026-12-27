@@ -455,7 +455,7 @@ export function renderListPageResults(
           {/* T9 — cross-page select-all banner. Shown once the whole page
                   is selected and more matching records exist beyond it, or
                   while in "all N matching" mode. */}
-          <SelectAllMatchingBanner
+          {pagination.total != null && <SelectAllMatchingBanner
             enabled={selectionEnabled}
             pageFullySelected={pageFullySelected}
             allMatchingSelected={allMatchingSelected}
@@ -465,7 +465,7 @@ export function renderListPageResults(
             onClearSelection={clearAllSelection}
             t={t}
             locale={locale}
-          />
+          />}
 
           {/* Table area — extracted to ListTable with DnD column reorder */}
           <ListTable
@@ -538,6 +538,10 @@ export function renderListPageResults(
             current={pagination.current}
             pageSize={pagination.pageSize}
             total={pagination.total}
+            hasNext={pagination.hasNext}
+            hasPrevious={pagination.hasPrevious}
+            onRequestTotal={(tableBlock?.table?.pagination ?? tableBlock?.pagination)?.countMode === 'none' || schema?.dataSource?.type === 'api'
+              ? undefined : () => loadData({ exact: true, background: true })}
             onPageChange={handlePageChange}
             onPageSizeChange={handlePageSizeChange}
             t={t}

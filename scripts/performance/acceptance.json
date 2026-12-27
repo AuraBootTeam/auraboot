@@ -14,7 +14,7 @@
       "feature": "menu",
       "action": "navigate through sidebar",
       "state": "nonempty",
-      "expectation": "fixture records and 1000 total",
+      "expectation": "20 initial records without a count, then exactly 1000 records on explicit request",
       "screenshot": "menu-list.png"
     },
     {

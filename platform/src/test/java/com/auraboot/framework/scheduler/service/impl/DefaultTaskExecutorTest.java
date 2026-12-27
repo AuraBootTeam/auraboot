@@ -25,6 +25,14 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 class DefaultTaskExecutorTest {
+    @Test void reservedJobUsesExplicitTenants() {
+        var refresh = org.mockito.Mockito.mock(com.auraboot.framework.meta.service.impl.FieldUsageRefresh.class);
+        when(applicationContext.getBean(com.auraboot.framework.meta.service.impl.FieldUsageRefresh.class)).thenReturn(refresh);
+        var job = task("fieldUsageServiceImpl","refreshAllUsageCache");
+        job.setPid("sys-field-usage-refresh");
+        runAndCaptureLog(job);
+        verify(refresh).refreshActiveTenants();
+    }
 
     @Mock
     private ApplicationContext applicationContext;

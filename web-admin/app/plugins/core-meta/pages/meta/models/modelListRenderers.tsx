@@ -6,7 +6,6 @@ import { SourceTypeBadge } from '~/shared/components/SourceTypeBadge';
 import { useModelListSchemaContext } from './ListSchemaContext';
 import { useToastContext } from '~/contexts/ToastContext';
 import { confirmDialog } from '~/utils/confirmDialog';
-import { modelService } from '~/shared/services/modelService';
 
 type HealthStatus = 'ok' | 'field_drift' | 'detection_failed' | 'unknown';
 
@@ -75,6 +74,7 @@ function ModelActionsCell({ record }: { record: Record<string, any> }) {
     }
 
     try {
+      const { modelService } = await import('~/shared/services/modelService');
       await modelService.delete(record.pid);
       showSuccessToast('模型已删除');
       window.dispatchEvent(new Event(reloadEventName));

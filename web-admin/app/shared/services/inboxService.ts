@@ -103,6 +103,8 @@ function notifyInboxChanged(count?: number): void {
  * List inbox items with optional filters.
  */
 export async function listInboxItems(params: {
+  /** Set false for previews that only consume records. Total will be -1. */
+  includeTotal?: boolean;
   itemType?: string;
   status?: string;
   pageNum?: number;

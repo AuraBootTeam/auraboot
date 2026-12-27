@@ -3,13 +3,18 @@
  *
  * Single source of truth for all chart type → component mappings.
  * Used by both DSL ChartBlockRenderer and Dashboard WidgetRenderer.
- * All components are lazy-loaded for code splitting.
+ * Lazy charts and synchronous first-screen widgets share one registry.
  */
 
 import React from 'react';
-import { LazyContributedComponent } from '~/framework/extensions/contributed-components';
+// Only contributed charts need the plugin kernel and schema validator.
+const LazyContributedComponent = React.lazy(() =>
+  import('~/framework/extensions/contributed-components').then(module => ({
+    default: module.LazyContributedComponent,
+  })),
+);
 
-type LazyComponent = React.LazyExoticComponent<React.ComponentType<any>>;
+type ChartComponent = React.ComponentType<any> | React.LazyExoticComponent<React.ComponentType<any>>;
 
 const MyProcessWidget = (props: Record<string, unknown>) =>
   React.createElement(LazyContributedComponent, { contributionId: 'workflow-my-process-widget', ...props });
@@ -22,7 +27,7 @@ const LeadsWidget = (props: Record<string, unknown>) =>
 const ActivitiesWidget = (props: Record<string, unknown>) =>
   React.createElement(LazyContributedComponent, { contributionId: 'sales-activities-widget', ...props });
 
-const CHART_REGISTRY = new Map<string, LazyComponent>();
+const CHART_REGISTRY = new Map<string, ChartComponent>();
 const REGISTRY_LISTENERS = new Set<() => void>();
 let registrationVersion = 0;
 
@@ -38,8 +43,15 @@ function reg(type: string, loader: () => Promise<{ default: React.ComponentType<
  * Notifies subscribers: a plugin's entry module can be evaluated after a
  * surface has already rendered its type as unknown (plugin boot is async).
  */
-export function registerChartComponent(type: string, component: React.ComponentType<any>) {
-  regSync(type, component);
+export function registerChartComponent(
+  type: string,
+  component: React.ComponentType<any>,
+  options?: { synchronous?: boolean },
+) {
+  // Opt in only for components whose render path cannot suspend. Replacing
+  // the registration restores the default lazy boundary automatically.
+  if (options?.synchronous) CHART_REGISTRY.set(type, component);
+  else regSync(type, component);
   registrationVersion += 1;
   REGISTRY_LISTENERS.forEach((listener) => listener());
 }
@@ -200,7 +212,7 @@ regSync('activities', ActivitiesWidget);
  * Get a lazy-loaded chart component by type.
  * Returns null if type is not registered.
  */
-export function getChartComponent(chartType: string): LazyComponent | null {
+export function getChartComponent(chartType: string): ChartComponent | null {
   return CHART_REGISTRY.get(chartType) ?? null;
 }
 

@@ -1048,7 +1048,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         }
 
         Map<String, Object> params = dataSourceParams(dataSource);
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
+        DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                 .pageNum(1)
                 .pageSize(resolveRowLimit(dataSource, params))
                 .keyword(stringValue(firstPresent(dataSource, "keyword"), null))

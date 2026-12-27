@@ -51,7 +51,6 @@ final class DynamicDataListingSupport extends BaseMetaService {
     private final ExecutorRegistry executorRegistry;
 
     private final NativeReadFieldProjection nativeReadFields;
-
     private final EnrichAuditUsersBeforeFieldPermissionFilterOperation enrichAuditUsersBeforeFieldPermissionFilterOperation;
 
     private final EnrichListRecordsOperation enrichListRecordsOperation;
@@ -68,7 +67,7 @@ final class DynamicDataListingSupport extends BaseMetaService {
 
     @FunctionalInterface
     interface EnrichListRecordsOperation { List<Map<String, Object>> execute(
-            String modelCode,
+            ModelDefinition model,
             List<Map<String, Object>> records); }
 
     @FunctionalInterface
@@ -85,8 +84,8 @@ final class DynamicDataListingSupport extends BaseMetaService {
             List<String> auditUserDisplayFields) { return enrichAuditUsersBeforeFieldPermissionFilterOperation.execute(modelCode,records,auditUserDisplayFields); }
 
     private List<Map<String, Object>> enrichListRecords(
-            String modelCode,
-            List<Map<String, Object>> records) { return enrichListRecordsOperation.execute(modelCode,records); }
+            ModelDefinition model,
+            List<Map<String, Object>> records) { return enrichListRecordsOperation.execute(model,records); }
 
     private void enrichAuditUserDisplayFields(
             List<Map<String, Object>> records,
@@ -113,6 +112,12 @@ final class DynamicDataListingSupport extends BaseMetaService {
         // AND an executor is registered for it, delegate. Otherwise fall through to
         // the existing physical-table inline path (preserves full backward compatibility).
         Optional<ModelDataExecutor> executorOpt = executorRegistry.resolve(model.getSourceType());
+        if (request.isUpdatedWindow() && (executorOpt.isPresent() || "view".equalsIgnoreCase(model.getModelType())
+                || MachineDataAccessContext.isActive() || request.getPhysicalWindow() != null
+                || (model.getPrimaryKey() != null && !model.getPrimaryKey().isBlank()
+                    && !"pid".equals(model.getPrimaryKey())))) {
+            throw new IllegalArgumentException("Updated windows require physical PID models");
+        }
         if (executorOpt.isPresent()) {
             return executorOpt.get().list(modelCode, request);
         }
@@ -143,7 +148,7 @@ final class DynamicDataListingSupport extends BaseMetaService {
         MachineDataAccessGuards.constrain(modelCode, queryBuilder);
         if (request.getKeysetContinuation() != null) {
             var continuation = request.getKeysetContinuation();
-            String column = model.getFields().stream().filter(field -> field.getCode().equals(continuation.field()))
+            String column = request.isUpdatedWindow() ? DEFAULT_LIST_SORT_COLUMN : model.getFields().stream().filter(field -> field.getCode().equals(continuation.field()))
                     .map(field -> field.getColumnName() == null ? field.getCode() : field.getColumnName())
                     .findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown keyset field"));
             queryBuilder.addKeysetCondition(column, continuation.direction(), continuation.value(), continuation.pid());
@@ -203,6 +208,8 @@ final class DynamicDataListingSupport extends BaseMetaService {
 
         // Add keyword search across searchable fields
         if (request.getKeyword() != null && !request.getKeyword().isBlank()) {
+            if (window == null && queryBuilder instanceof QueryBuilderServiceImpl.QueryBuilderImpl physical)
+                physical.planKeywordForExecution();
             queryBuilder = queryBuilderService.buildKeywordSearch(queryBuilder, request.getKeyword(), model);
         }
 
@@ -222,6 +229,12 @@ final class DynamicDataListingSupport extends BaseMetaService {
             );
             queryBuilder = queryBuilderService.buildPaginationQuery(queryBuilder, pageRequest);
         }
+
+        // Preserve the original OFFSET stride. Internal windows own their sentinel.
+        int size = request.getPageSize() == null ? 0 : Math.min(request.getPageSize(), 1000);
+        boolean probe = window == null && !request.isUpdatedWindow() && !request.isRecordsOnly()
+                && size > 0 && (useCursor || !request.requiresTotal());
+        if (probe) queryBuilder.setLimit(size + 1);
 
         // 验证查询安全性
         QueryValidationResult validation = queryBuilderService.validateQuery(queryBuilder);
@@ -249,44 +262,103 @@ final class DynamicDataListingSupport extends BaseMetaService {
             sql = window.wrap(sql, paramMap);
         }
 
-        List<Map<String, Object>> records = dynamicDataMapper.selectByQuery(sql, paramMap);
+        long offset = request.getPageNum() != null && request.getPageSize() != null
+                ? (request.getPageNum().longValue() - 1) * request.getPageSize() : -1;
+        var ordinary = window == null && !useCursor && request.getKeysetContinuation() == null
+                && !commandPermitInForce && !request.isRecordsOnly()
+                && !com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()
+                && com.auraboot.framework.permission.service.SnapshotTransactionMemo.isActive()
+                && queryBuilder instanceof QueryBuilderServiceImpl.QueryBuilderImpl built ? built : null;
+        var projection = ordinary == null || request.getListFields() == null
+                || MachineDataAccessContext.isActive() || queryScopedRequiredReads
+                || request.getAuditUserDisplayFields() != null && !request.getAuditUserDisplayFields().isEmpty()
+                || !com.auraboot.framework.application.tenant.MetaContext.exists()
+                || com.auraboot.framework.application.tenant.MetaContext.getCurrentMemberId() == null
+                ? null : PhysicalListProjection.plan(model, ordinary.getSelectFields(), request.getListFields());
+        String fullSql = sql;
+        if (projection != null) {
+            ordinary.setSelectFields(projection.select());
+            sql = ordinary.getSql();
+        }
+        var page = PhysicalListPage.fetch(dynamicDataMapper, probe ? null : ordinary, sql, paramMap, offset,
+                request.getPageSize(), request.getKeyword());
+        List<Map<String, Object>> records = page.rows();
         if (window != null && !window.accept(records)) return PaginationResult.of(List.of(), 0L, 1, 21);
+
+        // A non-empty short offset page proves exactly how many rows preceded it.
+        // Empty later pages, cursors, physical windows and filtered projections cannot.
+        int selectedRows = records.size();
+        boolean knownEnd = !useCursor && request.getKeysetContinuation() == null && window == null && !commandPermitInForce
+                && offset >= 0 && offset <= Integer.MAX_VALUE
+                && request.getPageSize() != null && request.getPageSize() > 0
+                && request.getPageSize() <= 1000 && selectedRows < request.getPageSize()
+                && (offset == 0 || selectedRows > 0);
 
         // Read-shape contract: json/jsonb fields leave as JSON strings, never PGobject.
         JsonbFieldHelper.normalizeJsonReadValues(model, records);
-        if (!commandPermitInForce && !com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active())
-            records = nativeReadFields.project(model, records);
-
-        Long total = (long) records.size();
-        if (window == null && !request.isRecordsOnly()) {
-            // Build count query with same filters (including row-level data permission)
-            QueryBuilderService.QueryBuilder countBuilder = queryBuilderService.buildConditionQuery(
-                    model, request.getConditions());
-            countBuilder.addCondition("tenant_id", QueryCondition.Operator.EQ.name(), tenantId);
-            MachineDataAccessGuards.constrain(modelCode, countBuilder);
-
-            // Reuse the exact row-level filter from the data query so count cannot drift and
-            // the same request does not re-run permission lookup for the count builder.
-            if (scopedRowFilter != null && !scopedRowFilter.isBlank()) {
-                countBuilder.addRawCondition(scopedRowFilter);
+        if (!commandPermitInForce && !com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) {
+            if (projection == null) {
+                records = nativeReadFields.project(model, records);
+            } else {
+                try {
+                    records = nativeReadFields.projectPartial(model, records);
+                } catch (com.auraboot.framework.permission.service.BusinessCommandRecordAuthorization.FullRecordRequired ex) {
+                    // Complex guards must see the original row in this same snapshot.
+                    records = dynamicDataMapper.selectByQuery(fullSql, paramMap);
+                    JsonbFieldHelper.normalizeJsonReadValues(model, records);
+                    records = nativeReadFields.project(model, records);
+                }
             }
+        }
 
-            // Reuse the exact domain filter from the data query for count consistency and to
-            // avoid duplicate domain metadata lookup in one list request.
-            if (scopedDomainFilter != null && !scopedDomainFilter.isBlank()) {
-                countBuilder.addRawCondition(scopedDomainFilter);
+        boolean more = probe && records.size() > size;
+        Long total = null;
+        if (probe) {
+            if (useCursor || request.getKeysetContinuation() != null) {
+                if (more) records = new ArrayList<>(records.subList(0, size));
+            } else {
+                var slice = PaginationResult.slice(records, request.getPageNum(), size);
+                records = slice.getRecords();
+                if (selectedRows <= size && records.size() == selectedRows) total = slice.getTotal();
             }
+        }
+        boolean needCount = !knownEnd || records.size() != selectedRows;
+        if (request.requiresTotal() && !request.isRecordsOnly()) {
+            if (!needCount) total = offset + selectedRows;
+            if (page.total() != null && selectedRows == records.size()) {
+                total = page.total();
+            } else if (ordinary != null && needCount) {
+                total = dynamicDataMapper.countByQuery(ordinary.exactCountSql(), paramMap);
+            } else if (window == null && !request.isRecordsOnly() && needCount) {
+                // Build count query with same filters (including row-level data permission)
+                QueryBuilderService.QueryBuilder countBuilder = queryBuilderService.buildConditionQuery(
+                        model, request.getConditions());
+                countBuilder.addCondition("tenant_id", QueryCondition.Operator.EQ.name(), tenantId);
+                MachineDataAccessGuards.constrain(modelCode, countBuilder);
 
-            // Apply the same keyword search to count query for consistency
-            if (request.getKeyword() != null && !request.getKeyword().isBlank()) {
-                queryBuilderService.buildKeywordSearch(countBuilder, request.getKeyword(), model);
+                // Reuse the exact row-level filter from the data query so count cannot drift and
+                // the same request does not re-run permission lookup for the count builder.
+                if (scopedRowFilter != null && !scopedRowFilter.isBlank()) {
+                    countBuilder.addRawCondition(scopedRowFilter);
+                }
+
+                // Reuse the exact domain filter from the data query for count consistency and to
+                // avoid duplicate domain metadata lookup in one list request.
+                if (scopedDomainFilter != null && !scopedDomainFilter.isBlank()) {
+                    countBuilder.addRawCondition(scopedDomainFilter);
+                }
+
+                // Apply the same keyword search to count query for consistency
+                if (request.getKeyword() != null && !request.getKeyword().isBlank()) {
+                    queryBuilderService.buildKeywordSearch(countBuilder, request.getKeyword(), model);
+                }
+
+                // Rewrite to count SQL
+                String countSql = secureSqlRewriter.rewriteForCount(countBuilder.getSql());
+                Map<String, Object> countParamMap = countBuilder.getParameterMap();
+
+                total = dynamicDataMapper.countByQuery(countSql, countParamMap);
             }
-
-            // Rewrite to count SQL
-            String countSql = secureSqlRewriter.rewriteForCount(countBuilder.getSql());
-            Map<String, Object> countParamMap = countBuilder.getParameterMap();
-
-            total = dynamicDataMapper.countByQuery(countSql, countParamMap);
         }
 
         if (!commandPermitInForce) {
@@ -327,7 +399,8 @@ final class DynamicDataListingSupport extends BaseMetaService {
         // command pipeline, so target-reference authorization/enrichment here is both redundant
         // and a large N+1 multiplier for multi-step commands.
         if (!commandPermitInForce) {
-            records = enrichListRecords(modelCode, records);
+            if (projection != null) records = projection.trim(records);
+            records = enrichListRecords(model, records);
         }
 
         if (MachineDataAccessContext.isActive()) {
@@ -337,7 +410,7 @@ final class DynamicDataListingSupport extends BaseMetaService {
         if (useCursor) {
             // Extract nextCursor from the last record's public pid.
             String nextCursor = null;
-            if (!records.isEmpty()) {
+            if (more && !records.isEmpty()) {
                 Object lastPid = records.get(records.size() - 1).get("pid");
                 if (lastPid instanceof String pid && !pid.isBlank()) {
                     nextCursor = pid;
@@ -351,12 +424,9 @@ final class DynamicDataListingSupport extends BaseMetaService {
             );
         }
 
-        return PaginationResult.of(
-                records,
-                total,
-                request.getPageNum(),
-                request.getPageSize()
-        );
+        var result = PaginationResult.of(records, total, request.getPageNum(), request.getPageSize());
+        if (probe) result.setHasNext(more);
+        return result;
     }
 
     PaginationResult<Map<String, Object>> listByQueryCode(String queryCode, DynamicQueryRequest request){
@@ -383,6 +453,7 @@ final class DynamicDataListingSupport extends BaseMetaService {
         // codeql[java/log-injection] Named query codes are validated metadata identifiers and are logged as structured parameters only.
         log.debug("NamedQuery list: code={}", logSafe(queryCode));
         NamedQueryTestRequest nqRequest = new NamedQueryTestRequest();
+        nqRequest.setProbeNext(!request.requiresTotal());
         nqRequest.setPage(request.getPageNum());
         nqRequest.setSize(request.getPageSize());
         nqRequest.setExecuteQuery(true);

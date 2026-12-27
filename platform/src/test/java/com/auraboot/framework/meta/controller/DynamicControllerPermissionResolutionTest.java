@@ -46,6 +46,47 @@ class DynamicControllerPermissionResolutionTest {
     }
 
     @Test
+    void cachedPhysicalModelReadsFieldsWithoutPageAndPidRoundTrips() {
+        var controller = new DynamicController();
+        setField(controller, "pageSchemaService", pageSchemaService);
+        setField(controller, "metaModelService", metaModelService);
+        setField(controller, "modelFieldBindingService", modelFieldBindingService);
+        var model = com.auraboot.framework.meta.dto.ModelDefinition.builder().code("invoice").id(77L).bindingModelPid("invoice-pid").build();
+        when(metaModelService.getModelDefinition("invoice")).thenReturn(Optional.of(model));
+        when(modelFieldBindingService.getModelFields("invoice-pid")).thenReturn(List.of());
+        assertThat(controller.getFieldMeta("invoice").getData()).isEmpty();
+        verify(modelFieldBindingService).getModelFields("invoice-pid");
+        org.mockito.Mockito.verifyNoInteractions(pageSchemaService);
+        verify(metaModelService, org.mockito.Mockito.never()).findByCode("invoice");
+    }
+
+    @Test
+    void directModelWinsOverSuffixAndIsResolvedOncePerRequest() {
+        var controller = new DynamicController();
+        setField(controller, "pageSchemaService", pageSchemaService);
+        setField(controller, "metaModelService", metaModelService);
+        var model = com.auraboot.framework.meta.dto.ModelDefinition.builder().code("price_list").build();
+        when(metaModelService.getModelDefinition("price_list")).thenReturn(Optional.of(model), Optional.empty());
+        assertThat(controller.getPageMetadata("price-list").getData()).containsEntry("modelCode", "price_list");
+        verify(metaModelService).getModelDefinition("price_list");
+        org.mockito.Mockito.verifyNoInteractions(pageSchemaService);
+        var page = new PageSchemaDTO();
+        page.setModelCode("invoice");
+        when(pageSchemaService.findByPageKey("price-list")).thenReturn(page);
+        when(metaModelService.getModelDefinition("invoice")).thenReturn(Optional.of(model));
+        assertThat(controller.getPageMetadata("price-list").getData()).containsEntry("modelCode", "invoice");
+    }
+
+    @Test
+    void fieldMetadataDoesNotRepeatAnAbsentSchemaLookup() {
+        var controller = new DynamicController();
+        setField(controller, "pageSchemaService", pageSchemaService);
+        setField(controller, "metaModelService", metaModelService);
+        assertThat(controller.getFieldMeta("missing_list").isSuccess()).isFalse();
+        verify(pageSchemaService).findByPageKey("missing_list");
+    }
+
+    @Test
     void resolvePermissionsUsesConvertedModelCodeForHyphenatedPageKeys() {
         MetaContext.setContext(1L, 100L, "U-100", "tester");
         DynamicController controller = new DynamicController();

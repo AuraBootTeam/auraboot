@@ -1,9 +1,11 @@
+import { dictionaryScope } from './home-messages';
+import { homeDocument } from './home-messages.server';
 import { RecordReportContext } from '~/framework/meta/rendering/pages/RecordReport';
 import {
   ReportHost,
   ReportReader,
 } from '~/plugins/core-designer/components/report-designer/contract/ReportHost';
-import { FormDialogProvider } from '~/framework/meta/runtime/actions/FormDialog';
+import { FormDialogProvider } from '~/framework/meta/runtime/actions/FormDialogProvider';
 import { DetailModalProvider } from '~/framework/meta/rendering/pages/detail/DetailModalProvider';
 import {
   ApplicationCapabilitiesProvider,
@@ -37,7 +39,7 @@ import { getTimezoneFromRequest } from '~/shared/services/http-client/RequestCon
 import { TenantThemeProvider } from '~/contexts/TenantThemeContext';
 import { ConfirmDialogProvider } from '~/contexts/ConfirmDialogContext';
 import { getI18nData } from '~/shared/services/form';
-import { getUserMenus } from '~/shared/services/menu';
+import { getUserMenus, processMenuData, transformMenuForUI } from '~/shared/services/menu';
 import {
   RuntimeProfileProvider,
   getRuntimeProfileFromPathname,
@@ -55,6 +57,7 @@ import {
   type BrandingConfig,
 } from '~/config/branding';
 import { RootLoaderDataProvider, useRootLoaderData, type RootLoaderData } from '~/root-data';
+import { packHomeData, unpackHomeData, type RootWireData } from '~/home-wire';
 
 import '~/app.css';
 import '~/styles/print.css';
@@ -64,6 +67,7 @@ import '~/plugins/core-designer/components/studio/workbench/styles/responsive.cs
 import '~/plugins/core-designer/components/studio/workbench/styles/command.css';
 import '~/plugins/core-designer/components/studio/workbench/styles/drag.css';
 
+import { initialPathDecision, initialHome, requestLocale, type PageInitialization } from '~/shared/services/pageInitialization';
 import { getUserInfo } from '~/shared/services/userService';
 import { isPublicRoute } from '~/middleware/sessionMiddlewareFactory';
 import {
@@ -77,7 +81,7 @@ import {
 import { AuthProvider } from '~/contexts/AuthContext';
 import { EntitlementProvider, useEntitlement } from '~/contexts/EntitlementContext';
 import { DslRegistryProvider } from '~/contexts/DslRegistryContext';
-import { AuraBotProvider } from '~/plugins/core-aurabot/components-shell';
+import { AuraBotProvider } from '~/plugins/core-aurabot/components-shell/AuraBotProvider';
 import { QueryProvider } from '~/providers/QueryProvider';
 import { fetchBootstrapStatus } from '~/services/bootstrapStatus';
 import { fetchAccessPolicy } from '~/services/accessPolicy';
@@ -109,11 +113,7 @@ import { ssrLoaderCache, ssrCacheKey } from '~/utils/ssr-cache';
 export const unstable_middleware = [sessionMiddleware];
 
 // Read locale from cookie (set by I18nContext on locale change)
-function getLocaleFromRequest(request: Request): string {
-  const cookie = request.headers.get('Cookie') || '';
-  const match = cookie.match(/(?:^|;\s*)locale=([^;]+)/);
-  return match?.[1] || 'zh-CN';
-}
+
 
 export async function resolveDeploymentBrandingFromBff(
   environment: Record<string, string | undefined>,
@@ -160,12 +160,24 @@ export async function resolveDeploymentBrandingFromBff(
   return payload.branding;
 }
 
-export async function loader(args: LoaderFunctionArgs): Promise<RootLoaderData | Response> {
+export async function loader(args: LoaderFunctionArgs): Promise<RootWireData | Response> {
+  let snapshot: PageInitialization | undefined;
+  const pending = loadWithDiagnostics(args, value => { snapshot = value; });
+  if (new URL(args.request.url).pathname.startsWith('/p/')) {
+    args.context?.set(initialPathDecision, pending.then(() => snapshot?.access ?? null, () => null));
+  }
+  if (new URL(args.request.url).pathname === '/home') {
+    args.context?.set(initialHome, pending.then(() => snapshot?.home ?? null, () => null));
+  }
+  return pending;
+}
+
+async function loadWithDiagnostics(args: LoaderFunctionArgs, onDecision: (value: PageInitialization) => void) {
   const { createLoaderDiagnostics, isRootDependencyUnavailable } =
     await import('~/server/observability/loaderDiagnostics.server');
   const diagnostics = createLoaderDiagnostics(args.request);
   try {
-    return await diagnostics.stage('request', () => loadRoot(args, diagnostics));
+    return await diagnostics.stage('request', () => loadRoot(args, diagnostics, onDecision));
   } catch (error) {
     if (!args.request.signal.aborted && isRootDependencyUnavailable(error)) {
       throw routeData(
@@ -189,9 +201,10 @@ async function loadRoot(
       (typeof import('~/server/observability/loaderDiagnostics.server'))['createLoaderDiagnostics']
     >
   >,
-): Promise<RootLoaderData | Response> {
+  onDecision: (value: PageInitialization) => void,
+): Promise<RootWireData | Response> {
   const stage = diagnostics.stage;
-  const locale = getLocaleFromRequest(request);
+  const locale = requestLocale(request);
   const initialTimezone = getTimezoneFromRequest(request);
   const requestUrl = new URL(request.url);
   const { pathname } = requestUrl;
@@ -204,20 +217,59 @@ async function loadRoot(
   const runtimeProfile = getRuntimeProfileFromPathname(pathname);
   const icpCompliance = resolveIcpComplianceConfig(process.env);
   const buildIdentity = resolveBuildIdentity(process.env);
-  // These reads are independent. Keep every request fresh without serial network waits.
-  const [branding, bootstrapStatus, accessPolicy, token] = await Promise.all([
+  async function fetchSpaces(token: string): Promise<any[]> {
+    try {
+      const apiUrl = process.env.BFF_INTERNAL_URL || 'http://127.0.0.1:6443';
+      const resp = await fetch(`${apiUrl}/api/tenant-selection/my-spaces`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: fetchTimeoutSignal(),
+      });
+      if (!resp.ok) return [];
+      const result = await resp.json();
+      return result.data || [];
+    } catch {
+      return [];
+    }
+  }
+
+  // Only the session gates identity. The shell metadata must not serialize
+  // the /me -> menus chain, nor should anonymous runtimes ever start it.
+  const anonymous = isAnonymousRuntimeProfile(runtimeProfile);
+  const session = stage('session', () => getTokenFromRequest(request));
+  const bundled = !anonymous && (pathname === '/home' || /^\/p\/[^/]+\/?$/.test(pathname));
+  const privateReads = session.then((token) => {
+    if (anonymous || !token) return null;
+    const identity = stage('user-info', () => getUserInfo(request, context, bundled));
+    const messages = () => stage('i18n', () => getI18nData(locale, request));
+    const spaces = () => stage('spaces', () => fetchSpaces(token));
+    return Promise.all([
+      identity,
+      bundled ? identity.then(info => info.initial?.messages ?? messages()) : messages(),
+      bundled ? identity.then(info => info.initial?.spaces ?? spaces()) : spaces(),
+      identity.then(({ user, menus }) => {
+        if (!user) return [];
+        if (menus !== undefined) return transformMenuForUI(processMenuData(menus));
+        return stage('menus', () => getUserMenus(request));
+      }),
+    ]);
+  });
+  const shell = bundled ? privateReads.then(reads => reads?.[0]?.initial) : undefined;
+  const bootstrap = () => stage('bootstrap', () => fetchBootstrapStatus());
+  const policy = () => stage('access-policy', () => fetchAccessPolicy());
+  const [branding, bootstrapStatus, accessPolicy, token, authenticated] = await Promise.all([
     stage('branding', () =>
       resolveDeploymentBrandingFromBff(process.env, diagnostics.correlation.requestId, pathname),
     ),
-    stage('bootstrap', () => fetchBootstrapStatus()),
-    stage('access-policy', () => fetchAccessPolicy()),
-    stage('session', () => getTokenFromRequest(request)),
+    shell ? shell.then(initial => initial?.bootstrapStatus ?? bootstrap()) : bootstrap(),
+    shell ? shell.then(initial => initial?.accessPolicy ?? policy()) : policy(),
+    session,
+    privateReads,
   ]);
 
   // Public runtime shells must never load admin user, permissions, or menus.
   // This includes logged-in browser sessions visiting a storefront or checkout
   // URL; buyer/customer identity is a separate commerce concern.
-  if (isAnonymousRuntimeProfile(runtimeProfile) || (isPublicRoute(pathname) && !token)) {
+  if (anonymous || (isPublicRoute(pathname) && !token)) {
     // SSR cache: public routes produce identical loader data for the same
     // pathname + locale combination. Cache for 30s to reduce redundant i18n
     // fetches and backend bootstrap-status checks.
@@ -258,33 +310,11 @@ async function loadRoot(
     return result;
   }
 
-  if (!token && !isPublicRoute(pathname)) {
+  if (!authenticated) {
     return redirect(`/login?redirectTo=${encodeURIComponent(pathname)}`, 302);
   }
 
-  // Authenticated flow (existing logic)
-
-  async function fetchSpaces(): Promise<any[]> {
-    if (!token) return [];
-    try {
-      const apiUrl = process.env.BFF_INTERNAL_URL || 'http://127.0.0.1:6443';
-      const resp = await fetch(`${apiUrl}/api/tenant-selection/my-spaces`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: fetchTimeoutSignal(),
-      });
-      if (!resp.ok) return [];
-      const result = await resp.json();
-      return result.data || [];
-    } catch {
-      return [];
-    }
-  }
-
-  const [{ user, permissions, preferences }, i18nData, spaces] = await Promise.all([
-    stage('user-info', () => getUserInfo(request, context)),
-    stage('i18n', () => getI18nData(locale, request)),
-    stage('spaces', () => fetchSpaces()),
-  ]);
+  const [{ user, permissions, preferences, agentInstalled, entitlementsDisabled, initial }, i18nData, spaces, menus] = authenticated;
 
   // Authoritative auth rejection: fetchUserInfo returns null only for a 401.
   // Transport, timeout and 5xx failures throw instead, preserving the valid session for retry.
@@ -304,8 +334,6 @@ async function loadRoot(
     }
   }
 
-  const menus = user ? await stage('menus', () => getUserMenus(request)) : [];
-
   // Tenant guard: routes outside of auth/tenant-selection require a tenant
   if (!isPublicRoute(pathname) && pathname !== '/tenant-selection' && user && !user.tenantId) {
     return redirect('/tenant-selection');
@@ -320,6 +348,7 @@ async function loadRoot(
   const edition = process.env.EDITION?.trim() || 'community';
   const traceCarrier: Record<string, string> = {};
   tracePropagation.inject(traceContext.active(), traceCarrier);
+  if (initial) onDecision(initial);
   const rootData: RootLoaderData = {
     traceparent: traceCarrier.traceparent,
     runtimeProfile,
@@ -327,6 +356,9 @@ async function loadRoot(
     permissions,
     preferences,
     menus,
+    agentInstalled,
+    entitlementsDisabled,
+    pendingCount: initial?.pendingCount,
     i18n: i18nData,
     locale,
     initialTimezone: initialTimezone ?? undefined,
@@ -342,6 +374,14 @@ async function loadRoot(
     impersonation,
   };
 
+  // A document loads its matching client build. A data request can still
+  // come from an older tab during rolling deployment.
+  const documentRequest = request.headers.get('sec-fetch-dest') === 'document'
+    || request.headers.get('accept')?.includes('text/html');
+  const payload = () => pathname === '/home'
+    ? documentRequest ? homeDocument(rootData, request) : packHomeData(rootData, false)
+    : rootData;
+
   // Sliding-session renewal: when the access token is inside its renewal window,
   // swap it for a fresh one and update the httpOnly session cookie. The renewed
   // cookie is attached to this response so every subsequent request carries the
@@ -349,8 +389,9 @@ async function loadRoot(
   // real deadline, then the normal 401 → login redirect applies).
   if (user && !impersonation) {
     const renewal = await stage('session-renewal', () => maybeRenewSession(request));
+    if (!renewal.retry) rootData.renewalCheckedAt = Date.now();
     if (renewal.renewed && renewal.setCookie) {
-      return new Response(JSON.stringify(rootData), {
+      return new Response(JSON.stringify(pathname === '/home' ? packHomeData(rootData, false) : rootData), {
         headers: {
           'Content-Type': 'application/json',
           'Set-Cookie': renewal.setCookie,
@@ -359,10 +400,10 @@ async function loadRoot(
     }
   }
 
-  return rootData;
+  return payload();
 }
 
-export const meta = ({ data }: { data?: RootLoaderData }) => [
+export const meta = ({ data }: { data?: RootWireData }) => [
   {
     title: data
       ? resolveBrandDisplayName(data.branding, data.icpCompliance)
@@ -372,7 +413,9 @@ export const meta = ({ data }: { data?: RootLoaderData }) => [
 
 export function resolveBrandingDocumentLinks(branding: BrandingConfig) {
   return [
-    { rel: 'icon', href: branding.faviconUrl },
+    ...(branding.faviconUrl === '/favicon.ico' && branding.favicon32Url === '/favicon-32x32.png'
+      ? []
+      : [{ rel: 'icon', href: branding.faviconUrl }]),
     { rel: 'icon', type: 'image/png', sizes: '32x32', href: branding.favicon32Url },
     {
       rel: 'apple-touch-icon',
@@ -393,6 +436,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
         {rootData?.traceparent && <meta name="traceparent" content={rootData.traceparent} />}
+        {rootData?.homeDictionary && (
+          <meta name="ab-home-dictionary" content={rootData.homeDictionary} data-locale={rootData.locale} data-scope={dictionaryScope(rootData.user) ?? undefined} />
+        )}
         <Meta />
         <Links />
         {resolveBrandingDocumentLinks(branding).map((link) => (
@@ -452,7 +498,7 @@ function SessionLoginRedirect() {
 }
 
 export default function App() {
-  const source = useLoaderData<typeof loader>() as RootLoaderData;
+  const source = unpackHomeData(useLoaderData<typeof loader>() as RootWireData);
   const [live, setLive] = useState<{
     source: RootLoaderData;
     data: RootLoaderData;
@@ -480,8 +526,8 @@ export default function App() {
         credentials: 'same-origin',
       });
       if (!response.ok) throw new Error('Active session renewal failed');
-    });
-  }, [authenticated]);
+    }, data.renewalCheckedAt);
+  }, [authenticated, data.renewalCheckedAt]);
 
   useEffect(() => {
     setFederationRuntimeProfile(data.runtimeProfile);
@@ -539,7 +585,8 @@ export default function App() {
 
   const sharedProviders = (
     <RuntimeProfileProvider value={data.runtimeProfile}>
-      <I18nProvider initialData={data.i18n || {}} initialLocale={data.locale}>
+      <I18nProvider key={JSON.stringify([dictionaryScope(data.user), data.locale])}
+        cacheScope={dictionaryScope(data.user)} fromHomeCache={!!data.homeDictionary} initialData={data.i18n || {}} initialLocale={data.locale}>
         <AppDirectionSync locale={data.locale} />
         <TimezoneProvider
           initialTimezone={data.initialTimezone}
@@ -578,8 +625,8 @@ export default function App() {
                 onRejected={onRejected}
                 onError={onError}
               />
-              <ApplicationCapabilitiesProvider>
-                <EntitlementProvider>
+              <ApplicationCapabilitiesProvider initialInstalled={data.agentInstalled}>
+                <EntitlementProvider initiallyDisabled={data.entitlementsDisabled}>
                   <CorePluginBootstrap enabled={bootCoreRuntime} />
                   {bootCoreRuntime && !data.impersonation && <ReportHost />}
                   <RecordReportContext.Provider

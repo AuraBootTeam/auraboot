@@ -20,6 +20,9 @@ public class NamedQueryTestRequest {
     private NamedQueryRollup reportRollup;
 
     @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean probeNext;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private NamedQueryOptions reportOptions;
 
     /** Server-only source pin; clients cannot supply it to internal query endpoints. */

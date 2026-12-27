@@ -35,6 +35,35 @@ interface PartyActorOption {
   current: boolean;
 }
 
+interface WorkspaceOption {
+  tenantId: string;
+  tenantName: string;
+  tenantDisplayName: string;
+  spaceType: string;
+}
+
+// Keep private options local to the open menu and its current user.
+function useMenuOptions<T>(path: string | null, user: object | null): T[] {
+  const [result, setResult] = useState<{ user: object; items: T[] } | null>(null);
+  useEffect(() => {
+    if (!path || !user) {
+      setResult(null);
+      return;
+    }
+    const controller = new AbortController();
+    fetch(path, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (!controller.signal.aborted && Array.isArray(body?.data)) {
+          setResult({ user, items: body.data });
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [path, user]);
+  return path && result && result.user === user ? result.items : [];
+}
+
 /**
  * Account entry point (avatar + profile / workspace / logout menu).
  *
@@ -56,10 +85,19 @@ export function UserMenuWidget({
   const st = useSmartText();
 
   const [showUserDropdown, setShowUserDropdown] = useState(false);
-  const [spaces, setSpaces] = useState<
-    Array<{ tenantId: string; tenantName: string; tenantDisplayName: string; spaceType: string }>
-  >([]);
-  const [actors, setActors] = useState<PartyActorOption[]>([]);
+  const open = showUserDropdown && !simplified;
+  const initialSpaces: WorkspaceOption[] = Array.isArray(rootData?.spaces) ? rootData.spaces : [];
+  const fallbackSpaces = useMenuOptions<WorkspaceOption>(
+    open && showBusinessWorkspaceSwitcher && !initialSpaces.length
+      ? '/api/tenant-selection/my-spaces'
+      : null,
+    user,
+  );
+  const spaces = initialSpaces.length ? initialSpaces : fallbackSpaces;
+  const actors = useMenuOptions<PartyActorOption>(
+    open && rootData?.accessPolicy?.actorSwitchEnabled ? '/api/actors' : null,
+    user,
+  );
 
   const userDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -69,27 +107,6 @@ export function UserMenuWidget({
     { productName: branding.productName },
     locale === 'zh-CN' ? `关于 ${branding.productName}` : `About ${branding.productName}`,
   );
-
-  // Lazy-load spaces for tenant switching in the account menu
-  useEffect(() => {
-    if (!user || simplified) return;
-    fetch('/api/tenant-selection/my-spaces')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((result) => {
-        if (result?.data) setSpaces(result.data);
-      })
-      .catch(() => {});
-  }, [user, simplified]);
-
-  useEffect(() => {
-    if (!user || simplified || !rootData?.accessPolicy?.actorSwitchEnabled) return;
-    fetch('/api/actors')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((result) => {
-        if (Array.isArray(result?.data)) setActors(result.data);
-      })
-      .catch(() => {});
-  }, [user, simplified, rootData?.accessPolicy?.actorSwitchEnabled]);
 
   // Close the menu when clicking outside or pressing Escape
   useEffect(() => {
@@ -232,7 +249,8 @@ export function UserMenuWidget({
           )}
 
           {/* Tenant list */}
-          {showBusinessWorkspaceSwitcher &&
+          {!simplified &&
+            showBusinessWorkspaceSwitcher &&
             spaces.filter((s) => s.spaceType === 'business').length > 0 && (
               <div className="border-b border-gray-200 py-1 dark:border-gray-700">
                 <p className="px-4 py-1 text-xs font-semibold tracking-wider text-gray-400 uppercase dark:text-gray-500">

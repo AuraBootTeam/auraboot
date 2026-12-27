@@ -157,7 +157,7 @@ public class OrganizationServiceImpl implements OrganizationService {
         int pageNum = 1;
         int totalPages;
         do {
-            DynamicQueryRequest request = DynamicQueryRequest.builder()
+            DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                 .pageNum(pageNum)
                 .pageSize(MAX_QUERY_PAGE_SIZE)
                 .conditions(List.of(
@@ -282,7 +282,7 @@ public class OrganizationServiceImpl implements OrganizationService {
                 .build());
         }
 
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
+        DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
             .pageNum(pageNum)
             .pageSize(pageSize)
             .conditions(conditions)
@@ -301,7 +301,7 @@ public class OrganizationServiceImpl implements OrganizationService {
 
     @Override
     public PaginationResult<OrgEmployeeDTO> getEmployeesByTenant(int pageNum, int pageSize, String keyword) {
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
+        DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
             .pageNum(pageNum)
             .pageSize(pageSize)
             .keyword(keyword)
@@ -604,7 +604,7 @@ public class OrganizationServiceImpl implements OrganizationService {
         int pages = 1;
         Set<String> seen = new HashSet<>();
         for (int page = 1; page <= pages; page++) {
-            DynamicQueryRequest request = DynamicQueryRequest.builder()
+            DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                 .pageNum(page)
                 .pageSize(MAX_QUERY_PAGE_SIZE)
                 .build();

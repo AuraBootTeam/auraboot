@@ -1276,6 +1276,15 @@
     "PaginationConfig": {
       "type": "object",
       "properties": {
+        "countMode": {
+          "type": "string",
+          "enum": [
+            "onDemand",
+            "exact",
+            "none"
+          ],
+          "description": "Dynamic model lists default to an extra row probe."
+        },
         "pageSize": {
           "type": "number"
         },

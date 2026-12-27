@@ -222,7 +222,7 @@ export function useSubTableData({
           setRows([]);
           throw new Error(t('common.loadDataFailed'));
         }
-        if (config.crossRowRules?.length && Number(result.data?.total) > resultRecords.length) {
+        if (config.crossRowRules?.length && (result.data?.hasNext || Number(result.data?.total) > resultRecords.length)) {
           throw new Error(t('common.loadDataFailed'));
         }
         setRows(resultRecords);

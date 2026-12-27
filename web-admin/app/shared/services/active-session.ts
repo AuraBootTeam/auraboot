@@ -3,9 +3,11 @@ export function startActiveSessionRenewal(
   target: Window,
   doc: Document,
   renew: () => Promise<unknown>,
+  checkedAt = 0,
 ) {
   let lastActivity = Date.now();
-  let lastCheck = 0;
+  // A future timestamp may indicate clock skew. Never defer more than one check.
+  let lastCheck = Math.min(checkedAt, lastActivity);
   let inFlight = false;
   let stopped = false;
   const check = () => {

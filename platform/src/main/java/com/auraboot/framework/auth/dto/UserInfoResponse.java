@@ -1,6 +1,7 @@
 package com.auraboot.framework.auth.dto;
 
 import com.auraboot.framework.rbac.entity.Role;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import lombok.Data;
@@ -54,6 +55,9 @@ public class UserInfoResponse {
         }
     }
     
+    // Presence also signals that the UI preference cascade was resolved for this tenant.
+    public record TenantDisplay(String tenantId, JsonNode theme) {}
+
     /**
      * Resolved UI preferences (user > tenant > default cascade).
      */
@@ -63,6 +67,7 @@ public class UserInfoResponse {
         private String dateFormat;
         private String datetimeFormat;
         private String timeFormat;
+        private TenantDisplay tenantDisplay;
 
         // No DEFAULT_TIMEZONE: timezone is intentionally null when unset so the
         // client falls back to its own (browser/device) timezone rather than UTC.

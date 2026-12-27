@@ -18,6 +18,15 @@ public class DynamicQueryRequest {
      * 页码
      */
     private Integer pageNum;
+
+    public enum CountMode { onDemand, exact, none }
+
+    @Builder.Default
+    private CountMode countMode = CountMode.onDemand;
+
+    public boolean requiresTotal() {
+        return countMode == CountMode.exact;
+    }
     
     /**
      * 页面大小
@@ -51,6 +60,9 @@ public class DynamicQueryRequest {
      */
     private List<String> auditUserDisplayFields;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String listFields;
+
     /**
      * SavedView PID (optional)
      * When provided, applies the saved view's filter, sort, and column configurations
@@ -75,6 +87,9 @@ public class DynamicQueryRequest {
     /** Internal list-only readers consume rows, never pagination totals. */
     @com.fasterxml.jackson.annotation.JsonIgnore
     private boolean recordsOnly;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean updatedWindow;
 
     public record KeysetContinuation(String field, String direction, Object value, String pid) { }
 }

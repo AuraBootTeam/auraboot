@@ -1,5 +1,7 @@
 package com.auraboot.framework.permission.evaluator;
 
+import com.auraboot.framework.menu.service.ShellReads;
+import com.auraboot.framework.menu.service.ShellReads;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.permission.entity.SubjectPermission;
 import com.auraboot.framework.permission.mapper.SubjectPermissionMapper;
@@ -55,10 +57,9 @@ public class SubjectPermissionEvaluator {
             subjectType, subjectId, userId);
         
         // 1. 查询Subject的所有Permission声明
-        List<SubjectPermission> declarations = subjectPermissionMapper.findBySubject(
-            subjectType,
-            subjectId
-        );
+        List<SubjectPermission> declarations = ShellReads.read(MetaContext.exists() ? MetaContext.getCurrentTenantId() : null,
+                "subject:" + subjectType, subjectId,
+                () -> subjectPermissionMapper.findBySubject(subjectType, subjectId));
         
         if (declarations.isEmpty()) {
             // 无声明 = 默认可见
@@ -228,10 +229,9 @@ public class SubjectPermissionEvaluator {
         log.debug("Batch evaluating {} subjects for user: {}", subjectIds.size(), userId);
         
         // 1. 批量查询所有Subject的声明
-        List<SubjectPermission> allDeclarations = subjectPermissionMapper.findBySubjects(
-            subjectType,
-            subjectIds
-        );
+        List<SubjectPermission> allDeclarations = ShellReads.read(MetaContext.exists() ? MetaContext.getCurrentTenantId() : null,
+                "subjects:" + subjectType, List.copyOf(subjectIds),
+                () -> subjectPermissionMapper.findBySubjects(subjectType, subjectIds));
         
         // With no declarations every requested subject is visible under the existing policy.
         // Do not resolve roles/permissions when they cannot affect the result.

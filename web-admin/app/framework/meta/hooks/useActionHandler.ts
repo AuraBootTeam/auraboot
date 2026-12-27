@@ -436,7 +436,7 @@ export interface UseActionHandlerOptions {
     pagination?: {
       current: number;
       pageSize: number;
-      total: number;
+      total: number | null;
     };
     setPagination?: (pagination: any) => void;
 

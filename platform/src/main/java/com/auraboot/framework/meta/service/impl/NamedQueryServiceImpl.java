@@ -867,13 +867,14 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
                 ? "CASE WHEN COUNT(*) = COUNT(DISTINCT \"pid\") THEN COUNT(*) ELSE -1 END" : "COUNT(*)";
         String countSql = "SELECT " + countExpression + " FROM (" + sql + ") AS _count_query";
         applyExecutionDeadline(request);
-        Long total = dynamicDataMapper.countByQueryWithoutTenant(countSql, params);
+        boolean probe = request.isProbeNext() && !request.isRequireUniqueResourcePid();
+        Long total = probe ? null : dynamicDataMapper.countByQueryWithoutTenant(countSql, params);
         if (request.isRequireUniqueResourcePid() && (total == null || total < 0)) {
             throw new com.auraboot.framework.meta.exception.NamedQueryResourceIdentityException();
         }
 
         // Add LIMIT/OFFSET
-        sql.append(" LIMIT ").append(pageSize).append(" OFFSET ").append(offset);
+        sql.append(" LIMIT ").append(probe ? pageSize + 1 : pageSize).append(" OFFSET ").append(offset);
 
         // 11. Execute (bypass tenant interceptor — tenant isolation is in the NQ SQL itself)
         applyExecutionDeadline(request);
@@ -886,7 +887,8 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
             records = restoreProjectedNulls(records, selectedFields);
         }
         records = fieldProtection.apply(protection, records);
-        return PaginationResult.of(records, total, pageNum, pageSize);
+        return probe ? PaginationResult.slice(records, pageNum, pageSize)
+                : PaginationResult.of(records, total, pageNum, pageSize);
     }
 
     static List<Map<String, Object>> restoreProjectedNulls(

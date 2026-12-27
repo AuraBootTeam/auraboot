@@ -114,9 +114,23 @@ PERF_EVIDENCE_DIR="$EVIDENCE_DIR" PW_PROFILE=oss PW_WORKERS=1 \
 
 The performance browser profile is separate from the general OSS full profile because its exact row counts and empty-inbox assumptions require an exclusive fixture. Customer-delivery/BPM browser journeys similarly belong to the registered Enterprise scenario profiles recorded in `oss-scope.json`; moving a spec between profiles does not count as an executed pass.
 
-Use an empty showcase model for seed: the driver refuses to overwrite existing data and creates exactly 1,000 controlled records. Reads require exactly 1,000 total/20 page rows and an SQL-count header. The CRUD driver creates, edits, reads back and deletes its own records, and requires a 404 after deletion. Failures stop the run; no partial file marked `running` is a completed result.
+Use an empty showcase model for seed: the driver refuses to overwrite existing data and creates exactly 1,000 controlled records. The API driver checks 1,000 records once with `countMode=exact`. Timed list reads require 20 records, null totals and correct navigation flags. Without database snapshots the API driver requires an SQL-count header and only reports timings. The CRUD driver creates, edits, reads back and deletes its own records, and requires a 404 after deletion. Failures stop the run; no partial file marked `running` is a completed result.
 
 The home driver requires an empty inbox, visible shortcut rows and pending/urgent counts of zero in the controlled fixture. It excludes the first warmup and records `PERF_SAMPLES` subsequent navigations (default 30, minimum 20), raw browser timestamps, the runner observation time, critical API outcomes, resource/API paths and document trace context. `PERF_BROWSER_CACHE=warm` reuses one browser context; `cold` creates a fresh context for each navigation. Cold context does not flush OS, PostgreSQL or network caches. Use the **same driver**, data, viewport, locale, collector and sampling conditions against immutable before/after sources. Run sequentially without concurrent build/test traffic. Keep tracing-off and tracing-on results separate. The production report records preconditioning and all three planned batches rather than selecting a favorable run. Dev-mode measurements are diagnostics; deployed-network cold loads, Web Vitals and concurrency capacity require separate evidence.
+
+### Isolated runtime budgets
+
+CI runs the budget tests and the production JS graph check. For authenticated runtime gates, set the driver inputs above, supply a private `PERF_STORAGE_STATE`, and point libpq and `PERF_SQL_DATABASE` at the dedicated application database. Enable `pg_stat_statements` and give the measuring account visibility into application statements. Use separate output paths and run serially after seeding.
+
+```bash
+export PERF_SQL_DATABASE="$PGDATABASE" PERF_SAMPLES=20
+: "${PERF_SQL_DATABASE:?Dedicated fixture database required}"
+PERF_OUTPUT="$EVIDENCE_DIR/api.json" node scripts/performance/measure-api.mjs
+PERF_HOME_DELIVERY=unified PERF_BROWSER_CACHE=warm PERF_ENFORCE_HOME_BUDGET=1 \
+  PERF_OUTPUT="$EVIDENCE_DIR/home.json" node scripts/performance/measure-home.mjs
+```
+
+The collector reads database-wide deltas of top-level SELECT and WITH calls without resetting statistics. Raw reads include background jobs. Foreground estimates subtract known polls and advisory locks. Concurrent clients invalidate attribution. The list gate requires one showcase read and zero counts per default request. The home gate counts browser API calls separately from assets and SSR. See `scripts/performance/check-home-budget.mjs` for thresholds.
 
 ## Code and evidence map
 
