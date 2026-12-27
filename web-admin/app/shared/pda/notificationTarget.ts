@@ -14,6 +14,7 @@ export function pdaNotificationTarget(sourceType?: string | null): string | unde
       return '/inventory/inventory-holds';
     case 'wms_handoff_return':
       return '/inventory/return-inspections';
+    case 'wms_handoff_weight':
     case 'wms_handoff_issue_post':
     case 'wms_handoff_ship_dispatch':
     case 'wms_handoff_due':
@@ -29,18 +30,29 @@ export async function resolveWarehouseTarget(
   queue: string,
 ): Promise<string> {
   const due = sourceType === 'wms_handoff_due';
-  if (!due && sourceType !== 'wms_handoff_hold' && sourceType !== 'wms_handoff_return')
+  if (
+    !due &&
+    sourceType !== 'wms_handoff_weight' &&
+    sourceType !== 'wms_handoff_hold' &&
+    sourceType !== 'wms_handoff_return'
+  )
     return queue;
   try {
-    const result = await fetchResult<{ holdPid?: string; receiptPid?: string }>(
-      `/api/notifications/${encodeURIComponent(notificationId)}/warehouse-assignment`,
-      { method: 'get' },
-    );
+    const result = await fetchResult<{
+      holdPid?: string;
+      receiptPid?: string;
+      packagePid?: string;
+    }>(`/api/notifications/${encodeURIComponent(notificationId)}/warehouse-assignment`, {
+      method: 'get',
+    });
     if (!ResultHelper.isSuccess(result)) return queue;
-    const { holdPid, receiptPid } = result.data ?? {};
-    if (holdPid !== undefined && receiptPid !== undefined) return queue;
-    const pid = receiptPid ?? holdPid;
+    const { holdPid, receiptPid, packagePid } = result.data ?? {};
+    if ([holdPid, receiptPid, packagePid].filter((value) => value !== undefined).length !== 1)
+      return queue;
+    const pid = receiptPid ?? holdPid ?? packagePid;
     if (typeof pid !== 'string' || !/^[0-9A-Z]{26}$/.test(pid)) return queue;
+    if (packagePid && (due || sourceType === 'wms_handoff_weight'))
+      return '/p/inv_shipment_package/view/' + pid;
     if (receiptPid && (due || sourceType === 'wms_handoff_return'))
       return '/p/inv_shipment_return_receipt/view/' + pid;
     if (holdPid && (due || sourceType === 'wms_handoff_hold'))
