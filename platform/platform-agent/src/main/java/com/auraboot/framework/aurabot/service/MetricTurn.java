@@ -105,7 +105,10 @@ final class MetricTurn {
             return Map.of("aggregate", plan);
         }
         // An unverified KPI can still be clarified with the current user's authorized choices.
-        if (input.size() == 1 && "unavailable".equals(input.get("metric"))
+        // A clarification can carry a redundant inspection hint. Do not execute that path.
+        boolean clarificationWithPath = input.size() == 2 && "clarify".equals(input.get("metric"))
+                && input.get("inspect") instanceof List<?>;
+        if ((clarificationWithPath || (input.size() == 1 && "unavailable".equals(input.get("metric"))))
                 && focused(question) && question.contains("指标")
                 && !question.matches("(?s).*[《「“].*")) {
             return Map.of("metric", "clarify");

@@ -8,6 +8,14 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MetricTurnTest {
+    @Test void clarifyAnUndefinedMetricWithoutExecutingAnExtraInspection() {
+        var request = Map.<String, Object>of("metric", "clarify", "inspect", List.of("商机"));
+        assertEquals(Map.of("metric", "clarify"), MetricTurn.normalize(request, "请统计销售额这个业务指标。"));
+        assertSame(request, MetricTurn.normalize(request, "查看《商机》原报表指标"));
+        var mixed = Map.<String, Object>of("metric", "clarify", "rules", List.of());
+        assertSame(mixed, MetricTurn.normalize(mixed, "请统计销售额这个业务指标。"));
+    }
+
     @Test void onlyRedirectStandaloneDiscoveryForAnExplicitCalculation() {
         var discovery = Map.<String, Object>of("metric", "discover");
         assertTrue(MetricTurn.inspectForCalculation(discovery, "统计每个部门的报销金额合计"));
