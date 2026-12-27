@@ -1,3 +1,4 @@
+import { ReturnDeliveries } from './ReturnDeliveries';
 import { pdaNotificationTarget, resolveWarehouseTarget } from '~/shared/pda/notificationTarget';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -323,6 +324,8 @@ export default function NotificationCenter() {
               </Link>
             </div>
           </div>
+
+          <ReturnDeliveries />
 
           {/* Category Tabs */}
           <div className="scrollbar-hide -mb-px flex items-center gap-1 overflow-x-auto">
