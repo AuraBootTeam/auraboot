@@ -18,7 +18,7 @@ vi.mock('~/shared/services/http-client', () => ({
 }));
 
 vi.mock('~/contexts/AuthContext', () => ({
-  useAuth: () => ({ token: undefined, hasPermission: hasPermissionMock }),
+  useAuth: () => ({ user: { pid: 'operator' }, token: undefined, hasPermission: hasPermissionMock }),
 }));
 
 vi.mock('~/utils/confirmDialog', () => ({
@@ -678,6 +678,33 @@ describe('SubTableViewer', () => {
         }),
       );
     });
+  });
+
+  it('uses the session identity for row ownership even when a row supplies its own args', async () => {
+    fetchResultMock.mockResolvedValueOnce({ code: '0', data: { records: [
+      { pid: 'task-1', owner: 'operator' },
+      { pid: 'task-2', owner: 'other', args: { currentUserPid: 'other' } },
+    ] } });
+    render(
+      <SubTableViewer
+        config={{
+          ...buildConfig(),
+          readOnly: false,
+          actions: [{
+            code: 'start_task',
+            label: 'Start',
+            action: { type: 'state_transition', command: 'crm:start_task' },
+            visibleWhen: 'row.owner === args.currentUserPid',
+          }],
+          columns: [{ field: 'owner', label: 'Owner' }],
+        }}
+        parentRecordPid="request-1"
+        isEditable
+      />,
+    );
+    await screen.findByTestId('sortable-row-task-2');
+    expect(screen.getByTestId('subtable-row-action-start_task-0')).toBeInTheDocument();
+    expect(screen.queryByTestId('subtable-row-action-start_task-1')).not.toBeInTheDocument();
   });
 
   it('executes configured row state actions against the selected child record pid', async () => {

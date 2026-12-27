@@ -1,3 +1,4 @@
+import { useAuth } from '~/contexts/AuthContext';
 import { reconnectQueryIds, useReconnectRefresh } from '../hooks/useReconnectRefresh';
 import { reloadDetailForReview } from './reloadDetailForReview';
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
@@ -32,8 +33,10 @@ export function useDetailRuntime({
   reloadRecord,
   tableName,
 }: UseDetailRuntimeArgs) {
+  const { user } = useAuth();
   const runtimeContext = useMemo(
     () => ({
+      args: { currentUserPid: user?.pid ?? null },
       record: recordData,
       row: recordData,
       form: recordData,
@@ -44,7 +47,7 @@ export function useDetailRuntime({
         recordPid: recordPid || undefined,
       },
     }),
-    [recordData, recordPid, schema],
+    [recordData, recordPid, schema, user?.pid],
   );
 
   // Data sources referenced only by permission-hidden tabs must not fire: the
