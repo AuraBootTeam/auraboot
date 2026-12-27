@@ -639,8 +639,8 @@ and
             ReaderProjection.validate(doc);
             ReleaseQuality.check(doc);
             var proof = doc.path("workbookProof");
-            if (doc.has("workbookProof")) archives.verify(proof);
-            WorkbookProof.check(doc, () -> datasets.publicationValues(
+            var formulas = doc.has("workbookProof") ? archives.verify(proof,doc) : Map.<String,java.math.BigDecimal>of();
+            WorkbookProof.check(doc, formulas, () -> datasets.publicationValues(
                     (String) draft.getFirst().get("code"), doc, archives.parameters(proof)));
             var fresh = security.sourceStamp(tenant, security.references(doc));
             require(
