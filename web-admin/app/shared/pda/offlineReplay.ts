@@ -1,3 +1,4 @@
+import { notifyRecordReplay } from '~/shared/services/recordReplay';
 import { notifyNamedQueryChanges } from '~/shared/services/namedQueryChanges';
 import type { Result } from '~/shared/services/http-client/types';
 import { ResultHelper } from '~/utils/type';
@@ -98,7 +99,8 @@ function deferSweep(actor: string, error: string, until = Date.now() + 60_000) {
 }
 
 let started = false;
-export function startPdaOfflineShell(actor: string): PdaOfflineShellStatus {
+let activeScope: 'warehouse' | 'count' = 'warehouse';
+export function startPdaOfflineShell(actor: string, scope: 'warehouse' | 'count' = 'warehouse'): PdaOfflineShellStatus {
   if (typeof window === 'undefined' || !isPdaShellPath(window.location.pathname, window.location.search)) return status;
   if (cooldown && cooldown.actor !== actor) {
     if (status.lastError === cooldown.error) status.lastError = null;
@@ -116,6 +118,7 @@ export function startPdaOfflineShell(actor: string): PdaOfflineShellStatus {
       // Ignore unreadable tab state.
     }
   }
+  activeScope = scope;
   setPdaActor(actor);
   if (started) return status;
   started = true;
@@ -184,7 +187,8 @@ export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus>
     return status;
   status.replaying = true;
   try {
-    const drained = await drainOutbox(actor);
+    const countOnly = activeScope === 'count';
+    const drained = await drainOutbox(actor, countOnly);
     if (drained > 0) {
       console.info(
         `[pda-offline] drained ${drained} offline-captured enqueue(s) (trigger=${trigger})`,
@@ -196,10 +200,12 @@ export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus>
       if (status.lastError === cooldown.error) status.lastError = null;
       cooldown = undefined;
     }
-    const replayed = await sweepQueue(actor);
+    const replayed = await sweepQueue(actor, countOnly);
     if (currentPdaActor() === actor && (replayed.replayed || replayed.rejected)) {
-      const codes = ['inv_pda_queue_view', 'inv_pda_home_summary'];
-      if (replayed.replayed) codes.push('inv_pda_task_home', ...replayed.changedViews);
+      const codes = countOnly ? ['inv_pda_count_queue'] : ['inv_pda_queue_view', 'inv_pda_home_summary'];
+      if (replayed.replayed && !countOnly) codes.push('inv_pda_task_home');
+      codes.push(...replayed.changedViews);
+      notifyRecordReplay(replayed.targets);
       notifyNamedQueryChanges(codes);
     }
     if (replayed.total > 0) {
@@ -238,7 +244,7 @@ function replayRejectionReason(result: Result<unknown>): string {
   return (detail || result.message || result.code || 'Replay rejected').slice(0, 480);
 }
 
-async function drainOutbox(actor: string): Promise<number> {
+async function drainOutbox(actor: string, countOnly: boolean): Promise<number> {
   if (typeof caches === 'undefined') return 0;
   const cache = await caches.open(OUTBOX_CACHE);
   let drained = 0;
@@ -249,7 +255,7 @@ async function drainOutbox(actor: string): Promise<number> {
     try {
       const entry: OutboxEntry = await response.json();
       // Captures without trustworthy provenance stay on the device for review.
-      if (entry.actor !== actor || !await flushOutboxEntry(entry, actor)) continue;
+      if (entry.actor !== actor || !await flushOutboxEntry(entry, actor, countOnly)) continue;
       await cache.delete(key);
       drained += 1;
     } catch (error) {
@@ -259,21 +265,22 @@ async function drainOutbox(actor: string): Promise<number> {
   return drained;
 }
 
-async function flushOutboxEntry(entry: OutboxEntry, actor: string): Promise<boolean> {
+async function flushOutboxEntry(entry: OutboxEntry, actor: string, countOnly: boolean): Promise<boolean> {
   const command = String(entry.commandCode ?? '');
   const kind = pdaCommandKind(command);
-  if (!kind || typeof entry.body !== 'string') return false;
+  if ((countOnly && kind !== 'stockcheck') || !kind || typeof entry.body !== 'string') return false;
   const original: Record<string, unknown> = JSON.parse(entry.body);
   if (currentPdaActor() !== actor || !original || typeof original !== 'object'
       || typeof original.clientRequestId !== 'string' || !original.clientRequestId) return false;
   if (command === ENQUEUE_COMMAND) return (await executeCommand(actor, command, original)).code === '0';
 
   if (kind === 'replenishment' && !isReplenishmentSnapshot(original)) return false;
-  const enqueue = await executeCommand(actor, ENQUEUE_COMMAND, {
+  const captureCommand = command === 'inv:submit_blind_stock_count'
+    ? 'inv:pda_queue_count_submit' : 'inv:pda_queue_count_record';
+  const enqueue = await executeCommand(actor, countOnly ? captureCommand : ENQUEUE_COMMAND, {
     clientRequestId: original.clientRequestId + ':pda-enqueue',
     payload: {
-      inv_pq_kind: kind,
-      inv_pq_command: command,
+      ...(countOnly ? {} : { inv_pq_kind: kind, inv_pq_command: command }),
       inv_pq_target_pid: String(original.targetRecordPid ?? ''),
       inv_pq_payload: JSON.stringify({ $pda: original }),
     },
@@ -313,18 +320,19 @@ const operationViews: Record<string, readonly string[]> = {
   stockcheck: ['inv_pda_stockcheck_view', 'inv_pda_stockcheck_target', 'inv_pda_stockcheck_lines'],
 };
 
-async function sweepQueue(actor: string) {
+async function sweepQueue(actor: string, countOnly: boolean) {
+  const targets = new Set<string>();
   const changedViews = new Set<string>();
   const { fetchResult } = await import('~/shared/services/http-client/HttpClient');
   const listed = await fetchResult<{ records?: QueueRow[] }>('/api/datasource/list', {
     method: 'get',
-    params: { datasourceId: QUEUE_VIEW, format: 'records', status: 'queued' },
+    params: { datasourceId: countOnly ? 'nq:inv_pda_count_queue' : QUEUE_VIEW, format: 'records', status: 'queued' },
   });
   if (Number(listed.code) === 429 && currentPdaActor() === actor) {
     const error = listed.message || 'Too many requests. Refresh receipts in one minute.';
     status.lastError = error;
     deferSweep(actor, error);
-    return { total: 0, replayed: 0, rejected: 0, changedViews };
+    return { total: 0, replayed: 0, rejected: 0, changedViews, targets };
   }
   if (listed.code !== '0') throw new Error(listed.message ?? 'Could not load PDA queue');
   const freshCutoff = Date.now() - 24 * 3600 * 1000;
@@ -336,19 +344,21 @@ async function sweepQueue(actor: string) {
   let rejected = 0;
   for (const row of queued) {
     if (currentPdaActor() !== actor) break;
-    const outcome = await replayRow(row, actor);
+    if (countOnly && pdaCommandKind(row.command_code) !== 'stockcheck') continue;
+    const outcome = await replayRow(row, actor, countOnly);
     if (outcome === 'deferred') break;
     if (outcome === 'replayed') {
       replayed += 1;
+      if (row.target_pid) targets.add(row.target_pid);
       const kind = pdaCommandKind(row.command_code);
       if (kind) for (const view of operationViews[kind] ?? []) changedViews.add(view);
     }
     if (outcome === 'rejected') rejected += 1;
   }
-  return { total: queued.length, replayed, rejected, changedViews };
+  return { total: queued.length, replayed, rejected, changedViews, targets };
 }
 
-async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 'rejected' | 'skipped' | 'deferred'> {
+async function replayRow(row: QueueRow, actor: string, countOnly: boolean): Promise<'replayed' | 'rejected' | 'skipped' | 'deferred'> {
   const command = row.command_code;
   const kind = pdaCommandKind(command);
   if (!kind || kind === 'queue' || !row.create_key) return 'skipped';
@@ -361,7 +371,7 @@ async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 're
     if (kind === 'replenishment' && !isReplenishmentSnapshot(body)) return 'skipped';
     if (!body.clientRequestId || (body.targetRecordPid ?? '') !== row.target_pid) return 'skipped';
   } else {
-    if (kind === 'replenishment') return 'skipped';
+    if (countOnly || kind === 'replenishment') return 'skipped';
     const payload = isEmptyPayload(snapshot) ? await resolveDefaultPayload(row.kind, row.target_pid) : snapshot;
     if (payload === null) return 'skipped';
     body = {
@@ -385,7 +395,10 @@ async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 're
     return 'deferred';
   }
   const accepted = replay.code === '0';
-  const marked = await executeCommand(actor, accepted ? MARK_REPLAYED_COMMAND : MARK_REJECTED_COMMAND, {
+  const outcome = countOnly
+    ? (accepted ? 'inv:pda_count_replayed' : 'inv:pda_count_rejected')
+    : (accepted ? MARK_REPLAYED_COMMAND : MARK_REJECTED_COMMAND);
+  const marked = await executeCommand(actor, outcome, {
     payload: accepted ? { inv_pq_replayed_at: new Date().toISOString() }
       : { inv_pq_reject_reason: replayRejectionReason(replay) },
     targetRecordPid: row.entry_pid,

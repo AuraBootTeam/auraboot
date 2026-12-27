@@ -15,6 +15,8 @@ import { useDetailCheck } from '../formDetailChecks';
  */
 
 import React from 'react';
+import { subscribeRecordReplay } from '~/shared/services/recordReplay';
+import { getLegacyCompatibleRecordPid } from '~/framework/meta/utils/publicRecordId';
 import type { SubTableViewerProps } from './subtable/subTableTypes';
 import { useSubTableState } from './subtable/useSubTableState';
 import { useSubTableFieldMetadata } from './subtable/useSubTableFieldMetadata';
@@ -109,6 +111,15 @@ export const SubTableViewer: React.FC<SubTableViewerProps> = ({
     t,
     refreshCounter,
   });
+  React.useEffect(() => {
+    if (!config.readOnly || !rows.length) return;
+    return subscribeRecordReplay(targets => {
+      if (!rows.some(row => targets.has(getLegacyCompatibleRecordPid(row) ?? ''))) return;
+      reloadRows();
+      onDataChange?.();
+    });
+  }, [config.readOnly, rows, reloadRows, onDataChange]);
+
   const { resolveColumnLabel, getReferenceDisplayValue } = useSubTableReferenceDisplay({
     config,
     t,
