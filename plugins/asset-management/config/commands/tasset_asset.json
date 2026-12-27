@@ -135,7 +135,8 @@
     "stateField": "tasset_as_status",
     "fromStates": [
       "available",
-      "in_use"
+      "in_use",
+      "repair"
     ],
     "toState": "under_maintenance",
     "permissions": [
@@ -143,7 +144,7 @@
     ],
     "agent_hint": "Send asset for maintenance.",
     "cmd_risk_level": "L2",
-    "precondition_description": "Asset must be AVAILABLE or IN_USE.",
+    "precondition_description": "Asset must be AVAILABLE, IN_USE or awaiting repair.",
     "side_effect_description": null,
     "output_description": "Returns asset with status UNDER_MAINTENANCE.",
     "example_input": {},
@@ -161,6 +162,12 @@
       "under_maintenance"
     ],
     "toState": "available",
+    "autoSetFields": {
+      "tasset_as_assigned_to": {
+        "strategy": "fixed_value",
+        "value": ""
+      }
+    },
     "permissions": [
       "tasset.asset.manage"
     ],
