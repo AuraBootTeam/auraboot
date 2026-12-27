@@ -24,7 +24,7 @@ it('coalesces hidden reconnects and uses the latest callback once visible', () =
   const old = vi.fn();
   const current = vi.fn();
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-  const { rerender, unmount } = renderHook((fn) => useReconnectRefresh(true, fn), {
+  const { rerender, unmount } = renderHook((fn: () => void) => useReconnectRefresh(true, fn), {
     initialProps: old,
   });
   try {
