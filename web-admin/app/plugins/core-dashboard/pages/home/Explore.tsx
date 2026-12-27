@@ -1,3 +1,4 @@
+import { MAX_TOP } from './analysisOrder';
 import { DraftShelf, Reconcile, PersonalDraft, type Item, type Mode } from './ReportDrafts';
 import { RecordActions } from './AnalysisActions';
 import { useEffect, useRef, useState } from 'react';
@@ -441,11 +442,11 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             className={input + ' w-20'}
             type="number"
             min={0}
-            max={10000}
+            max={MAX_TOP}
             value={p.top || ''}
             placeholder={l('全部', 'All')}
             onChange={(e) =>
-              set({ ...p, top: Math.min(10000, Math.max(0, Math.floor(Number(e.target.value)))) })
+              set({ ...p, top: Math.min(MAX_TOP, Math.max(0, Math.floor(Number(e.target.value)))) })
             }
           />
         </label>

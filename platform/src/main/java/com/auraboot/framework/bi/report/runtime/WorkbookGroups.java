@@ -13,10 +13,10 @@ import java.util.*;
 final class WorkbookGroups {
     private WorkbookGroups() {}
 
-    private static String normalize(String title) {
+    static String normalize(String title) {
         return Normalizer.normalize(title, Normalizer.Form.NFKC)
                 .toLowerCase(Locale.ROOT)
-                .replaceAll("[\\s_：:()\\-]", "");
+                .replaceAll("(?U)[\\s_：:()\\-]", "");
     }
 
     private record Header(String metric, Map<Integer, String> dimensions) {}

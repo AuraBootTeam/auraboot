@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { it, expect } from 'vitest';
 import { blank, paste, change } from './commands';
 import { mapWorkbook } from './mapWorkbook';
 import { Coordinates } from './coordinates';
-import { attach, suggest, compareWorkbook } from './workbookProof';
+import { attach, suggest, compareWorkbook, normalizeCaption } from './workbookProof';
 import { assemble, newGrid, view, tabs } from './workbook';
 
 function report() {
@@ -119,24 +120,25 @@ it('checks grouped orders headers, formulas, paging, bindings and original numbe
   );
 });
 
+const contract = JSON.parse(
+  readFileSync('../platform/src/test/resources/report/v2.1/analysis-contract.json', 'utf8'),
+);
+it('matches the Java publication caption keys', () => {
+  for (const [input, output] of contract.captions) expect(normalizeCaption(input)).toBe(output);
+});
+
 it('maps each row with multiple keys including vertically merged parent labels', () => {
   const src = template();
   const ds = src.next.datasets[0];
   ds.fields.push({ id: 'region', label: 'Region', type: 'string', nullable: false });
   src.next = change(src.next, (d) => {
-    paste(d, { r: 0, c: 0 }, 'Region\tDate\tGross\nNorth\tJan\t10\n\tFeb\t20\nSouth\tJan\t30');
-    d.layout.merges.push({
-      anchor: new Coordinates(d.layout).ref('A2', 0).cell,
-      rowSpan: 2,
-      columnSpan: 1,
-    });
+    const { rows, merges } = contract.sheet;
+    paste(d, { r: 0, c: 0 }, rows.map((r: string[]) => r.join('\t')).join('\n'));
+    const merge = merges[0];
+    d.layout.merges.push({ ...merge, anchor: new Coordinates(d.layout).ref(merge.anchor, 0).cell });
   });
   const plan = suggest(src);
-  expect(plan.bindings.map((b) => b.groupMatch?.map((g) => g.value))).toEqual([
-    ['North', 'Jan'],
-    ['North', 'Feb'],
-    ['South', 'Jan'],
-  ]);
+  expect(plan.bindings.map((b) => b.groupMatch)).toEqual(contract.sheet.groups);
   const doc = attach(mapWorkbook(src.next, plan.bindings, ''), plan.proof, plan.bindings, []);
   expect(doc.measures).toHaveLength(3);
   expect(compareWorkbook(doc).filter((d) => d.critical)).toEqual([]);

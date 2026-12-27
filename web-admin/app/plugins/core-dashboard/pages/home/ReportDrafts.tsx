@@ -1,3 +1,4 @@
+import { rankMeasure } from './analysisOrder';
 import Decimal from 'decimal.js';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -97,7 +98,7 @@ export function propose(p: Plan, mode: Mode): Proposal {
     source: block(v, true),
     mode,
     sort: v.sort,
-    rank: v.rank ?? v.measures[0].id,
+    rank: rankMeasure(v),
     view: v.view,
     top: v.top,
     rows: v.rows,

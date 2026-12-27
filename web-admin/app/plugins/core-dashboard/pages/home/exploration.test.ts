@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { propose, reopen, samePreview } from './ReportDrafts';
 import { describe, it, expect } from 'vitest';
 import {
@@ -149,4 +150,26 @@ it('restores the private plan and rejects stale rows despite equal totals', () =
   expect(samePreview(p, result, before)).toBe(true);
   before.rows[1].values.sales = '0';
   expect(samePreview(p, result, before)).toBe(false);
+});
+
+const contract = JSON.parse(
+  readFileSync('../platform/src/test/resources/report/v2.1/analysis-contract.json', 'utf8'),
+);
+it('shares draft, Block, grid and display semantics with the server', () => {
+  const population: Group[] = contract.values.map((sales: number | null, i: number) => ({
+    key: [i, 'open'],
+    values: { sales },
+  }));
+  for (const row of contract.ranking) {
+    const p = { ...example(), sort: row.sort, top: row.top };
+    if (row.invalid) {
+      expect(() => plan(p)).toThrow();
+      continue;
+    }
+    expect(propose(p, 'grid').source.analysisOrder ?? null).toEqual(row.order);
+    expect(block(p, true).analysisOrder ?? null).toEqual(row.order);
+    expect(grid(p).analysisOrder ?? null).toEqual(row.order);
+    expect(ranked(p, population).map((g) => g.key[0])).toEqual(row.indices);
+    expect(population.map((g) => g.values.sales)).toEqual(contract.values);
+  }
 });

@@ -144,9 +144,7 @@ public class AnalysisDrafts {
                         && p.source().path("title").asText().length() <= 128
                         && List.of("block", "grid").contains(Objects.toString(p.mode(), ""))
                         && List.of("table", "line", "bar").contains(Objects.toString(p.view(), ""))
-                        && List.of("source", "asc", "desc").contains(Objects.toString(p.sort(), ""))
-                        && p.top() >= 0
-                        && p.top() <= 10000
+                        && AnalysisOrder.valid(p.sort(), p.top())
                         && p.rows() != null
                         && p.columns() != null,
                 422,
@@ -161,18 +159,8 @@ public class AnalysisDrafts {
                         && p.source().path("parameters").isEmpty(),
                 422,
                 "DRAFT_AXES");
-        var order = p.source().path("analysisOrder");
-        boolean ranked = p.top() != 0 || !"source".equals(p.sort());
-        require(
-                ranked == p.source().has("analysisOrder")
-                        && (!ranked
-                                || (order.path("top").asInt() == p.top()
-                                        && order.path("direction")
-                                                .asText()
-                                                .equals("asc".equals(p.sort()) ? "asc" : "desc")
-                                        && order.path("measure").asText().equals(p.rank()))),
-                422,
-                "DRAFT_RANK");
+        require(AnalysisOrder.matches(p.source(), dimensions, p.sort(), p.top(), p.rank()),
+                422, "DRAFT_RANK");
     }
 
     private void verify(Proposal p) {

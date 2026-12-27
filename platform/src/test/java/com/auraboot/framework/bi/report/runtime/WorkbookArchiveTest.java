@@ -12,6 +12,50 @@ import java.io.ByteArrayOutputStream;
 
 class WorkbookArchiveTest {
     @Test
+    void verifyDesignerGroupKeysAgainstOriginalRows() throws Exception {
+        var json = new ObjectMapper();
+        try (var input = getClass().getResourceAsStream("/report/v2.1/analysis-contract.json")) {
+            var sample = json.readTree(input).path("sheet");
+            var fields = new java.util.HashMap<String, com.fasterxml.jackson.databind.JsonNode>();
+            var ids = java.util.List.of("region", "day", "amount");
+            var sheet = json.createObjectNode();
+            sheet.set("merges", sample.path("merges"));
+            var checks = sheet.putArray("checks");
+            int r = 0;
+            for (var row : sample.path("rows")) {
+                r++;
+                for (int c = 0; c < row.size(); c++) {
+                    String value = row.get(c).asText();
+                    if (value.isEmpty()) continue;
+                    String address = String.valueOf((char)('A' + c)) + r;
+                    var cell = checks.addObject().put("id", address).put("ref", address);
+                    if (r == 1) {
+                        fields.put(ids.get(c), json.createObjectNode().put("id", ids.get(c))
+                                .put("label", value).put("type", c == 2 ? "decimal" : "string"));
+                    }
+                    if (r > 1 && c == 2) {
+                        cell.put("original", value).put("field", "amount")
+                                .set("groupMatch", sample.path("groups").get(r - 2));
+                    } else cell.putObject("content").put("text", value);
+                }
+            }
+            WorkbookGroups.check(sheet, fields);
+            sheet.remove("merges");
+            assertThrows(RunProtocol.Problem.class, () -> WorkbookGroups.check(sheet, fields));
+        }
+    }
+
+
+    @Test
+    void normalizeSharedCaptions() throws Exception {
+        try (var input = getClass().getResourceAsStream("/report/v2.1/analysis-contract.json")) {
+            for (var pair : new ObjectMapper().readTree(input).path("captions")) {
+                assertEquals(pair.get(1).asText(), WorkbookGroups.normalize(pair.get(0).asText()));
+            }
+        }
+    }
+
+    @Test
     void originalFileAndTemplateMustAgree() throws Exception {
         var bytes = new ByteArrayOutputStream();
         try (var book = new XSSFWorkbook()) {
