@@ -22,7 +22,8 @@ export type Item = {
   requester?: string;
   intent?: { role: string; name: string };
 };
-type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns' | 'levels'> & {
+type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns'> & {
+  levels?: Plan['levels'] | null;
   source: ReturnType<typeof block>;
   mode: Mode;
 };
@@ -108,9 +109,10 @@ export function propose(p: Plan, mode: Mode): Proposal {
     levels: v.levels,
   };
 }
-export function reopen({ source, mode: _mode, ...display }: Proposal) {
+export function reopen({ source, mode: _mode, levels, ...display }: Proposal) {
   return plan({
     ...display,
+    levels: levels ?? undefined,
     title: source.title,
     ds: source.datasets[0],
     buckets: source.analysisBuckets,
@@ -411,11 +413,12 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
       wait(false);
     }
   }
-  if (!ready) return null;
+  if (!ready && !current) return null;
+  const saved = last === JSON.stringify(p) && mode === current?.mode;
   return (
     <fieldset
       className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3"
-      disabled={busy}
+      disabled={busy || !ready}
       data-testid="personal-draft"
     >
       {current?.status === 'PENDING' ? (
@@ -436,7 +439,12 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
           </button>
           {current && (
             <>
-              <span>v{current.revision}</span>
+              <span role="status" className="break-all">
+                {current.title} · v{current.revision} ·{' '}
+                {saved ? t('已保存', 'Saved') : t('有未保存的更改', 'Unsaved changes')}
+                {!ready &&
+                  t(' · 请先运行分析以核对结果', ' · Run the analysis to check the results first')}
+              </span>
               <details
                 className="w-full"
                 data-testid="reader-choices"
@@ -484,11 +492,7 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
               </label>
               <button
                 className={btn}
-                disabled={
-                  mode !== current.mode ||
-                  last !== JSON.stringify(p) ||
-                  current.status !== 'PRIVATE'
-                }
+                disabled={!saved || current.status !== 'PRIVATE'}
                 onClick={() => {
                   if (
                     window.confirm(

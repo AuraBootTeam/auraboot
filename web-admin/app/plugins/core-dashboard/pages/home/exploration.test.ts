@@ -206,3 +206,11 @@ it('intersects a drilled group with the active membership set and advances one l
   expect(detail.buckets).toEqual([{ field: 'region', members: ['east'] }]);
   expect(() => plan({ ...v, buckets: [...v.buckets!, v.buckets![0]] })).toThrow();
 });
+
+it('reopens both draft layouts after a server round trip with no drill path', () => {
+  for (const mode of ['block', 'grid'] as const) {
+    const proposal = propose(example(), mode);
+    const wire = JSON.parse(JSON.stringify({ ...proposal, levels: null }));
+    expect(propose(reopen(wire), mode)).toEqual(proposal);
+  }
+});

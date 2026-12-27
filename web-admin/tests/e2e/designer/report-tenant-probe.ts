@@ -9,7 +9,9 @@ import {
 import { randomUUID } from 'node:crypto';
 import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
 import { openAsRole } from '../rbac/rbac-helpers';
-import { id, post } from './report-dataset-support';
+import { backendLoginForCommands } from '../../helpers/backend-auth';
+import { BACKEND_URL } from '../../helpers/environments';
+import { id } from './report-dataset-support';
 
 // One foreign identity per worker. Reuse only the in-memory login state, never a
 // live page. Creating a tenant during every test also reinitializes its policies.
@@ -34,12 +36,27 @@ export async function inOtherTenant(
   const session = await openAsRole(browser, account.email, account.password, 'zh-CN');
   try {
     const other = session.page.request;
-    const space = await post(other, '/api/tenant-selection/process', {
-      action: 'create',
-      clientRequestId: randomUUID(),
-      tenantName: id(),
-      displayName: 'Reports',
+    // Provision only the fixture with the owned user's command session. Cold tenant
+    // initialization can outlive the proxy request. Keep switching and all report
+    // assertions on the browser session, with their original timeouts.
+    const identity = await backendLoginForCommands(account);
+    const created = await fetch(BACKEND_URL + '/api/tenant-selection/process', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + identity.jwt,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'create',
+        clientRequestId: randomUUID(),
+        tenantName: id(),
+        displayName: 'Reports',
+      }),
     });
+    expect(created.status).toBe(200);
+    const payload = await created.json();
+    expect(String(payload.code)).toMatch(/^(0|200)$/);
+    const space = payload.data;
     expect(space.status).toBe('success');
     const switched = await other.post('/_action/switch-space', {
       form: { tenantId: String(space.tenantId) },

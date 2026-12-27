@@ -1,3 +1,5 @@
+import type { Plan } from './grid/PaperSheet';
+import { validWatch, watchCells } from './watchCells';
 import { useState } from 'react';
 import { request } from '../services/reportDesignerService';
 import { buttonClass, useLabel, inputClass } from './grid/GridSetup';
@@ -12,13 +14,18 @@ export type Options = {
 export function PolicyEditor({
   value,
   onChange,
+  preview,
   once,
 }: {
   value: Options;
   onChange: (v: Options) => void;
+  preview?: Plan;
   once: boolean;
 }) {
   const t = useLabel();
+  const cells = value.rule
+    ? watchCells(preview?.pages.flatMap((p) => p.lines.flatMap((l) => l.boxes)) ?? [])
+    : [];
   return (
     <details className="basis-full" data-testid="subscription-policy">
       <summary>{t('投递条件、补班与留存', 'Conditions, working days and retention')}</summary>
@@ -69,14 +76,39 @@ export function PolicyEditor({
           </select>
         </label>
         {value.rule && (
-          <label>
-            {t('唯一数值格 ID', 'Unique numeric cell ID')}{' '}
-            <input
-              className={inputClass}
-              value={value.cell ?? ''}
-              onChange={(e) => onChange({ ...value, cell: e.target.value })}
-            />
-          </label>
+          <>
+            {cells.length > 0 && (
+              <label>
+                {t('从当前页选择指标', 'Choose a metric from this page')}
+                <select
+                  className={inputClass}
+                  value={cells.some((c) => c.id === value.cell) ? value.cell : ''}
+                  onChange={(e) => onChange({ ...value, cell: e.target.value })}
+                >
+                  <option value="">{t('请选择或手填 ID', 'Select or enter an ID')}</option>
+                  {cells.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.id} · {c.raw}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              {t('唯一数值格 ID', 'Unique numeric cell ID')}{' '}
+              <input
+                className={inputClass}
+                value={value.cell ?? ''}
+                onChange={(e) => onChange({ ...value, cell: e.target.value })}
+              />
+            </label>
+            <small className="basis-full">
+              {t(
+                '按运行结果的全部页面核对，展开为多个值的单元格不会触发。',
+                'Checked across all pages. Expanded cells with multiple values do not trigger delivery.',
+              )}
+            </small>
+          </>
         )}
         {['GT', 'LT'].includes(value.rule ?? '') && (
           <label>
@@ -87,6 +119,24 @@ export function PolicyEditor({
               onChange={(e) => onChange({ ...value, limit: e.target.value })}
             />
           </label>
+        )}
+        {!validWatch(value, once) && (
+          <p role="status" className="basis-full text-amber-800">
+            {once && ['RISE', 'FALL'].includes(value.rule ?? '')
+              ? t(
+                  '趋势条件需要周期订阅，请切换频率或条件。',
+                  'Trends require recurring delivery. Change the frequency or rule.',
+                )
+              : !value.cell?.trim() || value.cell.trim().length > 128
+                ? t(
+                    '请选择指标或填写不超过 128 个字符的单元格 ID。',
+                    'Select a metric or enter a cell ID of up to 128 characters.',
+                  )
+                : t(
+                    '请填写数字阈值，整数最多 64 位，小数最多 32 位，不含千位分隔符。',
+                    'Enter a threshold with up to 64 integer and 32 decimal digits, without grouping separators.',
+                  )}
+          </p>
         )}
       </div>
     </details>

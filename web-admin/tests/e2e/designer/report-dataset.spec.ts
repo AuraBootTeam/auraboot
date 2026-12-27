@@ -1234,6 +1234,19 @@ test('I10 I12 I13 I14 formula trial, conditional receipts and version notes', as
   await discussion.getByLabel(/批注内容|Note text/).fill('Reviewed');
   await discussion.getByRole('button', { name: /发布到本版|Post to version/ }).click();
   await expect(discussion.locator('li')).toHaveCount(2);
+  await reader.getByRole('button', { name: /^订阅$|Subscribe to report/ }).click();
+  const policy = page.getByTestId('subscription-policy');
+  await policy.locator('summary').click();
+  await policy.getByLabel(/投递条件|Deliver when/).selectOption('GT');
+  await policy.getByLabel(/从当前页选择指标|Choose a metric/).selectOption('title');
+  await expect(policy.getByLabel(/唯一数值格 ID|Unique numeric cell ID/)).toHaveValue('title');
+  const subscribe = page
+    .locator('[data-subscribe]')
+    .getByRole('button', { name: /创建订阅|^Subscribe$/ });
+  await policy.getByLabel(/阈值|Threshold/).fill('1,000');
+  await expect(subscribe).toBeDisabled();
+  await policy.getByLabel(/阈值|Threshold/).fill('700');
+  await expect(subscribe).toBeEnabled();
   const recurring = await create(schedules, {
     input,
     format: 'pdf',
