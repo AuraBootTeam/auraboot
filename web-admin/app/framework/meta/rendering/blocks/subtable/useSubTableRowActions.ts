@@ -1,3 +1,4 @@
+import { useAuth } from '~/contexts/AuthContext';
 import { createPromptSubmissionFeedback } from '~/framework/meta/runtime/actions/promptSubmissionFeedback';
 import { commandExecutionError } from '~/framework/meta/utils/commandExecutionError';
 import { hasButtonPermissions } from '~/framework/meta/utils/buttonPermissions';
@@ -114,15 +115,17 @@ export function useSubTableRowActions({
     [interpolateRowPath],
   );
 
+  const { user } = useAuth();
   const evaluateRowCondition = useCallback(
     (expression: string | undefined, row: Record<string, any>) => {
       return evaluateVisibleWhenExpression(expression, {
+        context: { args: { currentUserPid: user?.pid ?? null } },
         record: row,
         row,
         form: parentRecordData || {},
       });
     },
-    [parentRecordData],
+    [parentRecordData, user?.pid],
   );
 
   const isRowActionVisible = useCallback(
