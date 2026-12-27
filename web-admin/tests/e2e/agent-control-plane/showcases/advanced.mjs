@@ -199,7 +199,7 @@ export function advanced({
       'units-denied',
       '按当前列表每台设备统计维修工单的维修时长（小时）合计，换算为千克。',
       (hit, answer) => {
-        assert.ok(!hit && !answer.includes('120'));
+        assert.ok(!hit && !answer.includes('120') && answer.includes('同类单位'));
       },
     );
   }

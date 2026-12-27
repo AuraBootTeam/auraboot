@@ -100,4 +100,12 @@ class AnalysisHistoryTest {
                         .convert(new RelatedAggregation.Cell(BigDecimal.valueOf(3), 1), "千克")
                         .display());
     }
+
+    @Test
+    void incompatibleUnitNoticeDoesNotInventSourceUnits() {
+        assertTrue(MetricUnits.incompatibleRequest("维修时长（小时）合计，换算为千克。"));
+        assertFalse(MetricUnits.incompatibleRequest("维修时长（小时）合计，换算为分钟。"));
+        assertFalse(MetricUnits.incompatibleRequest("工时合计，换算为千克。"));
+        assertFalse(MetricUnits.incompatibleRequest("长度（米）合计，换算为厘米。"));
+    }
 }

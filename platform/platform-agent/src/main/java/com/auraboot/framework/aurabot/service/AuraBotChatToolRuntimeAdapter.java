@@ -183,6 +183,11 @@ class AuraBotChatToolRuntimeAdapter {
                 }
                 Map<String, Object> input = call.input() != null ? call.input() : Map.of();
                 if ("platform_filter_set".equals(call.toolName())) {
+                    if (modelCode != null && listScope != null
+                            && com.auraboot.framework.agent.provider.MetricUnits.incompatibleRequest(sourceText)) {
+                        return Map.of("success", true, "outcome", "metric_notice", "summary",
+                                "原单位与目标单位的物理量不同，无法直接换算。请使用同类单位，例如小时换算为分钟。");
+                    }
                     input = MetricTurn.normalize(input, sourceText);
                     if (modelCode == null || listScope == null || input.size() != 1
                             || input.containsKey("follow") != MetricTurn.follow(sourceText)

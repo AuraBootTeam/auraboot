@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /**
  * Only explicit units in a published field label. Never infer the unit from a technical identifier.
  */
-record MetricUnits(String family, int scale) {
+public record MetricUnits(String family, int scale) {
     static final Map<String, MetricUnits> UNITS =
             Map.of(
                     "秒",
@@ -33,6 +33,17 @@ record MetricUnits(String family, int scale) {
                     "千米",
                     new MetricUnits("length", 1000000));
     private static final Pattern LABEL = Pattern.compile("[（(]([^()（）]+)[)）]$");
+
+    /** Explain an explicitly incompatible pair without querying any records or guessing missing units. */
+    public static boolean incompatibleRequest(String question) {
+        if (question == null) return false;
+        var pair = Pattern.compile("[（(]([^()（）]{1,3})[)）]\\s*(?:合计|平均值)?[，, ]*(?:换算|折算)(?:为|成)([^，。 、,]{1,3})(?:[，。 、,]|$)")
+                .matcher(question);
+        if (!pair.find()) return false;
+        var source = UNITS.get(pair.group(1));
+        var target = UNITS.get(pair.group(2));
+        return source != null && target != null && !source.family().equals(target.family()) && !pair.find();
+    }
 
     static MetricUnits from(String text) {
         var match = LABEL.matcher(text);

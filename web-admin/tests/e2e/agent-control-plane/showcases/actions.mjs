@@ -56,6 +56,8 @@ export function operations({
       .click();
     const detail = await popup;
     await expect(detail.locator('body')).toContainText(label, { timeout: 20000 });
+    // The title renders before the asynchronous relationship label.
+    await expect(detail.getByText(row.label, { exact: true }).first()).toBeVisible({ timeout: 20000 });
     assert.ok(detail.url().endsWith('/view/' + row.result));
     await capture(detail, id === 'A2' ? 'A3' : 'A6');
     return row.result;
