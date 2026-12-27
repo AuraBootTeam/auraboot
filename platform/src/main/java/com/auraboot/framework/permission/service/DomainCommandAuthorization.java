@@ -77,10 +77,11 @@ public class DomainCommandAuthorization {
     }
     /** Shared application boundary for public native CRUD, including empty results. */
     public void requireResource(String model, String action) {
-        if (!MetaContext.exists() || !snapshots.hasDomainModel(MetaContext.getCurrentTenantId(), model)) return;
+        // An existing permit already governs this model. Other models still require a fresh lookup.
+        if (!MetaContext.exists() || MetaContext.hasCommandPermitScopeFor(model)) return;
+        if (!snapshots.hasDomainModel(MetaContext.getCurrentTenantId(), model)) return;
         if (com.auraboot.framework.application.security.MachineDataAccessContext.isActive()
-                || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()
-                || MetaContext.hasCommandPermitScopeFor(model)) return;
+                || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) return;
         if (MetaContext.getCurrentUserId() == null || MetaContext.getCurrentMemberId() == null) throw denied();
         for (String code : snapshots.resourcePermissionCodes(MetaContext.getCurrentTenantId(), model, action)) {
             var rows = grants(code);

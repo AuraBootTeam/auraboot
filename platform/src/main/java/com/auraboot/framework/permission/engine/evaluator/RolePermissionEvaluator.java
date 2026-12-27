@@ -42,9 +42,19 @@ public class RolePermissionEvaluator {
      * @return evaluation step with ALLOW or DENY verdict
      */
     public EvaluationStep evaluate(Long memberId, String resource, String action) {
+        // A writable snapshot may see its own writes between decisions. Share only the
+        // synchronous candidate selection and evaluation, never the next resource check.
+        if (snapshots != null && domains != null && snapshots.shouldBatchWritableAliases()) {
+            return snapshots.withFreshReads(() -> decide(memberId, resource, action, true));
+        }
+        return decide(memberId, resource, action, false);
+    }
+
+    private EvaluationStep decide(Long memberId, String resource, String action, boolean primeAliases) {
         Long userId = currentUserIdOr(memberId);
         var candidates = snapshots == null ? PermissionCodeCandidates.forResourceAction(resource, action)
                 : snapshots.resourcePermissionCodes(MetaContext.getCurrentTenantId(), resource, action);
+        if (primeAliases) snapshots.primeOrdinaryAliases(MetaContext.getCurrentTenantId(), resource, action, candidates);
         String granted = domains == null
                 ? candidates.stream().filter(code -> userPermissionService.hasPermission(userId, code)).findFirst().orElse(null)
                 : userPermissionService.firstGrantedAlias(userId, candidates, domains);
