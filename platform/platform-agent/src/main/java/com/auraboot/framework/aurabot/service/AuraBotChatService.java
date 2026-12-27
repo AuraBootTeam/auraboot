@@ -309,8 +309,8 @@ public class AuraBotChatService {
         hint.append("\n\nYou have access to tools. Follow this strategy:\n");
 
         hint.append("- Use business labels. Do not display internal field codes, tool names or record IDs unless explicitly requested.\n");
-        if ("export".equals(resolved.intent()) && resolved.tools().stream().anyMatch(t -> t.getName().startsWith("xlsx_model_"))) {
-            return hint + "Use the Excel tool for one exact matching filter only. Ask for clarification otherwise. The application displays the download card. Only summarize the filter and row count, without links.";
+        if ("export".equals(resolved.intent()) && resolved.tools().stream().anyMatch(t -> t.getName().startsWith("xlsx_"))) {
+            return hint + "Use the workbook tool only when it supports the complete request. Include every condition. For published reports use the exact title and never silently ignore extra filters. Ask for clarification otherwise. The application displays the download card. Only summarize the filter and row count, without links.";
         }
         if (resolved.isReadOnly()) {
             hint.append("- For list queries apply explicit dictionary criteria in filters before pagination. Use EQ with the stored value.\n");

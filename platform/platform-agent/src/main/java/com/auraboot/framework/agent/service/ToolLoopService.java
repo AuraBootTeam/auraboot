@@ -391,7 +391,7 @@ public class ToolLoopService {
                         ? workbooks.verify(toolDef.getSourceCode(), modelWorkbooks.create(tenantId, toolDef, input))
                         : workbooks.create(toolDef.getSourceCode());
                 String action = actionRecorder.recordProviderAction(tenantId, runPid, toolDef.getName(),
-                        toolDef, modelExport ? input : Map.of(), receipt, null, effects);
+                        toolDef, input == null ? Map.of() : input, receipt, null, effects);
                 if (action == null || action.isBlank()) throw new IllegalStateException("Missing workbook action receipt");
                 result = toJsonResult(receipt);
             } else if ("dsl_command".equals(toolType)) {

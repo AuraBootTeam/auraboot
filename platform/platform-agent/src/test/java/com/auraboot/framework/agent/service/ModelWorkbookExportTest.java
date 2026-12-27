@@ -2,6 +2,7 @@ package com.auraboot.framework.agent.service;
 
 import com.auraboot.framework.agent.dto.AgentToolDefinition;
 import com.auraboot.framework.agent.provider.DslToolProvider;
+import com.auraboot.framework.agent.provider.DslToolProvider.ExportField;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.dto.DataExportRequest;
 import com.auraboot.framework.meta.dto.DynamicDataExportRequest;
@@ -43,8 +44,8 @@ class ModelWorkbookExportTest {
         when(profiles.requireEnabled("asset")).thenReturn(profile);
         assertThat(service.discover(1L, "asset")).isNull();
         profile.setScopes(Set.of(DynamicDataExportRequest.Scope.filtered));
-        when(provider.dictionaryFilters(1L, "asset", List.of("state"))).thenReturn(Map.of("State = Open",
-                QueryCondition.builder().fieldName("state").operator(QueryCondition.Operator.EQ).value("open").build()));
+        when(provider.exportFields(1L, "asset", List.of("state"))).thenReturn(Map.of("State",
+                new ExportField("state", "enum", Map.of("open", "Open"))));
         var def = service.discover(1L, "asset");
         assertThat(def.requiresConfirmation()).isTrue();
         var tool = AgentToolDefinition.builder().name("xlsx_model_asset").sourceCode(def.sourceCode())
@@ -57,5 +58,22 @@ class ModelWorkbookExportTest {
         when(permissions.hasPermission(2L, "model.asset.export")).thenReturn(false);
         assertThatThrownBy(() -> service.create(1L, tool, input)).isInstanceOf(SecurityException.class);
         verifyNoInteractions(data, exports);
+    }
+
+    @Test void parseBindsTypedRangesAndAlternativesAndRejectsTheEntireInvalidSet() {
+        var fields = Map.of("State", new ExportField("state", "enum", Map.of("a","Active","b","Blocked")),
+                "Day", new ExportField("day", "date", Map.of()), "Units", new ExportField("units", "integer", Map.of()));
+        var conditions = ModelWorkbookExport.parse(fields,
+                List.of("State IN Active|Blocked", "Day >= 2026-03-01", "Day < 2026-04-01", "Units > 10"));
+        assertThat(conditions).hasSize(4);
+        assertThat(conditions.get(0).getValues()).containsExactly("a", "b");
+        assertThat(conditions.get(1).getOperator()).isEqualTo(QueryCondition.Operator.GE);
+        assertThat(conditions.get(2).getOperator()).isEqualTo(QueryCondition.Operator.LT);
+        assertThat(conditions.get(3).getValue()).isEqualTo(10L);
+        for (var bad : List.of("Day >= 2026-02-29", "State = missing", "State IN Active|invalid",
+                "State > Active", "Units > 1.5", "owner = other", "Units > 1 OR 1=1", "Day < ")) {
+            assertThat(ModelWorkbookExport.parse(fields, List.of("State = Active", bad))).isEmpty();
+        }
+        assertThat(ModelWorkbookExport.parse(fields, java.util.Collections.nCopies(9, "State = Active"))).isEmpty();
     }
 }

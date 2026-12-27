@@ -2,6 +2,8 @@ package com.auraboot.framework.agent.service;
 
 import com.auraboot.framework.agent.dto.AgentToolDefinition;
 import com.auraboot.framework.agent.provider.ToolDefinition;
+import com.auraboot.framework.agent.port.ToolDiscoveryPort;
+import net.sf.jsqlparser.util.TablesNamesFinder;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.dto.DataExportRequest;
 import com.auraboot.framework.meta.dto.NamedQueryDataExportRequest;
@@ -20,10 +22,12 @@ import org.springframework.stereotype.Service;
 /** A declaration binds one published report. No SQL, filters, owner or storage paths in model inputs. */
 @Service
 @RequiredArgsConstructor
-class AgentWorkbookExport {
+public class AgentWorkbookExport {
+    static final String REPORT = "published_query_xlsx";
+    private static final Pattern TITLE = Pattern.compile("《([^《》\\r\\n]{1,100})》");
     static final String TYPE = "named_query_xlsx";
     static boolean isWorkbook(String type) {
-        return TYPE.equals(type) || ModelWorkbookExport.TYPE.equals(type);
+        return TYPE.equals(type) || REPORT.equals(type) || ModelWorkbookExport.TYPE.equals(type);
     }
 
     static final String PREFIX = "xlsx:";
@@ -48,8 +52,50 @@ class AgentWorkbookExport {
                 .parameterSchema(Map.of("type", "object", "properties", Map.of(), "additionalProperties", false)).build();
     }
 
+    /** Resolve exactly one published, fixed report. SQL comes only from the governed query catalog. */
+    public ToolDiscoveryPort.ToolDef report(Long tenant, String message) {
+        if (!MetaContext.exists() || tenant == null || !tenant.equals(MetaContext.getCurrentTenantId())) return null;
+        var user = MetaContext.getCurrentUserId();
+        if (user == null || !permissions.hasPermission(user, MetaPermission.QUERY_READ)) return null;
+        var match = TITLE.matcher(message);
+        if (!match.find()) return null;
+        String title = match.group(1);
+        if (match.find()) return null;
+        var candidates = queries.findByTitlePattern(title).stream()
+                .filter(q -> tenant.equals(q.getTenantId()) && title.equals(q.getTitle()) && "published".equals(q.getStatus()))
+                .toList();
+        if (candidates.size() != 1) return null;
+        var query = candidates.get(0);
+        String source = PREFIX + query.getCode();
+        if (query.isConnectorType() || query.getFromSql() == null || !NAME.matcher(source).matches()) return null;
+        String sql = query.getFromSql().replace("#{params.tenantId}", "1");
+        if (sql.contains("#{") || sql.contains("${")) return null;
+        try {
+            var tables = TablesNamesFinder.findTables(sql);
+            if (tables.size() < 2) return null;
+            for (var table : tables) {
+                if (!table.matches("mt_[a-zA-Z0-9_]+")
+                        || !permissions.hasPermission(user, "model." + table.substring(3) + ".read")) return null;
+            }
+        } catch (net.sf.jsqlparser.JSQLParserException invalidReport) {
+            return null;
+        }
+        return new ToolDiscoveryPort.ToolDef(source, title,
+                "Export this entire published report to a private Excel file. No additional filters are supported.",
+                Map.of("type", "object", "properties", Map.of("report", Map.of("type", "string", "enum", java.util.List.of(title))),
+                        "required", java.util.List.of("report"), "additionalProperties", false),
+                false, REPORT, source, false, true, "L1", "user_confirmation");
+    }
+
     boolean allowed(Long tenant, AgentToolDefinition tool, Map<String, Object> input) {
         String source = tool.getSourceCode();
+        if (REPORT.equals(tool.getToolType())) {
+            if (input == null || input.size() != 1 || !(input.get("report") instanceof String title)
+                    || title.contains("《") || title.contains("》")) return false;
+            var current = report(tenant, "《" + title + "》");
+            return current != null && current.sourceCode().equals(source)
+                    && (source.equals(tool.getName()) || source.replace(':', '_').equals(tool.getName()));
+        }
         return (input == null || input.isEmpty()) && source != null && NAME.matcher(source).matches()
                 && (source.equals(tool.getName()) || source.replace(':', '_').equals(tool.getName()))
                 && MetaContext.exists() && resolve(tenant, MetaContext.getCurrentUserId(), source) != null;

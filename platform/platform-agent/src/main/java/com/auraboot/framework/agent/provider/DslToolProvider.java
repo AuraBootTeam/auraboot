@@ -365,6 +365,24 @@ public class DslToolProvider implements ToolProvider {
         return objectSchema(properties, List.of());
     }
 
+    /** Only unambiguous business labels can be used for typed export conditions. */
+    public Map<String, ExportField> exportFields(Long tenant, String model, List<String> fields) {
+        Map<String, ExportField> result = new LinkedHashMap<>();
+        for (var entry : loadModelFieldInfo(tenant, model).entrySet()) {
+            var field = entry.getValue();
+            if (!fields.isEmpty() && !fields.contains(entry.getKey())) continue;
+            if (field.label() == null || field.label().isBlank() || field.target() != null) continue;
+            String type = field.dataType().toLowerCase(Locale.ROOT);
+            if (field.choices().isEmpty() && !Set.of("string", "text", "date", "integer", "int", "decimal", "number").contains(type)) continue;
+            if (field.choices().size() != new java.util.HashSet<>(field.choices().values()).size()) return Map.of();
+            if (result.putIfAbsent(field.label(), new ExportField(entry.getKey(), type, field.choices())) != null
+                    || result.size() > 128) return Map.of();
+        }
+        return result;
+    }
+
+    public record ExportField(String code, String type, Map<String, Object> choices) {}
+
     public Map<String, QueryCondition> dictionaryFilters(Long tenant, String model, List<String> fields) {
         Map<String, QueryCondition> filters = new LinkedHashMap<>();
         for (var entry : loadModelFieldInfo(tenant, model).entrySet()) {

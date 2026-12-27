@@ -25,6 +25,13 @@ import java.util.*;
 @RequiredArgsConstructor
 public class GroundingService {
 
+    // Field values can themselves be aliases of unrelated models. Keep them for the model
+    // and tool arguments but exclude them from object matching.
+    static String objectText(String message) {
+        return message == null ? null : message.replaceAll(
+                "(?:为|是|[:：=]|\\b(?:is|named|called)\\b)\\s*(?:「[^」\\n]*」|『[^』\\n]*』|“[^”\\n]*”|\"[^\"\\n]*\")", " ");
+    }
+
     private final IntentParser intentParser;
     private final ObjectResolver objectResolver;
     private final RiskEvaluator riskEvaluator;
@@ -51,7 +58,7 @@ public class GroundingService {
         IntentParser.IntentResult intentResult = intentParser.parse(userMessage);
 
         // 2. Resolve object
-        ObjectResolver.ObjectResult objectResult = objectResolver.resolve(tenantId, userMessage);
+        ObjectResolver.ObjectResult objectResult = objectResolver.resolve(tenantId, objectText(userMessage));
 
         // A current-page reference disambiguates shared display names (even during catalog cache TTL).
         // A model code explicitly supplied by the user remains authoritative.

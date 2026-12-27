@@ -311,4 +311,12 @@ class IntentParserTest {
                 .as("Confidence should be > 0.5 for message: %s", message)
                 .isGreaterThan(0.5);
     }
+
+    @Test
+    void objectResolutionExcludesQuotedBusinessValuesButKeepsExplicitTargets() {
+        assertThat(GroundingService.objectText("请新建一条记录，课程名称为「项目管理」，学员姓名为赵宁。"))
+                .doesNotContain("项目管理");
+        assertThat(GroundingService.objectText("新建项目，名称为“客户管理”")).contains("项目").doesNotContain("客户");
+        assertThat(GroundingService.objectText("查询《各仓库库存金额》")).contains("各仓库库存金额");
+    }
 }

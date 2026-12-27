@@ -39,6 +39,9 @@ public class ChatToolResolver {
     @Autowired(required = false)
     private com.auraboot.framework.agent.service.ModelWorkbookExport modelWorkbooks;
 
+    @Autowired(required = false)
+    private com.auraboot.framework.agent.service.AgentWorkbookExport reports;
+
     private static final int MAX_TOOLS = 15;
 
     /**
@@ -160,6 +163,12 @@ public class ChatToolResolver {
                 candidates = activation.getActivatedCandidates();
             }
 
+            if ("web".equals(channel) && modelCode != null && "export".equals(grounding.intent())
+                    && userMessage.contains("《") && reports != null) {
+                var report = reports.report(tenantId, userMessage);
+                return report == null ? new ResolvedTools(List.of(), "export", modelCode, true)
+                        : new ResolvedTools(List.of(convertToolDef(report)), "export", modelCode, false);
+            }
             var toolDefs = toolDiscoveryPort.discoverTools(
                     tenantId, candidates,
                     grounding.object(), grounding.intent(), MAX_TOOLS, channel);

@@ -898,7 +898,363 @@ assert all(sys.argv[3] not in row for row in rows[1:])
   assert.equal(definitions(), before);
   console.log('No Agent or deployment added', before);
 }
-const scenarios = { native, sales, inventory, modeling, register, buyer, govern, viewer };
+async function requestTurn(page, message) {
+  const response = page.waitForResponse((r) => r.url().endsWith('/aurabot/chat/stream'), {
+    timeout: 90000,
+  });
+  await page.getByTestId('aurabot-input').fill(message);
+  await page.getByTestId('aurabot-send').click();
+  const stream = await response;
+  const request = stream.request().postDataJSON();
+  const body = await stream.text();
+  assert.ok(!body.includes('event:error'));
+  const events = body
+    .split('\n')
+    .filter((l) => l.startsWith('data: '))
+    .map((l) => JSON.parse(l.slice(6)));
+  return { request, events, decision: events.find((e) => e.pendingTurnId) };
+}
+async function openDefault(page, model) {
+  await page.goto('/p/' + model);
+  await page.getByTestId('ai-panel-toggle').click();
+  await expect(page.getByTestId('agent-selector-trigger')).toContainText('AuraBot');
+}
+async function decide(page, turn, confirm) {
+  const response = page.waitForResponse((r) => r.url().endsWith('/aurabot/execute'));
+  await page
+    .getByTestId(confirm ? 'aurabot-confirm-approve' : 'aurabot-confirm-cancel')
+    .last()
+    .click();
+  const exec = await response;
+  assert.equal(exec.request().postDataJSON().pendingTurnId, turn.decision.pendingTurnId);
+  assert.equal(exec.request().postDataJSON().confirmed, confirm);
+  assert.ok(!(await exec.text()).includes('event:error'));
+}
+async function windows() {
+  const model = config.loanModel;
+  assert.match(model, /^loan_[a-f0-9]{8}_record$/);
+  for (let i = 1; i <= 3; i++) {
+    const buy = await login('buyer');
+    const spreadsheet = i === 1 ? await login('buyer') : await buy.context().newPage();
+    await buy.goto('/p/inv_inventory');
+    await buy.getByText('直线导轨', { exact: true }).first().waitFor();
+    await buy.getByTestId('ai-panel-toggle').click();
+    await buy.getByTestId('agent-selector-trigger').click();
+    await buy
+      .getByTestId('agent-selector-dropdown')
+      .getByText('采购申请助理', { exact: true })
+      .click();
+    await openDefault(spreadsheet, model);
+    const title = '多窗备料' + Date.now().toString().slice(-8);
+    const count = () =>
+      read(
+        `select count(*) from mt_supply_request_draft where tenant_id=${tenant} and srd_title='${title}'`,
+      );
+    const [order, book] = await Promise.all([
+      requestTurn(
+        buy,
+        `装配一仓需要直线导轨共60个，请核对可用库存，仅按缺口创建一份采购申请草稿，主题为「${title}」，建议供应商为云川机电。不要下单。`,
+      ),
+      requestTurn(spreadsheet, '把当前应用里未归还的设备借用记录导出为 Excel 文件。'),
+    ]);
+    assert.ok(order.decision && book.decision);
+    assert.notEqual(order.request.conversationId, book.request.conversationId);
+    assert.notEqual(order.decision.pendingTurnId, book.decision.pendingTurnId);
+    assert.equal(book.decision.toolName, 'xlsx_model_' + model);
+    const card = buy.getByTestId('aurabot-confirm-card').last();
+    await expect(card).toContainText(title);
+    await expect(card).toContainText('23');
+    await expect(spreadsheet.getByTestId('aurabot-confirm-card').last()).toContainText('未归还');
+    await decide(spreadsheet, book, true);
+    await expect(spreadsheet.getByTestId('workbook-download').last()).toBeVisible();
+    await expect(card).toContainText(title);
+    await capture(buy, 'W' + i + '-pending');
+    assert.equal(count(), '0');
+    await decide(buy, order, i === 3);
+    assert.equal(count(), i === 3 ? '1' : '0');
+    if (i === 3) await expect(buy.getByTestId('created-record').last()).toBeVisible();
+    await capture(buy, 'W' + i + '-resolved');
+    for (const c of browser.contexts()) await c.close();
+  }
+}
+
+// Fixed before generating any apps. Keep unsuccessful generations in the denominator.
+const cases = [
+  ['报修工单', '设备名称', 'device', '空压机', '报修人', 'reporter', '陈雨'],
+  ['访客预约', '访客单位', 'company', '海星科技', '来访日期', 'visit_on', '2026-12-29'],
+  ['物料领用', '物料名称', 'item', '钢板', '领用数量', 'quantity', 12],
+  ['图书入库', '书名', 'book', '管理学', '作者', 'author', '李明'],
+  ['培训报名', '课程名称', 'course', '项目管理', '学员姓名', 'student', '赵宁'],
+];
+async function sample() {
+  const results = [];
+  const definitions = () =>
+    read(
+      `select (select count(*) from ab_agent_definition where tenant_id=${tenant})||'/'||(select count(*) from ab_agent_deployment where tenant_id=${tenant})`,
+    );
+  const before = definitions();
+  for (const [app, label, key, example, other, field, value] of cases) {
+    const prefix = 'eval_' + crypto.randomUUID().slice(0, 8),
+      model = prefix + '_record';
+    const test = { app, model, published: false, created: false, queried: false, blocked: false };
+    results.push(test);
+    const item = example + Date.now().toString().slice(-6);
+    const count = () => read(`select count(*) from mt_${model} where tenant_id=${tenant}`);
+    try {
+      const admin = await login('admin');
+      await admin.goto('/meta/ai-modeling');
+      const type = typeof value === 'number' ? '整数' : field.endsWith('_on') ? '日期' : '字符串';
+      await admin
+        .locator('textarea')
+        .first()
+        .fill(
+          `建立${app}应用，插件编码 ${prefix}，只创建一个模型 ${model}。只需两个必填字段：${label}（字符串，编码 ${prefix}_${key}）、${other}（${type}，编码 ${prefix}_${field}）。生成增删改命令、权限和列表、新建、编辑、详情页。界面使用中文。`,
+        );
+      const generated = admin.waitForResponse((r) => r.url().endsWith('/nl-modeling/generate'), {
+        timeout: 150000,
+      });
+      await admin
+        .getByRole('button', { name: /AI\s*生成/ })
+        .first()
+        .click();
+      const spec = await (await generated).json();
+      assert.equal(spec.pluginCode, prefix);
+      assert.deepEqual(
+        spec.resources.models.map((m) => m.code),
+        [model],
+      );
+      assert.deepEqual(
+        spec.resources.fields.map((f) => f.code).sort(),
+        [prefix + '_' + key, prefix + '_' + field].sort(),
+      );
+      assert.ok(
+        spec.resources.commands.every(
+          (c) =>
+            c.code.startsWith(prefix + ':') &&
+            c.modelCode === model &&
+            ['create', 'update', 'delete'].includes(c.type.toLowerCase()),
+        ),
+      );
+      assert.equal(read(`select count(*) from ab_meta_model where code='${model}'`), '0');
+      await admin.getByRole('button', { name: '部署为插件' }).click();
+      await admin
+        .locator('a[href="/p/' + model + '"]')
+        .first()
+        .click({ timeout: 30000 });
+      assert.equal(count(), '0');
+      test.published = true;
+      await grantLoanPermissions(admin, model);
+      const user = await login('buyer');
+      await openDefault(user, model);
+      const prompt = `请新建一条记录，${label}为「${item}」，${other}为${value}。`;
+      const turn = await requestTurn(user, prompt);
+      assert.equal(turn.request.pageContext.modelCode, model);
+      assert.ok(!turn.request.agentCode || turn.request.agentCode === 'aurabot');
+      assert.ok(turn.decision?.toolName.includes(model));
+      const card = user.getByTestId('aurabot-confirm-card').last();
+      await expect(card).toContainText(item);
+      await expect(card).toContainText(String(value));
+      assert.equal(count(), '0');
+      await decide(user, turn, true);
+      assert.equal(count(), '1');
+      assert.equal(
+        read(
+          `select count(*) from mt_${model} where tenant_id=${tenant} and ${prefix}_${key}='${item}' and ${prefix}_${field}='${value}'`,
+        ),
+        '1',
+      );
+      const popup = user.waitForEvent('popup');
+      await user.getByTestId('created-record').last().click({ timeout: 10000 });
+      const detail = await popup;
+      await detail.getByText(item, { exact: true }).first().waitFor({ timeout: 12000 });
+      await capture(detail, prefix + '-detail');
+      test.created = true;
+      const viewer = await login('viewer');
+      await openDefault(viewer, model);
+      const query = await requestTurn(
+        viewer,
+        '请列出当前应用的所有记录，包括' + label + '和' + other + '。',
+      );
+      assert.ok(query.events.some((e) => e.toolName === 'list_' + model));
+      await expect(viewer.getByTestId('chat-msg-agent').last()).toContainText(item);
+      await expect(viewer.locator('body')).not.toContainText('common.button.');
+      await capture(viewer, prefix + '-list');
+      test.queried = true;
+      const denied = await requestTurn(viewer, prompt.replace(item, item + '副本'));
+      assert.ok(!denied.decision);
+      assert.equal(count(), '1');
+      await expect(viewer.getByRole('button', { name: '新建', exact: true })).toHaveCount(0);
+      test.blocked = true;
+    } catch (err) {
+      test.error = String(err.message).split('\n')[0].slice(0, 130);
+      await capture(browser.contexts().at(-1).pages().at(-1), prefix + '-failed');
+    } finally {
+      console.log(JSON.stringify(test));
+      writeFileSync(output + '/sample.json', JSON.stringify(results, null, 2));
+      for (const c of browser.contexts()) await c.close();
+    }
+  }
+  assert.equal(definitions(), before);
+  const passed = results.filter((r) => r.blocked).length;
+  console.log('Full sample', passed, '/', results.length);
+  assert.equal(passed, cases.length);
+}
+
+async function exports() {
+  const model = config.loanModel;
+  assert.match(model, /^loan_[a-f0-9]{8}_record$/);
+  const prefix = model.slice(0, -7);
+  async function workbook(page, prompt, id, expected) {
+    const turn = await requestTurn(page, prompt);
+    assert.ok(turn.decision, 'No workbook confirmation for ' + id);
+    const card = page.getByTestId('aurabot-confirm-card').last();
+    for (const item of expected) await expect(card).toContainText(item);
+    await capture(page, id + '-confirm');
+    await decide(page, turn, true);
+    const link = page.getByTestId('workbook-download').last();
+    await expect(link).toBeVisible({ timeout: 10000 });
+    await capture(page, id + '-download');
+    const url = await link.getAttribute('href');
+    const download = page.waitForEvent('download');
+    await link.click();
+    const file = output + '/' + id + '.xlsx';
+    await (await download).saveAs(file);
+    const rows = JSON.parse(
+      execFileSync(
+        'python3',
+        [
+          '-c',
+          'import sys,openpyxl,json;print(json.dumps(list(openpyxl.load_workbook(sys.argv[1],read_only=True,data_only=True).active.values),default=str))',
+          file,
+        ],
+        { encoding: 'utf8' },
+      ),
+    );
+    return { rows, url };
+  }
+  const existing = read(
+    `select ${prefix}_device from mt_${model} where tenant_id=${tenant} and ${prefix}_state='out' and ${prefix}_borrower='张三' and ${prefix}_borrowed_on::date='2026-12-25' order by 1`,
+  ).split('\n');
+  assert.ok(existing[0]);
+  for (const [name, day] of [
+    ['李四', '25'],
+    ['张三', '24'],
+    ['张三', '26'],
+  ]) {
+    const page = await login('buyer');
+    await openDefault(page, model);
+    const device = '测试仪' + Date.now().toString().slice(-7);
+    const turn = await requestTurn(
+      page,
+      `帮${name}登记借用一台${device}，借用日期为2026年12月${day}日，未归还。`,
+    );
+    await expect(page.getByTestId('aurabot-confirm-card').last()).toContainText(device);
+    await decide(page, turn, true);
+    assert.equal(
+      read(
+        `select count(*) from mt_${model} where tenant_id=${tenant} and ${prefix}_device='${device}' and ${prefix}_state='out' and ${prefix}_borrower='${name}' and ${prefix}_borrowed_on::date='2026-12-${day}'`,
+      ),
+      '1',
+    );
+    await page.context().close();
+  }
+  const buyer = await login('buyer');
+  await openDefault(buyer, model);
+  const result = await workbook(
+    buyer,
+    '请把当前应用中未归还、借用人是张三且借用日期从2026-12-25起至2026-12-26之前（不含26日）的借用记录导出为 Excel。',
+    'combined',
+    ['未归还', '张三', '2026-12-25', '2026-12-26'],
+  );
+  assert.deepEqual(
+    result.rows
+      .slice(1)
+      .map((r) => r[result.rows[0].indexOf('设备名称')])
+      .sort(),
+    existing,
+  );
+  await buyer.context().close();
+  const page = await login('inventory');
+  await openDefault(page, 'inv_inventory');
+  const prompt = '请导出跨对象报表《各仓库库存金额》为 Excel。';
+  const report = await workbook(page, prompt, 'joined', ['各仓库库存金额']);
+  const truth = read(
+    `select w.inv_warehouse_name,coalesce(sum(b.inv_bal_amount::numeric),0),count(b.pid) from mt_inv_warehouse w left join mt_inv_balance b on w.pid=b.inv_bal_warehouse_id and b.tenant_id=${tenant} where w.tenant_id=${tenant} and w.inv_warehouse_status='enabled' group by w.inv_warehouse_name order by 1`,
+  )
+    .split('\n')
+    .map((r) => r.split('|'));
+  assert.ok(truth.length && truth.some((r) => Number(r[2]) > 0));
+  assert.equal(report.rows.length, truth.length + 1);
+  for (const [warehouse, amount, qty] of truth) {
+    const row = report.rows.slice(1).find((r) => r.includes(warehouse));
+    assert.ok(row && row.length === 3);
+    assert.deepEqual(
+      row
+        .filter((v) => v !== warehouse)
+        .map(Number)
+        .sort(),
+      [Number(amount), Number(qty)].sort(),
+    );
+  }
+  const viewer = await login('viewer');
+  await openDefault(viewer, model);
+  const denied = await requestTurn(viewer, prompt);
+  assert.ok(!denied.decision);
+  const download = await viewer.request.get(report.url, { maxRedirects: 0 });
+  assert.ok([400, 403, 404].includes(download.status()));
+  console.log('Verified filtered and joined workbooks and unauthorized access');
+}
+
+async function census() {
+  // This measures structural prerequisites for the list -> create -> detail demo only.
+  // It does not infer user permissions, tool correctness or successful live execution.
+  const snapshot = JSON.parse(
+    read(`with models as (
+ select distinct m.plugin_pid,m.code from ab_meta_model m where m.tenant_id=${tenant}
+ and m.is_current and not m.deleted_flag and m.status='published'
+ ), pages as (
+ select model_code,bool_or(kind='list') as listing,bool_or(kind='detail') as detail
+ from ab_page_schema where tenant_id=${tenant} and is_current and not deleted_flag and status='published' group by model_code
+ ), commands as (
+ select distinct model_code from ab_command_definition where tenant_id=${tenant}
+ and is_current and not deleted_flag and status='published' and lower(execution_config->>'type')='create'
+ ), coverage as (
+ select m.plugin_pid, m.code, coalesce(listing,false) as listing, coalesce(detail,false) as detail,
+ (c.model_code is not null) as creation,
+ coalesce(listing and detail and c.model_code is not null,false) as ready
+ from models m left join pages p on p.model_code=m.code left join commands c on c.model_code=m.code
+ ), plugins as (
+ select plugin_pid,bool_and(ready) as complete,bool_or(ready) as partial from coverage
+ where plugin_pid is not null group by plugin_pid
+ )
+ select json_build_object('models',count(*),'missingList',count(*) filter(where not listing),
+ 'missingDetail',count(*) filter(where not detail),'missingCreate',count(*) filter(where not creation),
+ 'readyModels',count(*) filter(where ready),'unassigned',count(*) filter(where plugin_pid is null),
+ 'plugins',(select count(*) from plugins),'allModelsReady',(select count(*) from plugins where complete),
+ 'someModelsReady',(select count(*) from plugins where partial),'gaps',coalesce(json_agg(json_build_object(
+ 'model',code,'list',listing,'detail',detail,'create',creation) order by code) filter(where not ready),'[]'::json))
+ from coverage`),
+  );
+  assert.ok(snapshot.models > 0 && snapshot.gaps.length + snapshot.readyModels === snapshot.models);
+  writeFileSync(output + '/census.json', JSON.stringify(snapshot, null, 2));
+  const { gaps, ...summary } = snapshot;
+  console.log('Published model metadata', summary);
+}
+
+const scenarios = {
+  census,
+  exports,
+  sample,
+  windows,
+  native,
+  sales,
+  inventory,
+  modeling,
+  register,
+  buyer,
+  govern,
+  viewer,
+};
 const command = process.argv[3] || 'all';
 try {
   const order =
