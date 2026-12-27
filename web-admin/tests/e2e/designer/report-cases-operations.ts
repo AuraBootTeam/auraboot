@@ -1028,11 +1028,31 @@ sys.stdout.buffer.write(out.getvalue())`,
     const client = consumer.page.request;
     expect((await client.get(definition)).ok()).toBeFalsy();
     await consumer.page.goto(february);
+    // Business dates belong to each reader's session, not to the shared URL.
+    const range = consumer.page.locator('input[type=date]');
+    await expect(range).toHaveCount(2, { timeout: 20000 });
+    await range.first().fill('2024-02-01');
+    await range.last().fill('2024-02-29');
     const sealed = await sealBlock(consumer.page);
     const link = '/api/report-runs/' + sealed.runId + '/print';
     const file = await client.get(link);
     expect(file.ok()).toBeTruthy();
-    expect(pdf(await file.body())).toEqual(result.print);
+    const compare = (pages: string[], runId: string) => {
+      expect(pages).toHaveLength(4);
+      const members = new Set<string>();
+      const content = pages.map((text) => {
+        const mark = text.match(/AuraBootM(\d+)R1([a-f0-9]{8})$/);
+        expect(mark?.[2]).toBe(runId.slice(0, 8));
+        members.add(mark![1]);
+        return text.slice(0, mark!.index);
+      });
+      expect(members.size).toBe(1);
+      return { member: [...members][0], content };
+    };
+    const publisher = compare(result.print, run.runId);
+    const readerCopy = compare(pdf(await file.body()), sealed.runId);
+    expect(readerCopy.member).not.toEqual(publisher.member);
+    expect(readerCopy.content).toEqual(publisher.content);
     await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
     for (const res of [await request.get(root + '/print'), await client.get(link)]) {
       expect([403, 404, 409, 410]).toContain(res.status());

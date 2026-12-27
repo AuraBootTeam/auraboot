@@ -1,0 +1,617 @@
+{
+  "oss": "251f5e54dcf5e4a8e01d5d61b4bc7840a24a1ab1",
+  "enterprise": "185afb5fc754ed4b5a84520ecfb331a00c38b7f9",
+  "coreVersion": "1.1.0-i15",
+  "project": "chromium",
+  "filters": {
+    "grid": "WS22 version|A03 (Block|CellGrid|preserve)|A06 |PG0(2|5|7|8) |GC08 multi",
+    "dataset": "R06 identical report codes|RT01 RT02|RT06 independent|R09 publish|FE01 submit|FE02 author|FE10 recheck|FE04 rollback|FE07 dispatch|TM02 inventory|R5 model pivot|A04 two|A05 open|F05 replays|F05 processed|G07 imported|H07 verify|H07x|I05 sealed|P1 B04 concurrent|P1 B04 failed|P1 C05 |UP02 bidirectional|NC04 native|DS06 reconcile|D10 monthly|P1 B01 shared recipe|I15 inventory"
+  },
+  "units": {
+    "WorkbookArchiveTest": 6,
+    "WorkbookProofTest": 2,
+    "WorkbookChartsTest": 1
+  },
+  "runs": {
+    "oss": {
+      "sha256": "0d2c0c958e1ccc1f8b20f958654159b28624edfb0a6ee5248466540593364640",
+      "rcgrid": {
+        "startUTC": "2026-12-27T10:41:14.728Z",
+        "durationMs": 97285,
+        "passed": 11,
+        "reportSha256": "f82ad2c1e562d40c22b073250492654fc1946aa4bc57bfcb45b621e6c1a85260"
+      },
+      "rcdata": {
+        "startUTC": "2026-12-27T10:43:00.320Z",
+        "durationMs": 451866,
+        "passed": 32,
+        "reportSha256": "bca486cc9e4811a7e4c45cc89644b3eea709dd55f0e78d630f61d6a6ea894533",
+        "failedBeforeCorrection": [
+          "G07 missing dates in new reader session"
+        ]
+      },
+      "marks": {
+        "startUTC": "2026-12-27T10:51:29.857Z",
+        "durationMs": 85760,
+        "passed": 1,
+        "reportSha256": "5895327efdaf81e13a365fdb7cfa5d1c2dbbc2cda1ec5e604a6089d44f9e143b"
+      },
+      "foreignLinksDenied": 13,
+      "artifacts": 142,
+      "artifactManifestSha256": "3767d0b19f90c5225f7f7ad3195e7b3125426bff1e66d8e89b67aea5e840d5b7"
+    },
+    "enterprise": {
+      "sha256": "4f76cb6bf7713c73f7df9c9a5d3fd4aad1cba4115d8a16d987c421823fb0a617",
+      "rcgrid": {
+        "startUTC": "2026-12-27T10:41:14.659Z",
+        "durationMs": 102914,
+        "passed": 11,
+        "reportSha256": "938b79769a8f5d17fa2568c17ef6205e1675c160332f4fed310b5389eb7814d3"
+      },
+      "rcdata": {
+        "startUTC": "2026-12-27T10:42:59.814Z",
+        "durationMs": 450533,
+        "passed": 32,
+        "reportSha256": "343822dd963bff7caf67c04446f816622183bbafca3cd08e3237aca25c66d69a",
+        "failedBeforeCorrection": [
+          "G07 missing dates in new reader session"
+        ]
+      },
+      "marks": {
+        "startUTC": "2026-12-27T10:51:29.857Z",
+        "durationMs": 85747,
+        "passed": 1,
+        "reportSha256": "06caf81e44b068204f2f847e471bea338ba6c85ac7f4548b0a7e0f05550595bb"
+      },
+      "foreignLinksDenied": 13,
+      "artifacts": 143,
+      "artifactManifestSha256": "8c725780555ac28941106d9d81c3fc58fec0bdeff2dc0aee7685f21d391fca7c"
+    }
+  },
+  "cases": {
+    "GC08 multi-page sources stay linked through native Excel and match printed chart placement": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 7055
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 7108
+      }
+    },
+    "PG02 a four-page contract keeps the signature pair together and repeats the heading across outputs": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 5979
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 6042
+      }
+    },
+    "PG05 reconcile a signed balance sheet across preview, PDF and Excel print areas": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 4340
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 4373
+      }
+    },
+    "WS22 version tenant checks and enforce a blocking rule in the runtime": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 2724
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 4080
+      }
+    },
+    "PG07 compose and repeat a three-level Block header in sealed PDF and Excel": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 6677
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 6755
+      }
+    },
+    "PG08 build a repeating CellGrid masthead and size ranges without losing bindings": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 5349
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 5209
+      }
+    },
+    "A03 Block compose and repeat a three-level Block header in sealed PDF and Excel": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 11125
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 11080
+      }
+    },
+    "A03 CellGrid reconcile a signed balance sheet across preview, PDF and Excel print areas": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 12434
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 12922
+      }
+    },
+    "A03 preserve long headings, 15 and 16 digits, zero, blanks and half-even ties": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 7866
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 8387
+      }
+    },
+    "A06 Block locates a broken subtotal binding and allows correction": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 2464
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 2784
+      }
+    },
+    "A06 CellGrid locates a broken subtotal binding and allows correction": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 3095
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcgrid",
+        "ms": 2719
+      }
+    },
+    "R06 identical report codes in distinct tenants do not share definitions or data": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 37348
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 22890
+      }
+    },
+    "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 11776
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 9029
+      }
+    },
+    "RT06 independent subscription inboxes enforce row scope and replay once per recipient": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 10548
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7385
+      }
+    },
+    "R09 publish, run as reader, roll back and withdraw a sealed report": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 9936
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 10267
+      }
+    },
+    "UP02 bidirectional dashboard filters and chart and table picks use one published panel": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 4374
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 4874
+      }
+    },
+    "NC04 native brush and multi-select dashboard exchange regional filters in both directions": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 4017
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 4901
+      }
+    },
+    "FE01 submit approved model fields once, reject stale drafts and correct only owned records": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 1149
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 1071
+      }
+    },
+    "FE02 author an entry grid and paste, import, correct and post rows from the published reader": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 4602
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 4699
+      }
+    },
+    "FE10 recheck field masks and row scope for drafts, decisions, posted entries and replays": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7317
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7641
+      }
+    },
+    "FE04 rollback earlier rows when a later business write fails and serialize concurrent drafts": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 591
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 317
+      }
+    },
+    "TM02 inventory reconcile each printed page and worksheet with the published reader": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7333
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7516
+      }
+    },
+    "DS06 reconcile five physical models at unequal grains through Block and CellGrid": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 15892
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 12880
+      }
+    },
+    "FE07 dispatch an annual budget, remind, roll up departments and seal posted amounts": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 17012,
+        "foreignLinksDenied": 1
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 21403,
+        "foreignLinksDenied": 1
+      }
+    },
+    "D10 monthly organization dispatch through archive": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 17999
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 16465
+      }
+    },
+    "R5 model pivot reconciles D04 ranked tuples, drill, formulas, private plans, live dashboard and both report layouts": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7233
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7322
+      }
+    },
+    "A04 two self-scoped readers consume one published pivot without its private source": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 19767
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 19995
+      }
+    },
+    "A05 open CellGrid snapshot and dashboard lose access within ten seconds and stay closed on reconnect": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 17904
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 19497
+      }
+    },
+    "F05 replays joined, cleaned and grouped orders in the selected month and region": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 651
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 845
+      }
+    },
+    "P1 B01 shared recipe through Agent D04 ranked review, pivot, two layouts, two restricted readers and withdrawal": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 27412,
+        "foreignLinksDenied": 6
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 30032,
+        "foreignLinksDenied": 6
+      }
+    },
+    "P1 B04 concurrent requests replay a committed result and reject a competing version": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 545
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 463
+      }
+    },
+    "P1 B04 failed last row during revision preserves posted rows, version and history": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 2265
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 1714
+      }
+    },
+    "P1 C05 generated chart capacities and published detail fallbacks": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 20187
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 22886
+      }
+    },
+    "P1 C05 cross expansion, nested orders, consecutive releases and historical print": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7331,
+        "foreignLinksDenied": 1
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 10008,
+        "foreignLinksDenied": 1
+      }
+    },
+    "P1 C05 natural inbox delivery and retry from the same sealed snapshot": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 72167
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 80004
+      }
+    },
+    "F05 processed anomaly, personal follow-up and withdrawal": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 6745
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7438
+      }
+    },
+    "H07 verify imported Budget against live totals before release": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 8437
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 8499
+      }
+    },
+    "H07 verify imported GroupedOrders against live totals before release": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7007
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 6933
+      }
+    },
+    "H07x I07 group mapping across reports, locked period and immutable layout reference": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 9468
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 9357
+      }
+    },
+    "I05 sealed block contribution, source correction and inbox verification": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 24380,
+        "foreignLinksDenied": 1
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 18849,
+        "foreignLinksDenied": 1
+      }
+    },
+    "I15 inventory block joined contribution, count sheet correction and reconciliation": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 6834,
+        "foreignLinksDenied": 1
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7139,
+        "foreignLinksDenied": 1
+      }
+    },
+    "I05 sealed cellGrid contribution, source correction and inbox verification": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 5929,
+        "foreignLinksDenied": 1
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 11089,
+        "foreignLinksDenied": 1
+      }
+    },
+    "I15 inventory cellGrid joined contribution, count sheet correction and reconciliation": {
+      "oss": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 8031,
+        "foreignLinksDenied": 1
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "rcdata",
+        "ms": 7311,
+        "foreignLinksDenied": 1
+      }
+    },
+    "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal": {
+      "oss": {
+        "status": "passed",
+        "batch": "marks",
+        "ms": 68718,
+        "foreignLinksDenied": 1
+      },
+      "enterprise": {
+        "status": "passed",
+        "batch": "marks",
+        "ms": 57630,
+        "foreignLinksDenied": 1
+      }
+    }
+  }
+}
