@@ -669,6 +669,18 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
           }
         }
       }
+      if (result?.code === 'OFFLINE_QUEUED') {
+        // Device capture confirms neither a posting nor a rejection. Only replay
+        // can refresh the affected views; skip success actions and error reloads.
+        submissionFeedback.completeResult(result);
+        if (submissionFeedback.requestId === undefined) {
+          const message = runtime.getContext().locale?.toLowerCase().startsWith('zh')
+            ? '已暂存本机，请勿重复提交。请在 PDA 作业回执中核对结果。'
+            : 'Saved on this device. Do not submit again. Check your PDA receipt for the result.';
+          showCommandFeedback(runtime, {}, 'pendingMessage', 'info', message);
+        }
+        return;
+      }
       if (!isSuccessResult(result)) {
         // B-002 (DR-20260715-B-002): a business-rejected command puts the real,
         // localized reason in context.detail; message/desc are the generic envelope.
