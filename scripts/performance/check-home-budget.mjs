@@ -120,14 +120,20 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 export function interactionBudget(samples) {
   requireBudget(samples.length >= 20, 'Expected at least 20 complete samples');
   const result = {};
-  for (const [op, ms, requests, reads, commits] of [
-    ['home', 250, 135, 10], ['list', 300, 190, 15], ['search', 100, 1, 8, 5], ['large', 100, 1, 8, 4],
+  for (const [op, ms, requests, reads, commits, bytes] of [
+    ['home', 250, 135, 8, null, 760000], ['list', 300, 190, 15, null, 1050000],
+    ['search', 100, 1, 4, 5], ['next', 100, 1, 4, 5], ['previous', 100, 1, 4, 5], ['large', 100, 1, 4, 4],
+    ['form', 150, 20, 5, null, 60000],
   ]) {
     const rows = samples.map(sample => sample[op]);
     for (const row of rows) {
       requireBudget(Number.isFinite(row?.ms) && row.ms > 0 && Number.isSafeInteger(row.requests) &&
         row.requests > 0 && row.requests <= requests && row.errors === 0, op + ' invalid navigation or request budget');
-      requireBudget(row.sql?.model === (op === 'home' ? 0 : 1) && row.sql.counts === 0 &&
+      requireBudget(Number.isSafeInteger(row.bytes) && row.bytes > 0 && (!bytes || row.bytes <= bytes) &&
+        Number.isSafeInteger(row.responses) && row.responses > 0 && row.canceled === 0, op + ' wire regression');
+      if (op === 'home' || op === 'list') requireBudget(Number.isFinite(row.ttfb) && row.ttfb > 0, 'Missing TTFB');
+      if (op === 'form') requireBudget(row.api === 1 && row.sql?.foregroundWrites === 0, 'Unexpected form API or write');
+      requireBudget(row.sql?.model === (op === 'home' || op === 'form' ? 0 : 1) && row.sql.counts === 0 &&
         Number.isSafeInteger(row.sql.foreground) && row.sql.foreground > 0, op + ' invalid query count');
       if (commits) requireBudget(Number.isSafeInteger(row.commits) && row.commits > 0 &&
         row.commits <= commits && row.listRequests === 1, op + ' React or API regression');
@@ -136,7 +142,7 @@ export function interactionBudget(samples) {
     const ready = p95(rows.map(r => r.ms));
     const sql = p95(rows.map(r => r.sql.foreground));
     requireBudget(ready <= ms && sql <= reads, op + ' P95 exceeded ' + JSON.stringify({ ready, sql }));
-    result[op] = { ready, sql, requests: p95(rows.map(r => r.requests)) };
+    result[op] = { ready, sql, requests: p95(rows.map(r => r.requests)), bytes: p95(rows.map(r => r.bytes)) };
   }
   return result;
 }

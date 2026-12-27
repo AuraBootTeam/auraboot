@@ -15,7 +15,7 @@ import { LoadingSpinner } from '~/ui/LoadingSpinner';
 import { InlineApprovalPanel } from '~/framework/smart/components/approval/InlineApprovalPanel';
 import { NbaSuggestionBar } from '~/framework/meta/rendering/blocks/NbaSuggestionBar';
 import { LayoutRenderer } from '~/framework/meta/rendering/layout/LayoutRenderer';
-import FormDialog from '~/framework/meta/runtime/actions/FormDialog';
+import { StandaloneFormDialog } from '~/framework/meta/runtime/actions/FormDialogProvider';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
 import type { BlockConfig, FieldConfig } from '~/framework/meta/schemas/types';
 import { deriveTestId } from '~/framework/meta/rendering/utils/deriveTestId';
@@ -1064,7 +1064,7 @@ export function renderDetailPageView({
       )}
 
       <AsyncTaskModalHost />
-      <FormDialog />
+      <StandaloneFormDialog />
     </div>
   );
 }

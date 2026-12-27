@@ -1,5 +1,5 @@
 import { compressedAssets } from './app/tooling/compressed-assets';
-import { runtimeChunk } from './app/tooling/runtime-chunks';
+import { runtimeChunk, shellChunk } from './app/tooling/runtime-chunks';
 import { lucideCatalog } from './app/tooling/lucide-catalog';
 import { reactRouter } from '@react-router/dev/vite';
 import tailwindcss from '@tailwindcss/vite';
@@ -373,6 +373,7 @@ export default defineConfig({
               priority: 25,
             },
             { name: 'icon-runtime', test: /\/lucide-react\/dist\/esm\/createLucideIcon\.js$/, priority: 20 },
+            { name: shellChunk, debugName: 'shell-inputs', priority: 11 },
             { name: runtimeChunk, debugName: 'runtime-controls', priority: 10 },
             {
               debugName: 'vendors',

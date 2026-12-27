@@ -40,7 +40,7 @@ test('warm gate excludes warmup and checks actual samples', () => {
 });
 
 test('isolated SQL counters and list probes reject missing, reset or inflated samples', () => {
-  const before = { reset: 'a', reads: 100, background: 40, model: 10, counts: 3 };
+  const before = { reset: 'a', writes: 0, workerWrites: 0, reads: 100, background: 40, model: 10, counts: 3 };
   const after = { ...before, reads: 109, background: 43, model: 11 };
   const sql = sqlDelta(before, after);
   const row = { ms: 12, records: 20, total: null, sql };
@@ -58,8 +58,10 @@ test('isolated SQL counters and list probes reject missing, reset or inflated sa
 });
 
 test('cold and interaction gate rejects partial, slow, duplicate and uninstrumented runs', () => {
-  const row = { ms: 50, requests: 1, listRequests: 1, commits: 4, errors: 0, sql: { foreground: 6, model: 1, counts: 0 } };
-  const sample = { home: { ...row, sql: { ...row.sql, model: 0 } }, list: row, search: row, large: row };
+  const row = { ms: 50, requests: 1, listRequests: 1, commits: 4, errors: 0, bytes: 100, responses: 1,
+    canceled: 0, ttfb: 20, api: 1, sql: { foreground: 3, foregroundWrites: 0, model: 1, counts: 0 } };
+  const form = { ...row, sql: { ...row.sql, model: 0 } };
+  const sample = { home: { ...row, sql: { ...row.sql, model: 0 } }, list: row, search: row, next: row, previous: row, large: row, form };
   const run = changes => interactionBudget(Array(20).fill({ ...sample, ...changes }));
   assert.equal(run({}).large.ready, 50);
   assert.throws(() => interactionBudget([sample]));
@@ -67,6 +69,10 @@ test('cold and interaction gate rejects partial, slow, duplicate and uninstrumen
     { ms: NaN }, { ms: 110 }, { errors: 1 }, { sql: { ...row.sql, counts: 1 } }]) {
     assert.throws(() => run({ large: { ...row, ...changes } }));
   }
+  for (const changes of [{ api: 2 }, { bytes: 60001 }, { bytes: undefined }, { requests: 21 }, { canceled: 1 },
+    { sql: { ...form.sql, foregroundWrites: 1 } }, { sql: { ...form.sql, foreground: 6 } }])
+    assert.throws(() => run({ form: { ...form, ...changes } }));
+  assert.throws(() => run({ next: undefined }));
   assert.throws(() => run({ list: undefined }));
   assert.throws(() => run({ home: { ...sample.home, ms: 300 } }));
 });
@@ -95,4 +101,22 @@ test('production gate requires both matching variants and an actual list route',
   list.imports = ['/assets/echarts-test.js'];
   emit({ root, home, list });
   assert.throws(() => productionBudget(dir), /Eager/);
+});
+
+test('wire gate measures only completed Chromium traffic, including worker fetches', async t => {
+  const { wireSnapshot } = await import('./wire-snapshot.mjs');
+  const log = mkdtempSync(join(tmpdir(), 'http-meter-'));
+  t.after(() => rmSync(log, { recursive: true, force: true }));
+  const path = join(log, 'wire');
+  writeFileSync(path, '');
+  const read = wireSnapshot(path);
+  assert.throws(read);
+  const client = { t: Date.now(), kind: 'router', status: 200, client: true, bytes: 653 };
+  const loopback = { ...client, kind: 'api', client: false, bytes: 1700 };
+  writeFileSync(path, [client, loopback].map(r => JSON.stringify(r)).join('\n') + '\n');
+  assert.deepEqual(read(), { bytes: 653, responses: 1, loopbacks: 1, wire: [client, loopback] });
+  for (const changes of [{ bytes: 0 }, { status: 500 }, { client: false }]) {
+    writeFileSync(path, JSON.stringify({ ...client, ...changes }) + '\n');
+    assert.throws(read);
+  }
 });

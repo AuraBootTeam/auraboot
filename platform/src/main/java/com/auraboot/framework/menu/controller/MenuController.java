@@ -66,7 +66,7 @@ public class MenuController {
     private com.auraboot.framework.menu.service.ShellReads shellReads;
 
     public record PageInitialization(MenuService.CurrentNavigation navigation,
-                                     List<UserSpaceDTO> spaces, Map<String, Object> messages,
+                                     List<UserSpaceDTO> spaces, Map<String, Object> messages, String messageTag,
                                      Integer pendingCount, String pagePath, Boolean allowed,
                                      com.auraboot.framework.saas.bootstrap.dto.BootstrapStatusResponse bootstrapStatus,
                                      com.auraboot.framework.auth.dto.AccessPolicyResponse accessPolicy) {}
@@ -120,8 +120,8 @@ public class MenuController {
                 || userPermissions.hasPermission(userId, MetaPermission.DASHBOARD_READ);
         return shellReads.initialize(tenant, userId, () -> {
             if (!includeDashboard) {
-                var shell = readPage(tenant, userId, locale, null, null).getData();
-                return ApiResponse.success(new HomeInitialization(shell, null, null, null, null, null));
+                var shell = readPage(tenant, userId, locale, null, null, messageTag).getData();
+                return ApiResponse.success(new HomeInitialization(shell, null, null, null, null, shell.messageTag()));
             }
             var dashboard = dashboards.existingHomeWorkbench();
             if (dashboard == null) dashboard = dashboards.getOrCreateWorkbench();
@@ -130,20 +130,14 @@ public class MenuController {
                 dashboard.getWidgets().forEach(widget -> types.add(widget.path("type").asText()));
             }
             var counts = types.contains("StatsRowWidget") ? optionalRead("counts", statistics::homeCounts) : null;
-            var shell = readPage(tenant, userId, locale, null, counts).getData();
-            var tag = shell.messages() == null ? null
-                    : messageTags.get(shell.messages(), ignored -> java.util.UUID.randomUUID().toString());
-            if (tag != null && tag.equals(messageTag)) {
-                shell = new PageInitialization(shell.navigation(), shell.spaces(), null, shell.pendingCount(),
-                        shell.pagePath(), shell.allowed(), shell.bootstrapStatus(), shell.accessPolicy());
-            }
+            var shell = readPage(tenant, userId, locale, null, counts, messageTag).getData();
             var shortcuts = types.contains("ShortcutsWidget") || types.contains("RecentWidget")
                     ? optionalRead("engagements", () -> engagements.workbench(userId, tenant)) : null;
             var preview = types.contains("InboxWidget") ? optionalRead("preview", () ->
                     inbox.listWithoutTotal(userId, tenant, null, "pending", 1, 8).getRecords().stream()
                             .map(InboxItemResponse::from).toList()) : null;
             return ApiResponse.success(new HomeInitialization(shell, dashboard,
-                    counts == null ? null : counts.statistics(), shortcuts, preview, tag));
+                    counts == null ? null : counts.statistics(), shortcuts, preview, shell.messageTag()));
         });
     }
 
@@ -153,6 +147,7 @@ public class MenuController {
     public ApiResponse<PageInitialization> initializePage(
             @CurrentUserId Long userId, @RequestParam String locale,
             @RequestParam(required = false) String pagePath,
+            @RequestParam(required = false) String messageTag,
             jakarta.servlet.http.HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
         if (!locale.matches("[a-zA-Z0-9_-]{1,40}") ||
@@ -160,12 +155,12 @@ public class MenuController {
             return ApiResponse.error("Invalid page initialization parameters");
         }
         Long tenant = MetaContext.getCurrentTenantId();
-        return shellReads == null ? readPage(tenant, userId, locale, pagePath, null)
-                : shellReads.initialize(tenant, userId, () -> readPage(tenant, userId, locale, pagePath, null));
+        return shellReads == null ? readPage(tenant, userId, locale, pagePath, null, messageTag)
+                : shellReads.initialize(tenant, userId, () -> readPage(tenant, userId, locale, pagePath, null, messageTag));
     }
 
     private ApiResponse<PageInitialization> readPage(Long tenant, Long userId, String locale, String pagePath,
-            WorkbenchStatsService.HomeCounts counts) {
+            WorkbenchStatsService.HomeCounts counts, String messageTag) {
         // Space resolution also reads deployment mode and the default tenant.
         optionalRead("page settings", () -> {
             config.preloadPageSettings();
@@ -177,9 +172,12 @@ public class MenuController {
         // back to its original endpoint without re-fetching or weakening identity.
         Boolean allowed = pagePath == null ? null
                 : mayOpen(menuService.getByPath(tenant, pagePath), userId, tenant);
+        // Only the current tenant's resolved map can validate a dictionary hint.
+        var dictionary = optionalRead("messages", () -> messages.getI18nData(locale));
+        String tag = dictionary == null ? null
+                : messageTags.get(dictionary, ignored -> java.util.UUID.randomUUID().toString());
         return ApiResponse.success(new PageInitialization(navigation,
-                userSpaces,
-                optionalRead("messages", () -> messages.getI18nData(locale)),
+                userSpaces, tag != null && tag.equals(messageTag) ? null : dictionary, tag,
                 counts != null ? Integer.valueOf(counts.visiblePending()) : tenant == null ? null : optionalRead("pending", () -> inbox.getPendingCount(userId, tenant)),
                 pagePath, allowed,
                 optionalRead("bootstrap", () -> com.auraboot.framework.saas.bootstrap.PublicPageSettings.status(config, bootstrap)),

@@ -43508,6 +43508,9 @@
           "bootstrapStatus": {
             "$ref": "#/components/schemas/BootstrapStatusResponse"
           },
+          "messageTag": {
+            "type": "string"
+          },
           "messages": {
             "additionalProperties": {},
             "type": "object"
@@ -84121,7 +84124,7 @@
             "description": "OK"
           }
         },
-        "summary": "Read a published page and authorized list settings in one snapshot",
+        "summary": "Read a published page and authorized list or form metadata in one snapshot",
         "tags": [
           "动态CRUD管理"
         ]
@@ -92564,6 +92567,14 @@
           {
             "in": "query",
             "name": "pagePath",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "messageTag",
             "required": false,
             "schema": {
               "type": "string"

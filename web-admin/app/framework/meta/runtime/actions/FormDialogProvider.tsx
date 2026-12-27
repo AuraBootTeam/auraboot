@@ -1,4 +1,4 @@
-import { createContext, useLayoutEffect, useState, type ReactNode, type ComponentType } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode, type ComponentType } from 'react';
 import { useLocation } from 'react-router';
 import { useAuth } from '~/contexts/AuthContext';
 import { ProtectedFilePreviewProvider } from '~/framework/meta/rendering/components/ProtectedFilePreviewProvider';
@@ -28,6 +28,11 @@ export function FormDialogProvider({ children, Host = DeferredHost }: { children
       </SharedFormDialogContext.Provider>
     </ProtectedFilePreviewProvider>
   );
+}
+
+// Page-local hosts are only needed when embedded outside the application shell.
+export function StandaloneFormDialog() {
+  return useContext(SharedFormDialogContext) ? null : <DeferredHost />;
 }
 
 // Keep only a scope-bound listener in the shell. The real host takes over

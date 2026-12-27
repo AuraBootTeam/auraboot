@@ -382,7 +382,7 @@ async function loadRoot(
     || request.headers.get('accept')?.includes('text/html');
   const payload = () => pathname === '/home'
     ? documentRequest ? homeDocument(rootData, request) : packHomeData(rootData, false)
-    : rootData;
+    : bundled && documentRequest ? packHomeData(rootData) : rootData;
 
   // Sliding-session renewal: when the access token is inside its renewal window,
   // swap it for a fresh one and update the httpOnly session cookie. The renewed

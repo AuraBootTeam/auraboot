@@ -180,26 +180,43 @@ React Router remains the default web runtime. The server checks page access befo
 
 The frontend workflow runs the production gate after the build. It measures unique static JS in the React Router manifest including parents, not total wire bytes. The home limits are 120 files and 500,000 Brotli bytes. The list limits are 175 files and 720,000 bytes. Both variants must decode to the original bytes for emitted assets above the threshold, excluding the separately generated router manifest. The gate also rejects eager feature chunks.
 
-Run the following separate browser gate on a dedicated local production stack with pg_stat_statements, psql access and a private authenticated Playwright state file. Use an empty-inbox Chinese demo administrator and 100,000 showcase rows, including 1,000 PERF baseline records. The initial unfiltered page should contain other records. The existing exact-count CRUD journey requires its own 1,000-row fixture. Never point either workload at a shared database.
+Run the following separate browser gate on a dedicated local production stack with pg_stat_statements, psql access and a private authenticated Playwright state file. Use an empty-inbox Chinese demo administrator and 100,000 showcase rows, including 1,000 PERF baseline records. The initial unfiltered page should contain other records. The exact-count CRUD journey defaults to 1,000 rows. Set `PERF_FIXTURE_SIZE=100000` for the large fixture with 通用物料1 on page one. A bulk fixture must advance the ID sequence before CRUD runs. Never point either workload at a shared database.
 
 ```bash
 node --test scripts/performance/*.test.mjs
 node scripts/performance/check-home-budget.mjs
-PERF_WEB_BASE="$LOCAL_BFF" PERF_STORAGE_STATE="$PRIVATE_ADMIN_STATE" \
+# Start the isolated production BFF with --import "$REPO/scripts/performance/wire-meter.mjs"
+# and the same absolute PERF_WIRE_LOG as the runner. Use a new path on each BFF start.
+PERF_WIRE_LOG="$EVIDENCE_DIR/wire.jsonl" PERF_WEB_BASE="$LOCAL_BFF" PERF_STORAGE_STATE="$PRIVATE_ADMIN_STATE" \
   PERF_SQL_DATABASE="$ISOLATED_DATABASE" PERF_OUTPUT="$EVIDENCE_DIR/list.json" \
   PERF_SAMPLES=22 node scripts/performance/measure-list-interactions.mjs
 ```
 
-A warm server serves a fresh Chromium context per page. Discard one warmup. Require at least 20 complete serial samples. Home uses the workbench marks. List readiness requires 20 rendered rows. Search runs from input through Enter to matching text. The 100-row operation verifies the API page size and waits for visible virtual rows 0 and 12. The DOM durations exclude the extra observation windows used for duplicate request and commit detection. They do not measure INP.
+A warm server serves a fresh Chromium context per page. Discard one warmup. Require at least 20 complete serial samples. Home uses the workbench marks. List readiness requires 20 rendered rows. Search runs from the Enter keydown to matching text. Page two must have distinct identities and returning to page one must restore them. The 100-row operation verifies the API page size and waits for visible virtual rows 0 and 12. The DOM durations exclude the extra observation windows used for duplicate request and commit detection. They do not measure INP.
 
 | Scenario | DOM P95 ceiling (ms) | Requests per sample | Foreground reads P95 | React commits per sample |
 | --- | ---: | ---: | ---: | ---: |
-| Home | 250 | ≤135 | ≤10 | — |
+| Home | 250 | ≤135 | ≤8 | — |
 | List | 300 | ≤190 | ≤15 | — |
-| Search | 100 | 1 | ≤8 | ≤5 |
-| Switch to 100 | 100 | 1 | ≤8 | ≤4 |
+| Search, next, previous (each) | 100 | 1 | ≤4 | ≤5 |
+| Switch to 100 | 100 | 1 | ≤4 | ≤4 |
+| First create form | 150 | ≤20 | ≤5 | — |
 
 The list target remains 250 ms. The dedicated regression ceiling allows for host variance. Each list operation requires one model read without COUNT. Missing instrumentation, HTTP errors and missing samples fail the run. Keep runtime results separate from the CI bundle gate. Review foreground SQL alongside raw reads and background polls in the sample file.
+
+The per-sample downstream ceilings are 760,000 B for home, 1,050,000 B for list and 60,000 B for create. Require a single successful form initialization API, editable name, quantity, price and submit controls, and no foreground writes. Keep the 850 ms follow-up window for late work. Report canceled streams separately and fail on cancellation. The runner observes commits through the React development hook and total task duration through CDP. These measurements include test instrumentation.
+
+The isolated HTTP/1 meter counts bytes written by the BFF socket including HTTP framing and compressed bodies. It separates Chromium responses (including icons and worker traffic) from Node loopbacks. This excludes TLS, TCP and open streams. Playwright counts initiated requests, including a notification stream. Totals need not agree. Never preload this probe on a shared service. Its exclusive log contains timing and category only. PostgreSQL counters cover top-level statements on a dedicated database. They retain raw reads, DML calls, named worker estimates and query IDs. WITH statements are grouped with reads, including writable CTEs. The foreground estimate cannot prove the absence of writes by itself. Check the command path, persisted records, application traces and the SQL fingerprints together. A statistics reset or eviction invalidates the window.
+
+### Shell, metadata and form boundaries
+
+React Router remains the default renderer and owns document hydration and navigation. The Node BFF owns cookies, proxy policy and SSR composition. Spring owns session validity, identity, tenant resolution, menu decisions, field masks and data scopes. Direct data requests must pass their own access checks. A cached field definition never grants access. The root loader may retain its shell on a filter change or a same-model list-to-create transition. A custom path, detail, edit, submission, or identity change must preserve the route-specific checks. Keep router data streams out of service-worker cache lookup.
+
+Home and dynamic pages use the authenticated shell. Dashboard readers get the requested workbench widgets. A missing dashboard grant still permits authorized menu navigation. For list and create, page-initial returns the authorized definition with only the relevant settings or form metadata. A new unsaved record has no live row to refresh. The sync listener must still handle a reloadable model registered later. Recents must never record an unsaved create path. The application dialog host is deferred and page-local embeddings share the same listener contract.
+
+The server checks a locale hint against the current tenant's resolved immutable dictionary on every shell request. Replacement, eviction or a different instance causes a full response. Node retains at most eight candidates, with no user, role, page decision or dashboard cached in them. Compact document encoding requires a matching client build. A missing or invalid browser dictionary must recover from the full response.
+
+Keep business rows, exact totals, search results and random pagination anchors outside the metadata cache. Default list reads use the next-row probe. Request an exact total explicitly when needed. PostgreSQL remains the default search path. Evaluate Elasticsearch separately for relevance and complex discovery with explicit authorization, indexing lag and deletion semantics. No search service is required by this deployment.
 
 ### Historical paired experiment
 

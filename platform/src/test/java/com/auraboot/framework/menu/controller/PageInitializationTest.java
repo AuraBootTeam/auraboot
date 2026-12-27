@@ -34,6 +34,24 @@ class PageInitializationTest {
 
     @AfterEach void clear() { MetaContext.clear(); }
 
+    @Test void dictionaryHitStillChecksNavigationAndReloadReplacesTag() {
+        MetaContext.setContext(8L, 42L, "user", "test");
+        Map<String, Object> first = Map.of("name", "A");
+        Map<String, Object> next = Map.of("name", "B");
+        when(messages.getI18nData("zh-CN")).thenReturn(first).thenReturn(first).thenReturn(next);
+        var response = new MockHttpServletResponse();
+        var tag = controller.initializePage(42L, "zh-CN", "/p/order", null, response).getData().messageTag();
+        assertThat(tag).isNotBlank();
+        var hit = controller.initializePage(42L, "zh-CN", "/p/order", tag, response).getData();
+        assertThat(hit.messages()).isNull();
+        assertThat(hit.messageTag()).isEqualTo(tag);
+        var reload = controller.initializePage(42L, "zh-CN", "/p/order", tag, response).getData();
+        assertThat(reload.messages()).isEqualTo(next);
+        assertThat(reload.messageTag()).isNotEqualTo(tag);
+        verify(menuService, times(3)).getByPath(8L, "/p/order");
+        verify(menuService, times(3)).getCurrentNavigation();
+    }
+
     @Test void keepsPathDenialAndZeroCountWhenOptionalSpaceReadFails() {
         MetaContext.setContext(8L, 42L, "user", "test");
         var menu = new Menu();
@@ -43,7 +61,7 @@ class PageInitializationTest {
         when(spaces.listForUser(42L)).thenThrow(new IllegalStateException());
         when(messages.getI18nData("zh-CN")).thenReturn(Map.of("test", "OK"));
         var response = new MockHttpServletResponse();
-        var data = controller.initializePage(42L, "zh-CN", "/p/order", response).getData();
+        var data = controller.initializePage(42L, "zh-CN", "/p/order", null, response).getData();
         assertThat(response.getHeader("Cache-Control")).contains("no-store");
         assertThat(data.spaces()).isNull();
         assertThat(data.messages()).containsEntry("test", "OK");
@@ -57,7 +75,7 @@ class PageInitializationTest {
         MetaContext.setContext(8L, 42L, "user", "test");
         when(menuService.getCurrentNavigation()).thenThrow(new IllegalStateException());
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                controller.initializePage(42L, "zh-CN", null, new MockHttpServletResponse()))
+                controller.initializePage(42L, "zh-CN", null, null, new MockHttpServletResponse()))
                 .isInstanceOf(IllegalStateException.class);
         // Spaces supply platform-entry facts to navigation before the mandatory check.
         var order = org.mockito.Mockito.inOrder(spaces, menuService);
@@ -76,7 +94,7 @@ class PageInitializationTest {
         var first = controller.initializeLanding(42L, "zh-CN", "prior", response).getData();
         assertThat(response.getHeader("Cache-Control")).contains("no-store");
         assertThat(first.shell().navigation()).isSameAs(navigation);
-        assertThat(first).isEqualTo(new MenuController.HomeInitialization(first.shell(), null, null, null, null, null));
+        assertThat(first).isEqualTo(new MenuController.HomeInitialization(first.shell(), null, null, null, null, first.shell().messageTag()));
         verifyNoInteractions(dashboards, statistics, engagements);
 
         var dashboard = mock(com.auraboot.framework.dashboard.dto.DashboardDTO.class);
