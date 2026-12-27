@@ -211,7 +211,20 @@ describe('fetchUserInfo', () => {
     expect(a.initial?.home).toEqual({ dashboard, widgets: { preview: [] } });
     expect(a.initial).toBe(b.initial);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(String(fetchSpy.mock.calls[0][0])).toContain('/api/menu/session/home');
+    expect(String(fetchSpy.mock.calls[0][0])).toContain('/api/menu/session/landing');
+  });
+
+  it.each(['/home', '/home?mobileLogin=1'])('initializes role navigation without requesting a protected dashboard on %s', async path => {
+    getTokenMock.mockResolvedValue(TOKEN);
+    const menus = [{ path: '/inventory/pda-tasks', landingRole: 'operator' }];
+    const shell = { navigation: { identity: { user: { pid: 'worker' },
+      permissions: { roles: [{ code: 'operator' }], permissionCodes: ['work.read'] } }, menus } };
+    fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: { shell, dashboard: null } }));
+    const result = await fetchUserInfo(new Request('http://localhost' + path), true);
+    expect(result?.menus).toEqual(menus);
+    expect(result?.initial?.home).toBeUndefined();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(String(fetchSpy.mock.calls[0][0])).pathname).toBe('/api/menu/session/landing');
   });
 
   it('shares a private page initialization only within its loader context', async () => {

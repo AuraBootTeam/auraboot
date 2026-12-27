@@ -92588,6 +92588,45 @@
         ]
       }
     },
+    "/api/menu/session/landing": {
+      "get": {
+        "operationId": "initializeLanding",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "messageTag",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseHomeInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Initialize role navigation with workbench data only for dashboard readers",
+        "tags": [
+          "Menu"
+        ]
+      }
+    },
     "/api/menu/type/{type}": {
       "get": {
         "operationId": "getMenusByType",

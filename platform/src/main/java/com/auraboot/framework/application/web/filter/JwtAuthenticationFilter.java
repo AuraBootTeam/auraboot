@@ -482,6 +482,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private static boolean isPageInitialization(String path) {
-        return "/api/menu/session/initial".equals(path) || "/api/menu/session/home".equals(path);
+        return "/api/menu/session/initial".equals(path) || "/api/menu/session/home".equals(path)
+                || "/api/menu/session/landing".equals(path);
     }
 }

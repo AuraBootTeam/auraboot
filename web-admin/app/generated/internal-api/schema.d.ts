@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 1934f282876d24e260673cdbdd56c70e0be11e1f3b11ee783ac0898ccae26771
+ * Contract SHA-256: 975911e6016eb8704efd12af7d1d738f8817b38079ebfd67392f3aef5fd57e45
  */
 export interface paths {
     "/api/activities": {
@@ -12866,6 +12866,23 @@ export interface paths {
         };
         /** Initialize the authenticated home or list shell in one request */
         get: operations["initializePage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/menu/session/landing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Initialize role navigation with workbench data only for dashboard readers */
+        get: operations["initializeLanding"];
         put?: never;
         post?: never;
         delete?: never;
@@ -67399,6 +67416,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePageInitialization"];
+                };
+            };
+        };
+    };
+    initializeLanding: {
+        parameters: {
+            query: {
+                locale: string;
+                messageTag?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseHomeInitialization"];
                 };
             };
         };

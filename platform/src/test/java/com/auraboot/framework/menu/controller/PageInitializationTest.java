@@ -25,6 +25,11 @@ class PageInitializationTest {
     @Mock UserSpaceService spaces;
     @Mock I18nService messages;
     @Mock InboxService inbox;
+    @Mock com.auraboot.framework.permission.service.UserPermissionService userPermissions;
+    @Mock com.auraboot.framework.dashboard.service.DashboardService dashboards;
+    @Mock com.auraboot.framework.dashboard.service.WorkbenchStatsService statistics;
+    @Mock com.auraboot.framework.engagement.service.UserEngagementService engagements;
+    @org.mockito.Spy com.auraboot.framework.menu.service.ShellReads shellReads = new com.auraboot.framework.menu.service.ShellReads();
     @InjectMocks MenuController controller;
 
     @AfterEach void clear() { MetaContext.clear(); }
@@ -60,6 +65,34 @@ class PageInitializationTest {
         order.verify(menuService).getCurrentNavigation();
         verifyNoMoreInteractions(inbox, spaces, messages);
         verify(menuService, never()).getByPath(any(), any());
+    }
+
+    @Test void landingChecksLivePermissionBeforeReadingOrProvisioningAWorkbench() {
+        MetaContext.setContext(8L, 42L, "user", "test");
+        var response = new MockHttpServletResponse();
+        var navigation = new MenuService.CurrentNavigation(null, List.of());
+        when(menuService.getCurrentNavigation()).thenReturn(navigation);
+        when(userPermissions.hasPermission(42L, "dashboard.read")).thenReturn(false, true, false);
+        var first = controller.initializeLanding(42L, "zh-CN", "prior", response).getData();
+        assertThat(response.getHeader("Cache-Control")).contains("no-store");
+        assertThat(first.shell().navigation()).isSameAs(navigation);
+        assertThat(first).isEqualTo(new MenuController.HomeInitialization(first.shell(), null, null, null, null, null));
+        verifyNoInteractions(dashboards, statistics, engagements);
+
+        var dashboard = mock(com.auraboot.framework.dashboard.dto.DashboardDTO.class);
+        when(dashboards.existingHomeWorkbench()).thenReturn(dashboard);
+        assertThat(controller.initializeLanding(42L, "zh-CN", null, response).getData().dashboard()).isSameAs(dashboard);
+        assertThat(controller.initializeLanding(42L, "zh-CN", null, response).getData().dashboard()).isNull();
+        verify(dashboards).existingHomeWorkbench();
+        verifyNoMoreInteractions(dashboards, statistics, engagements);
+    }
+
+    @Test void landingRejectsMismatchedActorAndInvalidLocaleBeforeReadingPermissions() {
+        MetaContext.setContext(8L, 42L, "user", "test");
+        var response = new MockHttpServletResponse();
+        assertThat(controller.initializeLanding(43L, "zh-CN", null, response).getData()).isNull();
+        assertThat(controller.initializeLanding(42L, "bad locale", null, response).getData()).isNull();
+        verifyNoInteractions(userPermissions, menuService, dashboards, statistics, engagements);
     }
 
     @Test void homeRequiresDashboardPermissionAndRejectsMismatchedActor() throws Exception {
