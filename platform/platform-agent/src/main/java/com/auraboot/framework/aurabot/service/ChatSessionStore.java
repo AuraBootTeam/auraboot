@@ -136,9 +136,7 @@ public class ChatSessionStore implements PendingToolStore, ChatMessageTapeStore 
                 PendingTtl ttl = resolvePendingTtl(pendingTool);
                 redisTemplate.opsForValue().set(key, json, ttl.value(), ttl.unit());
                 if (recovery != null) recovery.index(turnId, pendingTool);
-                log.debug("Stored pending tool [{}] for turn [{}] in Redis (TTL={} {})",
-                        LogSanitizer.safe(pendingTool.getToolId()), LogSanitizer.safe(turnId),
-                        ttl.value(), ttl.unit());
+                log.debug("Stored pending tool in Redis");
                 return;
             } catch (JsonProcessingException e) {
                 throw pendingStoreUnavailable("serialize pending tool", e);
@@ -148,12 +146,11 @@ public class ChatSessionStore implements PendingToolStore, ChatMessageTapeStore 
         }
         // Local mode: in-memory keyed by turnId
         if (isExpired(pendingTool)) {
-            log.debug("Skipping already expired pending tool for turn [{}]", LogSanitizer.safe(turnId));
+            log.debug("Skipping expired pending tool");
             return;
         }
         inMemoryFallback.put(turnId, pendingTool);
-        log.debug("Stored pending tool [{}] for turn [{}] in memory",
-                LogSanitizer.safe(pendingTool.getToolId()), LogSanitizer.safe(turnId));
+        log.debug("Stored pending tool in memory");
     }
 
     @Override
@@ -190,18 +187,15 @@ public class ChatSessionStore implements PendingToolStore, ChatMessageTapeStore 
                         tenantId != null ? String.valueOf(tenantId) : "",
                         userId != null ? String.valueOf(userId) : "");
                 if (json == null) {
-                    log.debug("No owned pending tool for turn [{}] (not found, expired, or owner mismatch)",
-                            LogSanitizer.safe(turnId));
+                    log.debug("No owned pending tool found");
                     return null;
                 }
                 PendingToolSnapshot tool = objectMapper.readValue(json, PendingToolSnapshot.class);
                 if (isExpired(tool)) {
-                    log.debug("Pending tool for turn [{}] has expired after Redis consume",
-                            LogSanitizer.safe(turnId));
+                    log.debug("Pending tool expired after Redis consume");
                     return null;
                 }
-                log.debug("Consumed owned pending tool [{}] for turn [{}] via Redis",
-                        LogSanitizer.safe(tool.getToolId()), LogSanitizer.safe(turnId));
+                log.debug("Consumed owned pending tool via Redis");
                 return tool;
             } catch (JsonProcessingException e) {
                 throw pendingStoreUnavailable("deserialize pending tool from Redis", e);
@@ -216,11 +210,11 @@ public class ChatSessionStore implements PendingToolStore, ChatMessageTapeStore 
         }
         if (isExpired(tool)) {
             inMemoryFallback.remove(turnId, tool);
-            log.debug("Pending tool for turn [{}] has expired (in-memory)", LogSanitizer.safe(turnId));
+            log.debug("Pending tool expired in memory");
             return null;
         }
         if (!ownerMatches(tool, tenantId, userId)) {
-            log.warn("Pending tool owner mismatch for turn [{}]; refusing to consume", LogSanitizer.safe(turnId));
+            log.warn("Pending tool owner mismatch, refusing to consume");
             return null;
         }
         return inMemoryFallback.remove(turnId, tool) ? tool : null;
