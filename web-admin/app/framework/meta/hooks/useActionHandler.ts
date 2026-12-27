@@ -2,6 +2,7 @@ import { currentFormDialogScope } from '~/framework/meta/runtime/actions/formDia
 import {
   commandBusinessRejectionError,
   createPromptSubmissionFeedback,
+  deviceCaptureMessage,
 } from '~/framework/meta/runtime/actions/promptSubmissionFeedback';
 import {
   CommandExecutionError,
@@ -1574,6 +1575,11 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
         }
       } catch (err) {
         if (actionSignal?.aborted || actionScope?.aborted) return;
+        if (err instanceof CommandExecutionError && err.code === 'OFFLINE_QUEUED') {
+          submissionFeedback.completeResult(err);
+          if (submissionFeedback.requestId === undefined) notifyToast(deviceCaptureMessage(locale), 'info');
+          return;
+        }
         submissionFeedback.fail(err);
         if (err instanceof ActionCancelledError) return;
         const errorMessage = resolveCommandErrorMessage(
