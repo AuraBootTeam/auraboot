@@ -28,16 +28,23 @@ export async function resolveWarehouseTarget(
   notificationId: number,
   queue: string,
 ): Promise<string> {
-  if (sourceType !== 'wms_handoff_hold' && sourceType !== 'wms_handoff_due') return queue;
+  const due = sourceType === 'wms_handoff_due';
+  if (!due && sourceType !== 'wms_handoff_hold' && sourceType !== 'wms_handoff_return')
+    return queue;
   try {
-    const result = await fetchResult<{ holdPid?: string }>(
-      `/api/notifications/${encodeURIComponent(notificationId)}/warehouse-hold`,
+    const result = await fetchResult<{ holdPid?: string; receiptPid?: string }>(
+      `/api/notifications/${encodeURIComponent(notificationId)}/warehouse-assignment`,
       { method: 'get' },
     );
-    const pid = result.data?.holdPid;
-    if (ResultHelper.isSuccess(result) && typeof pid === 'string' && /^[0-9A-Z]{26}$/.test(pid)) {
+    if (!ResultHelper.isSuccess(result)) return queue;
+    const { holdPid, receiptPid } = result.data ?? {};
+    if (holdPid !== undefined && receiptPid !== undefined) return queue;
+    const pid = receiptPid ?? holdPid;
+    if (typeof pid !== 'string' || !/^[0-9A-Z]{26}$/.test(pid)) return queue;
+    if (receiptPid && (due || sourceType === 'wms_handoff_return'))
+      return '/p/inv_shipment_return_receipt/view/' + pid;
+    if (holdPid && (due || sourceType === 'wms_handoff_hold'))
       return '/p/inv_inventory_hold/view/' + pid;
-    }
   } catch {
     // Offline, unavailable, and historical assignments retain their authorized queue.
   }

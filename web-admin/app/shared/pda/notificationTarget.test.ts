@@ -23,11 +23,13 @@ describe('warehouse handoff destinations', () => {
 const http = vi.hoisted(() => ({ fetchResult: vi.fn() }));
 vi.mock('~/shared/services/http-client', () => http);
 
-describe('current hold lookup', () => {
+describe('current assignment lookup', () => {
   const pid = '01MATR9H7TY6ZJTDJ112345678';
 
   it('does not request a hold for other assignments', async () => {
-    expect(await resolveWarehouseTarget('wms_handoff_return', 1, '/returns')).toBe('/returns');
+    expect(await resolveWarehouseTarget('wms_handoff_transfer_receive', 1, '/returns')).toBe(
+      '/returns',
+    );
     expect(http.fetchResult).not.toHaveBeenCalled();
   });
 
@@ -36,9 +38,31 @@ describe('current hold lookup', () => {
     expect(await resolveWarehouseTarget(type, 12, '/queue')).toBe(
       '/p/inv_inventory_hold/view/' + pid,
     );
-    expect(http.fetchResult).toHaveBeenCalledWith('/api/notifications/12/warehouse-hold', {
+    expect(http.fetchResult).toHaveBeenCalledWith('/api/notifications/12/warehouse-assignment', {
       method: 'get',
     });
+  });
+
+  it.each(['wms_handoff_return', 'wms_handoff_due'])(
+    'opens the assigned receipt for %s',
+    async (type) => {
+      http.fetchResult.mockResolvedValueOnce({ code: '0', data: { receiptPid: pid } });
+      expect(await resolveWarehouseTarget(type, 12, '/queue')).toBe(
+        '/p/inv_shipment_return_receipt/view/' + pid,
+      );
+    },
+  );
+
+  it('rejects mismatched, malformed or ambiguous receipts', async () => {
+    for (const data of [
+      { holdPid: pid },
+      { receiptPid: '../other' },
+      { receiptPid: pid, holdPid: pid },
+      {},
+    ]) {
+      http.fetchResult.mockResolvedValueOnce({ code: '0', data });
+      expect(await resolveWarehouseTarget('wms_handoff_return', 12, '/queue')).toBe('/queue');
+    }
   });
 
   it('falls back to the queue for stale, malformed, denied and unavailable destinations', async () => {
