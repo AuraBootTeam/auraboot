@@ -2,6 +2,7 @@ package com.auraboot.framework.aurabot.service;
 
 import com.auraboot.framework.agent.dto.LlmChatRequest;
 import com.auraboot.framework.agent.provider.LlmProvider;
+import com.auraboot.framework.agent.provider.PublishedPageGuide;
 import com.auraboot.framework.agent.provider.LlmProviderFactory;
 import com.auraboot.framework.agent.provider.LlmProviderFactory.ProviderConfig;
 import com.auraboot.framework.agent.runtime.ChatTurnRuntime;
@@ -101,6 +102,9 @@ public class AuraBotChatService {
     /** Optional permission resolver used to build the effective permission envelope for exposed tools. */
     @Autowired(required = false)
     private UserPermissionService userPermissionService;
+
+    @Autowired
+    private PublishedPageGuide pageGuide;
 
     /**
      * Optional User Soul Profile reader (plan §5.5 / PR-77 Phase 3). When a profile
@@ -566,6 +570,9 @@ public class AuraBotChatService {
                 systemPrompt = systemPrompt + buildQualityIssueHint(qualityIssue);
             }
         }
+        if ("web".equals(ctx.channel()) && pageGuide != null && request.getFormFill() == null) {
+            systemPrompt += pageGuide.prompt(modelCode, recordPid);
+        }
         // PR-77 Phase 3: prepend User Soul Profile grounding section (plan §5.5) so
         // the LLM sees the derived "about this user" block before any other context.
         // Empty when no ACTIVE profile or when the caller is system/cron (null userId).
@@ -778,9 +785,13 @@ public class AuraBotChatService {
             Optional<ModelDefinition> opt = metaModelService.getModelDefinition(modelCode);
             if (opt.isEmpty() || opt.get().getFields() == null) return "";
             var fields = opt.get().getFields();
+            var visible = pageGuide == null ? null : pageGuide.visibleFields(modelCode);
             StringBuilder schema = new StringBuilder();
             for (var f : fields) {
                 if (SystemFieldConstants.isSystemField(f.getCode())) continue;
+                if (visible != null && !visible.contains(f.getCode())) continue;
+                if (pageGuide != null && f.getRefTarget() != null
+                        && !pageGuide.readableTarget(f.getRefTarget().getTargetEntity())) continue;
                 String col = f.getColumnName() != null ? f.getColumnName() : f.getCode();
                 schema.append(col).append(" (").append(f.getDataType());
                 if (f.getDisplayName() != null) schema.append(", ").append(f.getDisplayName());

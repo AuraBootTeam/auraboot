@@ -318,6 +318,13 @@ it('renders analytics payloads through the chart card even when the query is emp
 
 
 describe('reference lookup presentation', () => {
+  it('asks for clarification without presenting internal lookup errors as results', () => {
+    render(<ResultContractView contract={{ ...baseContract, status: 'failed',
+      skillCode: 'platform_resolve_reference', data: { message: 'Internal lookup failure' } }} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/选择具体记录|select a specific record/);
+    expect(screen.queryByText('Internal lookup failure')).toBeNull();
+  });
+
   it.each(['platform.resolve_reference', 'platform_resolve_reference'])(
     'shows the matched business label and keeps %s protocol fields in collapsed details', (skillCode) => {
       render(<ResultContractView contract={{...baseContract,skillCode,renderHint:'card',data:{

@@ -26,11 +26,25 @@ export function ExcelImport({
     [busy, wait] = useState(false);
   const [bindings, bind] = useState<Binding[]>([]);
   const [period, range] = useState('');
-  const [acceptStatic, confirmStatic] = useState(false);
   const [locked, lock] = useState<string[]>([]);
   const plan = review?.base === doc ? review.imported.plan : undefined;
   const unbound =
-    plan?.required.filter((r) => !bindings.some((b) => b.tab === r.tab && b.ref === r.ref)) ?? [];
+    (plan
+      ? [
+          ...plan.required,
+          ...plan.bindings.filter(
+            (b) => !plan.required.some((r) => b.ref === r.ref && b.tab === r.tab),
+          ),
+        ]
+      : []
+    ).filter((r) => !bindings.some((b) => b.tab === r.tab && b.ref === r.ref)) ?? [];
+  const requiredLocks =
+    plan?.proof.sheets.flatMap((s, tab) =>
+      s.checks
+        .filter((c) => bindings.some((b) => b.tab === tab && b.ref === c.ref))
+        .map((c) => c.id),
+    ) ?? [];
+  const effectiveLocks = [...new Set([...locked, ...requiredLocks])];
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const latest = useRef(doc);
   latest.current = doc;
@@ -45,7 +59,6 @@ export function ExcelImport({
     warn('');
     set(undefined);
     bind([]);
-    confirmStatic(false);
     range('');
     try {
       const { importWorkbook } = await import('./excel');
@@ -177,31 +190,23 @@ export function ExcelImport({
               </div>
             ))}
             {unbound.length > 0 && (
-              <label className="block text-red-700">
-                <input
-                  type="checkbox"
-                  checked={acceptStatic}
-                  onChange={(e) => confirmStatic(e.target.checked)}
-                />
-                {t(
-                  '原映射缺失，请重新绑定或确认改用固定值',
-                  'Missing mappings. Rebind or accept static values',
-                )}{' '}
-                · {unbound.map((b) => plan.proof.sheets[b.tab].name + '!' + b.ref).join(', ')}
-              </label>
+              <p className="block text-amber-800">
+                {t('请补齐原件中的指标映射', 'Bind all recognized metrics before applying')}·{' '}
+                {unbound.map((b) => plan.proof.sheets[b.tab].name + '!' + b.ref).join(', ')}
+              </p>
             )}
             <details>
               <summary>
                 {t('锁定关键原值，发布时重新验算', 'Lock original values for publication')} ·{' '}
-                {locked.length}
+                {effectiveLocks.length}
               </summary>
               <p>
                 {t(
-                  '勾选后将按以下固定参数复算，公式需要 Excel 已保存计算结果。',
-                  'Checked values use the frozen inputs below. Formulas need a cached Excel result.',
+                  '映射格自动锁定。发布时按固定参数验算，并从原件独立计算数值公式。',
+                  'Mapped values are locked. Release rechecks frozen inputs and independently evaluates numeric formulas.',
                 )}
               </p>
-              {locked.length > 0 &&
+              {effectiveLocks.length > 0 &&
                 [
                   ...doc.parameters,
                   ...(period
@@ -249,8 +254,8 @@ export function ExcelImport({
                       <label key={c.id} className="block">
                         <input
                           type="checkbox"
-                          checked={locked.includes(c.id)}
-                          disabled={busy}
+                          checked={effectiveLocks.includes(c.id)}
+                          disabled={busy || requiredLocks.includes(c.id)}
                           onChange={(e) =>
                             lock(
                               e.target.checked
@@ -349,7 +354,7 @@ export function ExcelImport({
             </span>
           )}
           <button
-            disabled={busy || disabled || (unbound.length > 0 && !acceptStatic)}
+            disabled={busy || disabled || unbound.length > 0}
             className={button}
             type="button"
             onClick={async () => {
@@ -361,10 +366,10 @@ export function ExcelImport({
                   mapWorkbook(result.next, bindings, period),
                   plan.proof,
                   bindings,
-                  locked,
+                  effectiveLocks,
                 );
                 warn('');
-                if (locked.length) {
+                if (effectiveLocks.length) {
                   next.workbookProof!.inputs = [];
                   for (const p of next.parameters) {
                     const value = JSON.parse(inputs[p.id] ?? 'null');
@@ -389,8 +394,8 @@ export function ExcelImport({
                 if (!(e instanceof GridError)) {
                   warn(
                     t(
-                      '原始模板封存失败，请核对文件并重试',
-                      'Original workbook verification failed. Check the file and retry.',
+                      '原件核对失败，请检查合并区域、行列尺寸、数字和公式是否支持验算',
+                      'Check the original merges, dimensions, numbers and supported numeric formulas.',
                     ),
                   );
                   return;

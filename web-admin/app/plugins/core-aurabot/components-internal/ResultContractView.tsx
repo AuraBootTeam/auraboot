@@ -295,6 +295,18 @@ export function ResultContractView({
     }
   }
 
+  if (contract.status === 'failed' && contract.errorCode !== 'TOOL_ACCESS_DENIED'
+      && /^platform[.:_]resolve_reference$/.test(contract.skillCode || '')) {
+    return (
+      <div role="alert">
+        {text({
+          'zh-CN': '未能确认关联记录。请核对名称和访问权限，如有同名记录，请选择具体记录。',
+          'en-US': 'Could not verify the reference. Check the name and access, and select a specific record if names match.',
+        })}
+      </div>
+    );
+  }
+
   // Reference resolution exposes the business label; storage identity remains diagnostic.
   if (
     ['platform.resolve_reference', 'platform_resolve_reference'].includes(

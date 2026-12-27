@@ -9,8 +9,13 @@ type Field = {
   displayName?: string;
   dictCode?: string;
   options?: Array<{ value: unknown; label?: string }>;
-  refTarget?: { targetEntity?: string; targetField?: string; valueField?: string };
+  refTarget?: { targetEntity?: string; targetField?: string; displayField?: string; valueField?: string };
 };
+
+function referenceLabel(target: NonNullable<Field['refTarget']>) {
+  const display = target.displayField || target.targetField;
+  return display === 'pid' || display === 'id' ? '' : display ?? '';
+}
 
 /** Read presentation metadata through the caller's normal permission boundary. */
 export function useBusinessFieldPresentation(modelCode?: string, records: Record<string, unknown>[] = []) {
@@ -61,8 +66,8 @@ export function useBusinessFieldPresentation(modelCode?: string, records: Record
     for (const row of records) {
       const value = row[field.code];
       if (row[`${field.code}_display`] != null || typeof value !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{26}$/i.test(value)) continue;
-      referenceRequests.set(`${target.targetEntity}:${value}:${target.targetField ?? ''}`, {
-        model: target.targetEntity, pid: value, display: target.targetField ?? '',
+      referenceRequests.set(`${target.targetEntity}:${value}:${referenceLabel(target)}`, {
+        model: target.targetEntity, pid: value, display: referenceLabel(target),
       });
     }
   }
@@ -102,7 +107,7 @@ export function useBusinessFieldPresentation(modelCode?: string, records: Record
       if (key) return references[key];
       const field = byCode.get(code);
       const target = field?.refTarget;
-      const reference = target && references[`${target.targetEntity}:${value}:${target.targetField ?? ''}`];
+      const reference = target && references[`${target.targetEntity}:${value}:${referenceLabel(target)}`];
       if (reference) return reference;
       if (row[`${code}_display`] != null) return String(row[`${code}_display`]);
       if (field?.dictCode) {

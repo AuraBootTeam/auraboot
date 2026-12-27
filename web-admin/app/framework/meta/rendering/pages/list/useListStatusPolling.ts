@@ -1,3 +1,4 @@
+import { useReconnectRefresh } from '../hooks/useReconnectRefresh';
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { ListLoadDataParams } from './listPageStateUtils';
 
@@ -60,29 +61,9 @@ export function useListStatusPolling({
   current.current = { loading, error, loadDataRef };
   const refreshOnReconnect = schema?.extension?.refreshOnReconnect === true && !skipListData;
 
-  // Re-subscribing restores future events only. Re-read the applied query after a gap.
-  useEffect(() => {
-    if (!refreshOnReconnect) return;
-    let connection = (window as any).__auraSSEConnectionId;
-    let missedUpdates = navigator.onLine === false;
-    const onOffline = () => {
-      missedUpdates = true;
-    };
-    const onConnected = (event: Event) => {
-      const next = (event as CustomEvent).detail?.connectionId;
-      if (!next || document.hidden) return;
-      const refresh = missedUpdates || (connection && connection !== next);
-      missedUpdates = false;
-      connection = next;
-      if (refresh) void current.current.loadDataRef.current?.({ background: true });
-    };
-    window.addEventListener('offline', onOffline);
-    window.addEventListener('aura:sse-connected', onConnected);
-    return () => {
-      window.removeEventListener('offline', onOffline);
-      window.removeEventListener('aura:sse-connected', onConnected);
-    };
-  }, [refreshOnReconnect]);
+  useReconnectRefresh(refreshOnReconnect, () => {
+    void loadDataRef.current?.({ background: true });
+  });
 
   const enabled = Boolean(
     config &&

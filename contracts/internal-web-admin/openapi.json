@@ -5284,6 +5284,32 @@
         },
         "type": "object"
       },
+      "ApiResponseDependencyResult": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DependencyResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseDeploymentPolicy": {
         "properties": {
           "code": {
@@ -27511,6 +27537,67 @@
           },
           "satisfied": {
             "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "DependencyDecision": {
+        "properties": {
+          "repairToken": {
+            "type": "string"
+          },
+          "report": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "DependencyRef": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DependencyResult": {
+        "properties": {
+          "available": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "type": "array"
+          },
+          "draft": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "type": "array"
+          },
+          "indexed": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "type": "array"
+          },
+          "published": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -117034,6 +117121,36 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBoolean"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
+    "/api/report-portal/stewards/dependencies": {
+      "post": {
+        "operationId": "reviewReportDependencies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DependencyDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDependencyResult"
                 }
               }
             },

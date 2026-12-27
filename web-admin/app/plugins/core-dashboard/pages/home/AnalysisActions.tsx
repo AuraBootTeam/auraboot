@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router';
 import { CatalogPager, type Navigation, useCatalogPage } from './CatalogPager';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
+import { DependencyPanel } from './DependencyPanel';
 import { UpgradeBinding } from '~/plugins/core-designer/components/report-designer/contract/UpgradeBinding';
 import { GrantPicker } from '~/plugins/core-designer/components/report-designer/contract/GrantPicker';
 import {
@@ -775,6 +776,12 @@ export function AssetStewards() {
               : t('无阅读记录', 'No reads')}{' '}
             {current.idle && t('已闲置', 'Idle')}
           </p>
+          <DependencyPanel
+            key={pid + ':' + current.version}
+            pid={pid}
+            version={current.version}
+            refresh={() => void load()}
+          />
           {current.impact && (
             <p className="text-amber-800">
               {t(
@@ -784,15 +791,18 @@ export function AssetStewards() {
               · {current.impact}
             </p>
           )}
-          {current.impact?.split(', ').map((code) => (
-            <UpgradeBinding
-              key={pid + ':' + current.version + ':' + code}
-              pid={pid}
-              version={current.version}
-              code={code}
-              refresh={() => void load()}
-            />
-          ))}
+          {current.impact !== '?' &&
+            current.impact
+              ?.split(', ')
+              .map((code) => (
+                <UpgradeBinding
+                  key={pid + ':' + current.version + ':' + code}
+                  pid={pid}
+                  version={current.version}
+                  code={code}
+                  refresh={() => void load()}
+                />
+              ))}
           <GrantPicker
             key={pid + current.decision}
             kind="user"
