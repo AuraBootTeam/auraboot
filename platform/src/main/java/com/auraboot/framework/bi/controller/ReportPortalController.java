@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.controller;
 
+import com.auraboot.framework.bi.report.runtime.DependencyReview;
 import com.auraboot.framework.bi.report.runtime.EntryInbox;
 import com.auraboot.framework.bi.report.runtime.ReportActions;
 import com.auraboot.framework.bi.report.runtime.ReportPortal;
@@ -22,6 +23,14 @@ public class ReportPortalController {
     private final EntryInbox inbox;
     private final ReportActions actions;
     private final ReportPortal portal;
+    private final DependencyReview dependencies;
+
+    @PostMapping("/stewards/dependencies")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<DependencyReview.DependencyResult>> reviewReportDependencies(
+            @RequestBody DependencyReview.DependencyDecision input) {
+        return result(dependencies.review(input));
+    }
 
     @ExceptionHandler(RunProtocol.Problem.class)
     public ResponseEntity<ApiResponse<Void>> operationFailed(RunProtocol.Problem error) {

@@ -18465,7 +18465,7 @@ sys.stdout.buffer.write(out.getvalue())`,
     },
   );
 }
-test('H07x group mapping across reports, locked period and immutable layout reference', async ({
+test('H07x I07 group mapping across reports, locked period and immutable layout reference', async ({
   request,
   page,
   browser,
@@ -18548,6 +18548,19 @@ sys.stdout.buffer.write(o.getvalue())`,
     const saved = await archive;
     expect(saved.ok(), await saved.text()).toBeTruthy();
     const input = saved.request().postDataJSON();
+    for (const kind of ['omission', 'width', 'unlocked', 'merge', 'literal']) {
+      const data = structuredClone(input);
+      const reference = data.proof.sheets[0];
+      const at = (ref: string) => reference.checks.find((c: { ref: string }) => c.ref === ref);
+      if (kind === 'omission')
+        reference.checks = reference.checks.filter((c: { ref: string }) => c.ref !== 'C3');
+      if (kind === 'width') reference.widths[1]++;
+      if (kind === 'unlocked') delete at('C2').locked;
+      if (kind === 'merge') reference.merges = [];
+      if (kind === 'literal') at('A2').content.text = 'South';
+      const denied = await client.post('/api/report-workbooks', { data });
+      expect(denied.status(), kind).toBe(422);
+    }
     const forged = await client.post('/api/report-workbooks', {
       data: { ...input, digest: '0'.repeat(64) },
     });
@@ -18577,6 +18590,40 @@ sys.stdout.buffer.write(o.getvalue())`,
     };
     const release = () =>
       client.post(pub, { data: { action: 'PUBLISH', expected: 0, revision, role: '*' } });
+    for (const kind of ['dimension', 'cross', 'global', 'formula', 'page']) {
+      const data = structuredClone(input);
+      const cells = data.proof.sheets[0].checks;
+      const target = cells.find((c: { ref: string }) => c.ref === 'C2');
+      const changed = structuredClone(draft.dsl);
+      if (kind === 'page') {
+        data.proof.sheets[0].page.orientation = 'landscape';
+        changed.page.orientation = 'landscape';
+      } else if (kind === 'formula') {
+        const formula = cells.find((c: { ref: string }) => c.ref === 'C5');
+        const expr = formula.content.expr;
+        expr.op = 'sub';
+        changed.layout.cells.find((c: { id: string }) => c.id === formula.id).content =
+          formula.content;
+      } else {
+        if (kind === 'dimension') target.groupMatch[0].field = 'e2et_order_title';
+        if (kind === 'cross') target.groupMatch[1].value = '2024-02-02';
+        if (kind === 'global') delete target.groupMatch;
+        changed.measures.find((m: { id: string }) => m.id === target.content.measure).groupMatch =
+          target.groupMatch;
+      }
+      const receipt = await post(client, '/api/report-workbooks', data);
+      changed.workbookProof = { ...data.proof, ...receipt };
+      await update(changed);
+      const denied = await release();
+      expect(denied.status(), kind + (await denied.text())).toBe(422);
+      expect(await denied.text()).toContain(
+        kind === 'page'
+          ? 'WORKBOOK_PAGE'
+          : kind === 'formula'
+            ? 'WORKBOOK_VALUE'
+            : 'WORKBOOK_GROUP',
+      );
+    }
     const stripped = structuredClone(draft.dsl);
     delete stripped.workbookProof;
     const bypass = await client.put(path, {
@@ -18631,7 +18678,10 @@ sys.stdout.buffer.write(o.getvalue())`,
     await expect(wizard.getByTestId('mapping-plan')).toContainText(/其他报表|another report/);
     await expect(wizard.getByLabel(/目标格|Target cell/)).toHaveCount(3);
     await wizard.locator('details summary').click();
-    await expect(wizard.getByRole('checkbox').first()).not.toBeChecked();
+    await expect(wizard.getByRole('checkbox').first()).toBeChecked();
+    await expect(wizard.getByRole('checkbox').first()).toBeDisabled();
+    await wizard.getByLabel(/业务期间|Business period/).selectOption('e2et_order_date');
+    await expect(wizard.getByTestId('locked-input').locator('input').first()).toHaveValue('');
     await expect(wizard).toContainText('Sales!C2 · 99');
   } finally {
     await designer.context.close();
@@ -18813,3 +18863,127 @@ for (const kind of ['block', 'cellGrid'] as const) {
     },
   );
 }
+
+test('I06 review missing references, reject stale repair and reconcile a rebind and rollback', async ({
+  request,
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(120000);
+  const { doc, code, publish } = await driftFixture(request);
+  const { pid } = await save(request, id(), doc);
+  const path = '/api/report-definitions/' + pid;
+  const url = '/api/report-portal/stewards/dependencies';
+  const get = async () => (await (await request.get(path)).json()).data;
+  const before = await get();
+  const review = (version: number, repairToken?: string) =>
+    post(request, url, { report: pid, version, repairToken });
+  const db = await entryDatabase();
+  try {
+    const lose = async () =>
+      expect(
+        (
+          await db.query(
+            'delete from ab_report_source_ref where report_pid=$1 and source_code=$2',
+            [pid, code],
+          )
+        ).rowCount,
+      ).toBe(1);
+    await lose();
+    await db.query(
+      `insert into ab_report_source_ref(tenant_id,report_pid,source_code,source_version)
+ select -1,pid,'isolated','7' from ab_report where pid=$1`,
+      [pid],
+    );
+    await db.query(
+      `insert into ab_report_dataset_revision(tenant_id,env_id,code,revision,action,title,definition,author)
+ select tenant_id,-1,code,98,action,title,definition,author from ab_report_dataset_revision where code=$1 and revision=1`,
+      [code],
+    );
+    const stale = await review(before.version);
+    const reader = await actor(page, browser, [], 'all', false, true);
+    try {
+      for (const repairToken of [undefined, stale.token]) {
+        const res = await reader.page.request.post(url, {
+          data: { report: pid, version: before.version, repairToken },
+        });
+        expect(res.status()).toBe(403);
+      }
+    } finally {
+      await reader.context.close();
+    }
+    expect(stale.indexed).toEqual([]);
+    expect(stale.available).toEqual([{ code, version: '1' }]);
+    expect(stale.state).toBe('drift');
+    await publish(1);
+    const update = async (revision: number, version: number) => {
+      const dsl = structuredClone(before.dsl);
+      dsl.datasets[0].source.version = version;
+      const res = await request.put(path, { data: { revision, dsl, title: before.title } });
+      expect(res.ok(), await res.text()).toBeTruthy();
+      return (await res.json()).data.version;
+    };
+    expect(
+      (
+        await request.post(url, {
+          data: { report: pid, version: before.version, repairToken: stale.token },
+        })
+      ).status(),
+    ).toBe(409);
+    const second = await update(before.version, 2);
+    expect(
+      (
+        await request.post(url, {
+          data: { report: pid, version: before.version, repairToken: stale.token },
+        })
+      ).status(),
+    ).toBe(409);
+    expect((await review(second)).indexed).toEqual([{ code, version: '2' }]);
+    const reverted = await update(second, 1);
+    await lose();
+    const check = await review(reverted);
+    expect(check.available).toEqual([{ code, version: '2' }]);
+    expect(
+      (
+        await request.post(url, {
+          data: { report: pid, version: reverted, repairToken: 'invalid' },
+        })
+      ).status(),
+    ).toBe(409);
+    await page.goto('/home?workspace=analysis#manage');
+    const assets = page.getByTestId('asset-stewards');
+    await assets.locator('summary').click({ timeout: 30000 });
+    await assets.getByLabel(/搜索资产|Find asset/).fill(pid);
+    await assets.getByLabel(/治理范围|Asset scope/).selectOption('impact');
+    await assets.getByLabel(/选择资产|Select asset/).selectOption(pid);
+    const panel = assets.getByTestId('dependency-review');
+    await panel.getByRole('button', { name: /复核来源依赖|Review dependencies/ }).click();
+    await expect(panel).toContainText(code + ' · v1');
+    await expect(panel).toContainText(code + ' · v2');
+    await panel.screenshot({ path: info.outputPath('repair.png') });
+    await panel.getByRole('button', { name: /确认修复引用|Confirm index repair/ }).click();
+    await expect.poll(async () => (await review(reverted)).state).toBe('aligned');
+    expect((await review(reverted, check.token)).state).toBe('aligned');
+    expect((await get()).version).toBe(reverted);
+    expect(
+      (
+        await db.query(
+          "select detail from ab_report_directory_event where report_pid=$1 and action='REF_REPAIR'",
+          [pid],
+        )
+      ).rows,
+    ).toEqual([{ detail: { version: reverted, before: [], after: [{ code, version: '1' }] } }]);
+    expect(
+      (
+        await db.query(
+          'select source_code from ab_report_source_ref where tenant_id=-1 and report_pid=$1',
+          [pid],
+        )
+      ).rows,
+    ).toEqual([{ source_code: 'isolated' }]);
+  } finally {
+    await db.query('delete from ab_report_source_ref where tenant_id=-1 and report_pid=$1', [pid]);
+    await db.query('delete from ab_report_dataset_revision where env_id=-1 and code=$1', [code]);
+    await db.end();
+  }
+});

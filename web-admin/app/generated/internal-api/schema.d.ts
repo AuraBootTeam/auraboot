@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 66320c976c9a598fa827e8993cb87cf7befdedf132e375ae010a729907e2beaa
+ * Contract SHA-256: 5b052d408dd0fc431472554071c8aa97f8770f826ac24c5090d93f5b10d7591e
  */
 export interface paths {
     "/api/activities": {
@@ -22248,6 +22248,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-portal/stewards/dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reviewReportDependencies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-portal/stewards/mine": {
         parameters: {
             query?: never;
@@ -27394,6 +27410,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["DepartmentOptionPage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseDependencyResult: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["DependencyResult"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -34592,6 +34616,24 @@ export interface components {
             requiredFields?: string[];
             requiredModels?: string[];
             satisfied?: boolean;
+        };
+        DependencyDecision: {
+            repairToken?: string;
+            report?: string;
+            /** Format: int32 */
+            version?: number;
+        };
+        DependencyRef: {
+            code?: string;
+            version?: string;
+        };
+        DependencyResult: {
+            available?: components["schemas"]["DependencyRef"][];
+            draft?: components["schemas"]["DependencyRef"][];
+            indexed?: components["schemas"]["DependencyRef"][];
+            published?: components["schemas"]["DependencyRef"][];
+            state?: string;
+            token?: string;
         };
         DeploymentPolicy: {
             channelPolicy?: {
@@ -83707,6 +83749,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBoolean"];
+                };
+            };
+        };
+    };
+    reviewReportDependencies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DependencyDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDependencyResult"];
                 };
             };
         };
