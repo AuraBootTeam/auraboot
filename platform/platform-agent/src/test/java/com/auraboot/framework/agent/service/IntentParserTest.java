@@ -25,6 +25,10 @@ class IntentParserTest {
         assertIntent("创建一条线索", "create");
         assertIntent("添加一个联系人", "create");
         assertIntent("录入采购订单", "create");
+        assertIntent("帮张三登记借用一台投影仪", "create");
+        assertIntent("登记一次设备巡检", "create");
+        assertIntent("查看已登记的设备", "query");
+        assertIntent("登记表有哪些记录", "query");
     }
 
     @Test

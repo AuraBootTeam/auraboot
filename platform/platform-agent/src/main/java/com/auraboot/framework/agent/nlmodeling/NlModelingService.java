@@ -790,6 +790,7 @@ public class NlModelingService {
                 synthesizePages(pluginCode, models, fields, res.getPages());
         NlModelingPermissionConformance.canonicalizeReferences(pages);
         conformPageModelContracts(pages, fields, bindings);
+        NlModelingPermissionConformance.bindCrudPermissions(commands, pages);
         List<Map<String, Object>> i18nResources = mutableI18nResources(res.getI18n());
         conformPageTextToI18n(pages, fields, i18nResources);
         // Config-as-product provenance (FR-E4): tag every generated block source=ai /

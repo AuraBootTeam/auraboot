@@ -53,8 +53,13 @@ public class GroundingService {
         // 2. Resolve object
         ObjectResolver.ObjectResult objectResult = objectResolver.resolve(tenantId, userMessage);
 
-        // 3. Context fallback: if object not found, try pageModel
-        if (objectResult.getModelCode() == null && context != null && context.getPageModel() != null) {
+        // A current-page reference disambiguates shared display names (even during catalog cache TTL).
+        // A model code explicitly supplied by the user remains authoritative.
+        if (context != null && context.getPageModel() != null && !context.getPageModel().isBlank()
+                && (objectResult.getModelCode() == null || "fuzzy".equals(objectResult.getMatchType())
+                || "embedding".equals(objectResult.getMatchType())
+                || ("alias".equals(objectResult.getMatchType()) && userMessage != null
+                    && userMessage.matches("(?is).*(?:当前应用|本应用|当前页面|本页|this (?:page|app)|current (?:page|app)).*")))) {
             objectResult = new ObjectResolver.ObjectResult(context.getPageModel(), 0.60, "context", List.of());
         }
 

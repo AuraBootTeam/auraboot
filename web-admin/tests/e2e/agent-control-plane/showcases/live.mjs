@@ -619,7 +619,286 @@ async function viewer() {
   }
 }
 
-const scenarios = { sales, inventory, modeling, register, buyer, govern, viewer };
+async function grantLoanPermissions(page, model) {
+  // Business roles in an isolated synthetic tenant, no Agent definitions or deployments.
+  for (const [code, actions] of [
+    ['showcase_buyer', ['read', 'create', 'export']],
+    ['crm_viewer', ['read']],
+  ]) {
+    const pid = read(`select pid from ab_role where tenant_id=${tenant} and code='${code}'`);
+    assert.match(pid, /^[0-9A-Z]{26}$/);
+    const url = '/api/roles/' + pid + '/permissions';
+    const current = await (await page.request.get(url)).json();
+    assert.equal(current.code, '0');
+    assert.ok(Array.isArray(current.data) && current.data.length);
+    const ids = actions.map((action) =>
+      read(
+        `select pid from ab_permission where tenant_id=${tenant} and code='model.${model}.${action}'`,
+      ),
+    );
+    for (const id of ids) assert.match(id, /^[A-Z0-9]{26}$/);
+    if (ids.every((id) => current.data.includes(id))) continue;
+    const updated = await (
+      await page.request.post(url, {
+        data: [...new Set([...current.data, ...ids])],
+        headers: { Origin: baseURL, Referer: baseURL + '/' },
+      })
+    ).json();
+    assert.equal(updated.code, '0');
+    assert.equal(updated.data, true);
+  }
+}
+
+async function publishLoan() {
+  const page = await login('admin');
+  const prefix = 'loan_' + crypto.randomUUID().slice(0, 8);
+  const model = prefix + '_record';
+  await page.goto('/meta/ai-modeling');
+  await page
+    .locator('textarea')
+    .first()
+    .fill(
+      `建立设备借用管理应用，插件编码 ${prefix}，只创建一个模型 ${model}。必填设备名称 device、借用人 borrower、借用日期 borrowed_on、归还状态 state（静态字典，未归还 out、已归还 returned），选填归还日期 returned_on。所有字段编码加前缀 ${prefix}_。生成增删改命令、权限和列表、新建、编辑、详情页。界面和摘要用中文。`,
+    );
+  const generate = page.waitForResponse((r) => r.url().endsWith('/nl-modeling/generate'), {
+    timeout: 150000,
+  });
+  await page
+    .getByRole('button', { name: /AI\s*生成/ })
+    .first()
+    .click();
+  const spec = await (await generate).json();
+  assert.equal(spec.pluginCode, prefix);
+  const { models, fields, commands, dicts } = spec.resources;
+  console.log(
+    model,
+    fields.map((f) => f.code),
+    commands.map((c) => c.code),
+  );
+  assert.deepEqual(
+    models.map((m) => m.code),
+    [model],
+  );
+  assert.deepEqual(
+    fields.map((f) => f.code).sort(),
+    ['borrower', 'borrowed_on', 'device', 'returned_on', 'state']
+      .map((k) => prefix + '_' + k)
+      .sort(),
+  );
+  assert.ok(
+    dicts.some(
+      (d) => d.items.some((i) => i.value === 'out') && d.items.some((i) => i.value === 'returned'),
+    ),
+  );
+  assert.ok(
+    commands.length &&
+      commands.every(
+        (c) =>
+          c.code.startsWith(prefix + ':') &&
+          c.modelCode === model &&
+          ['create', 'update', 'delete'].includes(c.type.toLowerCase()),
+      ),
+  );
+  assert.equal(read("select count(*) from ab_meta_model where code='" + model + "'"), '0');
+  await page
+    .getByRole('button', { name: /^字段\s*\d/ })
+    .first()
+    .click();
+  await capture(page, 'A1-preview');
+  const apply = page.waitForResponse((r) => r.url().endsWith('/nl-modeling/apply'));
+  await page.getByRole('button', { name: '部署为插件' }).click();
+  assert.equal((await apply).status(), 200);
+  await page
+    .locator('a[href="/p/' + model + '"]')
+    .first()
+    .click();
+  await page.getByText(/借用/).first().waitFor({ timeout: 15000 });
+  await capture(page, 'A2-published');
+  writeFileSync(output + '/model.txt', model);
+  return model;
+}
+async function native() {
+  const definitions = () =>
+    read(
+      `select (select count(*) from ab_agent_definition where tenant_id=${tenant})||'/'||(select count(*) from ab_agent_deployment where tenant_id=${tenant})`,
+    );
+  const before = definitions();
+  const model = config.loanModel || (await publishLoan());
+  assert.match(model, /^loan_[a-f0-9]{8}_record$/);
+  const prefix = model.slice(0, -7);
+  const admin = await login('admin');
+  await grantLoanPermissions(admin, model);
+  async function open(role) {
+    const page = await login(role);
+    await page.goto('/p/' + model);
+    await page.getByText(/借用/).first().waitFor({ timeout: 15000 });
+    await page.getByTestId('ai-panel-toggle').click();
+    await expect(page.getByTestId('agent-selector-trigger')).toContainText('AuraBot');
+    return page;
+  }
+  async function send(page, msg, id) {
+    const panel = page.getByTestId('aurabot-panel');
+    const resp = page.waitForResponse((r) => r.url().endsWith('/aurabot/chat/stream'));
+    await panel.getByTestId('aurabot-input').fill(msg);
+    await panel.getByTestId('aurabot-send').click();
+    const response = await resp;
+    const req = response.request().postDataJSON();
+    assert.equal(req.pageContext?.modelCode, model);
+    assert.ok(!req.agentCode || req.agentCode === 'aurabot');
+    const result = await response.text();
+
+    if (result.includes('event:confirm_required'))
+      await expect(page.getByTestId('aurabot-confirm-approve').last()).toBeEnabled({
+        timeout: 15000,
+      });
+    await capture(page, id);
+    assert.ok(!/^event:\s*error/m.test(result), id + ' failed');
+    return result;
+  }
+  const count = (asset) =>
+    read(
+      `select count(*) from mt_${model} where tenant_id=${tenant} and ${prefix}_device='${asset}'`,
+    );
+  const asset = '投影仪' + Date.now().toString().slice(-6);
+  const returned = '打印机' + Date.now().toString().slice(-6);
+  async function create(asset, out, id) {
+    const page = await open('buyer');
+    await send(
+      page,
+      '帮张三登记借用一台' +
+        asset +
+        '，借用日期为2026年12月25日，' +
+        (out ? '未归还。' : '已经在2026年12月26日归还，归还状态为已归还。'),
+      id,
+    );
+    const approve = page.getByTestId('aurabot-confirm-approve').last();
+    await expect(approve).toBeEnabled({ timeout: 8000 });
+    const card = page.getByTestId('aurabot-confirm-card').last();
+    await expect(card).toContainText(asset);
+    await expect(card).not.toContainText(/Execute|loan_[a-f0-9]{8}/);
+    assert.equal(count(asset), '0');
+    const exec = page.waitForResponse((r) => r.url().endsWith('/aurabot/execute'));
+    await approve.click();
+    assert.ok(!(await (await exec).text()).includes('event:error'));
+    await capture(page, id + '-result');
+    assert.equal(count(asset), '1');
+    assert.equal(
+      read(
+        `select count(*) from mt_${model} where tenant_id=${tenant} and ${prefix}_device='${asset}' and ${prefix}_borrower='张三' and ${prefix}_state='${out ? 'out' : 'returned'}' and ${prefix}_borrowed_on::date='2026-12-25' and ${prefix}_returned_on ${out ? 'is null' : "::date='2026-12-26'"}`,
+      ),
+      '1',
+    );
+    const link = page.getByTestId('created-record').last();
+    await link.waitFor({ timeout: 8000 });
+    const popup = page.waitForEvent('popup');
+    await link.click();
+    const detail = await popup;
+    await detail.getByText(asset, { exact: true }).first().waitFor({ timeout: 12000 });
+    await capture(detail, id + '-detail');
+    await page.reload();
+    await page.getByText(asset, { exact: true }).first().waitFor({ timeout: 12000 });
+    await capture(page, id + '-list');
+  }
+  await create(asset, true, 'A3');
+  await create(returned, false, 'A4');
+  const viewer = await open('viewer');
+  const denied = '扫描仪' + Date.now().toString().slice(-6);
+  const deniedResult = await send(
+    viewer,
+    '帮张三登记借用一台' + denied + '，借用日期为2026年12月25日，未归还。',
+    'A5',
+  );
+  assert.ok(
+    !deniedResult.includes('confirm_required') &&
+      /权限|授权|不可用|无法|不能|没有/.test(deniedResult),
+  );
+  await expect(viewer.getByTestId('aurabot-confirm-approve')).toHaveCount(0);
+  await expect(viewer.getByRole('button', { name: '新建', exact: true })).toHaveCount(0);
+  await expect(viewer.getByText('编辑', { exact: true })).toHaveCount(0);
+  const forbiddenCreate = await viewer.request.post('/api/dynamic/' + model + '/create', {
+    data: {
+      [prefix + '_device']: denied,
+      [prefix + '_borrower']: '张三',
+      [prefix + '_state']: 'out',
+      [prefix + '_borrowed_on']: '2026-12-25',
+    },
+    headers: { Origin: baseURL, Referer: baseURL + '/p/' + model },
+  });
+  assert.equal(forbiddenCreate.status(), 403);
+  assert.equal(count(denied), '0');
+  const reader = await open('viewer');
+  const results = await send(
+    reader,
+    '查一下当前应用里还有哪些设备没有归还，列出设备名称、借用人和日期。',
+    'A6',
+  );
+  assert.ok(results.includes(asset) && !results.includes(returned));
+
+  const events = results
+    .split('\n')
+    .filter((l) => l.startsWith('data: '))
+    .map((l) => JSON.parse(l.slice(6)));
+  assert.ok(
+    events.some(
+      (e) =>
+        e.toolName === 'list_' + model &&
+        e.input.filters?.some(
+          (f) => f.fieldName === prefix + '_state' && f.operator === 'EQ' && f.value === 'out',
+        ),
+    ),
+  );
+  await expect(reader.getByTestId('chat-msg-agent').last()).toContainText(asset);
+  const owner = await open('buyer');
+  const exported = await send(owner, '把当前应用里未归还的设备借用记录导出为 Excel 文件。', 'A7');
+  assert.ok(exported.includes('xlsx_model_' + model));
+  const confirm = owner.getByTestId('aurabot-confirm-approve').last();
+  await expect(confirm).toBeEnabled({ timeout: 8000 });
+  const receipt = owner.waitForResponse((r) => r.url().endsWith('/aurabot/execute'));
+  await expect(owner.getByTestId('aurabot-confirm-card').last()).toContainText(/归还状态.*未归还/);
+  await confirm.click();
+  const raw = await (await receipt).text();
+  assert.ok(raw.includes('event:result_contract') && !raw.includes('event:error'));
+
+  const link = owner.getByTestId('workbook-download').last();
+  await link.waitFor({ timeout: 5000 });
+  await capture(owner, 'A7-result');
+  const url = await link.getAttribute('href');
+  assert.match(url, new RegExp('^/api/dynamic/' + model + '/exports/[0-9A-Z]{26}/download$'));
+  const download = owner.waitForEvent('download', { timeout: 15000 });
+  await link.click();
+  await (await download).saveAs(output + '/records.xlsx');
+  const expected = Number(
+    read(`select count(*) from mt_${model} where tenant_id=${tenant} and ${prefix}_state='out'`),
+  );
+  execFileSync('python3', [
+    '-c',
+    `
+import sys,openpyxl
+rows=list(openpyxl.load_workbook(sys.argv[1],read_only=True,data_only=True).active.values)
+assert len(rows)==int(sys.argv[4])+1, (len(rows),sys.argv[4])
+assert set(rows[0])=={'设备名称','借用人','借用日期','归还状态','归还日期'}
+assert any(sys.argv[2] in row and '张三' in row for row in rows[1:])
+assert all(sys.argv[3] not in row for row in rows[1:])
+`,
+    output + '/records.xlsx',
+    asset,
+    returned,
+    String(expected),
+  ]);
+  console.log('Verified Excel rows', expected);
+  const other = await viewer.request.get(url, { maxRedirects: 0 });
+  assert.ok([400, 403, 404].includes(other.status()));
+  assert.equal(other.headers()['content-disposition'], undefined);
+  const forbidden = await send(
+    await open('viewer'),
+    '把当前应用里未归还的设备借用记录导出为 Excel 文件。',
+    'A9',
+  );
+  assert.ok(!/confirm_required|xlsx_model_|\/download/.test(forbidden));
+  assert.equal(definitions(), before);
+  console.log('No Agent or deployment added', before);
+}
+const scenarios = { native, sales, inventory, modeling, register, buyer, govern, viewer };
 const command = process.argv[3] || 'all';
 try {
   const order =

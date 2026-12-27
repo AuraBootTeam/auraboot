@@ -30,6 +30,19 @@ import static org.mockito.Mockito.when;
 
 @DisplayName("StepLoopService durable workflow checkpoints")
 class StepLoopServiceCheckpointTest {
+    @org.junit.jupiter.api.Test
+    void detailOnlyReviewLimitsEachStepToItsOwnAuthorizedReceipt() {
+        var lead = com.auraboot.framework.agent.dto.AgentToolDefinition.builder().name("get:lead").build();
+        var contact = com.auraboot.framework.agent.dto.AgentToolDefinition.builder().name("get:contact").build();
+        var list = com.auraboot.framework.agent.dto.AgentToolDefinition.builder().name("list:contact").build();
+        var reads = java.util.List.of(lead, contact);
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(contact), StepLoopService.stepTools(reads, "get:contact"));
+        org.junit.jupiter.api.Assertions.assertSame(reads, StepLoopService.stepTools(reads, null));
+        org.junit.jupiter.api.Assertions.assertSame(reads, StepLoopService.stepTools(reads, "get:unavailable"));
+        var mixed = java.util.List.of(lead, list);
+        org.junit.jupiter.api.Assertions.assertSame(mixed, StepLoopService.stepTools(mixed, "get:lead"));
+    }
+
 
     @Test
     @DisplayName("executePlanSteps records checkpoint history after successful plan persistence")

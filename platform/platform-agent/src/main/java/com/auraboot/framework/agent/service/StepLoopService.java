@@ -265,6 +265,15 @@ public class StepLoopService {
         return result;
     }
 
+    // In a detail-only review a step owns its receipt. Exposing sibling reads here lets
+    // a resumed model fetch later records early and skip their required steps.
+    static List<AgentToolDefinition> stepTools(List<AgentToolDefinition> visible, String planned) {
+        if (planned == null || !planned.startsWith("get:") || visible.stream()
+                .anyMatch(t -> t.getName() == null || !t.getName().startsWith("get:"))) return visible;
+        var selected = visible.stream().filter(t -> planned.equals(t.getName())).toList();
+        return selected.isEmpty() ? visible : selected;
+    }
+
     private List<LlmChatRequest.Tool> modelTools(List<AgentToolDefinition> tools) {
         return tools.stream().map(t -> {
             var tool = LlmChatRequest.Tool.builder().name(t.getName())
@@ -567,7 +576,8 @@ public class StepLoopService {
             String stepContext = buildStepContext(plan, i);
             String stepPrompt = stepContext + "\n\n## Current Step " + i + "\n" + step.getDescription();
             if (step.getToolCode() != null) {
-                stepPrompt += "\nSuggested tool: " + step.getToolCode();
+                stepPrompt += "\nRequired tool for this step: " + step.getToolCode()
+                        + ". Call it during this step even if another step already mentioned its result.";
             }
             stepPrompt += "\n\nExecute only this step. Once you have its evidence, return the step result. Leave later steps to the next turn.";
 
@@ -578,7 +588,7 @@ public class StepLoopService {
                 int firstCall = toolCallLog.size();
                 boolean reachedFinalAnswer = false;
                 for (int toolTurn = 0; toolTurn < 5; toolTurn++) {
-                    var visible = window.visible(step.getToolCode());
+                    var visible = stepTools(window.visible(step.getToolCode()), step.getToolCode());
                     List<LlmChatRequest.Tool> llmTools = window.expose(modelTools(visible));
 
                     LlmChatRequest request = LlmChatRequest.builder()

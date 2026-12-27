@@ -64,6 +64,7 @@ export function formatParamName(key: string, isZh: boolean): string {
 
 function hasTechnicalDescription(value: string): boolean {
   return (
+    /^Execute\s+.+\s+with \d+ argument\(s\)\.?$/i.test(value.trim()) ||
     /\b(?:cmd|nq|builtin)_[a-z0-9_]+\b/i.test(value) ||
     /\b[a-z][a-z0-9]*:[a-z][a-z0-9_]*\b/i.test(value) ||
     /\b[a-z][a-z0-9]*_[a-z][a-z0-9_]*\b/i.test(value)
@@ -178,7 +179,9 @@ export function ConfirmCard({
               {visibleParams.map(([key, value]) => (
                 <div key={key} className="flex items-start gap-2 text-xs">
                   <span className="min-w-[60px] font-medium text-amber-600 dark:text-amber-400">
-                    {isAnalyticsSuggestion && key === 'executionIntent'
+                    {workbook && key === 'filter'
+                      ? t('ai.workbook.filter', undefined, isZh ? '筛选条件' : 'Filter')
+                      : isAnalyticsSuggestion && key === 'executionIntent'
                       ? isZh
                         ? '执行目标'
                         : 'Execution goal'

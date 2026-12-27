@@ -22,6 +22,10 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class AgentWorkbookExport {
     static final String TYPE = "named_query_xlsx";
+    static boolean isWorkbook(String type) {
+        return TYPE.equals(type) || ModelWorkbookExport.TYPE.equals(type);
+    }
+
     static final String PREFIX = "xlsx:";
     private static final Pattern NAME = Pattern.compile("xlsx:([A-Za-z0-9_]{1,59})");
     private static final Pattern DOWNLOAD = Pattern.compile("/api/meta/named-queries/export-tasks/([A-Za-z0-9_-]+)/download");
@@ -65,13 +69,16 @@ class AgentWorkbookExport {
     }
 
     Map<String, Object> verify(String name, String pid) throws IOException {
+        String model = name.startsWith(ModelWorkbookExport.PREFIX) ? name.substring(ModelWorkbookExport.PREFIX.length()) : null;
         var task = exports.getTaskStatus(pid);
         if (task == null || !"completed".equals(task.getStatus()) || !pid.equals(task.getPid())
-                || !name.equals(PREFIX + task.getQueryCode()) || task.getTotalRows() == null
-                || task.getDownloadUrl() == null || !task.getDownloadUrl().equals("/api/meta/named-queries/export-tasks/" + pid + "/download")) {
+                || task.getTotalRows() == null
+                || (model != null ? !("model:" + model).equals(task.getQueryCode())
+                    : !name.equals(PREFIX + task.getQueryCode())
+                        || !("/api/meta/named-queries/export-tasks/" + pid + "/download").equals(task.getDownloadUrl()))) {
             throw new IOException("Workbook is unavailable");
         }
-        var artifact = exports.openArtifact(pid);
+        var artifact = model == null ? exports.openArtifact(pid) : exports.openModelArtifact(pid, model);
         if (artifact == null) throw new IOException("Workbook is inaccessible");
         try (var content = artifact.content()) {
             if (!".xlsx".equals(artifact.extension()) || artifact.size() <= 0 || content == null
@@ -87,6 +94,10 @@ class AgentWorkbookExport {
             } catch (org.apache.poi.UnsupportedFileFormatException | org.apache.poi.ooxml.POIXMLException invalid) {
                 throw new IOException("Invalid workbook content", invalid);
             }
+        }
+        if (model != null) {
+            return Map.of("success", true, "exportTaskPid", pid, "rows", task.getTotalRows(),
+                    "format", "xlsx", "modelCode", model, "downloadUrl", "/api/dynamic/" + model + "/exports/" + pid + "/download");
         }
         return Map.of("success", true, "exportTaskPid", pid, "rows", task.getTotalRows(),
                 "format", "xlsx", "downloadUrl", task.getDownloadUrl());

@@ -698,4 +698,22 @@ class NlModelingManifestPostProcessingTest {
         assertEquals("toolbar", blocks.get(0).get("blockType").asText());
         assertEquals("table", blocks.get(1).get("blockType").asText());
     }
+
+    @Test
+    void generatedCrudCommandsAndNestedButtonsShareTheModelPermissionWithoutReplacingOverrides() {
+        var edit = mutable("action", "edit");
+        var create = mutable("action", "create");
+        var special = mutable("action", "delete", "permissionCode", "domain.restricted");
+        var command = mutable("modelCode", "ticket", "type", "CREATE", "permissions", List.of());
+        var custom = mutable("modelCode", "ticket", "type", "update", "permissions", List.of("domain.manage"));
+        var page = mutable("modelCode", "ticket", "blocks", List.of(
+                Map.of("buttons", List.of(create)),
+                Map.of("columns", List.of(Map.of("buttons", List.of(edit, special))))));
+        NlModelingPermissionConformance.bindCrudPermissions(List.of(command, custom), List.of(page));
+        assertEquals(List.of("model.ticket.create"), command.get("permissions"));
+        assertEquals(List.of("domain.manage"), custom.get("permissions"));
+        assertEquals("model.ticket.create", create.get("permissionCode"));
+        assertEquals("model.ticket.update", edit.get("permissionCode"));
+        assertEquals("domain.restricted", special.get("permissionCode"));
+    }
 }

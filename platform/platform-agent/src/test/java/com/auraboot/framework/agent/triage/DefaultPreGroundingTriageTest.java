@@ -199,4 +199,16 @@ class DefaultPreGroundingTriageTest {
                     .as(text).isEqualTo(TriageBucket.ACP_RUN);
         }
     }
+
+    @Test
+    void pageSpreadsheetKeepsOtherDurableSignalsAndReadOnlyExplanations() {
+        assertThat(triage.triage(req("web", null, "导出待处理记录为 Excel", true, false)).bucket())
+                .isEqualTo(TriageBucket.SYNC_ACTION);
+        for (String text : new String[]{"批量导出 Excel", "导出 Excel 并发送邮件", "导出 Excel 并删除", "export Excel and sync"}) {
+            assertThat(triage.triage(req("web", null, text, true, false)).bucket()).isEqualTo(TriageBucket.ACP_RUN);
+        }
+        assertThat(triage.triage(req("web", null, "导出 Excel", false, false)).bucket()).isEqualTo(TriageBucket.ACP_RUN);
+        assertThat(triage.triage(req("web", null, "如何导出 Excel", true, false)).bucket())
+                .isEqualTo(TriageBucket.CONTEXTUAL_ANSWER);
+    }
 }
