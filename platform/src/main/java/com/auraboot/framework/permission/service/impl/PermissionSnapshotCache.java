@@ -365,7 +365,16 @@ public class PermissionSnapshotCache {
     private record AliasDefinitions(List<String> codes, Map<String, Permission> definitions) {}
 
     private PermissionCatalog getDomainPermissionCatalog(Long tenantId) {
-        if (freshReadValues.get() == null) return getPermissionCatalog(tenantId);
+        if (freshReadValues.get() == null) {
+            // A background command can run without a fresh-read scope. Never publish or
+            // reuse a mutable transaction's catalog. The domain query also checks for
+            // newer non-domain definitions that shadow a grant.
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                    && !SnapshotTransactionMemo.isActive()) {
+                return catalog(permissionMapper.findResolvableDomainDefinitions(tenantId));
+            }
+            return getPermissionCatalog(tenantId);
+        }
         return getOrLoad(PERMISSION_CATALOG_CACHE, new DomainCatalogKey(tenantId),
                 () -> catalog(definitions(tenantId, new DomainCatalogKey(tenantId),
                         () -> permissionMapper.findResolvableDomainDefinitions(tenantId))));
