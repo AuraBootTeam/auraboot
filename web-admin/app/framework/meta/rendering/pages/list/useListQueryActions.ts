@@ -18,7 +18,7 @@ import { buildApiEndpoint, getLocalizedText } from '~/routes/_shared/dynamic-rou
 import { fetchResult } from '~/shared/services/http-client';
 import { type User } from '~/utils/type';
 
-import { evaluateVisibleWhen as evaluateVisibleWhenExpression } from '../utils/visibleWhen';
+import { evaluateListActionVisibility } from '../utils/visibleWhen';
 import { tabFilterToQueryCondition, type ListQueryFilterCondition } from './listFilterConditions';
 import {
   type ListLoadDataParams,
@@ -280,13 +280,9 @@ export function useListQueryActions(
   // Evaluate visibleWhen expression against a row record
   const evaluateVisibleWhen = useCallback(
     (visibleWhen: string | undefined, record?: Record<string, any>): boolean => {
-      return evaluateVisibleWhenExpression(visibleWhen, {
-        record: record || {},
-        row: record || {},
-        form: record || {},
-      });
+      return evaluateListActionVisibility(visibleWhen, record, user?.pid);
     },
-    [],
+    [user?.pid],
   );
 
   const canUseButton = useCallback(

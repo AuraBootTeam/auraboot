@@ -288,8 +288,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
         .find((element): element is HTMLElement => Boolean(element)) ?? null;
   }, [state.open, state.fields, formData]);
 
-  // Listen for dialog:form events
-  useLayoutEffect(() => {
+  const listen = useCallback(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       if (!detail) return;
@@ -366,6 +365,26 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
       current.submission?.dispose();
     };
   }, [takePending]);
+
+  // Standalone hosts must listen before layout callbacks can open a form.
+  useLayoutEffect(() => {
+    if (!takePending) return listen();
+  }, [listen, takePending]);
+
+  // Keep the provider responsible for open/cancel until StrictMode finishes
+  // replaying mount effects. Taking the first event earlier cancels it on replay.
+  useEffect(() => {
+    if (!takePending) return;
+    let active = true;
+    let detach: (() => void) | undefined;
+    queueMicrotask(() => {
+      if (active) detach = listen();
+    });
+    return () => {
+      active = false;
+      detach?.();
+    };
+  }, [listen, takePending]);
 
   const handleCancel = useCallback(() => {
     const current = stateRef.current;
