@@ -20,7 +20,7 @@ final class WorkbookProof {
 
     static void check(
             JsonNode doc,
-            Map<String, BigDecimal> formulas,
+            Map<String, WorkbookArchive.Expected> formulas,
             Supplier<List<ReportInstances.Cell>> calculate) {
         if (!doc.has("workbookProof")) return;
         var proof = doc.path("workbookProof");
@@ -37,7 +37,7 @@ final class WorkbookProof {
         var styles = index(doc.path("styles"));
         var measures = index(doc.path("measures"));
         var datasets = index(doc.path("datasets"));
-        var locked = new HashMap<String, BigDecimal>(formulas);
+        var locked = new HashMap<String, WorkbookArchive.Expected>(formulas);
         for (int i = 0; i < book.size(); i++) {
             var sheet = sheets.get(i);
             var live = book.get(i);
@@ -118,7 +118,10 @@ final class WorkbookProof {
                 }
                 if (check.path("locked").asBoolean() && !formulas.containsKey(id)) {
                     require(check.has("original"), 422, "WORKBOOK_VALUE");
-                    locked.put(id, new BigDecimal(check.path("original").asText()));
+                    locked.put(
+                            id,
+                            new WorkbookArchive.Expected(
+                                    new BigDecimal(check.path("original").asText()), null));
                 }
             }
         }
@@ -129,10 +132,7 @@ final class WorkbookProof {
             if (expected == null) continue;
             String value = instance.value();
             require(
-                    seen.add(instance.id())
-                            && value != null
-                            && value.matches("-?\\d+(\\.\\d+)?")
-                            && expected.compareTo(new BigDecimal(value)) == 0,
+                    seen.add(instance.id()) && expected.matches(value),
                     422,
                     "WORKBOOK_VALUE");
         }

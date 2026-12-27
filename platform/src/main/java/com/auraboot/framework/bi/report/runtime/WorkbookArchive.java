@@ -66,11 +66,21 @@ public class WorkbookArchive {
         return new Receipt(id, digest);
     }
 
-    static Map<String, BigDecimal> validate(byte[] file, JsonNode proof) {
+    // Native Excel charts reference labels across physical pages. Preserve their exact
+    // text (including leading zeros), while comparing numeric results independent of scale.
+    public record Expected(BigDecimal number, String text) {
+        boolean matches(String actual) {
+            if (actual == null) return false;
+            if (number == null) return actual.equals(text);
+            return actual.matches("-?\\d+(\\.\\d+)?") && number.compareTo(new BigDecimal(actual)) == 0;
+        }
+    }
+
+    static Map<String, Expected> validate(byte[] file, JsonNode proof) {
         return validate(file, proof, null);
     }
 
-    private static Map<String, BigDecimal> validate(
+    private static Map<String, Expected> validate(
             byte[] file, JsonNode proof, JsonNode candidate) {
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(file))) {
             var sheets = proof.path("sheets");
@@ -264,15 +274,21 @@ public class WorkbookArchive {
                 dimensions(sheet, baseline);
                 if (tabs != null) output(sheet, tabs.get(i));
             }
-            var expected = new LinkedHashMap<String, BigDecimal>();
+            var expected = new LinkedHashMap<String, Expected>();
             var evaluator = book.getCreationHelper().createFormulaEvaluator();
             for (var entry : formulas.entrySet()) {
                 var value = evaluator.evaluate(entry.getValue());
                 require(
-                        value != null && value.getCellType() == CellType.NUMERIC,
+                        value != null
+                                && (value.getCellType() == CellType.NUMERIC
+                                        || value.getCellType() == CellType.STRING),
                         422,
                         "WORKBOOK_FORMULA");
-                expected.put(entry.getKey(), BigDecimal.valueOf(value.getNumberValue()));
+                expected.put(
+                        entry.getKey(),
+                        value.getCellType() == CellType.STRING
+                                ? new Expected(null, value.getStringValue())
+                                : new Expected(BigDecimal.valueOf(value.getNumberValue()), null));
             }
             return expected;
         } catch (Problem error) {
@@ -427,7 +443,7 @@ public class WorkbookArchive {
                 structure);
     }
 
-    public Map<String, BigDecimal> verify(JsonNode proof, JsonNode candidate) {
+    public Map<String, Expected> verify(JsonNode proof, JsonNode candidate) {
         var a = actor();
         require(proof.path("archive").asText().matches("[0-9a-f-]{36}"), 422, "WORKBOOK_ARCHIVE");
         var originals =

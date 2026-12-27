@@ -56,6 +56,37 @@ class WorkbookArchiveTest {
     }
 
     @Test
+    void verifyChartLabelsExactlyAndFailClosedOnFormulaErrors() throws Exception {
+        for (String formula : java.util.List.of("A1", "1/0")) {
+            var bytes = new ByteArrayOutputStream();
+            try (var book = new XSSFWorkbook()) {
+                var row = book.createSheet("Labels").createRow(0);
+                row.createCell(0).setCellValue("001");
+                row.createCell(1).setCellFormula(formula);
+                book.write(bytes);
+            }
+            var proof =
+                    new ObjectMapper()
+                            .readTree(
+                                    """
+                    {"sheets":[{"name":"Labels","widths":[18.52,18.52],"heights":[5.29],
+                     "checks":[{"ref":"A1","id":"a","content":{"kind":"text","text":"001"}},
+                     {"ref":"B1","id":"b","formula":"%s","content":{"kind":"formula"}}]}]}
+                    """.formatted(formula));
+            if (formula.equals("1/0")) {
+                assertThrows(
+                        RunProtocol.Problem.class,
+                        () -> WorkbookArchive.validate(bytes.toByteArray(), proof));
+            } else {
+                var label = WorkbookArchive.validate(bytes.toByteArray(), proof).get("b");
+                assertTrue(label.matches("001"));
+                assertFalse(label.matches("1"));
+                assertFalse(label.matches("001 "));
+            }
+        }
+    }
+
+    @Test
     void originalFileAndTemplateMustAgree() throws Exception {
         var bytes = new ByteArrayOutputStream();
         try (var book = new XSSFWorkbook()) {
@@ -72,7 +103,7 @@ class WorkbookArchiveTest {
                  "checks":[{"ref":"A1","id":"a","content":{"kind":"number","value":"25"},"original":"25.00"},{"ref":"B1","id":"b","formula":"A1+10","content":{"kind":"formula"}}]}]}
                 """);
         var results = WorkbookArchive.validate(bytes.toByteArray(), proof);
-        assertEquals(35, results.get("b").intValueExact());
+        assertEquals(35, results.get("b").number().intValueExact());
         var missing = proof.deepCopy();
         ((com.fasterxml.jackson.databind.node.ArrayNode) missing.at("/sheets/0/checks")).remove(0);
         assertThrows(

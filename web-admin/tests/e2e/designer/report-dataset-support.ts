@@ -2,15 +2,19 @@ import { sealedRun } from './report-seal';
 import { grantRolePermissionByCode } from '../../helpers/designer-role-fixtures';
 import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
 import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
-import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import type {
-  PlaywrightTestArgs,
-  PlaywrightTestOptions,
-  PlaywrightWorkerArgs,
-  PlaywrightWorkerOptions,
-  TestInfo,
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Browser,
+  type Page,
+  type PlaywrightTestArgs,
+  type PlaywrightTestOptions,
+  type PlaywrightWorkerArgs,
+  type PlaywrightWorkerOptions,
+  type TestInfo,
 } from '@playwright/test';
 export type Scenario = (
   fixtures: PlaywrightTestArgs &
@@ -1316,7 +1320,11 @@ export function periodOrders(code: string) {
   return doc;
 }
 
-export async function anomalyOrders(request: APIRequestContext, processed: boolean) {
+export async function anomalyOrders(
+  request: APIRequestContext,
+  processed: boolean,
+  inventory = false,
+) {
   const code = await exploreOrders(request),
     area = 'e2et_order_remark',
     amount = 'e2et_order_amount';
@@ -1334,10 +1342,10 @@ export async function anomalyOrders(request: APIRequestContext, processed: boole
       e2et_order_type: 'normal',
     });
   const document = block({ kind: 'model', modelCode: 'e2et_order' }, area, amount);
-  document.title = '区域销售' + code;
+  document.title = (inventory ? '仓库盘点' : '区域销售') + code;
   const ds = document.datasets[0];
-  ds.fields[0].label = '区域';
-  ds.fields[1].label = '金额';
+  ds.fields[0].label = inventory ? '仓库' : '区域';
+  ds.fields[1].label = inventory ? '数量' : '金额';
   ds.fields.push({ id: 'e2et_order_title', type: 'string', nullable: false, label: '批次' });
   ds.grain = [amount];
   ds.filters = [
