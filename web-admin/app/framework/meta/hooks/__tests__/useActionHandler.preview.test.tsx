@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), preview: vi.fn(), available: true }));
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), confirm: vi.fn(), preview: vi.fn(), available: true }));
+vi.mock('~/utils/confirmDialog', () => ({ confirmDialog: mocks.confirm }));
 vi.mock('~/shared/services/http-client', () => ({
   fetchResult: (...args: unknown[]) => mocks.fetch(...args),
 }));
@@ -28,7 +29,7 @@ const action = {
   },
 } as ButtonConfig;
 const completed = () => ({ code: '0', data: { phaseReached: 'completed', data: { fileId } } });
-function setup(refresh?: () => Promise<void>) {
+function setup(refresh?: () => Promise<void>, loadDataForReview?: () => Promise<void>) {
   const navigate = vi.fn();
   const runtime = {
     getContext: () => ({ record, form: record, state: {}, global: {} }),
@@ -59,7 +60,7 @@ function setup(refresh?: () => Promise<void>) {
         runtime,
         navigate,
         tableName: 'example',
-        context: { record, ...(refresh ? { loadData: refresh } : {}) },
+        context: { record, loadDataForReview, ...(refresh ? { loadData: refresh } : {}) },
         locale: 'zh-CN',
         t: ((key: string) => key) as any,
       }),
@@ -67,6 +68,7 @@ function setup(refresh?: () => Promise<void>) {
   };
 }
 beforeEach(() => {
+  mocks.confirm.mockReset().mockResolvedValue(true);
   mocks.available = true;
   mocks.preview.mockReset();
   mocks.preview.mockResolvedValue(undefined);
@@ -153,5 +155,52 @@ describe('DSL command preview composition', () => {
     expect(second).toEqual(first);
     expect(first.expectedVersion).toBe(3);
     expect(mocks.preview).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Confirmed command rollback review', () => {
+  const button = { ...action, confirm: 'Continue?' };
+  const rollback = { code: '40900', context: { errorCode: 'SERIALIZATION_ROLLBACK' } };
+  it('rereads without a write and retains the identity for an explicit retry', async () => {
+    const review = vi.fn().mockResolvedValue(undefined);
+    const view = setup(undefined, review);
+    mocks.fetch.mockResolvedValueOnce(rollback);
+    await act(async () => view.result.current.handleAction(button, record));
+    expect(review).toHaveBeenCalledOnce();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.preview).not.toHaveBeenCalled();
+    await act(async () => view.result.current.handleAction(button, record));
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(mocks.fetch.mock.calls[1][1].params).toEqual(mocks.fetch.mock.calls[0][1].params);
+  });
+
+  it('leaves the record alone when review is deferred', async () => {
+    const review = vi.fn();
+    const view = setup(undefined, review);
+    mocks.fetch.mockResolvedValueOnce(rollback);
+    mocks.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await act(async () => view.result.current.handleAction(button, record));
+    expect(mocks.confirm).toHaveBeenCalledTimes(2);
+    expect(review).not.toHaveBeenCalled();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+  });
+
+  it('does not infer a rollback from an unclassified conflict', async () => {
+    const review = vi.fn();
+    const view = setup(undefined, review);
+    mocks.fetch.mockResolvedValueOnce({ code: '40900' });
+    await act(async () => view.result.current.handleAction(button, record));
+    expect(mocks.confirm).toHaveBeenCalledOnce();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(review).not.toHaveBeenCalled();
+    expect(view.result.current.error).toBeTruthy();
+  });
+
+  it('reports an unsuccessful reread without reissuing the command', async () => {
+    const view = setup(undefined, vi.fn().mockRejectedValue(new Error('unavailable')));
+    mocks.fetch.mockResolvedValueOnce(rollback);
+    await act(async () => view.result.current.handleAction(button, record));
+    expect(view.result.current.error).toContain('未能读取最新单据');
+    expect(mocks.fetch).toHaveBeenCalledOnce();
   });
 });
