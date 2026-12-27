@@ -164,6 +164,10 @@ export const checkC03ThreeReaderSurfacesCause =
           .toBe('SUCCEEDED');
         const url = '/api/report-artifacts/' + job + '/content';
         expect((await client.get(url)).ok()).toBeTruthy();
+        const jobPath = '/api/report-jobs/' + job;
+        const attempts = jobPath + '/attempts';
+        for (const path of [base, jobPath, attempts])
+          expect((await client.get(path)).ok(), path).toBeTruthy();
         const start = Date.now();
         if (cause === 'withdraw')
           await post(request, '/api/report-publications/' + report.pid, {
@@ -191,7 +195,15 @@ export const checkC03ThreeReaderSurfacesCause =
         await expect(active.tab.getByTestId('sealed-preview')).toHaveCount(0);
         await expect(active.host.locator('[data-report-host]')).toHaveCount(0);
         await expect(active.screen.getByTestId('screen-report')).toHaveCount(0);
-        for (const path of [url, base + '/access', base + '/pages/1', base + '/print']) {
+        for (const path of [
+          base,
+          jobPath,
+          attempts,
+          url,
+          base + '/access',
+          base + '/pages/1',
+          base + '/print',
+        ]) {
           const response = await client.get(path);
           expect([403, 404, 410], path).toContain(response.status());
         }

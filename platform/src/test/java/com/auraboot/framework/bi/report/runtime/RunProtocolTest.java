@@ -100,4 +100,13 @@ class RunProtocolTest {
         assertFalse(RuntimeWorker.retryable(new RunProtocol.Problem(409, "FENCED")));
         assertFalse(RuntimeWorker.retryable(new IllegalArgumentException("invalid", transientFailure)));
     }
+
+    @Test
+    void rateLimitIsTerminalAndDistinctFromInvalidInput() {
+        var limit = new com.auraboot.framework.meta.exception.NamedQueryRateLimitException("orders", 60);
+        assertFalse(RuntimeWorker.retryable(limit));
+        assertEquals("QUERY_RATE_LIMIT", RuntimeWorker.failureCode(limit, false));
+        assertEquals("DENIED", RuntimeWorker.failureCode(
+                new org.springframework.security.access.AccessDeniedException("private"), false));
+    }
 }

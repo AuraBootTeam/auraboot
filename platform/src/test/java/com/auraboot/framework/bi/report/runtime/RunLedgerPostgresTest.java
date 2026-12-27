@@ -234,6 +234,7 @@ class RunLedgerPostgresTest {
 
     @Test
     void downloadRechecksScopeWithoutReopeningTheEnvelope() {
+        db.execute("create table ab_report(tenant_id bigint,pid text,version integer,deleted_flag boolean,dsl jsonb)");
         var security = org.mockito.Mockito.mock(RunSecurity.class);
         var ledger = new RunLedger(db, security);
         var actor =
@@ -690,7 +691,14 @@ class RunLedgerPostgresTest {
         db.update(
                 "update ab_report_run set"
                         + " checkpoint='staged',digest='unpublished',pages=2,sealed_at=now()");
-        var ledger = new RunLedger(db, null);
+        var security = org.mockito.Mockito.mock(RunSecurity.class);
+        var ledger = new RunLedger(db, security);
+        var command = new Command("test", 1, Map.of(), null, null);
+        var input = new Envelope(null, command, "pdf", Map.of(), "stamp");
+        org.mockito.Mockito.when(security.open(1L, id, "input", "e")).thenReturn("body");
+        org.mockito.Mockito.when(security.parse("body", Envelope.class)).thenReturn(input);
+        org.mockito.Mockito.when(security.sourceStamp(1L, input.codes())).thenReturn("stamp");
+        org.mockito.Mockito.when(security.scope(command, true, false)).thenReturn("s");
         var actor =
                 new com.auraboot.framework.application.tenant.MetaContext.Snapshot(
                         1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
@@ -881,6 +889,10 @@ class RunLedgerPostgresTest {
 
     @Test
     void targetRevalidatesDependenciesBeforeAcceptingOneTimePromotion() throws Exception {
+        db.execute("""
+                create table ab_report_analysis_draft(tenant_id bigint,env_id bigint,report_pid text,
+                    status text,id uuid,owner_id bigint,revision integer,payload text)
+                """);
         for (String name :
                 List.of("20261217155500__report_publication", "20261218134500__report_review","20261225090000__report_publication_audience")) {
             try (var in = getClass().getResourceAsStream("/db/migration/core/V" + name + ".sql")) {
@@ -1115,5 +1127,41 @@ from generate_series(1,205) i
         assertTrue(limited.path("truncated").asBoolean());
         assertEquals(200, limited.path("edges").size());
         assertEquals(1, limited.path("entries").asInt());
+    }
+
+    @Test
+    void openingAliasesAreBoundedAndAllMetadataRechecksScope() {
+        var security = org.mockito.Mockito.mock(RunSecurity.class);
+        var ledger = new RunLedger(db, security);
+        var actor = new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        var cmd = new Command("A".repeat(26), 1, Map.of(), null, 1);
+        var input = new Envelope(actor, cmd, "view", Map.of(), "stamp");
+        org.mockito.Mockito.when(security.encode(cmd)).thenReturn("command");
+        org.mockito.Mockito.when(security.encode(input)).thenReturn("body");
+        org.mockito.Mockito.when(security.capture(cmd, "view")).thenReturn(input);
+        org.mockito.Mockito.when(security.scope(cmd, false, false)).thenReturn("s");
+        org.mockito.Mockito.when(security.sourceStamp(1L, input.codes())).thenReturn("stamp");
+        org.mockito.Mockito.when(security.protect(org.mockito.Mockito.eq(1L), org.mockito.Mockito.any(),
+                org.mockito.Mockito.eq("input"), org.mockito.Mockito.eq("body"))).thenReturn("e");
+        org.mockito.Mockito.when(security.open(org.mockito.Mockito.eq(1L), org.mockito.Mockito.any(),
+                org.mockito.Mockito.eq("input"), org.mockito.Mockito.eq("e"))).thenReturn("body");
+        org.mockito.Mockito.when(security.parse("body", Envelope.class)).thenReturn(input);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        MetaContext.runWithSnapshot(actor, () -> tx.executeWithoutResult(s -> {
+            var run = ledger.submit(cmd, "reader", false, true);
+            assertEquals(run, ledger.submit(cmd, "embed", false, true));
+            assertEquals(run, ledger.submit(cmd, "dashboard", true));
+            assertNotEquals(run, ledger.submit(cmd, "manual", false));
+            db.update("update ab_report_run set created_at=now()-interval '5 seconds'");
+            assertEquals(run, ledger.submit(cmd, "embed", false, true));
+            assertNotEquals(run, ledger.submit(cmd, "later", false, true));
+            assertEquals(run, ledger.detail(run).jobId());
+            assertEquals(3, ledger.history(cmd.pid()).size());
+            org.mockito.Mockito.when(security.scope(cmd, false, false)).thenReturn("changed");
+            assertEquals(403, assertThrows(Problem.class, () -> ledger.detail(run)).status);
+            assertThrows(Problem.class, () -> ledger.attempts(run));
+            assertThrows(Problem.class, () -> ledger.cancel(run, 0));
+            assertTrue(ledger.history(cmd.pid()).isEmpty());
+        }));
     }
 }

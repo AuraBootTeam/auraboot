@@ -825,6 +825,22 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
   await page.screenshot({ path: test.info().outputPath('native-dashboard.png') });
   await dashboard.locator('[aria-pressed=true]').first().click();
   await expect(marks).toHaveCount(3);
+  const area = page
+    .locator('fieldset')
+    .filter({ hasText: /销售区域/ })
+    .first();
+  const east = area.getByRole('button', { name: 'East', exact: true });
+  await dashboard.getByRole('button', { name: 'East' }).click();
+  await dashboard.getByRole('button', { name: 'West' }).click();
+  await expect(east).toHaveAttribute('aria-pressed', 'false');
+  await dashboard.getByTestId('screen-open').click();
+  const screen = page.getByTestId('big-screen-mode');
+  await screen.getByRole('button', { name: 'West', exact: true }).click();
+  await screen.getByTestId('big-screen-exit').click();
+  await expect(east).toHaveAttribute('aria-pressed', 'true');
+  await expect(marks).toHaveCount(1);
+  await area.getByRole('button', { name: 'West', exact: true }).click();
+  await expect(dashboard.locator('[aria-pressed=true]')).toHaveText('West');
 };
 
 export const checkPP03PersonalQueriesStayPrivateAndFive: Scenario = async ({

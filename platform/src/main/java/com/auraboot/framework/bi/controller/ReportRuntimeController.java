@@ -270,7 +270,9 @@ public class ReportRuntimeController {
             @RequestHeader("Idempotency-Key") String key,
             @RequestParam(defaultValue = "false") boolean reuse,
             @RequestHeader(value = "Prefer", defaultValue = "") String prefer) {
-        var id = ledger.submit(command, key, reuse);
+        boolean opening = Arrays.stream(prefer.split(",")).map(String::strip)
+                .anyMatch("coalesce-open"::equalsIgnoreCase);
+        var id = ledger.submit(command, key, reuse, opening);
         // The same durable queue and idempotency key back both response modes.
         var view = Arrays.stream(prefer.split(",")).map(String::strip)
                         .anyMatch("respond-async"::equalsIgnoreCase)
@@ -292,7 +294,7 @@ public class ReportRuntimeController {
     @GetMapping({"/api/report-runs/{id}", "/api/report-jobs/{id}"})
     @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<View> job(@PathVariable UUID id) {
-        return ApiResponse.success(ledger.status(id));
+        return ApiResponse.success(ledger.detail(id));
     }
 
     @GetMapping("/api/report-runs/{id}/access")

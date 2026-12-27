@@ -260,6 +260,15 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
         return false;
     }
 
+    static String failureCode(Exception e, boolean retry) {
+        if (e instanceof com.auraboot.framework.meta.exception.NamedQueryRateLimitException)
+            return "QUERY_RATE_LIMIT";
+        if (e instanceof Problem p) return p.getMessage();
+        if (e instanceof AccessDeniedException) return "DENIED";
+        if (e instanceof BusinessException) return "INPUT_INVALID";
+        return retry ? "TRANSIENT" : "EXECUTION";
+    }
+
     private void execute(Lease l) {
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3);
         var heartbeat =
@@ -310,14 +319,7 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
                     a, () -> perform(l, envelope.input(), row.get("digest") != null));
         } catch (Exception e) {
             boolean retry = retryable(e);
-            String code =
-                    e instanceof Problem p
-                            ? p.getMessage()
-                            : e instanceof AccessDeniedException
-                                    ? "DENIED"
-                                    : e instanceof BusinessException
-                                            ? "INPUT_INVALID"
-                                            : retry ? "TRANSIENT" : "EXECUTION";
+            String code = failureCode(e, retry);
             log.warn(
                     "Report attempt {} fence {} failed with {} ({})",
                     l.job().id(),

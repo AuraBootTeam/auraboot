@@ -66,9 +66,14 @@ export function RunHistory({
                 <span className="text-red-700">
                   {' '}
                   ·{' '}
-                  {j.error === 'REVISION_CHANGED'
-                    ? t('版本已变更，请重新订阅', 'Revision changed. Subscribe again.')
-                    : unavailable}
+                  {j.error === 'QUERY_RATE_LIMIT'
+                    ? t(
+                        '查询次数过多，请等待一分钟后重试。',
+                        'Query limit reached. Retry in one minute.',
+                      )
+                    : j.error === 'REVISION_CHANGED'
+                      ? t('版本已变更，请重新订阅', 'Revision changed. Subscribe again.')
+                      : unavailable}
                 </span>
               )}
             </div>

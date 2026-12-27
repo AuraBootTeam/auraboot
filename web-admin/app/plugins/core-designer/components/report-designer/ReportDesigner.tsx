@@ -221,6 +221,7 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
             />
           )}
           <RuntimePanel
+            embedded={!!route}
             conditions={labels.join(' / ')}
             key={axis}
             reader={

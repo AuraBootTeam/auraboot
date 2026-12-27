@@ -46,12 +46,14 @@ function RuntimeContent({
   input,
   permissions,
   jobs: openJobs,
+  embedded,
   reader,
   conditions,
   render,
 }: {
   permissions?: { export: boolean; schedule: boolean; print: boolean };
   jobs?: boolean;
+  embedded?: boolean;
   conditions?: string;
   reader?: 'ready' | 'route' | 'missing';
   input: RunInput;
@@ -205,17 +207,19 @@ function RuntimeContent({
       if (!keepResult) show(undefined);
       const code = e instanceof Error ? e.message : '';
       setError(
-        code === 'SEAL_TIMEOUT'
-          ? t('等待封存超时，请在运行记录中检查进度。', 'Seal timed out. Check run history.')
-          : code === 'SEAL_FAILED'
-            ? t('封存失败，请检查运行记录。', 'Sealing failed. Check run history.')
-            : code === 'SEAL_CANCELLED'
-              ? t('封存已取消。', 'Sealing cancelled.')
-              : code === 'QUEUE_FULL'
-                ? t('队列已满，请稍后重试。', 'Queue full. Try again later.')
-                : code === 'SCHEDULE_TIME'
-                  ? t('请核对时区和时间。', 'Check the time zone and time.')
-                  : unavailable,
+        code === 'QUERY_RATE_LIMIT'
+          ? t('查询次数过多，请等待一分钟后重试。', 'Query limit reached. Retry in one minute.')
+          : code === 'SEAL_TIMEOUT'
+            ? t('等待封存超时，请在运行记录中检查进度。', 'Seal timed out. Check run history.')
+            : code === 'SEAL_FAILED'
+              ? t('封存失败，请检查运行记录。', 'Sealing failed. Check run history.')
+              : code === 'SEAL_CANCELLED'
+                ? t('封存已取消。', 'Sealing cancelled.')
+                : code === 'QUEUE_FULL'
+                  ? t('队列已满，请稍后重试。', 'Queue full. Try again later.')
+                  : code === 'SCHEDULE_TIME'
+                    ? t('请核对时区和时间。', 'Check the time zone and time.')
+                    : unavailable,
       );
     } finally {
       setBusy(false);
@@ -254,14 +258,14 @@ function RuntimeContent({
   const ctx = useBus(),
     handled = useRef(0),
     root = useRef<HTMLDetailsElement>(null);
-  const execute = (reuse = false) =>
+  const execute = (reuse = false, opening = false) =>
     act(async () => {
       show(undefined);
       setQueued(undefined);
       sealing.current?.abort();
       const controller = new AbortController();
       sealing.current = controller;
-      const j = await post<Task>(reuse ? api + '?reuse=true' : api, input);
+      const j = await post<Task>(reuse ? api + '?reuse=true' : api, input, opening);
       const job = await awaitSeal(j, controller.signal);
       const plan = await request<Plan>(api + '/' + job.runId + '/pages/1', {
         signal: controller.signal,
@@ -291,7 +295,7 @@ function RuntimeContent({
     // Cancel the development StrictMode probe before creating a server job.
     const timer = window.setTimeout(() => {
       initial.current = false;
-      void execute();
+      void execute(false, true);
     }, 0);
     return () => window.clearTimeout(timer);
   });
@@ -486,7 +490,7 @@ function RuntimeContent({
               <button
                 className="flex items-center gap-1 rounded bg-blue-700 px-3 py-2 text-white"
                 disabled={ctx?.invalid || blocked}
-                onClick={() => execute()}
+                onClick={() => execute(false, embedded && !result)}
               >
                 <Archive size={16} />
                 {t('运行并封存', 'Run and seal')}

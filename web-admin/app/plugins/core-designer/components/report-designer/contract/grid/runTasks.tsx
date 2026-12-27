@@ -54,10 +54,13 @@ export type Schedule = {
 };
 export const api = '/api/report-runs',
   schedules = '/api/report-schedules/runtime';
-export const post = <T,>(url: string, body?: unknown) =>
+export const post = <T,>(url: string, body?: unknown, opening = false) =>
   request<T>(url, {
     method: 'POST',
-    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    headers: {
+      'Idempotency-Key': crypto.randomUUID(),
+      ...(opening ? { Prefer: 'coalesce-open' } : {}),
+    },
     body: JSON.stringify(body),
   });
 export const pending = (j: Task) => ['RUNNING', 'QUEUED', 'WAIT_RETRY'].includes(j.state);
