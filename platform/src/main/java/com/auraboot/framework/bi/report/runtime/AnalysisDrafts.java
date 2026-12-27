@@ -32,9 +32,78 @@ public class AnalysisDrafts {
             String rank,
             int top,
             List<String> rows,
-            List<String> columns) {}
+            List<String> columns,
+            ReaderIntent intent,
+            List<String> levels) {
+        Proposal withIntent(ReaderIntent target) {
+            return new Proposal(source, mode, view, sort, rank, top, rows, columns, target, levels);
+        }
+    }
 
-    public record Change(UUID id, int revision, String action, Proposal proposal) {}
+    public record ReaderIntent(String role, String name, String pid) {}
+
+    public record ReaderChoice(String value, String label) {}
+
+    // Only expose report-capable roles, never membership or the organization directory.
+    public List<ReaderChoice> readers(String query, int page) {
+        authorize(false);
+        require(page >= 0 && page < 1000 && query.length() <= 128, 422, "DRAFT_READER");
+        return db.query(
+                """
+                select r.code, r.name from ab_role r
+                where r.tenant_id=? and not r.deleted_flag and r.status='active' and not r.is_system
+                  and r.code<>'*' and not starts_with(r.code,'@') and strpos(r.code,',')=0
+                  and strpos(lower(r.name || ' ' || r.code), lower(?))>0
+                  and exists (
+                    select 1 from ab_role_permission g join ab_permission p on p.id=g.permission_id
+                    where g.tenant_id=r.tenant_id and g.role_id=r.id and not g.deleted_flag
+                      and g.status='active' and g.grant_type='grant'
+                      and (g.effective_date is null or g.effective_date<=now())
+                      and (g.expiry_date is null or g.expiry_date>now())
+                      and p.code=? and p.status='active' and not p.deleted_flag)
+                order by r.name,r.code,r.id limit 21 offset ?
+                """,
+                (r, n) -> new ReaderChoice(r.getString(1), r.getString(2)),
+                actor().tenantId(), query.strip(), REPORT_DEFINITION_VIEW, page * 20);
+    }
+
+    private ReaderIntent resolve(String target) {
+        if (target == null) return null;
+        target = target.strip();
+        require(validTarget(target), 422, "DRAFT_READER");
+        var rows = db.query("""
+                select code,name,pid from ab_role where tenant_id=? and not deleted_flag
+                and status='active' and (name=? or code=?) limit 2
+                """, (r,n) -> new ReaderIntent(r.getString(1),r.getString(2),r.getString(3)),
+                actor().tenantId(), target, target);
+        require(rows.size()==1 && validTarget(rows.getFirst().role()), 422, "DRAFT_READER");
+        return rows.getFirst();
+    }
+
+    static boolean validTarget(String target) {
+        return target != null && !target.isBlank() && target.length() <= 128
+                && !target.equals("*") && !target.startsWith("@") && !target.contains(",");
+    }
+
+    static ReaderIntent accepted(JdbcTemplate db, RunSecurity security, String pid) {
+        var a = actor();
+        var found = db.query("""
+                select id,owner_id,revision,payload from ab_report_analysis_draft
+                where tenant_id=? and env_id=? and report_pid=? and status='ACCEPTED'
+                """, (r,n) -> security.parse(security.open(a.tenantId(),r.getObject(1,UUID.class),
+                "draft/" + env(a) + "/" + r.getLong(2) + "/" + r.getInt(3), r.getString(4)),
+                Proposal.class), a.tenantId(),env(a),pid);
+        require(found.size() <= 1,409,"DRAFT_AMBIGUOUS");
+        return found.isEmpty() ? null : found.getFirst().intent();
+    }
+
+    public Map<String,ReaderIntent> intent(String pid) {
+        authorize(true);
+        var target = accepted(db,security,pid);
+        return target == null ? Map.of() : Map.of("reader",target);
+    }
+
+    public record Change(UUID id, int revision, String action, Proposal proposal, String reader) {}
 
     public record Item(
             UUID id,
@@ -43,7 +112,7 @@ public class AnalysisDrafts {
             String title,
             String mode,
             String reportPid,
-            String requester) {}
+            String requester, ReaderIntent intent) {}
 
     public record Open(Item item, Proposal proposal) {}
 
@@ -85,7 +154,7 @@ public class AnalysisDrafts {
                 p.source().path("title").asText(),
                 p.mode(),
                 s.pid(),
-                s.requester());
+                s.requester(), p.intent());
     }
 
     private List<Stored> select(boolean reviewing, UUID id, int offset) {
@@ -144,9 +213,7 @@ public class AnalysisDrafts {
                         && p.source().path("title").asText().length() <= 128
                         && List.of("block", "grid").contains(Objects.toString(p.mode(), ""))
                         && List.of("table", "line", "bar").contains(Objects.toString(p.view(), ""))
-                        && List.of("source", "asc", "desc").contains(Objects.toString(p.sort(), ""))
-                        && p.top() >= 0
-                        && p.top() <= 10000
+                        && AnalysisOrder.valid(p.sort(), p.top())
                         && p.rows() != null
                         && p.columns() != null,
                 422,
@@ -154,6 +221,17 @@ public class AnalysisDrafts {
         BlockFacts.requireExploration(p.source());
         var dimensions = new ArrayList<>(p.rows());
         dimensions.addAll(p.columns());
+        if (p.levels() != null) {
+            var fields = new HashSet<String>();
+            p.source().at("/datasets/0/fields").forEach(f -> fields.add(f.path("id").asText()));
+            require(
+                    p.levels().size() <= 10
+                            && new HashSet<>(p.levels()).size() == p.levels().size()
+                            && fields.containsAll(p.levels())
+                            && Collections.disjoint(dimensions, p.levels()),
+                    422,
+                    "DRAFT_LEVELS");
+        }
         require(
                 !dimensions.isEmpty()
                         && dimensions.equals(
@@ -161,18 +239,8 @@ public class AnalysisDrafts {
                         && p.source().path("parameters").isEmpty(),
                 422,
                 "DRAFT_AXES");
-        var order = p.source().path("analysisOrder");
-        boolean ranked = p.top() != 0 || !"source".equals(p.sort());
-        require(
-                ranked == p.source().has("analysisOrder")
-                        && (!ranked
-                                || (order.path("top").asInt() == p.top()
-                                        && order.path("direction")
-                                                .asText()
-                                                .equals("asc".equals(p.sort()) ? "asc" : "desc")
-                                        && order.path("measure").asText().equals(p.rank()))),
-                422,
-                "DRAFT_RANK");
+        require(AnalysisOrder.matches(p.source(), dimensions, p.sort(), p.top(), p.rank()),
+                422, "DRAFT_RANK");
     }
 
     private void verify(Proposal p) {
@@ -235,6 +303,7 @@ public class AnalysisDrafts {
                     422,
                     "DRAFT_CREATE");
             var id = UUID.randomUUID();
+            require(c.proposal() != null && c.proposal().intent() == null,422,"DRAFT_INPUT");
             var body = seal(id, a.memberId(), 1, c.proposal());
             verify(c.proposal());
             db.update(
@@ -249,7 +318,10 @@ public class AnalysisDrafts {
             return item(new Stored(id, 1, "PRIVATE", a.memberId(), body, null, null), c.proposal());
         }
         var s = get(reviewing, c.id(), c.revision());
+        if ("SAVE".equals(c.action()))
+            require(c.proposal() != null && c.proposal().intent()==null,422,"DRAFT_INPUT");
         var p = "SAVE".equals(c.action()) ? c.proposal() : decode(s);
+        if ("SUBMIT".equals(c.action())) p = p.withIntent(resolve(c.reader()));
         if ("SAVE".equals(c.action()) || "SUBMIT".equals(c.action())) verify(p);
         return advance(s, p, c.action(), reviewing, null);
     }
@@ -292,6 +364,9 @@ public class AnalysisDrafts {
 
     void accept(UUID id, int revision, String pid) {
         var s = get(true, id, revision);
-        advance(s, decode(s), "ACCEPT", true, pid);
+        var p = decode(s);
+        if (p.intent() != null)
+            require(p.intent().equals(resolve(p.intent().role())), 409, "DRAFT_READER");
+        advance(s, p, "ACCEPT", true, pid);
     }
 }

@@ -7,6 +7,8 @@ import java.util.Map;
  */
 public interface PendingToolExecutionLedger {
 
+    default PendingToolExecutionRecord lookup(Long tenant, String key) { return null; }
+
     PendingToolExecutionClaim claim(PendingToolSnapshot pendingTool);
 
     void complete(PendingToolSnapshot pendingTool, String executionKey, Map<String, Object> result);

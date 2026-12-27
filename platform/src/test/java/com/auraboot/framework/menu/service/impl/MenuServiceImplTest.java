@@ -1,5 +1,9 @@
 package com.auraboot.framework.menu.service.impl;
 
+import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.auth.dto.UserInfoResponse;
+import com.auraboot.framework.auth.service.UserInfoService;
+import com.auraboot.framework.menu.service.PlatformManagementNavigation;
 import com.auraboot.framework.menu.entity.Menu;
 import com.auraboot.framework.menu.service.MenuEnvironmentScopeService;
 import com.auraboot.framework.meta.entity.payload.ExtensionBean;
@@ -59,6 +63,36 @@ class MenuServiceImplTest {
         return service;
     }
 
+    @Test
+    void currentNavigationUsesOnlyThisIdentityAndRechecksPermissionsOnNextRead() {
+        var mapper = mock(MenuMapper.class);
+        var permissions = mock(UserPermissionService.class);
+        var catalog = mock(ApplicationRuntimeDefinitionCatalog.class);
+        var service = releaseService(mapper, permissions, catalog);
+        var users = mock(UserInfoService.class);
+        var platform = mock(PlatformManagementNavigation.class);
+        ReflectionTestUtils.setField(service, "userInfoService", users);
+        ReflectionTestUtils.setField(service, "platformNavigation", platform);
+        when(mapper.findVisibleDirectoriesAndMenus()).thenReturn(List.of());
+        when(catalog.menuTree(42L, "example")).thenAnswer(call -> releaseMenus(true, null));
+        when(platform.append(anyList(), eq(7L), eq(42L))).thenAnswer(call -> call.getArgument(0));
+        var granted = new UserInfoResponse(null,
+                new UserInfoResponse.PermissionsDTO(List.of(), List.of("model.import.create")), null);
+        var revoked = new UserInfoResponse(null, new UserInfoResponse.PermissionsDTO(List.of(), List.of()), null);
+        when(users.buildCurrentUserInfo(7L, "subject", 42L)).thenReturn(granted, revoked);
+        try (var context = org.mockito.Mockito.mockStatic(MetaContext.class)) {
+            context.when(MetaContext::getCurrentTenantId).thenReturn(42L);
+            context.when(MetaContext::getCurrentUserId).thenReturn(7L);
+            context.when(MetaContext::getCurrentUserPid).thenReturn("subject");
+            var first = service.getCurrentNavigation();
+            assertEquals(granted, first.identity());
+            assertEquals(1, first.menus().size());
+            assertTrue(service.getCurrentNavigation().menus().isEmpty());
+        }
+        org.mockito.Mockito.verifyNoInteractions(permissions);
+        org.mockito.Mockito.verify(platform, org.mockito.Mockito.times(2)).append(anyList(), eq(7L), eq(42L));
+    }
+
     private List<Menu> releaseMenus(boolean visible, ExtensionBean extension) {
         Menu leaf = new Menu(); leaf.setCode("import"); leaf.setPermissionCode("model.import.create");
         leaf.setType(1); leaf.setVisible(visible); leaf.setExtension(extension);
@@ -85,11 +119,11 @@ class MenuServiceImplTest {
         Menu visibleWithoutBusiness=navigationLeaf(10,"selected","/p/protected","missing.business.read");
         Menu hiddenWithBusiness=navigationLeaf(11,"unselected","/p/allowed","existing.business.read");
         when(mapper.findVisibleDirectoriesAndMenus()).thenReturn(List.of(visibleWithoutBusiness,hiddenWithBusiness));
-        when(permissions.getUserPermissionCodes(7L)).thenReturn(Set.of("existing.business.read"));
         var assigned=mock(com.auraboot.framework.menu.service.RoleNavigationService.class);
         when(assigned.visibleForCurrentActor(anyList())).thenReturn(Set.of(visibleWithoutBusiness.getPid()));
         ReflectionTestUtils.setField(service,"roleNavigation",assigned);
         assertEquals(List.of("/p/protected"),service.getUserMenuTree(7L,42L).stream().map(Menu::getPath).toList());
+        org.mockito.Mockito.verify(permissions,org.mockito.Mockito.never()).getUserPermissionCodes(7L);
         org.mockito.Mockito.verify(permissions,org.mockito.Mockito.never()).hasPermission(org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyString());
     }
 

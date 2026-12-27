@@ -1,3 +1,5 @@
+import { GrantPicker } from '~/plugins/core-designer/components/report-designer/contract/GrantPicker';
+import { rankMeasure } from './analysisOrder';
 import Decimal from 'decimal.js';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -18,8 +20,9 @@ export type Item = {
   mode: Mode;
   reportPid?: string;
   requester?: string;
+  intent?: { role: string; name: string };
 };
-type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns'> & {
+type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns' | 'levels'> & {
   source: ReturnType<typeof block>;
   mode: Mode;
 };
@@ -97,11 +100,12 @@ export function propose(p: Plan, mode: Mode): Proposal {
     source: block(v, true),
     mode,
     sort: v.sort,
-    rank: v.rank ?? v.measures[0].id,
+    rank: rankMeasure(v),
     view: v.view,
     top: v.top,
     rows: v.rows,
     columns: v.columns,
+    levels: v.levels,
   };
 }
 export function reopen({ source, mode: _mode, ...display }: Proposal) {
@@ -109,6 +113,8 @@ export function reopen({ source, mode: _mode, ...display }: Proposal) {
     ...display,
     title: source.title,
     ds: source.datasets[0],
+    buckets: source.analysisBuckets,
+    remainder: source.analysisOrder?.remainder,
     measures: source.measures,
   });
 }
@@ -232,6 +238,12 @@ export function Reconcile({
       </h3>
       {item && (
         <p>
+          {item.intent && (
+            <strong data-testid="review-audience">
+              {t('期望读者角色', 'Requested reader role')} · {item.intent.name} ({item.intent.role})
+              ·{' '}
+            </strong>
+          )}
           {t('申请人', 'Requested by')} · {item.requester || '—'} · v{item.revision}
         </p>
       )}
@@ -376,6 +388,9 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
     [current, set] = useState(initial),
     [busy, wait] = useState(false),
     [failed, fail] = useState(false);
+  const [picker, showPicker] = useState(false);
+  const [readerLabel, nameReader] = useState(initial?.intent?.name ?? '');
+  const [reader, target] = useState(initial?.intent?.role ?? '');
   const [last, mark] = useState(initial ? JSON.stringify(p) : '');
   async function act(action: string) {
     wait(true);
@@ -385,6 +400,7 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
         action,
         id: current?.id,
         revision: current?.revision ?? 0,
+        reader: action === 'SUBMIT' ? reader.trim() || undefined : undefined,
         proposal: action === 'SAVE' ? propose(p, mode) : undefined,
       });
       set(row);
@@ -403,7 +419,9 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
       data-testid="personal-draft"
     >
       {current?.status === 'PENDING' ? (
-        <span role="status">{t('申请已提交，请等待审核。', 'Submitted for review.')}</span>
+        <span role="status">
+          {t('申请已提交，请等待审核。', 'Submitted for review.')} {current.intent?.name}
+        </span>
       ) : (
         <>
           <label>
@@ -419,6 +437,51 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
           {current && (
             <>
               <span>v{current.revision}</span>
+              <details
+                className="w-full"
+                data-testid="reader-choices"
+                onToggle={(e) => showPicker(e.currentTarget.open)}
+              >
+                <summary className="cursor-pointer text-blue-700">
+                  {t('选择读者角色', 'Choose reader role')} ·{' '}
+                  {readerLabel ||
+                    reader ||
+                    t('未指定，由审核人选择', 'Not specified, reviewer decides')}
+                </summary>
+                <p className="my-2 text-xs">
+                  {t(
+                    '仅列出有报表查看授权的业务角色。发布前仍需审核，实际数据按读者权限过滤。',
+                    'Business roles with report access. Review and reader permissions still apply.',
+                  )}
+                </p>
+                {picker && (
+                  <GrantPicker
+                    kind="reader"
+                    single
+                    subject={reader}
+                    onChange={(code, label) => {
+                      target(code);
+                      nameReader(label ?? '');
+                    }}
+                  />
+                )}
+              </details>
+              <label>
+                {t('期望读者角色', 'Requested reader role')}
+                <input
+                  className={input}
+                  maxLength={128}
+                  value={reader}
+                  placeholder={t(
+                    '角色全名或编码，留空由审核人选择',
+                    'Exact role name or code, or leave to reviewer',
+                  )}
+                  onChange={(e) => {
+                    target(e.target.value);
+                    nameReader('');
+                  }}
+                />
+              </label>
               <button
                 className={btn}
                 disabled={
@@ -429,10 +492,14 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
                 onClick={() => {
                   if (
                     window.confirm(
-                      t(
-                        '将报表配置和筛选条件提交给报表管理员审核？',
-                        'Submit the definition and filters for review?',
-                      ),
+                      (readerLabel
+                        ? readerLabel + ' (' + reader + ')'
+                        : reader.trim() || t('由审核人选择读者', 'Reviewer chooses readers')) +
+                        ' · ' +
+                        t(
+                          '将报表配置和筛选条件提交给报表管理员审核？',
+                          'Submit the definition and filters for review?',
+                        ),
                     )
                   )
                     void act('SUBMIT');
@@ -447,8 +514,8 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
       {failed && (
         <span role="alert">
           {t(
-            '操作未完成，请检查权限并重新打开最新版本。',
-            'Check permissions and reopen the latest revision.',
+            '操作未完成，请核对读者角色的全名或编码、权限和草稿版本。',
+            'Check the requested role, permissions and draft revision.',
           )}
         </span>
       )}
@@ -540,6 +607,7 @@ export function DraftShelf({
               >
                 <span className="font-medium">
                   {item.title}
+                  {item.intent && ' · ' + item.intent.name}
                   {reviewing && item.requester && ' · ' + item.requester}
                 </span>
                 <span>

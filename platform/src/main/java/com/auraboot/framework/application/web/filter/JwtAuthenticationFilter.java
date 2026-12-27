@@ -1,5 +1,6 @@
 package com.auraboot.framework.application.web.filter;
 
+import com.auraboot.framework.auth.service.LoginGeneration;
 import com.auraboot.framework.application.security.WhiteList;
 import com.auraboot.framework.application.security.ExternalMachineAuthenticationFilter;
 import com.auraboot.framework.application.tenant.MetaContext;
@@ -118,9 +119,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         if (userPid != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            Long tenantId = jwtUtil.extractTenantId(jwt);
+            String sessionStage = jwtUtil.extractSessionStage(jwt);
+            UnifiedUserDetailsService.Login snapshot = null;
+            String sid = null;
             CustomUserDetails userDetails;
             try {
-                userDetails = this.userDetailsService.loadUserByPid(userPid);
+                if (tenantId != null && tenantId > 0 && !isRestrictedStage(sessionStage)
+                        && tenantMemberService instanceof com.auraboot.framework.tenant.service.impl.TenantMemberServiceImpl) {
+                    sid = sessionManagementService instanceof com.auraboot.framework.auth.service.SessionSnapshotValidator
+                            ? jwtUtil.extractSessionId(jwt) : null;
+                    boolean read = "GET".equals(request.getMethod());
+                    String path = request.getServletPath();
+                    if (read && isPageInitialization(path)) {
+                        snapshot = userDetailsService.loadTenantLogin(userPid, tenantId, sid, true, LoginGeneration.Scope.PAGE);
+                    } else if (read && "/api/menu/by-path".equals(path)) {
+                        snapshot = userDetailsService.loadTenantLogin(userPid, tenantId, sid, true, LoginGeneration.Scope.NAVIGATION);
+                    } else {
+                        snapshot = userDetailsService.loadTenantLogin(userPid, tenantId, sid, read);
+                    }
+                }
+                userDetails = snapshot == null ? userDetailsService.loadUserByPid(userPid) : snapshot.details();
             } catch (UsernameNotFoundException e) {
                 // A correctly signed, unexpired token whose user no longer exists —
                 // deactivated, deleted, or issued against a database that has since been
@@ -154,13 +173,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // Check session validity (if session management is available)
                 if (sessionManagementService != null) {
                     try {
-                        if (!sessionManagementService.isSessionValid(jwt)) {
+                        boolean valid;
+                        if (snapshot != null && snapshot.session() != null && sessionManagementService
+                                instanceof com.auraboot.framework.auth.service.SessionSnapshotValidator validator) {
+                            valid = validator.validateAndTouch(jwt, snapshot.session());
+                        } else {
+                            valid = sessionManagementService.isSessionValid(jwt);
+                            if (valid) sessionManagementService.updateLastActive(jwt);
+                        }
+                        if (!valid) {
                             ApiResponse<?> apiResponse = ApiResponse.errorWithContext(ResponseCode.SecurityVersionMismatch, request.getRequestURI());
                             reject(request, response, apiResponse);
                             return;
                         }
-                        // Update last active time (throttled)
-                        sessionManagementService.updateLastActive(jwt);
                     } catch (Exception e) {
                         // SECURITY: fail-closed — reject request when session check errors
                         // (e.g. Redis/DB unavailable). Do not silently allow.
@@ -171,7 +196,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     }
                 }
 
-                Long tenantId = jwtUtil.extractTenantId(jwt);
+
 
                 // SINGLE mode: auto-inject default tenant when JWT has no tenantId
                 if (tenantId == null && systemModeService != null && systemModeService.isSingleTenant()) {
@@ -186,10 +211,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
 
                 Long memberId = positiveOrNull(jwtUtil.extractMemberId(jwt));
-                String sessionStage = jwtUtil.extractSessionStage(jwt);
+                java.util.List<Long> loginBindings = null;
+
                 if (tenantId != null && tenantId > 0 && !isRestrictedStage(sessionStage)) {
-                    TenantMember currentMember = tenantMemberService == null ? null
-                            : tenantMemberService.findByTenantIdAndUserId(tenantId, userDetails.getUserId());
+                    TenantMember currentMember;
+                    if (snapshot != null) {
+                        currentMember = snapshot.memberId() == null ? null : new TenantMember();
+                        if (currentMember != null) {
+                            currentMember.setId(snapshot.memberId());
+                            currentMember.setStatus(snapshot.status());
+                        }
+                        loginBindings = snapshot.roles();
+                    } else if (tenantMemberService instanceof com.auraboot.framework.tenant.service.AuthenticationMembershipReader reader) {
+                        var login = reader.readAuthenticationMembership(tenantId, userDetails.getUserId());
+                        currentMember = login == null ? null : login.member();
+                        loginBindings = login == null ? null : login.roleIds();
+                    } else {
+                        currentMember = tenantMemberService == null ? null
+                                : tenantMemberService.findByTenantIdAndUserId(tenantId, userDetails.getUserId());
+                    }
                     if (currentMember == null || (memberId != null && !memberId.equals(currentMember.getId()))
                             || Boolean.TRUE.equals(currentMember.getDeletedFlag())
                             || !"active".equalsIgnoreCase(currentMember.getStatus())) {
@@ -232,7 +272,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 java.util.Set<Long> roleIds = java.util.Set.of();
                 if (memberId != null && tenantId != null) {
                     try {
-                        java.util.List<Long> ids = userRoleService.getRoleIdsByMemberIdAndTenantId(memberId, tenantId);
+                        java.util.List<Long> ids = loginBindings == null
+                                ? userRoleService.getRoleIdsByMemberIdAndTenantId(memberId, tenantId)
+                                : userRoleService.resolveLoginRoleIds(memberId, tenantId, loginBindings);
                         if (ids != null && !ids.isEmpty()) {
                             roleIds = java.util.Set.copyOf(ids);
                         }
@@ -327,7 +369,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     }
                 }
 
+                if (snapshot != null) {
+                    com.auraboot.framework.environment.web.EnvironmentResolverInterceptor.supplyDefault(
+                            request, tenantId, snapshot.defaultEnvironmentId());
+                }
                 setAuthenticationContext(request, userDetails);
+                if (snapshot != null && sid != null && isPageInitialization(request.getServletPath())) {
+                    userDetailsService.beginPageReads(userPid, tenantId, sid);
+                }
             }
         }
 
@@ -436,5 +485,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // Compatibility for released mini-program clients that still use
                 // the pre-application-ownership endpoint.
                 || "/api/tenant/bind-school".equals(path);
+    }
+
+    private static boolean isPageInitialization(String path) {
+        return "/api/menu/session/initial".equals(path) || "/api/menu/session/home".equals(path)
+                || "/api/menu/session/landing".equals(path);
     }
 }

@@ -38,6 +38,9 @@ function worker() {
 describe('service worker document navigation boundary', () => {
   it.each([
     ['/api/auth/me', 'GET'],
+    ['/p/orders/new.data?_routes=routes%2Fnew', 'GET'],
+    ['/home.data', 'GET'],
+    ['/p/orders.data', 'POST'],
     ['/api/commerce/merchant/stores/store/product-types', 'GET'],
     ['/api/meta/commands/execute/cmc:create_product', 'POST'],
     ['/api/meta/commands/execute/inv:pda_queue_offline', 'POST'],
@@ -190,4 +193,16 @@ describe('PDA acknowledgements lost after submission', () => {
     full.cache.put.mockRejectedValueOnce(new Error('full'));
     expect(await full.result).toBe(response);
   });
+});
+
+it('preloads the small branded PNG without fetching the fallback ICO', async () => {
+  const { listeners, cache } = worker();
+  const tasks: Promise<unknown>[] = [];
+  listeners.get('install')!({ waitUntil: (task: Promise<unknown>) => tasks.push(task) });
+  await Promise.all(tasks);
+  const assets = cache.addAll.mock.calls[0][0] as string[];
+  expect(assets).toContain('/favicon-32x32.png');
+  expect(assets).not.toContain('/favicon.ico');
+  const manifest = JSON.parse(readFileSync(new URL('../../../../public/manifest.json', import.meta.url), 'utf8'));
+  expect(manifest.icons).toContainEqual({ src: 'favicon-32x32.png', sizes: '32x32', type: 'image/png' });
 });

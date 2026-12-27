@@ -7,7 +7,7 @@
   "schemaVersion": 4,
   "title": {
     "zh-CN": "交付方案总览",
-    "en-US": "交付方案总览"
+    "en-US": "Delivery overview"
   },
   "layout": {
     "type": "stack"
@@ -22,7 +22,7 @@
           "action": "edit",
           "label": {
             "zh-CN": "编辑报价单",
-            "en-US": "编辑报价单"
+            "en-US": "Edit quote"
           },
           "primary": false
         }
@@ -36,7 +36,7 @@
           "key": "lines",
           "label": {
             "zh-CN": "交付明细",
-            "en-US": "交付明细"
+            "en-US": "Line items"
           },
           "blocks": [
             {
@@ -44,7 +44,7 @@
               "blockType": "sub-table",
               "title": {
                 "zh-CN": "交付报价明细",
-                "en-US": "交付报价明细"
+                "en-US": "Quote lines"
               },
               "subTable": {
                 "childModel": "atq_line",
@@ -55,7 +55,7 @@
                     "field": "atq_item",
                     "label": {
                       "zh-CN": "交付事项",
-                      "en-US": "交付事项"
+                      "en-US": "Deliverable"
                     },
                     "width": 192,
                     "required": true
@@ -76,7 +76,7 @@
                     "field": "atq_deadline",
                     "label": {
                       "zh-CN": "完成日期",
-                      "en-US": "完成日期"
+                      "en-US": "Due date"
                     },
                     "width": 120,
                     "required": false
@@ -85,7 +85,7 @@
                     "field": "atq_category",
                     "label": {
                       "zh-CN": "交付类别",
-                      "en-US": "交付类别"
+                      "en-US": "Category"
                     },
                     "width": 105,
                     "required": true
@@ -94,7 +94,7 @@
                     "field": "atq_quantity",
                     "label": {
                       "zh-CN": "数量",
-                      "en-US": "数量"
+                      "en-US": "Quantity"
                     },
                     "width": 72,
                     "required": true
@@ -103,7 +103,7 @@
                     "field": "atq_unit",
                     "label": {
                       "zh-CN": "单位",
-                      "en-US": "单位"
+                      "en-US": "Unit"
                     },
                     "width": 64,
                     "required": false
@@ -124,7 +124,7 @@
                     "field": "atq_assignee",
                     "label": {
                       "zh-CN": "责任人",
-                      "en-US": "责任人"
+                      "en-US": "Owner"
                     },
                     "width": 95,
                     "required": false
@@ -145,7 +145,7 @@
                       "aggregation": "sum",
                       "label": {
                         "zh-CN": "数量合计",
-                        "en-US": "数量合计"
+                        "en-US": "Total quantity"
                       }
                     },
                     {
@@ -153,7 +153,7 @@
                       "aggregation": "sum",
                       "label": {
                         "zh-CN": "报价合计",
-                        "en-US": "报价合计"
+                        "en-US": "Total quote"
                       }
                     }
                   ]
@@ -167,22 +167,22 @@
                     "value": "${record.atq_budget}",
                     "message": {
                       "zh-CN": "报价合计不能超过预算上限，请调整明细金额或先修改预算。",
-                      "en-US": "报价合计不能超过预算上限，请调整明细金额或先修改预算。"
+                      "en-US": "The total exceeds the budget. Adjust the line items or revise the budget."
                     }
                   }
                 ],
                 "emptyState": {
                   "title": {
                     "zh-CN": "补充第一项交付内容",
-                    "en-US": "补充第一项交付内容"
+                    "en-US": "Add your first deliverable"
                   },
                   "description": {
                     "zh-CN": "逐项列出交付事项、数量与报价；金额为人工确认的报价金额。",
-                    "en-US": "逐项列出交付事项、数量与报价；金额为人工确认的报价金额。"
+                    "en-US": "List each deliverable and quantity. Confirm the quoted amounts manually."
                   },
                   "actionLabel": {
                     "zh-CN": "新增明细",
-                    "en-US": "新增明细"
+                    "en-US": "Add line"
                   }
                 },
                 "pinFirstColumn": true
@@ -194,7 +194,7 @@
           "key": "overview",
           "label": {
             "zh-CN": "方案总览",
-            "en-US": "方案总览"
+            "en-US": "Overview"
           },
           "blocks": [
             {
@@ -231,7 +231,7 @@
           "key": "collaboration",
           "label": {
             "zh-CN": "沟通与动态",
-            "en-US": "沟通与动态"
+            "en-US": "Discussion and activity"
           },
           "blocks": [
             {
@@ -239,7 +239,7 @@
               "blockType": "record-comments",
               "title": {
                 "zh-CN": "交付沟通",
-                "en-US": "交付沟通"
+                "en-US": "Discussion"
               }
             },
             {
@@ -247,7 +247,7 @@
               "blockType": "activity-timeline",
               "title": {
                 "zh-CN": "业务动态",
-                "en-US": "业务动态"
+                "en-US": "Activity"
               }
             }
           ]
@@ -256,7 +256,7 @@
           "key": "history",
           "label": {
             "zh-CN": "变更记录",
-            "en-US": "变更记录"
+            "en-US": "History"
           },
           "blocks": [
             {
@@ -264,7 +264,7 @@
               "blockType": "field-history",
               "title": {
                 "zh-CN": "字段变更",
-                "en-US": "字段变更"
+                "en-US": "Field changes"
               },
               "fieldHistory": {
                 "fields": [
@@ -284,42 +284,42 @@
       "stageField": "atq_phase",
       "title": {
         "zh-CN": "交付阶段",
-        "en-US": "交付阶段"
+        "en-US": "Delivery stage"
       },
       "stages": [
         {
           "value": "需求梳理",
           "label": {
             "zh-CN": "需求梳理",
-            "en-US": "需求梳理"
+            "en-US": "Discovery"
           }
         },
         {
           "value": "方案复核",
           "label": {
             "zh-CN": "方案复核",
-            "en-US": "方案复核"
+            "en-US": "Design review"
           }
         },
         {
           "value": "实施交付",
           "label": {
             "zh-CN": "实施交付",
-            "en-US": "实施交付"
+            "en-US": "Implementation"
           }
         },
         {
           "value": "交付验收",
           "label": {
             "zh-CN": "交付验收",
-            "en-US": "交付验收"
+            "en-US": "Acceptance"
           }
         },
         {
           "value": "已完成",
           "label": {
             "zh-CN": "已完成",
-            "en-US": "已完成"
+            "en-US": "Complete"
           }
         }
       ],

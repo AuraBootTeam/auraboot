@@ -25,6 +25,24 @@ export function failureKind(status: number) {
   return 'retry';
 }
 
+// Use the server's sealed revision name on both verified blob and native downloads.
+export function artifactName(header: string | null, job: DownloadJob) {
+  const encoded = /filename\*=utf-8''([^;]+)/i.exec(header ?? '')?.[1];
+  if (encoded) {
+    try {
+      const name = decodeURIComponent(encoded.trim());
+      if (
+        /^[\p{L}\p{N} _()-]+\.(xlsx|json|pdf)$/u.test(name) &&
+        name.endsWith('.' + job.format) &&
+        name.length <= 160
+      )
+        return name;
+    } catch {
+      /* Invalid RFC 5987 encoding. */
+    }
+  }
+  return 'report-v' + job.revision + '-' + job.jobId + '.' + job.format;
+}
 type DownloadJob = {
   jobId: string;
   format: string;
@@ -224,7 +242,7 @@ export function ReaderFile({ job, history = false }: { job: DownloadJob; history
           type: response.headers.get('Content-Type') ?? 'application/octet-stream',
         }),
       );
-      link.download = 'report-v' + job.revision + '.' + job.format;
+      link.download = artifactName(response.headers.get('Content-Disposition'), job);
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       notify(
@@ -270,7 +288,7 @@ export function ReaderFile({ job, history = false }: { job: DownloadJob; history
       ) : (
         <button
           type="button"
-          className="underline"
+          className="rounded-md bg-blue-700 px-3 py-2 font-medium text-white disabled:opacity-60"
           disabled={busy || blocked}
           data-testid={testid}
           onClick={() => void save()}
@@ -278,7 +296,7 @@ export function ReaderFile({ job, history = false }: { job: DownloadJob; history
           {label}
         </button>
       )}
-      <span data-testid="reader-verification" aria-live="polite">
+      <span className="text-sm empty:hidden" data-testid="reader-verification" aria-live="polite">
         {message}
       </span>
       <DownloadDiagnostics job={job} transfer={transfer} />

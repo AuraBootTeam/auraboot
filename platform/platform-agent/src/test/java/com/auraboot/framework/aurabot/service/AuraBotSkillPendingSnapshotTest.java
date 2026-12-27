@@ -53,7 +53,7 @@ class AuraBotSkillPendingSnapshotTest {
 
     private ChatTurnRuntime.ChatToolLoopCallbacks callbacks() {
         return ReflectionTestUtils.invokeMethod(adapter, "callbacks", ctx, null, "session", null,
-                ExecutionEnvelope.writeCatalogWithGate(), "Create a model");
+                ExecutionEnvelope.writeCatalogWithGate(), "Create a model", null, null);
     }
 
     private ChatTurnRuntime.PendingChatTool pending(String tool) {

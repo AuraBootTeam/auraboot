@@ -2,6 +2,7 @@ package com.auraboot.framework.aurabot.service;
 
 import com.auraboot.framework.agent.dto.LlmChatRequest;
 import com.auraboot.framework.agent.provider.LlmProvider;
+import com.auraboot.framework.agent.provider.PublishedPageGuide;
 import com.auraboot.framework.agent.provider.LlmProviderFactory;
 import com.auraboot.framework.agent.provider.LlmProviderFactory.ProviderConfig;
 import com.auraboot.framework.agent.runtime.ChatTurnRuntime;
@@ -101,6 +102,9 @@ public class AuraBotChatService {
     /** Optional permission resolver used to build the effective permission envelope for exposed tools. */
     @Autowired(required = false)
     private UserPermissionService userPermissionService;
+
+    @Autowired
+    private PublishedPageGuide pageGuide;
 
     /**
      * Optional User Soul Profile reader (plan §5.5 / PR-77 Phase 3). When a profile
@@ -533,7 +537,13 @@ public class AuraBotChatService {
         }
         ChatToolResolver.ResolvedTools effectiveResolved = tools == resolved.tools()
                 ? resolved
-                : new ChatToolResolver.ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly());
+                : new ChatToolResolver.ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly(), resolved.pagePid());
+        if ("web".equals(ctx.channel()) && pageCtx != null && "list".equals(pageCtx.getKind())
+                && pageCtx.getListScope() != null && recordPid == null && modelCode != null
+                && !tools.isEmpty() && !"export".equals(resolved.intent()) && formSkill == null) {
+            effectiveResolved = chatToolResolver.bindList(effectiveResolved, pageCtx.getListScope(), request.getMessage(), modelCode);
+            tools = effectiveResolved.tools();
+        }
         String effectiveModelCode = firstNonBlank(modelCode, effectiveResolved.object());
         aiTraceService.endSpan(resolveSpan, buildResolveToolsSpanOutput(tools), "success");
 
@@ -564,6 +574,27 @@ public class AuraBotChatService {
             systemPrompt = systemPrompt + buildBifContextHint(bif);
             if (qualityIssue != null) {
                 systemPrompt = systemPrompt + buildQualityIssueHint(qualityIssue);
+            }
+        }
+        if ("web".equals(ctx.channel()) && pageGuide != null && request.getFormFill() == null) {
+            if (effectiveResolved.listScope() != null && MetricTurn.focused(request.getMessage())) {
+                systemPrompt += "\nUse platform_filter_set once for the requested metric or clarification. "
+                        + "Never guess facts, change scope, or substitute a proxy. Follow the tool's metric instructions.";
+            } else {
+                systemPrompt += pageGuide.prompt(modelCode, recordPid);
+                if (effectiveResolved.listScope() != null) {
+                    systemPrompt += """
+                            For cross-object list membership or per-record related statistics use ONLY platform_filter_set.
+                            For totals, counts, grouping or ranking of related records inspect the relevant paths then submit
+                            ONE aggregate with all metrics. Do not invent missing prices, units or metrics or compute on a preview.
+                            Start with inspect:[] then inspect each independent path separately to discover exact field labels and dictionary choices before filtering. Use one rule
+                            per independent relationship; put conditions on the SAME record in the SAME rule, including child paths.
+                            For timelines use the exact published timeline caption. Never substitute a list, BI or SQL for a missing
+                            path. If the named target is missing, never filter an intermediate record by a similar name.
+                            Explain that verification is unavailable. Clarify ambiguous business definitions before execution. Never omit
+                            requested criteria. An absence is ONLY within visible records. For unrelated tasks use normal tools.
+                            """;
+                }
             }
         }
         // PR-77 Phase 3: prepend User Soul Profile grounding section (plan §5.5) so
@@ -778,9 +809,13 @@ public class AuraBotChatService {
             Optional<ModelDefinition> opt = metaModelService.getModelDefinition(modelCode);
             if (opt.isEmpty() || opt.get().getFields() == null) return "";
             var fields = opt.get().getFields();
+            var visible = pageGuide == null ? null : pageGuide.visibleFields(modelCode);
             StringBuilder schema = new StringBuilder();
             for (var f : fields) {
                 if (SystemFieldConstants.isSystemField(f.getCode())) continue;
+                if (visible != null && !visible.contains(f.getCode())) continue;
+                if (pageGuide != null && f.getRefTarget() != null
+                        && !pageGuide.readableTarget(f.getRefTarget().getTargetEntity())) continue;
                 String col = f.getColumnName() != null ? f.getColumnName() : f.getCode();
                 schema.append(col).append(" (").append(f.getDataType());
                 if (f.getDisplayName() != null) schema.append(", ").append(f.getDisplayName());

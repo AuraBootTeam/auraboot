@@ -35,7 +35,7 @@ interface ListQuickFiltersInput {
     filters: Record<string, any> | ((prev: Record<string, any>) => Record<string, any>),
   ) => void;
   loadData: (params?: ListLoadDataParams) => Promise<void>;
-  pagination: { current: number; pageSize: number; total: number };
+  pagination: import('./listPageStateUtils').ListPaginationState;
   currentView: SavedView | null;
   clearSortOverrides: () => void;
   clearFilterOverrides: () => void;

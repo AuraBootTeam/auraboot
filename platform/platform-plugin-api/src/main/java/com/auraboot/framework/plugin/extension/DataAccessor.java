@@ -30,6 +30,16 @@ public interface DataAccessor extends RecordReadAccessor {
      */
     Map<String, Object> getById(String modelCode, String recordId);
 
+    /**
+     * Bounded detail reads with normal record authorization and masking, without display labels.
+     * An empty optional requests scalar fallback. A present map omits missing or denied records.
+     * Callers must never retry those omissions through a different authority.
+     */
+    default Optional<Map<String, Map<String, Object>>> getByPidsForProcessing(
+            String modelCode, List<String> pids) {
+        return Optional.empty();
+    }
+
     /** Read authorized, masked business fields without expanding display-only reference labels. */
     default Map<String,Object> getByIdForProcessing(String modelCode, String recordId) {
         return getById(modelCode,recordId);
@@ -112,6 +122,15 @@ public interface DataAccessor extends RecordReadAccessor {
     default FileAccessor.SavedFile savePublicArtifact(String fieldCode, String originalName, String contentType,
                                                      byte[] bytes, Map<String, Object> rootChanges) {
         throw new UnsupportedOperationException("DataAccessor public artifact persistence is unavailable");
+    }
+
+    /**
+     * Match all exact filters and any of at most 100 values under normal read permissions.
+     * Empty optional means unsupported. An empty input matches no rows.
+     */
+    default Optional<List<Map<String, Object>>> queryMatchingAny(String modelCode,
+            Map<String, Object> exactFilters, String fieldName, List<String> values) {
+        return Optional.empty();
     }
 
     /**

@@ -583,7 +583,7 @@ function Bulk({ refresh, ids = ['A'] }: { refresh: () => Promise<void>; ids?: st
   const actions = useListBulkActions({
     setImportOpen: vi.fn(),
     loadData: refresh,
-    pagination: { current: 1, pageSize: 20, total: ids.length },
+    pagination: { current: 1, pageSize: 20, total: ids.length, hasNext: false, hasPrevious: false },
     filters: {},
     setSelectionState: vi.fn(),
     pageRowIds: ids,

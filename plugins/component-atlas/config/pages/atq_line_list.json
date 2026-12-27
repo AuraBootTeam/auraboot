@@ -33,28 +33,60 @@
       "blockType": "table",
       "columns": [
         {
-          "field": "atq_item"
+          "field": "atq_item",
+          "label": {
+            "zh-CN": "交付事项",
+            "en": "Deliverable"
+          }
         },
         {
-          "field": "atq_category"
+          "field": "atq_category",
+          "label": {
+            "zh-CN": "交付类别",
+            "en": "Category"
+          }
         },
         {
-          "field": "atq_assignee"
+          "field": "atq_assignee",
+          "label": {
+            "zh-CN": "责任人",
+            "en": "Owner"
+          }
         },
         {
-          "field": "atq_status"
+          "field": "atq_status",
+          "label": {
+            "zh-CN": "执行状态",
+            "en": "Status"
+          }
         },
         {
-          "field": "atq_line_progress"
+          "field": "atq_line_progress",
+          "label": {
+            "zh-CN": "完成度",
+            "en": "Progress"
+          }
         },
         {
-          "field": "atq_start"
+          "field": "atq_start",
+          "label": {
+            "zh-CN": "计划开始",
+            "en": "Start date"
+          }
         },
         {
-          "field": "atq_deadline"
+          "field": "atq_deadline",
+          "label": {
+            "zh-CN": "完成日期",
+            "en": "Due date"
+          }
         },
         {
-          "field": "atq_amount"
+          "field": "atq_amount",
+          "label": {
+            "zh-CN": "报价金额（元）",
+            "en": "Amount (CNY)"
+          }
         }
       ],
       "rowActions": [
@@ -63,7 +95,7 @@
           "action": "view",
           "label": {
             "zh-CN": "查看",
-            "en-US": "查看"
+            "en-US": "View"
           }
         },
         {
@@ -71,7 +103,7 @@
           "action": "edit",
           "label": {
             "zh-CN": "编辑",
-            "en-US": "编辑"
+            "en-US": "Edit"
           }
         }
       ]

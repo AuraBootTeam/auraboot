@@ -119,8 +119,8 @@ public class DslToolProvider implements ToolProvider {
             boolean prioritizeOperation = preferredType != null
                     && Set.of("create", "update", "delete").contains(preferredType);
             String sql = "SELECT code, display_name, description, agent_hint, input_schema, execution_config, cmd_risk_level, model_code " +
-                    "FROM ab_command_definition " +
-                    "WHERE tenant_id = #{params.tenantId} " +
+                    "FROM ab_command_definition WHERE status='published' " +
+                    "AND tenant_id = #{params.tenantId} " +
                     (modelScopedHint ? "AND model_code = #{params.modelCode} " : "") +
                     "AND (deleted_flag = FALSE OR deleted_flag IS NULL) " +
                     "AND (is_current = TRUE OR is_current IS NULL) " +
@@ -338,6 +338,11 @@ public class DslToolProvider implements ToolProvider {
                     propertySchema.put("minLength", 1);
                 }
             }
+            if (executionConfig.get("handlerParams") instanceof Map<?,?> params
+                    && params.get("quantityGap") instanceof Map<?,?> gap && fieldCode.equals(gap.get("demand"))) {
+                propertySchema.put("description", "Original total quantity explicitly requested by the user, before deducting available stock.");
+                if (!required.contains(fieldCode)) required.add(fieldCode);
+            }
             properties.put(fieldCode, propertySchema);
         }
         return objectSchema(properties, required);
@@ -384,8 +389,12 @@ public class DslToolProvider implements ToolProvider {
     public record ExportField(String code, String type, Map<String, Object> choices) {}
 
     public Map<String, QueryCondition> dictionaryFilters(Long tenant, String model, List<String> fields) {
+        return dictionaryFilters(loadModelFieldInfo(tenant, model), fields);
+    }
+
+    private Map<String, QueryCondition> dictionaryFilters(Map<String, FieldSchemaInfo> definitions, List<String> fields) {
         Map<String, QueryCondition> filters = new LinkedHashMap<>();
-        for (var entry : loadModelFieldInfo(tenant, model).entrySet()) {
+        for (var entry : definitions.entrySet()) {
             var field = entry.getValue();
             if (!fields.isEmpty() && !fields.contains(entry.getKey())) continue;
             if (field.label() == null || field.label().isBlank()) continue;
@@ -404,8 +413,11 @@ public class DslToolProvider implements ToolProvider {
         properties.put("pageNum", Map.of("type", "integer", "minimum", 1));
         properties.put("pageSize", Map.of("type", "integer", "minimum", 1, "maximum", 1000));
         properties.put("keyword", Map.of("type", "string"));
-        var filters = new LinkedHashMap<>(com.auraboot.framework.agent.util.DslListFilterSchema.forModel(dynamicDataMapper, tenantId, modelCode));
-        var choices = dictionaryFilters(tenantId, modelCode, List.of());
+        var definitions = loadModelFieldInfo(tenantId, modelCode);
+        var rows = definitions.entrySet().stream().map(e -> Map.<String, Object>of(
+                "code", e.getKey(), "data_type", e.getValue().dataType())).toList();
+        var filters = new LinkedHashMap<>(com.auraboot.framework.agent.util.DslListFilterSchema.forFields(rows));
+        var choices = dictionaryFilters(definitions, List.of());
         if (!choices.isEmpty()) {
             var hints = choices.entrySet().stream().map(e -> e.getKey() + " => "
                     + e.getValue().getFieldName() + " EQ " + e.getValue().getValue()).toList();
@@ -459,7 +471,7 @@ public class DslToolProvider implements ToolProvider {
     }
 
     // Generated CRUD commands inherit model permissions even without a custom permission list.
-    private List<String> commandPermissions(String model, Map<String, Object> config) {
+    List<String> commandPermissions(String model, Map<String, Object> config) {
         var explicit = extractPermissions(config.get("permissions"));
         String op = String.valueOf(config.get("type")).toLowerCase(Locale.ROOT);
         if (!explicit.isEmpty() || model == null || model.isBlank()
@@ -467,7 +479,7 @@ public class DslToolProvider implements ToolProvider {
         return List.of("model." + model + "." + op);
     }
 
-    private boolean hasAnyDeclaredPermission(Long userId, Object rawPermissions) {
+    boolean hasAnyDeclaredPermission(Long userId, Object rawPermissions) {
         if (userId == null) {
             return true;
         }
@@ -506,7 +518,7 @@ public class DslToolProvider implements ToolProvider {
         return permissions;
     }
 
-    private Map<String, FieldSchemaInfo> loadModelFieldInfo(Long tenantId, String modelCode) {
+    Map<String, FieldSchemaInfo> loadModelFieldInfo(Long tenantId, String modelCode) {
         try {
             // Only complete, bounded single-select dictionaries can constrain an input.
             // Never publish a subset as the set of valid choices.
@@ -592,7 +604,7 @@ public class DslToolProvider implements ToolProvider {
         return schema;
     }
 
-    private record FieldSchemaInfo(String dataType, boolean required, boolean editable,
+    record FieldSchemaInfo(String dataType, boolean required, boolean editable,
                                    Map<String, Object> choices, String target, String label) {}
 
     @Override
@@ -710,8 +722,8 @@ public class DslToolProvider implements ToolProvider {
 
     private Map<String, Object> loadCommandMetadata(Long tenantId, String commandCode) {
         String sql = "SELECT model_code, execution_config, cmd_risk_level " +
-                "FROM ab_command_definition " +
-                "WHERE tenant_id = #{params.tenantId} " +
+                "FROM ab_command_definition WHERE status='published' " +
+                "AND tenant_id = #{params.tenantId} " +
                 "AND code = #{params.code} " +
                 "AND (deleted_flag = FALSE OR deleted_flag IS NULL) " +
                 "AND (is_current = TRUE OR is_current IS NULL) " +
@@ -721,7 +733,7 @@ public class DslToolProvider implements ToolProvider {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    private Map<String, Object> parseExecutionConfig(Object raw) {
+    Map<String, Object> parseExecutionConfig(Object raw) {
         if (raw == null) return Map.of();
         if (raw instanceof Map<?, ?> map) {
             Map<String, Object> result = new LinkedHashMap<>();

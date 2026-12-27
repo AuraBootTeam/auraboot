@@ -52,6 +52,22 @@ class CommandServiceResolveCrudCommandsTest {
     }
 
     @Test
+    void generatedWritesCannotShadowBusinessCommandsOrBecomeFormDefaults() {
+        for (String type : List.of("create", "update", "delete")) {
+            for (String prefix : List.of("dynamic.", "dynamic.batch_")) {
+                String handler = prefix + type;
+                var generated = cmd(handler + ".m", "m", type);
+                generated.setExecutionConfig("{\"type\":\"" + type + "\",\"handler\":\"" + handler + "\"}");
+                when(commandDefinitionMapper.findByModelCode("m")).thenReturn(List.of(generated));
+                assertTrue(commandService.resolveCrudCommands("m").isEmpty());
+                var business = cmd("biz:" + type, "m", type);
+                when(commandDefinitionMapper.findByModelCode("m")).thenReturn(List.of(generated, business));
+                assertEquals("biz:" + type, commandService.resolveCrudCommands("m").get(type));
+            }
+        }
+    }
+
+    @Test
     @DisplayName("maps create/update/delete by execution_config.type, ignoring query and state_transition")
     void resolvesCrudByType() {
         when(commandDefinitionMapper.findByModelCode("showcase_all_fields")).thenReturn(List.of(

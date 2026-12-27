@@ -70,7 +70,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     }
     const slug = modelCode;
     setLoading(true);
-    fetchResult<any>(`/api/dynamic/${slug}/list?pageNum=1&pageSize=200`)
+    fetchResult<any>(`/api/dynamic/${slug}/list?pageNum=1&pageSize=200&countMode=exact`)
       .then((result) => {
         if (ResultHelper.isSuccess(result) && result.data?.records) {
           setData(result.data.records);

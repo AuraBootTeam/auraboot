@@ -3134,6 +3134,22 @@
       ],
       "additionalProperties": false
     },
+    "AnalysisBucket": {
+      "type": "object",
+      "properties": {
+        "field": { "$ref": "#/$defs/SymbolId" },
+        "members": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true
+        },
+        "label": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["field", "members"],
+      "additionalProperties": false
+    },
     "AnalysisOrder": {
       "type": "object",
       "properties": {
@@ -3146,7 +3162,8 @@
         },
         "measure": { "$ref": "#/$defs/SymbolId" },
         "direction": { "enum": ["asc", "desc"] },
-        "top": { "type": "integer", "minimum": 0, "maximum": 10000 }
+        "top": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "remainder": { "type": "string", "minLength": 1, "maxLength": 128 }
       },
       "required": ["axes", "measure", "direction", "top"],
       "additionalProperties": false
@@ -3154,6 +3171,12 @@
     "BlockReport": {
       "type": "object",
       "properties": {
+        "analysisBuckets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AnalysisBucket" },
+          "minItems": 1,
+          "maxItems": 64
+        },
         "analysisOrder": {
           "$ref": "#/$defs/AnalysisOrder"
         },
@@ -3296,6 +3319,12 @@
     "CellGridReport": {
       "type": "object",
       "properties": {
+        "analysisBuckets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AnalysisBucket" },
+          "minItems": 1,
+          "maxItems": 64
+        },
         "analysisOrder": {
           "$ref": "#/$defs/AnalysisOrder"
         },

@@ -31,7 +31,7 @@ export interface ExecuteRegistryActionOptions {
     pagination?: {
       current: number;
       pageSize: number;
-      total: number;
+      total: number | null;
     };
     setPagination?: (pagination: any) => void;
     data?: Record<string, any>;

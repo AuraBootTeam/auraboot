@@ -51,7 +51,8 @@ public class MultiTenantIndexManager {
         // 2. 为常用查询字段创建复合索引（包含tenant_id）
         for (FieldDefinition field : model.getFields()) {
             // 为外键、状态字段等创建复合索引
-            if (field.getCode().endsWith("_id") || 
+            if ("tenant_id".equals(field.getColumnName())) continue;
+            if (field.getCode().endsWith("_id") ||
                 field.getCode().equals("status") || 
                 field.getCode().equals("code")) {
                 
@@ -84,9 +85,12 @@ public class MultiTenantIndexManager {
         indexDDLs.add(tenantTimeIndexDDL);
         
         // tenant_id + updated_at 复合索引
+        // Match the stable tie breaker used by dynamic offset lists on PID-backed models.
+        boolean hasPid = model.getFields().stream().anyMatch(field -> "pid".equals(field.getColumnName()));
         String tenantUpdateIndexName = "idx_" + tableName + "_tenant_updated";
         String tenantUpdateIndexDDL = String.format(
-            "CREATE INDEX IF NOT EXISTS %s ON %s (tenant_id, updated_at)",
+            hasPid ? "CREATE INDEX IF NOT EXISTS %s ON %s (tenant_id, updated_at DESC, pid ASC)"
+                       : "CREATE INDEX IF NOT EXISTS %s ON %s (tenant_id, updated_at)",
             tenantUpdateIndexName, tableName
         );
         indexDDLs.add(tenantUpdateIndexDDL);

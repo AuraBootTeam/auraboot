@@ -55,7 +55,7 @@ describe('CommandPalette bundled locale copy', () => {
       .mockReset()
       .mockResolvedValue({ code: '0', desc: '', data: { models: [], preference: {} } });
   });
-  it('renders the Chinese header trigger and search dialog from actual YAML and seed resources', () => {
+  it('renders the Chinese header trigger and search dialog from actual YAML and seed resources', async () => {
     renderLocale('zh-CN');
     const trigger = screen.getByTestId('header-search-trigger');
     expect(trigger).toHaveTextContent('搜索');
@@ -64,7 +64,7 @@ describe('CommandPalette bundled locale copy', () => {
     expect(trigger.querySelector('kbd')).toHaveClass('ms-auto');
     expect(trigger).not.toHaveTextContent('Search');
     fireEvent.click(trigger);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('搜索页面、记录、文档...')).toBeInTheDocument();
     expect(screen.getByText('全局搜索')).toBeInTheDocument();
   });
@@ -72,7 +72,7 @@ describe('CommandPalette bundled locale copy', () => {
   it('renders search settings and the empty state in Chinese', async () => {
     renderLocale('zh-CN');
     fireEvent.click(screen.getByTestId('header-search-trigger'));
-    fireEvent.click(screen.getByRole('button', { name: '搜索设置' }));
+    fireEvent.click(await screen.findByRole('button', { name: '搜索设置' }));
     expect(await screen.findByText('暂无可搜索的模型')).toBeInTheDocument();
     expect(screen.getByText('选择并排列参与记录搜索的模型。')).toBeInTheDocument();
     expect(screen.getByTestId('command-palette-settings-close')).toHaveTextContent('返回');
@@ -81,7 +81,7 @@ describe('CommandPalette bundled locale copy', () => {
   it('shows translated saving state and persisted preference feedback', async () => {
     renderLocale('zh-CN');
     fireEvent.click(screen.getByTestId('header-search-trigger'));
-    fireEvent.click(screen.getByRole('button', { name: '搜索设置' }));
+    fireEvent.click(await screen.findByRole('button', { name: '搜索设置' }));
     await screen.findByText('暂无可搜索的模型');
     let finishSave!: (value: any) => void;
     vi.mocked(fetchResult).mockImplementationOnce(
@@ -100,10 +100,10 @@ describe('CommandPalette bundled locale copy', () => {
     });
   });
 
-  it('keeps the English locale translated independently', () => {
+  it('keeps the English locale translated independently', async () => {
     renderLocale('en-US');
     expect(screen.getByTestId('header-search-trigger')).toHaveTextContent('Search');
     fireEvent.click(screen.getByTestId('header-search-trigger'));
-    expect(screen.getByPlaceholderText('Search pages, records, docs...')).toBeInTheDocument();
+    expect(await screen.findByPlaceholderText('Search pages, records, docs...')).toBeInTheDocument();
   });
 });

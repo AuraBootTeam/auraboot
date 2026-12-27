@@ -92,6 +92,23 @@ public class SavedViewServiceImpl implements SavedViewService {
     private static final int ROLE_VIEW_LIMIT = 20;
     private static final int GLOBAL_VIEW_LIMIT = 20;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.permission.service.RuntimeAccessReads runtimeReads;
+
+    private record ViewRows(String model, String page, String user, List<String> teams,
+                            List<String> roles, boolean defaults) {}
+    private record MemberRoles(Long member) {}
+
+    private List<SavedView> viewRows(String model, String page, String user, List<String> teams,
+                                     List<String> roles, boolean defaults) {
+        java.util.function.Supplier<List<SavedView>> query = () -> defaults
+                ? savedViewMapper.findDefaultOverlayStack(model, page, user, teams, roles)
+                : savedViewMapper.findAccessibleViews(model, page, user, teams, roles);
+        if (runtimeReads == null || !MetaContext.exists()) return query.get();
+        return runtimeReads.readView(MetaContext.getCurrentTenantId(),
+                new ViewRows(model, page, user, List.copyOf(teams), List.copyOf(roles), defaults), query);
+    }
+
     private final SavedViewMapper savedViewMapper;
     private final MetaModelService metaModelService;
     private final UserPermissionService userPermissionService;
@@ -382,8 +399,23 @@ public class SavedViewServiceImpl implements SavedViewService {
         String currentUserPid = MetaContext.getCurrentUserPid();
         List<String> teamIds = getCurrentUserTeamIds();
         List<String> roleIds = getCurrentUserRoleIds();
-        List<SavedView> stack = savedViewMapper.findDefaultOverlayStack(
-                modelCode, pageKey, currentUserPid, teamIds, roleIds);
+        return defaultView(modelCode, pageKey, currentUserPid, teamIds, roleIds);
+    }
+
+    @Override
+    public Selection selection(String modelCode, String pageKey) {
+        // Both queries must share the same subject and membership snapshot.
+        String user = MetaContext.getCurrentUserPid();
+        var teams = getCurrentUserTeamIds();
+        var roles = getCurrentUserRoleIds();
+        var accessible = viewRows(modelCode, pageKey, user, teams, roles, false)
+                .stream().map(this::toDTO).toList();
+        return new Selection(accessible, defaultView(modelCode, pageKey, user, teams, roles));
+    }
+
+    private SavedViewDTO defaultView(String modelCode, String pageKey, String currentUserPid,
+                                     List<String> teamIds, List<String> roleIds) {
+        List<SavedView> stack = viewRows(modelCode, pageKey, currentUserPid, teamIds, roleIds, true);
         if (stack.isEmpty()) {
             return null;
         }
@@ -1547,7 +1579,10 @@ public class SavedViewServiceImpl implements SavedViewService {
         if (memberId == null || tenantId == null) {
             return List.of();
         }
-        return roleMapper.findByMemberIdAndTenantId(memberId, tenantId).stream()
+        var roles = runtimeReads == null ? roleMapper.findByMemberIdAndTenantId(memberId, tenantId)
+                : runtimeReads.readView(tenantId, new MemberRoles(memberId),
+                    () -> roleMapper.findByMemberIdAndTenantId(memberId, tenantId));
+        return roles.stream()
                 .map(Role::getPid)
                 .filter(StringUtils::hasText)
                 .toList();

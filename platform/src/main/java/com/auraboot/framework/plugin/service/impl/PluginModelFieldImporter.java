@@ -449,6 +449,12 @@ final class PluginModelFieldImporter {
     private Map<String, Object> buildFieldExtension(FieldDefinitionDTO dto) {
         Map<String, Object> extension = dto.getExtension() != null ? new HashMap<>(dto.getExtension()) : new HashMap<>();
         extension.put("displayName", dto.getEffectiveDisplayName());
+        if (dto.getDisplayNameEn() != null && !dto.getDisplayNameEn().isBlank()) {
+            extension.put("displayName:en", dto.getDisplayNameEn());
+        }
+        if (dto.getDisplayNameZhCN() != null && !dto.getDisplayNameZhCN().isBlank()) {
+            extension.put("displayName:zh-CN", dto.getDisplayNameZhCN());
+        }
         extension.put("description", dto.getDescription());
         if (dto.getColumnName() != null && !dto.getColumnName().isBlank()) {
             extension.put("columnName", dto.getColumnName());

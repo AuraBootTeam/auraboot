@@ -270,7 +270,9 @@ public class ReportRuntimeController {
             @RequestHeader("Idempotency-Key") String key,
             @RequestParam(defaultValue = "false") boolean reuse,
             @RequestHeader(value = "Prefer", defaultValue = "") String prefer) {
-        var id = ledger.submit(command, key, reuse);
+        boolean opening = Arrays.stream(prefer.split(",")).map(String::strip)
+                .anyMatch("coalesce-open"::equalsIgnoreCase);
+        var id = ledger.submit(command, key, reuse, opening);
         // The same durable queue and idempotency key back both response modes.
         var view = Arrays.stream(prefer.split(",")).map(String::strip)
                         .anyMatch("respond-async"::equalsIgnoreCase)
@@ -292,7 +294,7 @@ public class ReportRuntimeController {
     @GetMapping({"/api/report-runs/{id}", "/api/report-jobs/{id}"})
     @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<View> job(@PathVariable UUID id) {
-        return ApiResponse.success(ledger.status(id));
+        return ApiResponse.success(ledger.detail(id));
     }
 
     @GetMapping("/api/report-runs/{id}/access")
@@ -354,6 +356,27 @@ public class ReportRuntimeController {
         return ApiResponse.success(true);
     }
 
+    @PostMapping("/api/report-jobs/{id}/discussion")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<java.util.List<RunLedger.Comment>> reportDiscussion(
+            @PathVariable UUID id, @RequestBody(required = false) RunLedger.Annotation input) {
+        return ApiResponse.success(ledger.discussion(id, input));
+    }
+
+    @PostMapping("/api/report-jobs/{id}/follow")
+    @RequirePermission(REPORT_EXPORT_EXECUTE)
+    public ApiResponse<com.auraboot.framework.bi.report.runtime.MetricWatch.Observation>
+            followReportSignal(@PathVariable UUID id, @RequestBody RunLedger.Follow input) {
+        return ApiResponse.success(ledger.follow(id, input));
+    }
+
+    @GetMapping("/api/report-jobs/{id}/observation")
+    @RequirePermission(REPORT_EXPORT_EXECUTE)
+    public ApiResponse<com.auraboot.framework.bi.report.runtime.MetricWatch.Observation>
+            reportObservation(@PathVariable UUID id) {
+        return ApiResponse.success(ledger.observation(id));
+    }
+
     @GetMapping("/api/report-artifacts/{id}/content")
     @RequirePermission(REPORT_EXPORT_EXECUTE)
     public ResponseEntity<org.springframework.core.io.ByteArrayResource> download(@PathVariable UUID id) {
@@ -372,10 +395,15 @@ public class ReportRuntimeController {
                         })
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"report-" + id + "." + file.format() + "\"")
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(file.filename(), java.nio.charset.StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
                 .header("Server-Timing", file.timing().header())
                 .header("X-Report-Job", id.toString())
-                .body(new org.springframework.core.io.ByteArrayResource(file.bytes(), "Report artifact"));
+                .body(
+                        new org.springframework.core.io.ByteArrayResource(
+                                file.bytes(), "Report artifact"));
     }
 
     @PostMapping("/api/report-schedules/runtime")

@@ -139,6 +139,14 @@ public class DefaultPreGroundingTriage implements PreGroundingTriage {
         }
 
         // Rule 4: keyword match
+        // A quantifier inside a page statistic describes the population, not a batch command.
+        // Keep real mutations, approvals, exports and explicit lifecycle flags on their normal paths.
+        if (platformDurableKeyword && "web".equals(request.channel()) && request.hasPageContext()
+                && !platformActionKeyword && message.matches("(?s).*(统计|分组|汇总|合计).*")
+                && !PLATFORM_DURABLE_PATTERN.matcher(message.replace("全部", "").replace("全量", "")).find()) {
+            return new TriageVerdict(TriageBucket.CONTEXTUAL_ANSWER, 0.85,
+                    List.of("rule:page_population_read"), READONLY_CONTEXT_TOOLS);
+        }
         // Only the single page-local spreadsheet action may use the confirmed file tool.
         // Explicit lifecycle flags still win in TurnExecutionPlanner.
         if (platformDurableKeyword && "web".equals(request.channel()) && request.hasPageContext()

@@ -1,7 +1,10 @@
+import { TracePage } from './TracePage';
+import { TraceProof, type ProofRow } from './TraceProof';
 import { Link, useLocation } from 'react-router';
 import { CatalogPager, type Navigation, useCatalogPage } from './CatalogPager';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
+import { DependencyPanel } from './DependencyPanel';
 import { UpgradeBinding } from '~/plugins/core-designer/components/report-designer/contract/UpgradeBinding';
 import { GrantPicker } from '~/plugins/core-designer/components/report-designer/contract/GrantPicker';
 import {
@@ -11,34 +14,43 @@ import {
 } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
 import type { Plan } from './exploration';
 
-type Row = Record<string, unknown> & {
-  pid: string;
-  _reference: string;
-  _followUp: string;
-  _task?: string;
-  _source?: number;
-  _keys?: string[];
-  _op?: string;
-  _row?: number;
-  _total?: string;
-  _without?: string;
-  _metric?: string;
-  _impact?: string;
-  _evidence?: 'ADDITIVE' | 'MARGINAL' | 'INSUFFICIENT';
-  _readOnly?: boolean;
-  _fields?: Plan['ds']['fields'];
-};
+type Row = ProofRow &
+  Record<string, unknown> & {
+    pid: string;
+    _reference: string;
+    _followUp: string;
+    _task?: string;
+    _source?: number;
+    _keys?: string[];
+    _op?: string;
+    _row?: number;
+    _total?: string;
+    _without?: string;
+    _metric?: string;
+    _impact?: string;
+    _evidence?: 'ADDITIVE' | 'MARGINAL' | 'INSUFFICIENT';
+    _readOnly?: boolean;
+    _fields?: Plan['ds']['fields'];
+  };
 function endpoint(manage: boolean) {
   return '/api/report-portal/' + (manage ? '' : 'explore/') + 'follow-up';
 }
-export function FollowUpRecord({ reference, manage }: { reference: string; manage: boolean }) {
+export function FollowUpRecord({
+  reference,
+  manage,
+  onClose,
+}: {
+  reference: string;
+  manage: boolean;
+  onClose?: () => void;
+}) {
   const t = useLabel();
   const [row, set] = useState<Row>(),
     [failed, fail] = useState(false),
     [busy, wait] = useState(false);
   const latest = useRef(0);
   const load = useCallback(
-    async (action = 'OPEN') => {
+    async (action = 'OPEN', expected?: string) => {
       const version = ++latest.current;
       wait(true);
       fail(false);
@@ -47,7 +59,11 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
         const [record] = await request<Row[]>(endpoint(manage), {
           method: 'POST',
           cache: 'no-store',
-          body: JSON.stringify({ action, pid: reference }),
+          body: JSON.stringify({
+            action,
+            pid: reference,
+            dataset: expected === undefined ? undefined : { _expected: expected },
+          }),
         });
         if (version !== latest.current) return;
         if (!record?._fields || record._task !== reference) throw Error('UNAVAILABLE');
@@ -96,8 +112,8 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
       {failed && (
         <p role="alert">
           {t(
-            '记录不可用，请核对访问权限和来源版本。',
-            'Record unavailable. Check access and source revision.',
+            '记录不可用或验算值已变化，请刷新并核对权限和来源版本。',
+            'Record unavailable. Refresh and verify the current result, access and source revision.',
           )}
         </p>
       )}
@@ -107,6 +123,8 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
             {row._reference} ·{' '}
             {row._followUp === 'acted' ? t('已完成', 'Completed') : t('跟进中', 'In progress')}
           </p>
+          <TraceProof row={row} />
+          {row._instance && <TracePage run={row._instance.run} position={row._instance.position} />}
           {row._source ? (
             <Contribution row={row} fields={row._fields} />
           ) : (
@@ -124,10 +142,13 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
               className={btn}
               disabled={busy}
               onClick={() => {
-                if (window.confirm(t('确认完成？', 'Mark complete?'))) void load('RESOLVE');
+                if (window.confirm(t('确认完成？', 'Mark complete?')))
+                  void load('RESOLVE', row._verification?.current);
               }}
             >
-              {t('标记完成', 'Mark complete')}
+              {row._verification
+                ? t('验算并标记完成', 'Recheck and Mark complete')
+                : t('标记完成', 'Mark complete')}
             </button>
           )}
         </>
@@ -136,12 +157,20 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
         <button className={btn} disabled={busy} onClick={() => void load()}>
           {t('刷新跟进', 'Refresh follow-up')}
         </button>
-        <a href="/inbox" className="text-blue-700">
-          {t('返回收件箱', 'Back to inbox')}
-        </a>
-        <a href="/home?workspace=analysis#explore" className="text-blue-700">
-          {t('返回自助分析', 'Return to Explore')}
-        </a>
+        {onClose ? (
+          <button className={btn} onClick={onClose}>
+            {t('返回核对', 'Back to review')}
+          </button>
+        ) : (
+          <>
+            <a href="/inbox" className="text-blue-700">
+              {t('返回收件箱', 'Back to inbox')}
+            </a>
+            <a href="/home?workspace=analysis#explore" className="text-blue-700">
+              {t('返回自助分析', 'Return to Explore')}
+            </a>
+          </>
+        )}
       </div>
     </section>
   );
@@ -151,7 +180,13 @@ function Contribution({ row, fields }: { row: Row; fields?: Plan['ds']['fields']
   return (
     <div className="space-y-1" data-testid="contribution">
       <strong>
-        {t('来源', 'Source')} {row._source} · {t('记录', 'Row')} {row._row}
+        {t('来源', 'Source')} {row._source} · {t('记录', 'Row')} {row._row}{' '}
+        {row._origin && (
+          <span>
+            {' '}
+            · {t('来源标识', 'Origin')} #{row._origin}
+          </span>
+        )}
       </strong>
       <p data-testid="trace-evidence">
         {row._evidence === 'ADDITIVE'
@@ -163,21 +198,38 @@ function Contribution({ row, fields }: { row: Row; fields?: Plan['ds']['fields']
       <p>{row._keys?.join(' / ')}</p>
       <p>
         {fields?.find((f) => f.id === row._metric)?.label}{' '}
-        {row._op === 'countRows' ? t('记录数', 'Row count') : row._op?.toUpperCase()} ·{' '}
-        {row._total ?? '—'} → {row._without ?? '—'} · {t('影响', 'Effect')} {row._impact ?? '—'}
+        {row._op === 'countRows'
+          ? t('记录数', 'Row count')
+          : (
+              {
+                sum: t('合计', 'Sum'),
+                min: t('最小值', 'Minimum'),
+                max: t('最大值', 'Maximum'),
+                avg: t('平均值', 'Average'),
+                count: t('非空计数', 'Non-null count'),
+              } as Record<string, string>
+            )[row._op ?? '']}{' '}
+        · {row._total ?? '—'} → {row._without ?? '—'} · {t('影响', 'Effect')} {row._impact ?? '—'}
       </p>
     </div>
   );
 }
 export function RecordActions({
+  inline = false,
   dataset,
   manage,
   metric,
+  run,
+  position,
 }: {
-  dataset: Plan['ds'];
+  inline?: boolean;
+  run?: string;
+  position?: string;
+  dataset?: Plan['ds'];
   manage: boolean;
   metric?: { field: string; op: string };
 }) {
+  const [reference, inspect] = useState<string>();
   const field = metric?.field ?? '';
   const op = metric?.op ?? 'countRows';
   const t = useLabel();
@@ -185,7 +237,15 @@ export function RecordActions({
     [page, jump] = useState(1),
     [busy, wait] = useState(false),
     [error, fail] = useState('');
+  const [narrowed, narrow] = useState<{ field: string; value: string }>();
+  const [dimension, choose] = useState(''),
+    [literal, write] = useState('');
+  const choices = dataset?.fields.filter((f) => ['date', 'string'].includes(f.type)) ?? [];
   const guidance: Record<string, string> = {
+    TRACE_INSTANCE: t(
+      '该实例无法精确还原分组，请选择明细分组的指标值。',
+      'Cannot identify this group. Pick a grouped measure.',
+    ),
     TRACE_INPUT_LIMIT: t(
       '来源超过 128 条，请缩小源数据集筛选范围后重查。',
       'Over 128 source records. Narrow the source filters and retry.',
@@ -222,8 +282,25 @@ export function RecordActions({
         const data = await request<Row[]>(path, {
           method: 'POST',
           body: JSON.stringify({
-            dataset:
-              dataset.source.kind === 'shared' ? { ...dataset, _trace: { field, op } } : dataset,
+            dataset: run
+              ? { _instance: { run, position } }
+              : dataset?.source.kind === 'shared'
+                ? {
+                    ...dataset,
+                    filters: narrowed
+                      ? [
+                          ...(dataset.filters ?? []),
+                          {
+                            field: narrowed.field,
+                            operator: 'eq',
+                            missing: 'reject',
+                            value: { kind: 'literal', value: narrowed.value },
+                          },
+                        ]
+                      : dataset.filters,
+                    _trace: { field, op },
+                  }
+                : dataset,
             page: next,
             action,
             pid,
@@ -244,7 +321,7 @@ export function RecordActions({
         if (generation === latest.current) wait(false);
       }
     },
-    [dataset, path, field, op],
+    [dataset, path, field, op, run, position, narrowed],
   );
   useEffect(() => {
     void load(1);
@@ -276,6 +353,83 @@ export function RecordActions({
       <h3 className="font-semibold">
         {t('原始记录与个人跟进', 'Source records and personal follow-up')}
       </h3>
+      {rows[0] && <TraceProof row={rows[0]} />}
+      {inline && reference && rows.some((r) => r._task === reference) && (
+        <FollowUpRecord
+          key={reference}
+          reference={reference}
+          manage={manage}
+          onClose={() => inspect(undefined)}
+        />
+      )}
+      {choices.length > 0 &&
+        (narrowed ||
+          ['TRACE_INPUT_LIMIT', 'TRACE_OUTPUT_LIMIT', 'TRACE_TIME_LIMIT'].includes(error)) && (
+          <div className="space-y-2 rounded border bg-slate-50 p-2">
+            <p>
+              {t('原筛选', 'Original filters')} · {dataset?.filters?.length ?? 0}{' '}
+              {t('项', 'conditions')}{' '}
+              {narrowed && (
+                <strong>
+                  {' '}
+                  + {choices.find((f) => f.id === narrowed.field)?.label} = {narrowed.value}
+                </strong>
+              )}
+            </p>
+            <p>
+              {t(
+                '可按月份或分组精确匹配。关联、汇总等步骤之前无法安全下推时，请缩小共享数据集的源范围。',
+                'Match a month or group exactly. For joins or aggregates, narrow the source if the filter cannot be pushed down safely.',
+              )}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <select
+                className={input}
+                aria-label={t('限定字段', 'Narrow field')}
+                value={dimension}
+                onChange={(e) => choose(e.target.value)}
+              >
+                <option value="">{t('选择字段', 'Select field')}</option>
+                {choices.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                className={input}
+                maxLength={128}
+                value={literal}
+                onChange={(e) => write(e.target.value)}
+                aria-label={t('匹配值', 'Match value')}
+              />
+              <button
+                type="button"
+                disabled={busy || !dimension || !literal.trim()}
+                className={btn}
+                onClick={() => {
+                  set([]);
+                  narrow({ field: dimension, value: literal.trim() });
+                }}
+              >
+                {t('缩小范围并重查', 'Narrow and retry')}
+              </button>
+              {narrowed && (
+                <button
+                  className={btn}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    set([]);
+                    narrow(undefined);
+                  }}
+                >
+                  {t('恢复原范围', 'Restore scope')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       {rows[0]?._source && (
         <p className="text-slate-600">
           {t(
@@ -303,7 +457,7 @@ export function RecordActions({
               {rows[0]?._source ? (
                 <th>{t('贡献记录', 'Contributions')}</th>
               ) : (
-                dataset.fields.map((f) => <th key={f.id}>{f.label}</th>)
+                dataset?.fields.map((f) => <th key={f.id}>{f.label}</th>)
               )}
               <th>{t('收件箱', 'Inbox')}</th>
             </tr>
@@ -316,13 +470,17 @@ export function RecordActions({
                 <tr key={r.pid ?? r._source + '-' + r._row} className="border-t">
                   {r._source ? (
                     <td>
-                      <Contribution row={r} fields={dataset.fields} />
+                      <Contribution row={r} fields={r._fields ?? dataset?.fields} />
                     </td>
                   ) : (
-                    dataset.fields.map((f) => <td key={f.id}>{String(r[f.id] ?? '—')}</td>)
+                    dataset?.fields.map((f) => <td key={f.id}>{String(r[f.id] ?? '—')}</td>)
                   )}
                   <td>
-                    {r._task ? (
+                    {r._task && inline ? (
+                      <button className={btn} onClick={() => inspect(r._task)}>
+                        {t('查看跟进', 'View follow-up')} · {r._reference}
+                      </button>
+                    ) : r._task ? (
                       <a
                         className="text-blue-700 underline"
                         href={'/home?workspace=analysis&follow=' + r._task + '#explore'}
@@ -334,7 +492,7 @@ export function RecordActions({
                     )}{' '}
                     {r._readOnly ? (
                       t('仅核查', 'Read only')
-                    ) : done ? (
+                    ) : !create && r._source && r._task && !done ? null : done ? (
                       t('已完成', 'Completed')
                     ) : (
                       <button
@@ -649,6 +807,12 @@ export function AssetStewards() {
               : t('无阅读记录', 'No reads')}{' '}
             {current.idle && t('已闲置', 'Idle')}
           </p>
+          <DependencyPanel
+            key={pid + ':' + current.version}
+            pid={pid}
+            version={current.version}
+            refresh={() => void load()}
+          />
           {current.impact && (
             <p className="text-amber-800">
               {t(
@@ -658,15 +822,18 @@ export function AssetStewards() {
               · {current.impact}
             </p>
           )}
-          {current.impact?.split(', ').map((code) => (
-            <UpgradeBinding
-              key={pid + ':' + current.version + ':' + code}
-              pid={pid}
-              version={current.version}
-              code={code}
-              refresh={() => void load()}
-            />
-          ))}
+          {current.impact !== '?' &&
+            current.impact
+              ?.split(', ')
+              .map((code) => (
+                <UpgradeBinding
+                  key={pid + ':' + current.version + ':' + code}
+                  pid={pid}
+                  version={current.version}
+                  code={code}
+                  refresh={() => void load()}
+                />
+              ))}
           <GrantPicker
             key={pid + current.decision}
             kind="user"

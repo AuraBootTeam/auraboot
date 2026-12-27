@@ -182,6 +182,54 @@ class DynamicDataServiceImplReferenceEnrichmentTest {
     }
 
     @Test
+    void aliasesShareOneBoundLookupOnlyAfterCheckingEachDisplayMask() {
+        var fields = List.of("owner", "reviewer", "sensitive").stream().map(code -> {
+            var f = field(code, "reference", Map.of("refTarget", Map.of(
+                    "targetEntity", code.equals("owner") ? "sys_user" : "ns_user",
+                    "displayField", code.equals("sensitive") ? "email" : "name")));
+            f.setColumnName(code);
+            return f;
+        }).toList();
+        when(metadataService.getModelDefinition("ledger")).thenReturn(Optional.of(
+                ModelDefinition.builder().code("ledger").fields(fields).build()));
+        when(dataPermissionEngine.getFieldMaskRules(1L, "sys_user", 2L)).thenReturn(List.of());
+        when(dataPermissionEngine.getFieldMaskRules(1L, "ns_user", 2L)).thenReturn(List.of(
+                com.auraboot.framework.meta.dto.FieldMaskRule.builder().fieldCode("email").build()));
+        when(dynamicDataMapper.selectByQuery(org.mockito.ArgumentMatchers.anyString(), anyMap()))
+                .thenReturn(List.of(Map.of("pid","a","display_value","Alice"),
+                        Map.of("pid","b","display_value","Bob")));
+        var row = new HashMap<String, Object>(Map.of("owner","a","reviewer","b","sensitive","a"));
+        ReflectionTestUtils.invokeMethod(service, "enrichReferenceDisplayFields", "ledger", List.of(row));
+        assertEquals("Alice", row.get("owner_display"));
+        assertEquals("Bob", row.get("reviewer_display"));
+        assertFalse(row.containsKey("sensitive_display"));
+        verify(dynamicDataMapper).selectByQuery(argThat(sql -> sql.contains("FROM ab_user")),
+                argThat(args -> args.size() == 2));
+    }
+
+    @Test
+    void repeatedSystemTargetUsesOneUnionForOneHundredRows() {
+        var fields = List.of("owner", "reviewer").stream().map(code -> {
+            var f = field(code, "reference", Map.of("refTarget", Map.of(
+                    "targetEntity", "sys_user", "displayField", "displayName")));
+            f.setColumnName(code);
+            return f;
+        }).toList();
+        when(metadataService.getModelDefinition("ledger")).thenReturn(Optional.of(
+                ModelDefinition.builder().code("ledger").fields(fields).build()));
+        when(dataPermissionEngine.getFieldMaskRules(1L, "sys_user", 2L)).thenReturn(List.of());
+        when(dynamicDataMapper.selectByQuery(org.mockito.ArgumentMatchers.anyString(), anyMap())).thenReturn(List.of(
+                Map.of("pid", "a", "display_value", "Alice"), Map.of("pid", "b", "display_value", "Bob")));
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int i = 0; i < 100; i++) rows.add(new java.util.HashMap<>(Map.of("owner", "a", "reviewer", "b")));
+        ReflectionTestUtils.invokeMethod(service, "enrichReferenceDisplayFields", "ledger", rows);
+        verify(dynamicDataMapper).selectByQuery(argThat(sql -> sql.contains("#{params.ref0},#{params.ref1}")),
+                argThat(args -> args.size() == 2 && args.containsValue("a") && args.containsValue("b")));
+        assertEquals("Alice", rows.getFirst().get("owner_display"));
+        assertEquals("Bob", rows.getLast().get("reviewer_display"));
+    }
+
+    @Test
     @DisplayName("configured displayName on sys_user uses the canonical physical display expression")
     void systemUserLogicalDisplayNameNeverBecomesAnUnvalidatedColumn() {
         FieldDefinition owner = field("crm_acc_owner", "reference", Map.of(

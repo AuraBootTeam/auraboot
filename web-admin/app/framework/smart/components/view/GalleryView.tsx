@@ -122,8 +122,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
     try {
       const result = await dynamicService.findByPage(modelCode, {
-        page: 0,
-        size: 200,
+        countMode: 'exact',
+        pageNum: 1,
+        pageSize: 200,
       });
 
       if (controller.signal.aborted) return;

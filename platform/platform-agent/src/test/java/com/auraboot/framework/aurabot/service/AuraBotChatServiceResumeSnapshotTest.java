@@ -589,8 +589,8 @@ class AuraBotChatServiceResumeSnapshotTest {
         assertThat(outcome).isInstanceOf(TurnOutcome.Failed.class);
         String errorMessage = ((TurnOutcome.Failed) outcome).errorMessage();
         assertThat(errorMessage)
-                .contains("apiKey=[REDACTED]")
-                .contains("Authorization: Bearer [REDACTED]")
+                .contains("执行回执")
+                .doesNotContain("apiKey", "Authorization", "LLM request failed")
                 .doesNotContain("sk-live-secret", "bearer-secret", "\n");
         verify(sink).onError(errorMessage, null);
     }

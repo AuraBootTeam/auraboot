@@ -7,7 +7,7 @@
     "test:report-output": "playwright test -c playwright.report-output.config.ts",
     "sync-plugins": "bash ../scripts/sync-platform-plugins.sh && node ../scripts/generate-plugin-routes.mjs",
     "sync-registry": "bash ../scripts/sync-dsl-registry.sh",
-    "build": "pnpm sync-plugins && pnpm typecheck && react-router build && pnpm verify:production-react-runtime",
+    "build": "pnpm sync-plugins && pnpm typecheck && react-router build && pnpm verify:production-react-runtime && node scripts/verify-entry-chunks.mjs",
     "dev": "node --import ./instrumentation.server.mjs ./node_modules/@react-router/dev/bin.js dev",
     "dev:web": "node --import ./instrumentation.server.mjs ./node_modules/@react-router/dev/bin.js dev",
     "dev:test": "node --import ./instrumentation.server.mjs ./node_modules/@react-router/dev/bin.js dev --mode test",

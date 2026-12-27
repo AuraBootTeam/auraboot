@@ -50,6 +50,9 @@ import java.util.function.Supplier;
 @Slf4j
 @Component
 public class PermissionSnapshotCache {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.permission.service.RuntimeAccessReads runtimeAccess;
+
 
     public static final String PERMISSION_CATALOG_CACHE = "permission-catalog";
     public static final String USER_ROLE_CACHE = "user-role-snapshots";
@@ -151,6 +154,18 @@ public class PermissionSnapshotCache {
                     () -> permissionMapper.findByTenantIdAndCode(tenantId, normalized));
         }
         return getPermissionCatalog(tenantId).definitionsByNormalizedCode().get(normalized);
+    }
+
+    /** Start a root write decision with current SQL state, then reuse that definition only in this callback. */
+    public <T> T withDeclaredWriteOwner(Long tenantId, String code, java.util.function.Function<Permission, T> decide) {
+        return withFreshReads(() -> {
+            if (tenantId == null || code == null || code.isBlank() || SnapshotTransactionMemo.isActive())
+                return decide.apply(resolvePermissionDefinition(tenantId, code));
+            String normalized = normalizePermissionCode(code);
+            Permission owner = getOrLoad(PERMISSION_CATALOG_CACHE, new PermissionDefinitionKey(tenantId, normalized),
+                    () -> permissionMapper.findDeclaredWriteOwner(tenantId, normalized));
+            return decide.apply(owner);
+        });
     }
 
     public Set<String> resolvePermissionCodes(Long tenantId, Set<Long> permissionIds) {
@@ -286,6 +301,11 @@ public class PermissionSnapshotCache {
         return roleIds.isEmpty() ? List.of() : List.copyOf(roleIds);
     }
 
+    /** A relational projection alone is insufficient when application roles are contributed. */
+    public boolean hasMemberRoleContributors() {
+        return !memberRoleContributors.isEmpty();
+    }
+
     private String contributorDiscriminator(Long memberId, Long tenantId) {
         if (memberRoleContributors.isEmpty()) {
             return "";
@@ -345,9 +365,19 @@ public class PermissionSnapshotCache {
     private record AliasDefinitions(List<String> codes, Map<String, Permission> definitions) {}
 
     private PermissionCatalog getDomainPermissionCatalog(Long tenantId) {
-        if (freshReadValues.get() == null) return getPermissionCatalog(tenantId);
+        if (freshReadValues.get() == null) {
+            // A background command can run without a fresh-read scope. Never publish or
+            // reuse a mutable transaction's catalog. The domain query also checks for
+            // newer non-domain definitions that shadow a grant.
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                    && !SnapshotTransactionMemo.isActive()) {
+                return catalog(permissionMapper.findResolvableDomainDefinitions(tenantId));
+            }
+            return getPermissionCatalog(tenantId);
+        }
         return getOrLoad(PERMISSION_CATALOG_CACHE, new DomainCatalogKey(tenantId),
-                () -> catalog(permissionMapper.findResolvableDomainDefinitions(tenantId)));
+                () -> catalog(definitions(tenantId, new DomainCatalogKey(tenantId),
+                        () -> permissionMapper.findResolvableDomainDefinitions(tenantId))));
     }
 
     private static PermissionCatalog catalog(List<Permission> permissions) {
@@ -443,12 +473,13 @@ public class PermissionSnapshotCache {
                 .forResourceAction(model, action);
         if (tenantId == null || !"read".equals(action) || candidates.size() < 2
                 || freshReadValues.get() == null || !SnapshotTransactionMemo.isActive()) return candidates;
-        // Only prefetch the fixed read aliases. Keep their evaluation order, including
-        // negative lookups, and never populate the shared permission catalog.
-        var codes = candidates.stream().map(this::normalizePermissionCode).toList();
+        // Only the existing fallback policy may evaluate a wildcard. Never add it to the candidates.
+        var codes = java.util.stream.Stream.concat(candidates.stream(), java.util.stream.Stream.of("*"))
+                .map(this::normalizePermissionCode).distinct().toList();
         SnapshotTransactionMemo.get(new ReadAliases(tenantId, codes), () -> {
             Map<String, Permission> rows = new LinkedHashMap<>();
-            for (var row : permissionMapper.findLatestByCodes(tenantId, codes))
+            for (var row : definitions(tenantId, new ReadAliases(tenantId, codes),
+                    () -> permissionMapper.findLatestByCodes(tenantId, codes)))
                 rows.put(normalizePermissionCode(row.getCode()), row);
             for (var code : codes)
                 getOrLoad(PERMISSION_CATALOG_CACHE, new PermissionDefinitionKey(tenantId, code),
@@ -456,6 +487,32 @@ public class PermissionSnapshotCache {
             return true;
         });
         return candidates;
+    }
+
+    // Permission definitions are mutable. Do not hand a cached instance to an evaluator.
+    private List<Permission> definitions(Long tenant, Object key, Supplier<List<Permission>> loader) {
+        if (runtimeAccess == null || !ordinarySnapshot(tenant)) return loader.get();
+        var rows = runtimeAccess.read(tenant, key, loader);
+        return rows.stream().map(source -> {
+            var copy = new Permission();
+            org.springframework.beans.BeanUtils.copyProperties(source, copy);
+            copy.setExtension(copyJson(source.getExtension()));
+            copy.setDataScopeConfig(copyJson(source.getDataScopeConfig()));
+            copy.setPolicySchema(copyJson(source.getPolicySchema()));
+            copy.setTags(source.getTags() == null ? null : source.getTags().clone());
+            return copy;
+        }).toList();
+    }
+
+    private Object copyJson(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<Object, Object> copy = new LinkedHashMap<>();
+            map.forEach((key, item) -> copy.put(key, copyJson(item)));
+            return copy;
+        }
+        if (value instanceof List<?> list) return list.stream().map(this::copyJson).toList();
+        if (value instanceof com.fasterxml.jackson.databind.JsonNode node) return node.deepCopy();
+        return value;
     }
 
     private String normalizePermissionCode(String permissionCode) {
@@ -486,19 +543,42 @@ public class PermissionSnapshotCache {
             values.put(lookup, loaded);
             return loaded;
         }
-        return cache(cacheName).get(key, loader::get);
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (MetaContext.exists() && key instanceof TenantKey scoped && java.util.Objects.equals(scoped.tenantId(), MetaContext.getCurrentTenantId())
+                && auth != null && auth.getPrincipal() instanceof com.auraboot.framework.auth.dto.CustomUserDetails principal
+                && principal.getAccessStamp() != null
+                && java.util.Objects.equals(MetaContext.getCurrentTenantId(), principal.getAccessStamp().tenant())
+                && java.util.Objects.equals(MetaContext.getCurrentUserId(), principal.getUserId())) {
+            var region = cache(cacheName);
+            var existing = region.get(key);
+            var stamp = principal.getAccessStamp();
+            if (existing != null && existing.get() instanceof Stamped entry && stamp.equals(entry.stamp()))
+                return (T) entry.value();
+            var loaded = loader.get();
+            if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+                region.put(key, new Stamped(stamp, loaded));
+            return loaded;
+        }
+        var region = cache(cacheName);
+        var existing = region.get(key);
+        if (existing != null && existing.get() instanceof Stamped) return loader.get();
+        Object loaded = region.get(key, loader::get);
+        return loaded instanceof Stamped ? loader.get() : (T) loaded;
     }
 
+    private interface TenantKey { Long tenantId(); }
+
+    private record Stamped(com.auraboot.framework.auth.service.LoginGeneration.Stamp stamp, Object value) {}
     private record FreshLookupKey(String cacheName, Object key) {
     }
 
-    private record PermissionDefinitionKey(Long tenantId, String normalizedCode) {
+    private record PermissionDefinitionKey(Long tenantId, String normalizedCode) implements TenantKey {
     }
 
-    private record DomainCatalogKey(Long tenantId) {
+    private record DomainCatalogKey(Long tenantId) implements TenantKey {
     }
 
-    private record PermissionCatalogKey(Long tenantId) {
+    private record PermissionCatalogKey(Long tenantId) implements TenantKey {
     }
 
     private record PermissionCatalog(
@@ -515,17 +595,17 @@ public class PermissionSnapshotCache {
         }
     }
 
-    private record UserRoleKey(Long tenantId, Long userId, LocalDate effectiveDate) {
+    private record UserRoleKey(Long tenantId, Long userId, LocalDate effectiveDate) implements TenantKey {
     }
 
-    private record RolePermissionKey(Long tenantId, Long roleId, LocalDate effectiveDate) {
+    private record RolePermissionKey(Long tenantId, Long roleId, LocalDate effectiveDate) implements TenantKey {
     }
 
-    private record BaselineRoleKey(Long tenantId) {
+    private record BaselineRoleKey(Long tenantId) implements TenantKey {
     }
 
     private record EffectivePermissionKey(
-            Long tenantId, Long userId, LocalDate effectiveDate, String contributorDiscriminator) {
+            Long tenantId, Long userId, LocalDate effectiveDate, String contributorDiscriminator) implements TenantKey {
     }
 
     private record BaselineRoleLookup(Long roleId) {

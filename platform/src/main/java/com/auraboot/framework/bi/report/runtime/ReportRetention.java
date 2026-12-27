@@ -58,6 +58,60 @@ left join ab_report_dispatch d on d.tenant_id=j.tenant_id and d.job_id=j.id
                 days);
     }
 
+    public record Candidate(java.util.UUID job, int keep, long bytes, String checksum) {}
+
+    public record Manifest(String token, java.util.List<Candidate> files, boolean applied) {}
+
+    // This policy only shortens file lifetime. It never extends a grant or a run.
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
+    public Manifest prune(long tenant, long env, String token) {
+        var files =
+                db.query(
+                        """
+with ranked as (
+ select j.id,j.tenant_id,s.keep_files,j.byte_count,j.checksum,
+ row_number() over(partition by s.id order by j.scheduled_at desc,j.id) position
+ from ab_report_subscription s
+ join ab_report_job j on j.tenant_id=s.tenant_id and j.subscription_id=s.id
+ join ab_report_run r on r.tenant_id=j.tenant_id and r.id=j.run_id
+ left join ab_report_dispatch d on d.tenant_id=j.tenant_id and d.job_id=j.id
+ where s.tenant_id=? and s.env_id=? and s.keep_files is not null and j.artifact is not null
+ and j.state='SUCCEEDED' and not r.revoked and r.expires_at>now()
+ and (case when s.channel='INBOX' then j.delivered_at else d.accepted_at end) is not null)
+select id,keep_files,byte_count,checksum from ranked where position>keep_files order by id limit ?
+""",
+                        (rs, n) ->
+                                new Candidate(
+                                        rs.getObject(1, java.util.UUID.class),
+                                        rs.getInt(2),
+                                        rs.getLong(3),
+                                        rs.getString(4)),
+                        tenant,
+                        env,
+                        batch);
+        String fingerprint = RunProtocol.hash(tenant + "/" + env + "/" + files);
+        if (token != null) {
+            RunProtocol.require(
+                    !dryRun && !files.isEmpty() && fingerprint.equals(token),
+                    409,
+                    "MANIFEST_CHANGED");
+            for (var file : files)
+                RunProtocol.require(
+                        db.update(
+                                        "update ab_report_job set"
+                                            + " artifact=null,checksum=null,stage='PRUNED' where"
+                                            + " tenant_id=? and id=? and checksum=? and artifact is"
+                                            + " not null",
+                                        tenant,
+                                        file.job(),
+                                        file.checksum())
+                                == 1,
+                        409,
+                        "MANIFEST_CHANGED");
+        }
+        return new Manifest(fingerprint, files, token != null);
+    }
+
     // Expiration checks at read time remain mandatory even in dry-run mode.
     @Scheduled(fixedDelayString = "${report.retention.poll-ms:60000}", initialDelay = 30000)
     @Transactional
@@ -78,7 +132,7 @@ with due as (select tenant_id,id from ab_report_run where expires_at<=now() and 
 order by expires_at,tenant_id,id limit ? for update skip locked),
 scrubbed as (update ab_report_run r set revoked=true,request_body='',checkpoint=null
 from due where r.tenant_id=due.tenant_id and r.id=due.id returning r.tenant_id,r.id),
-jobs as (update ab_report_job j set artifact=null,lease_until=null,
+jobs as (update ab_report_job j set artifact=null,observation=null,lease_until=null,
 state=case when finished_at is null then 'FAILED' else state end,finished_at=coalesce(finished_at,now())
 from scrubbed r where j.tenant_id=r.tenant_id and j.run_id=r.id returning j.tenant_id,j.id),
 closed as (update ab_report_attempt a set ended_at=now(),outcome='EXPIRED'

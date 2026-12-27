@@ -3,6 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { SubTableSummaryRow } from '../SubTableSummaryRow';
 
 describe('SubTableSummaryRow', () => {
+  it('uses an English fallback for the English locale', () => {
+    render(<table><SubTableSummaryRow locale="en-US"
+      columns={[{field:'item'}, {field:'amount'}]}
+      rows={[{item:'Design', amount:120}]}
+      summary={{fields:[{field:'amount',aggregation:'sum'}]}} /></table>);
+    expect(screen.getByText('Total')).toBeInTheDocument();
+  });
+
   it('uses a Chinese fallback label when common.total is not translated', () => {
     render(
       <table>

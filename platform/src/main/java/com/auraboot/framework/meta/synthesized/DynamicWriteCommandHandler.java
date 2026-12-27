@@ -39,6 +39,12 @@ public class DynamicWriteCommandHandler implements CommandHandlerExtension, Comm
     public static final String BATCH_DELETE = "dynamic.batch_delete";
     static final Set<String> ALL = Set.of(CREATE, UPDATE, DELETE, BATCH_CREATE, BATCH_UPDATE, BATCH_DELETE);
 
+    /** Synthesized direct-write commands are audit endpoints, never form defaults. */
+    public static boolean isGeneratedCommand(String model, String code, Object handler) {
+        return handler instanceof String operation && ALL.contains(operation)
+                && (operation + "." + model).equals(code);
+    }
+
     private final DynamicDataService dynamicDataService;
     private final UserPermissionService userPermissionService;
 

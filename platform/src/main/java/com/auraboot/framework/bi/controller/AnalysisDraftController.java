@@ -33,6 +33,14 @@ public class AnalysisDraftController {
     }
 
     @RequirePermission(MetaPermission.REPORT_ANALYSIS_DRAFT)
+    @GetMapping("/readers")
+    public ResponseEntity<ApiResponse<List<AnalysisDrafts.ReaderChoice>>> requestedReaderRoles(
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "0") int page) {
+        return ok(drafts.readers(query, page));
+    }
+
+    @RequirePermission(MetaPermission.REPORT_ANALYSIS_DRAFT)
     @GetMapping("/drafts")
     public ResponseEntity<ApiResponse<List<AnalysisDrafts.Item>>> personalReportDrafts(
             @RequestParam(defaultValue = "0") int offset) {
@@ -51,6 +59,13 @@ public class AnalysisDraftController {
     public ResponseEntity<ApiResponse<AnalysisDrafts.Item>> changePersonalDraft(
             @RequestBody AnalysisDrafts.Change input) {
         return ok(drafts.change(input, false));
+    }
+
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    @GetMapping("/intent/{pid}")
+    public ResponseEntity<ApiResponse<java.util.Map<String, AnalysisDrafts.ReaderIntent>>> readerIntent(
+            @PathVariable String pid) {
+        return ok(drafts.intent(pid));
     }
 
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)

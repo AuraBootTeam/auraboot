@@ -2,6 +2,7 @@ import { currentFormDialogScope } from '~/framework/meta/runtime/actions/formDia
 import {
   commandBusinessRejectionError,
   createPromptSubmissionFeedback,
+  deviceCaptureMessage,
 } from '~/framework/meta/runtime/actions/promptSubmissionFeedback';
 import {
   CommandExecutionError,
@@ -436,7 +437,7 @@ export interface UseActionHandlerOptions {
     pagination?: {
       current: number;
       pageSize: number;
-      total: number;
+      total: number | null;
     };
     setPagination?: (pagination: any) => void;
 
@@ -818,6 +819,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
       const confirmKey = (normalizedButton as any).confirm || normalizedButton.confirmMessageKey;
       const actionSignal = promptLifecycle.current?.signal;
       const actionScope = currentFormDialogScope();
+      let reviewableConfirmation = false;
       const submissionFeedback = createPromptSubmissionFeedback({
         t,
         locale,
@@ -1120,6 +1122,10 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
             );
             commandIdentity.current = request.identity;
             const requestMetadata = request.metadata;
+            reviewableConfirmation = Boolean(
+              confirmKey && request.identity && targetRecordPid && context.loadDataForReview &&
+              submissionFeedback.requestId === undefined && targetRecordPid === context.record?.pid,
+            );
             const commandResult = await executeCommand(
               effectiveCommand,
               targetRecordPid,
@@ -1144,6 +1150,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                   )),
               },
             );
+            reviewableConfirmation = false;
             if (actionSignal?.aborted || actionScope?.aborted) return;
             submissionFeedback.completeResult(commandResult, true);
             if (
@@ -1574,6 +1581,41 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
         }
       } catch (err) {
         if (actionSignal?.aborted || actionScope?.aborted) return;
+        if (err instanceof CommandExecutionError && err.code === 'OFFLINE_QUEUED') {
+          submissionFeedback.completeResult(err);
+          if (submissionFeedback.requestId === undefined) notifyToast(deviceCaptureMessage(locale), 'info');
+          return;
+        }
+        // A known rollback allows a strict reread, never an automatic second write.
+        if (
+          reviewableConfirmation &&
+          context.loadDataForReview &&
+          err instanceof CommandExecutionError &&
+          err.context.errorCode === 'SERIALIZATION_ROLLBACK'
+        ) {
+          const zh = locale?.toLowerCase().startsWith('zh');
+          const review = await confirmDialog({
+            title: zh ? '本次提交未生效' : 'Changes rolled back',
+            content: zh
+              ? '其他操作同时修改了相关数据。请重新核对原单的状态和明细，确认仍需处理后再提交。'
+              : 'Another operation changed related data. Review the latest status and details before submitting again.',
+            confirmText: zh ? '重新核对原单' : 'Review latest record',
+            cancelText: zh ? '稍后处理' : 'Later',
+          });
+          if (!review || actionSignal?.aborted || actionScope?.aborted) return;
+          try {
+            await context.loadDataForReview();
+          } catch {
+            if (!actionSignal?.aborted && !actionScope?.aborted) {
+              const message = zh
+                ? '未能读取最新单据，请刷新页面核对后再提交。'
+                : 'Could not reload the record. Refresh the page and verify it before submitting.';
+              setError(message);
+              notifyToast(message, 'error');
+            }
+          }
+          return;
+        }
         submissionFeedback.fail(err);
         if (err instanceof ActionCancelledError) return;
         const errorMessage = resolveCommandErrorMessage(

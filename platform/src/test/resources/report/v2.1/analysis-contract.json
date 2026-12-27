@@ -1,0 +1,23 @@
+{
+  "axes": ["region","status"],
+  "values": [15,null,30,15,-2],
+  "ranking": [
+    {"sort":"source","top":0,"order":null,"indices":[0,1,2,3,4]},
+    {"sort":"source","top":2,"order":{"axes":["region","status"],"measure":"sales","direction":"desc","top":2},"indices":[2,0]},
+    {"sort":"asc","top":0,"order":{"axes":["region","status"],"measure":"sales","direction":"asc","top":0},"indices":[4,0,3,2,1]},
+    {"sort":"desc","top":10000,"order":{"axes":["region","status"],"measure":"sales","direction":"desc","top":10000},"indices":[2,0,3,4,1]},
+    {"sort":"desc","top":-1,"invalid":true},
+    {"sort":"asc","top":10001,"invalid":true},
+    {"sort":"other","top":0,"invalid":true}
+  ],
+  "captions": [[" Ｓａｌｅｓ： (Ｎｅｔ) ","salesnet"],["订单_金-额","订单金额"],["Group Key","groupkey"]],
+  "sheet": {
+    "rows": [["Region","Date","Gross"],["North","Jan","10"],["","Feb","20"],["South","Jan","30"]],
+    "merges": [{"anchor":"A2","rowSpan":2,"columnSpan":1}],
+    "groups": [
+      [{"field":"region","value":"North"},{"field":"day","value":"Jan"}],
+      [{"field":"region","value":"North"},{"field":"day","value":"Feb"}],
+      [{"field":"region","value":"South"},{"field":"day","value":"Jan"}]
+    ]
+  }
+}

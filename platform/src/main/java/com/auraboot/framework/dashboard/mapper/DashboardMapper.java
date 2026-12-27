@@ -194,6 +194,19 @@ public interface DashboardMapper extends BaseMapper<Dashboard> {
         """)
     Dashboard findWorkbench(@Param("tenantId") Long tenantId, @Param("ownerPid") String ownerPid);
 
+    /** Personal and published sources from a single statement snapshot. */
+    @ResultMap(RESULT_MAP_ID)
+    @Select("""
+        SELECT * FROM ab_dashboard
+        WHERE tenant_id = #{tenantId} AND (
+              (scope = 'workbench' AND owner_id = #{ownerPid} AND deleted_flag IS NOT TRUE)
+           OR (scope = 'global' AND status = 'published' AND deleted_flag = false
+               AND jsonb_extract_path_text(extension, 'workbenchContribution', 'enabled') = 'true')
+        )
+        ORDER BY sort_order, code
+        """)
+    List<Dashboard> findWorkbenchSources(@Param("tenantId") Long tenantId, @Param("ownerPid") String ownerPid);
+
     /**
      * Find published global dashboards that opt into personal workbench composition.
      */

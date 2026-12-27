@@ -638,3 +638,15 @@ describe('opt-in mobile list cards', () => {
     },
   );
 });
+
+it.each([50, 100])('reads row identity independently of the %i visible columns', count => {
+  const read = vi.fn(() => 'row-1');
+  const fields = Array.from({ length: count }, (_, i) => ({ field: 'field_' + i, label: 'Column ' + i }));
+  renderListTable({
+    columns: fields,
+    data: [{ get pid() { return read(); } }],
+    renderCellContent: (_, column) => column.field,
+  });
+  expect(screen.getByTestId('table-row-0')).toHaveTextContent('field_' + (count - 1));
+  expect(read.mock.calls.length).toBeLessThan(count);
+});

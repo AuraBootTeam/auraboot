@@ -267,6 +267,53 @@ class DynamicDataAccessorImplTest {
     }
 
     @Test
+    void processingBatchNeverReusesPreviousVisibilityOrRetriesMissingRows() {
+        var keys = List.of("a", "b");
+        Map<String, Map<String, Object>> visible = Map.of("a", Map.of("pid", "a"));
+        when(dynamicDataService.getByPidsForProcessing("m", keys))
+                .thenReturn(java.util.Optional.of(visible))
+                .thenReturn(java.util.Optional.of(Map.of()))
+                .thenReturn(java.util.Optional.empty());
+        assertThat(accessor.getByPidsForProcessing("m", List.of("a", "a", "b"))).contains(visible);
+        assertThat(accessor.getByPidsForProcessing("m", keys).orElseThrow()).isEmpty();
+        assertThat(accessor.getByPidsForProcessing("m", keys)).isEmpty();
+        verify(dynamicDataService, org.mockito.Mockito.times(3)).getByPidsForProcessing("m", keys);
+        org.mockito.Mockito.verifyNoMoreInteractions(dynamicDataService);
+    }
+
+    @Test
+    void processingBatchRejectsOversizeAndBlankIdsBeforeAccess() {
+        assertThat(accessor.getByPidsForProcessing("m", List.of()).orElseThrow()).isEmpty();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> accessor.getByPidsForProcessing("m", List.of("a", " ")));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> accessor.getByPidsForProcessing("m", java.util.Collections.nCopies(101, "a")));
+        org.mockito.Mockito.verifyNoInteractions(dynamicDataService);
+    }
+
+    @Test
+    void queryMatchingAnyKeepsExactScopeAndBoundsTheList() {
+        Map<String, Object> scope = Map.of("type", "LOT");
+        assertThat(accessor.queryMatchingAny("m", scope, "code", List.of()).orElseThrow()).isEmpty();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> accessor.queryMatchingAny("m", scope, "type", List.of("A")));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> accessor.queryMatchingAny("m", scope, "code", java.util.Collections.nCopies(101, "A")));
+        when(dynamicDataService.list(eq("m"), any(DynamicQueryRequest.class)))
+                .thenReturn(PaginationResult.of(List.of(Map.of("code", "A")), 1L, 1, 1000));
+        assertThat(accessor.queryMatchingAny("m", scope, "code", List.of("A", "B", "A")).orElseThrow()).hasSize(1);
+        ArgumentCaptor<DynamicQueryRequest> cap = ArgumentCaptor.forClass(DynamicQueryRequest.class);
+        verify(dynamicDataService).list(eq("m"), cap.capture());
+        var filters = cap.getValue().getConditions();
+        assertThat(filters).hasSize(2);
+        assertThat(filters.get(0).getFieldName()).isEqualTo("type");
+        assertThat(filters.get(0).getOperator()).isEqualTo(QueryCondition.Operator.EQ);
+        assertThat(filters.get(0).getValue()).isEqualTo("LOT");
+        assertThat(filters.get(1).getOperator()).isEqualTo(QueryCondition.Operator.IN);
+        assertThat(filters.get(1).getValues()).containsExactly("A", "B");
+    }
+
+    @Test
     void queryIn_builds_IN_condition_from_distinct_non_null_values() {
         when(dynamicDataService.list(eq("m"), any(DynamicQueryRequest.class)))
             .thenReturn(PaginationResult.of(List.of(Map.of("code", "A")), 1L, 1, 1000));

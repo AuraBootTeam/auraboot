@@ -37,7 +37,25 @@ import com.auraboot.framework.common.constant.StatusConstants;
  */
 @Slf4j
 @Service
-public class TenantMemberServiceImpl extends ServiceImpl<TenantMemberMapper, TenantMember> implements TenantMemberService {
+public class TenantMemberServiceImpl extends ServiceImpl<TenantMemberMapper, TenantMember> implements TenantMemberService,
+        com.auraboot.framework.tenant.service.AuthenticationMembershipReader {
+
+    @Override
+    public Membership readAuthenticationMembership(Long tenantId, Long userId) {
+        var rows = tenantMemberMapper.findLoginRoles(tenantId, userId);
+        if (rows.isEmpty()) return null;
+        var first = rows.getFirst();
+        if (first.memberId() == null || rows.stream().anyMatch(row -> !first.memberId().equals(row.memberId()))) {
+            return null;
+        }
+        var member = new TenantMember();
+        member.setId(first.memberId());
+        member.setStatus(first.status());
+        member.setDeletedFlag(false);
+        return new Membership(member, rows.stream().map(TenantMemberMapper.LoginRole::roleId)
+                .filter(java.util.Objects::nonNull).distinct().toList());
+    }
+
 
     @Autowired
     private TenantMemberMapper tenantMemberMapper;

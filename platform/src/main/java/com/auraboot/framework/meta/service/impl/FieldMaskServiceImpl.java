@@ -28,6 +28,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class FieldMaskServiceImpl implements FieldMaskService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.permission.service.RuntimeAccessReads runtimeAccess;
+
 
     private final FieldMaskConfigMapper maskConfigMapper;
     private final RoleMapper roleMapper;
@@ -46,7 +49,13 @@ public class FieldMaskServiceImpl implements FieldMaskService {
     public List<FieldMaskConfig> getEnabledConfigs(String modelCode) {
         // An older MVCC snapshot must never refill the shared cache after a policy change.
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            return loadEnabledConfigs(modelCode);
+            if (runtimeAccess == null || modelCode == null) return loadEnabledConfigs(modelCode);
+            return runtimeAccess.read(MetaContext.getCurrentTenantId(), List.of("mask", modelCode),
+                    () -> loadEnabledConfigs(modelCode)).stream().map(source -> {
+                var copy = new FieldMaskConfig();
+                org.springframework.beans.BeanUtils.copyProperties(source, copy);
+                return copy;
+            }).toList();
         }
         return configCacheService.getEnabledConfigs(modelCode, () -> loadEnabledConfigs(modelCode));
     }
@@ -214,7 +223,9 @@ public class FieldMaskServiceImpl implements FieldMaskService {
         List<FieldMaskConfig> applicable = getEnabledConfigs(modelCode).stream()
                 .filter(config -> isApplicableToContext(config, context)).toList();
         if (applicable.isEmpty()) return List.of();
-        Set<String> roles = getUserRoleCodes(userId);
+        boolean roleExempt = applicable.stream().anyMatch(config ->
+                config.getExemptRoles() != null && !config.getExemptRoles().isBlank());
+        Set<String> roles = roleExempt ? getUserRoleCodes(userId) : Collections.emptySet();
         boolean permissionExempt = applicable.stream().anyMatch(config ->
                 config.getExemptPermissionCodes() != null && !config.getExemptPermissionCodes().isBlank());
         Set<String> permissions = permissionExempt ? getUserPermissionCodes(userId) : Collections.emptySet();

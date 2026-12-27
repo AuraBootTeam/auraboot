@@ -18,6 +18,19 @@ public interface TenantMemberMapper extends BaseMapper<TenantMember> {
     /**
      * 根据租户ID查询成员列表
      */
+    record LoginRole(Long memberId, String status, Long roleId) {}
+
+    // Same membership and role predicates as the two independent reads. A member
+    // without bindings must still be distinguishable from a missing member.
+    @Select("""
+            SELECT m.id AS member_id, m.status, r.role_id
+            FROM ab_tenant_member m
+            LEFT JOIN ab_user_role r ON r.member_id = m.id AND r.tenant_id = m.tenant_id
+                AND r.status = 'active' AND r.deleted_flag = FALSE
+            WHERE m.tenant_id = #{tenantId} AND m.user_id = #{userId} AND m.deleted_flag = FALSE
+            """)
+    List<LoginRole> findLoginRoles(@Param("tenantId") Long tenantId, @Param("userId") Long userId);
+
     @Select("SELECT * FROM ab_tenant_member WHERE tenant_id = #{tenantId} AND deleted_flag = FALSE ORDER BY created_at DESC")
     List<TenantMember> findByTenantId(@Param("tenantId") Long tenantId);
 
@@ -65,11 +78,24 @@ public interface TenantMemberMapper extends BaseMapper<TenantMember> {
     @Select("SELECT tenant_id FROM ab_tenant_member WHERE user_id = #{userId} AND status = 'active' AND deleted_flag = FALSE ORDER BY created_at DESC")
     List<Long> getTenantIdsByUserId(@Param("userId") Long userId);
 
-    /**
-     * 根据用户ID查询租户成员关系
-     * @param userId 用户ID
-     * @return 租户成员列表
-     */
+    record SpaceRole(Long memberId, Long tenantId, String name, String displayName, String roleCode, boolean platformEntry) {}
+
+    // Space labels only. Never use these bindings to authorize an operation.
+    @Select("""
+            SELECT m.id AS member_id, m.tenant_id, t.name, t.display_name,
+                   CASE WHEN r.tenant_id = m.tenant_id THEN r.code END AS role_code,
+                   (t.name = 'System' AND r.code = 'platform_admin') IS TRUE AS platform_entry
+            FROM ab_tenant_member m
+            JOIN ab_tenant t ON t.id = m.tenant_id AND t.deleted_flag = FALSE
+            LEFT JOIN ab_user_role ur ON ur.member_id = m.id AND ur.tenant_id = m.tenant_id
+                AND ur.deleted_flag = FALSE
+            LEFT JOIN ab_role r ON r.id = ur.role_id AND (r.tenant_id = m.tenant_id OR r.tenant_id IS NULL)
+                AND r.deleted_flag = FALSE
+            WHERE m.user_id = #{userId} AND m.status = 'active' AND m.deleted_flag = FALSE
+            ORDER BY m.created_at DESC, m.id, r.id
+            """)
+    List<SpaceRole> findSpaceRoles(@Param("userId") Long userId);
+
     @Select("SELECT * FROM ab_tenant_member WHERE user_id = #{userId} AND status = 'active' AND deleted_flag = FALSE ORDER BY created_at DESC")
     List<TenantMember> findByUserId(@Param("userId") Long userId);
 

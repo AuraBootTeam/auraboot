@@ -173,7 +173,11 @@
               "fields": [
                 {
                   "field": "tpm_pj_customer_id",
-                  "colSpan": 6
+                  "colSpan": 6,
+                  "label": {
+                    "zh-CN": "所属客户",
+                    "en": "Customer"
+                  }
                 },
                 {
                   "field": "tpm_pj_customer_id",
@@ -194,7 +198,11 @@
                 },
                 {
                   "field": "tpm_pj_type",
-                  "colSpan": 6
+                  "colSpan": 6,
+                  "label": {
+                    "zh-CN": "项目类型",
+                    "en": "Project type"
+                  }
                 },
                 {
                   "field": "tpm_pj_description",
@@ -207,15 +215,27 @@
                 {
                   "field": "tpm_pj_notes",
                   "colSpan": 12,
-                  "visibleWhen": "!!form.tpm_pj_notes"
+                  "visibleWhen": "!!form.tpm_pj_notes",
+                  "label": {
+                    "zh-CN": "内部备注",
+                    "en": "Internal notes"
+                  }
                 },
                 {
                   "field": "tpm_pj_risk_summary",
-                  "colSpan": 12
+                  "colSpan": 12,
+                  "label": {
+                    "zh-CN": "交付风险",
+                    "en": "Delivery risks"
+                  }
                 },
                 {
                   "field": "tpm_pj_next_action",
-                  "colSpan": 12
+                  "colSpan": 12,
+                  "label": {
+                    "zh-CN": "下一步行动",
+                    "en": "Next action"
+                  }
                 }
               ],
               "extension": {

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'web-admin/**'
+      - 'scripts/performance/**'
       - 'plugins/cli/**'
       - 'plugins/schemas/plugin-manifest.schema.json'
       - 'scripts/import-plugins.sh'
@@ -32,6 +33,7 @@ on:
     branches: [main]
     paths:
       - 'web-admin/**'
+      - 'scripts/performance/**'
       - 'plugins/cli/**'
       - 'plugins/schemas/plugin-manifest.schema.json'
       - 'scripts/import-plugins.sh'
@@ -106,11 +108,16 @@ jobs:
         working-directory: web-admin
         run: pnpm test:env-lint
 
-      - name: Type-check web-admin
+      - name: Build and type-check web-admin
         working-directory: web-admin
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-        run: pnpm typecheck
+        run: pnpm build
+
+      - name: Home and list production bundles and compressed variants
+        run: |
+          node --test scripts/performance/check-home-budget.test.mjs
+          node scripts/performance/check-home-budget.mjs
 
       - name: CLI capability and MCP regression
         working-directory: plugins/cli

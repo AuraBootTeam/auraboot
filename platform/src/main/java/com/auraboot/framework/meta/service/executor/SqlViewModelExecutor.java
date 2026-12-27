@@ -87,26 +87,25 @@ public class SqlViewModelExecutor implements ModelDataExecutor {
         String whereSql = buildWhereClause(request, caps, viewHasTenantId, tenantId, whereParams);
         String orderBySql = buildOrderBy(request, caps);
 
-        String countSql = "SELECT COUNT(*) FROM " + viewName + whereSql;
-        log.debug("SqlViewModelExecutor.list count sql: {} params: {}", countSql, whereParams);
-        Long total = jdbcTemplate.queryForObject(countSql, Long.class, whereParams.toArray());
-        if (total == null) {
-            total = 0L;
-        }
-
-        if (total == 0L) {
-            return PaginationResult.of(Collections.emptyList(), 0L, pageNum, pageSize);
+        Long total = null;
+        if (request.requiresTotal()) {
+            String countSql = "SELECT COUNT(*) FROM " + viewName + whereSql;
+            total = jdbcTemplate.queryForObject(countSql, Long.class, whereParams.toArray());
+            if (total == null || total == 0L) {
+                return PaginationResult.of(Collections.emptyList(), 0L, pageNum, pageSize);
+            }
         }
 
         List<Object> listParams = new ArrayList<>(whereParams);
-        listParams.add(pageSize);
+        listParams.add(request.requiresTotal() ? pageSize : pageSize + 1);
         listParams.add(offset);
 
         String listSql = "SELECT * FROM " + viewName + whereSql + orderBySql + " LIMIT ? OFFSET ?";
         log.debug("SqlViewModelExecutor.list list sql: {} params: {}", listSql, listParams);
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(listSql, listParams.toArray());
 
-        return PaginationResult.of(rows, total, pageNum, pageSize);
+        return request.requiresTotal() ? PaginationResult.of(rows, total, pageNum, pageSize)
+                : PaginationResult.slice(rows, pageNum, pageSize);
     }
 
     @Override

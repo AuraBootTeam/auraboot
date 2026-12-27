@@ -1,5 +1,5 @@
 import type { ColumnConfig } from '~/framework/meta/schemas/types';
-import type { ColumnSettingsDefinition } from '~/framework/smart/components/view/ColumnSettingsPanel';
+import type { ColumnSettingsDefinition } from '~/framework/smart/components/view/columnSettingsModel';
 
 function snakeToCamel(value: string): string {
   return value.replace(/_([a-zA-Z0-9])/g, (_, char: string) => char.toUpperCase());

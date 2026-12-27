@@ -523,9 +523,25 @@ function Content({ board, playback, exit, applyToDraft, save, link }: Props) {
             data-generation={generation + ctx.state.refresh}
           >
             {link ? (
-              <div className="mb-2 flex items-center gap-3 rounded bg-white p-2">
+              <div className="mb-2 flex flex-wrap items-center gap-3 rounded bg-white p-2">
                 {t('报表联动', 'Report filter')} ·{' '}
                 {multiple?.join(' / ') || value || t('全部', 'All')}
+                {current.items.length > 0 &&
+                  current.items.every(
+                    (item) =>
+                      item.source === 'widget' &&
+                      !item.shared &&
+                      liveBoard.widgets.some(
+                        (w) => w.id === item.ref && w.type === 'smart-filter-bar',
+                      ),
+                  ) && (
+                    <span className="text-sm text-slate-600">
+                      {t(
+                        '此页仅用于筛选，退出大屏后可查看报表图表。',
+                        'This slide only contains filters. Exit presentation to see report results.',
+                      )}
+                    </span>
+                  )}
                 <button className={control} onClick={() => link.emit('')}>
                   {t('清除', 'Clear')}
                 </button>

@@ -28,12 +28,12 @@ const pluginLoader = {
   registerHostAction: vi.fn(),
 }
 
-vi.mock('../bootstrap.js', () => ({
+vi.mock('../kernel-runtime.js', () => ({
   getKernel: vi.fn(() => ({ pluginLoader })),
   resetKernel: vi.fn(),
 }))
 
-import { getKernel, resetKernel } from '../bootstrap.js'
+import { getKernel, resetKernel } from '../kernel-runtime.js'
 import { _resetBootState, bootCorePlugins } from '../boot-plugins.js'
 
 describe('bootCorePlugins', () => {

@@ -61,12 +61,56 @@ function dedup<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return promise;
 }
 
+// Widgets hydrate independently. Each projection can consume the initial response once.
+// Scope by the authenticated root snapshot, never by a global URL or a wall-clock TTL.
+export type InitialWorkbench = {
+  engagements?: UserEngagement[] | null;
+  statistics?: { stats: Record<string, unknown> } | null;
+  preview?: import('./inboxService').InboxItem[] | null;
+};
+type WorkbenchRead = { used: Set<string>; result: Promise<InitialWorkbench | null> };
+const initialReads = new WeakMap<object, WorkbenchRead>();
+async function takeWorkbench(scope: object, type: string) {
+  let read = initialReads.get(scope);
+  if (!read) {
+    const result = 'homeWidgets' in scope
+      ? Promise.resolve(scope.homeWidgets as InitialWorkbench)
+      : get<InitialWorkbench>('/api/workbench/initial')
+      .then(response => ResultHelper.isSuccess(response) && response.data ? response.data : null)
+      .catch(() => null);
+    read = { used: new Set(), result };
+    initialReads.set(scope, read);
+  }
+  if (read.used.has(type)) return null;
+  read.used.add(type);
+  return read.result;
+}
+
+export async function initialInboxPreview(scope: object) {
+  const rows = (await takeWorkbench(scope, 'preview'))?.preview;
+  return Array.isArray(rows) ? rows : undefined;
+}
+
+export async function initialInboxStats(scope: object) {
+  return (await takeWorkbench(scope, 'statistics'))?.statistics?.stats;
+}
+
+async function workbenchRows(scope: object, type: string, target: string) {
+  const rows = (await takeWorkbench(scope, type))?.engagements;
+  if (!Array.isArray(rows)) return null;
+  return rows?.filter(row => row.engagementType === type && row.targetType === target) ?? null;
+}
+
 /**
  * List favorites for the current user.
  *
  * @param targetType optional filter: menu | record | page
  */
-export async function listFavorites(targetType?: string): Promise<UserEngagement[]> {
+export async function listFavorites(targetType?: string, scope?: object): Promise<UserEngagement[]> {
+  if (scope && targetType === 'menu') {
+    const rows = await workbenchRows(scope, ENGAGEMENT_TYPE_FAVORITE, targetType);
+    if (rows) return rows;
+  }
   const dedupKey = `favorites:${targetType || '__all__'}`;
   return dedup(dedupKey, async () => {
     const params: Record<string, string> = { engagementType: ENGAGEMENT_TYPE_FAVORITE };
@@ -140,7 +184,11 @@ export function byLastVisitDesc(a: UserEngagement, b: UserEngagement): number {
  * for is made here, before the limit is applied — otherwise "the latest 8" are the 8 visited first.
  * The request itself is shared, the limit is the caller's.
  */
-export async function listRecentVisits(limit = 10): Promise<UserEngagement[]> {
+export async function listRecentVisits(limit = 10, scope?: object): Promise<UserEngagement[]> {
+  if (scope) {
+    const rows = await workbenchRows(scope, ENGAGEMENT_TYPE_RECENT_VIEW, TARGET_TYPE_PAGE);
+    if (rows) return rows.sort(byLastVisitDesc).slice(0, limit);
+  }
   const sorted = dedup('recent_visits', async () => {
     const params: Record<string, string> = {
       engagementType: ENGAGEMENT_TYPE_RECENT_VIEW,

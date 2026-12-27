@@ -220,6 +220,90 @@ export function ResultContractView({
   narrativePending,
 }: ResultContractViewProps) {
   const text = useSmartText();
+  if (/^platform[.:_](?:related_records|filter_set)$/.test(contract.skillCode || '')) {
+    const data = contract.data;
+    if (data?.outcome === 'definitions' || data?.outcome === 'metric_notice') return null;
+    if (contract.status === 'success' && data?.outcome === 'aggregate_result'
+        && Array.isArray(data.rows) && Array.isArray(data.columns)) {
+      const columns = data.columns.map(String);
+      return (
+        <section className="min-w-0 max-w-full space-y-2 break-words text-sm" data-testid="aggregate-evidence">
+          <details className="text-xs">
+            <summary className="cursor-pointer font-medium">
+              {text({ 'zh-CN': '计算依据', 'en-US': 'Calculation details' })} · {String(data.dimension)}
+            </summary>
+            <p className="mt-2">{String(data.conditions)}</p>
+            <ol className="list-decimal space-y-1 pl-5">
+              {columns.map((column, i) => <li key={i}>{column}</li>)}
+            </ol>
+          </details>
+          <div className="max-h-80 space-y-2 overflow-y-auto">
+            {data.rows.map((row, i) => (
+              <div key={i} className="rounded-lg border border-border-subtle p-2" data-testid="aggregate-group">
+                <strong>{String(row.group)}</strong>
+                <dl className="mt-1 space-y-1">
+                  {Array.isArray(row.values) && row.values.map((value: unknown, j: number) => (
+                    <div key={j} className="flex flex-wrap justify-between gap-x-2 text-xs">
+                      <dt className="min-w-0 flex-1 text-text-secondary">
+                        {columns[j]?.split(' → ').at(-1)?.replace(/（[^）]*） · /, ' · ')}
+                      </dt>
+                      <dd className="max-w-full shrink-0 font-medium tabular-nums [overflow-wrap:anywhere]">{String(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+    }
+    if (contract.status === 'success' && data?.outcome === 'set_result' && Array.isArray(data.rows)) {
+      return (
+        <details className="max-w-full text-sm" data-testid="set-evidence">
+          <summary className="cursor-pointer break-words">{String(data.scope)} · {String(data.count)} / {String(data.scanned)}</summary>
+          <div className="max-h-72 overflow-y-auto break-words text-xs">
+            <p>{String(data.conditions)}</p>
+            <p>{String(data.coverage)}</p>
+            {(data.rows as string[]).map((label, index) => <div key={index}>{label}</div>)}
+          </div>
+        </details>
+      );
+    }
+    if (contract.status !== 'success' || data?.outcome !== 'visible_records' || !Array.isArray(data.route)
+        || !Array.isArray(data.rows)) {
+      return (
+        <div role="status" data-testid="related-unavailable">
+          {data?.outcome === 'clarify'
+            ? text({ 'zh-CN': '请先确认关联字段', 'en-US': 'Choose a relationship first' })
+            : text({ 'zh-CN': '无法核实关联，请检查业务定义和权限', 'en-US': 'Check the relationship and access' })}
+        </div>
+      );
+    }
+    const rows = data.rows as Array<Record<string, unknown>>;
+    return (
+      <details className="max-w-full text-sm" data-testid="related-evidence">
+        <summary className="cursor-pointer break-words">
+          {data.route.join(' → ')}
+          <span className="mt-1 block text-xs text-gray-600 dark:text-gray-300">
+            {text({ 'zh-CN': '当前可见明细', 'en-US': 'Visible rows' })} · {rows.length}
+            {data.partial === true && text({ 'zh-CN': ' · 部分结果', 'en-US': ' · Partial results' })}
+          </span>
+        </summary>
+        <div className="max-h-72 overflow-y-auto">
+          {rows.map((row, index) => (
+            <dl className="mt-2 border-t pt-2 text-xs" key={index}>
+              {Object.entries(row).map(([key, value]) => (
+                <div className="flex flex-wrap justify-between gap-1 py-0.5" key={key}>
+                  <dt className="text-gray-500">{key}</dt>
+                  <dd className="break-all">{String(value ?? '—')}</dd>
+                </div>
+              ))}
+            </dl>
+          ))}
+        </div>
+      </details>
+    );
+  }
   // Older persisted previews were incorrectly emitted as failed execution results.
   // Keep their diagnostic bytes inspectable without inventing a current execution status.
   if (
@@ -293,6 +377,18 @@ export function ResultContractView({
         />
       );
     }
+  }
+
+  if (contract.status === 'failed' && contract.errorCode !== 'TOOL_ACCESS_DENIED'
+      && /^platform[.:_]resolve_reference$/.test(contract.skillCode || '')) {
+    return (
+      <div role="alert">
+        {text({
+          'zh-CN': '未能确认关联记录。请核对名称和访问权限，如有同名记录，请选择具体记录。',
+          'en-US': 'Could not verify the reference. Check the name and access, and select a specific record if names match.',
+        })}
+      </div>
+    );
   }
 
   // Reference resolution exposes the business label; storage identity remains diagnostic.

@@ -8,6 +8,8 @@ export interface FormSectionProps {
   description?: string;
   collapsible?: boolean;
   defaultCollapsed?: boolean;
+  /** Only for sections whose values and validation live in the parent. */
+  deferInitialMount?: boolean;
   hasError?: boolean;
   testId?: string;
   style?: React.CSSProperties;
@@ -23,12 +25,14 @@ export function FormSection({
   description,
   collapsible = false,
   defaultCollapsed = false,
+  deferInitialMount = false,
   hasError = false,
   testId,
   style,
   children,
 }: FormSectionProps) {
   const [expanded, setExpanded] = useState(!defaultCollapsed);
+  const [visited, setVisited] = useState(!defaultCollapsed || !deferInitialMount);
   const surfaceClass =
     surface === 'plain' ? '' : 'border-border bg-panel rounded-card border shadow-sm';
   const padding = density === 'compact' ? 'p-4' : 'p-5';
@@ -44,13 +48,19 @@ export function FormSection({
         data-testid={testId}
         style={style}
         open={hasError || expanded}
-        onToggle={(event) => setExpanded(event.currentTarget.open)}
+        onToggle={(event) => {
+          const open = event.currentTarget.open;
+          if (open) setVisited(true);
+          setExpanded(open);
+        }}
         className={`form-section @container/form ${surfaceClass}`}
       >
         <summary className="text-text marker:text-text-3 cursor-pointer px-5 py-4">
           {heading}
         </summary>
-        <div className="px-5 pt-1 pb-5">{children}</div>
+        {(!deferInitialMount || visited || expanded || hasError) && (
+          <div className="px-5 pt-1 pb-5">{children}</div>
+        )}
       </details>
     );
   }

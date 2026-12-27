@@ -231,3 +231,66 @@ it('shows permitted reports before slower dashboard discovery completes', async 
   finish();
   expect((await result).rows.map(assetKey)).toEqual(['a']);
 });
+
+it('keeps metric-only hits only while the server query matches', async () => {
+  read.mockResolvedValue({ items: [{ report: { pid: 'r', title: 'June' }, favorite: false }] });
+  const result = await loadCatalog(access, signal(), false, {
+    section: 'all',
+    query: 'Profit',
+    period: false,
+    currentOnly: false,
+    limit: 24,
+  });
+  expect(selectAssets(result.rows, 'all', '', ' PROFIT ').map(assetKey)).toEqual(['r']);
+  expect(selectAssets(result.rows, 'all', '', 'different')).toEqual([]);
+});
+it('scopes folder navigation to the permitted catalog and clears the cursor', async () => {
+  read.mockResolvedValue({
+    items: [
+      { report: { pid: 'r', title: 'Sales', place: { folder: 'Orders/West' } }, favorite: false },
+    ],
+  });
+  render(view());
+  fireEvent.click(await screen.findByRole('button', { name: 'Orders/West' }));
+  expect(read.mock.lastCall?.[0]).toContain('folder=Orders%2FWest');
+  expect(read.mock.lastCall?.[0]).toMatch(/cursor=$/);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(read.mock.lastCall?.[0]).not.toContain('folder=');
+  expect(screen.getByTestId('workspace-role')).toHaveTextContent('Reader workspace');
+});
+it('distinguishes drafts from administrative privileges', async () => {
+  const prior = auth.hasPermission;
+  try {
+    auth.hasPermission = (p) =>
+      ['report.definition.view', 'report.analysis.explore', 'report.analysis.draft'].includes(p);
+    render(view());
+    expect(screen.getByTestId('workspace-role')).toHaveTextContent('Author workspace');
+    expect(screen.getByTestId('center-quick')).toBeVisible();
+    expect(screen.queryByTestId('center-manage')).toBeNull();
+    expect(await screen.findByText('No matching assets')).toBeVisible();
+  } finally {
+    auth.hasPermission = prior;
+  }
+});
+
+it('counts matching dashboards and retains period controls when collapsed', async () => {
+  const previous = auth.hasPermission;
+  try {
+    auth.hasPermission = (p) => previous(p) || p === 'dashboard.read';
+    list.mockResolvedValue([{ code: 'west', title: 'West dashboard' }]);
+    render(view());
+    const shortcuts = screen.getByTestId('center-shortcuts');
+    await screen.findByText('West dashboard');
+    expect(shortcuts).toHaveTextContent('Dashboards1');
+    const toggle = screen.getByRole('button', { name: /Period and certification/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing matches' } });
+    expect(await screen.findByText('No matching assets')).toBeVisible();
+    expect(shortcuts).toHaveTextContent('Dashboards0');
+  } finally {
+    auth.hasPermission = previous;
+  }
+});

@@ -101,6 +101,18 @@ public class RunAnalysis {
         return engine.charts(scope.code(), scope.doc(), scope.cmd().parameters());
     }
 
+    JsonNode traceDataset(JsonNode ref) {
+        require(security.mayInspectDefinition(), 403, "TRACE_INSTANCE");
+        UUID id;
+        try {
+            id = UUID.fromString(ref.path("run").asText());
+        } catch (IllegalArgumentException badId) {
+            throw new Problem(422, "TRACE_INSTANCE");
+        }
+        var scope = resolve(id);
+        return TraceInstance.resolve(scope.doc(), ledger.read(actor().tenantId(), id), ref);
+    }
+
     private record Scope(String code, JsonNode doc, Command cmd) {}
 
     private Scope resolve(UUID id) {

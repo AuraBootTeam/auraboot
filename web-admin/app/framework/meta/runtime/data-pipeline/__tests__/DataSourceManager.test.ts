@@ -146,6 +146,39 @@ describe('DataSourceManager', () => {
     return manager;
   };
 
+  it('resumes the requested command page after reconnect only within the same warehouse', async () => {
+    const context = (warehouse: string) => createExpressionContext({ state: { warehouse } } as any);
+    const manager = new DataSourceManager(context('A'));
+    manager.register('queue', {
+      autoFetch: false,
+      type: 'api',
+      method: 'post',
+      endpoint: '/api/meta/commands/execute/example:list_jobs',
+      adaptor: 'commandTable',
+      params: {
+        operationType: 'EXECUTE',
+        payload: { warehouse: '${state.warehouse}', pageNum: 1, pageSize: 30 },
+      },
+      paginationRequest: {
+        pageNumPath: ['payload', 'pageNum'],
+        pageSizePath: ['payload', 'pageSize'],
+      },
+    });
+    mockedFetchResult.mockResolvedValue({
+      code: '0',
+      data: { phaseReached: 'completed', data: { records: [], total: 0, current: 1, size: 30 } },
+    } as any);
+    await manager.fetch('queue', { pageNum: 3, pageSize: 50 });
+    await manager.reload('queue', { preservePage: true });
+    manager.updateContext(context('B'));
+    await manager.reload('queue', { preservePage: true });
+    expect(mockedFetchResult.mock.calls.map(([, opts]) => (opts as any).params.payload)).toEqual([
+      { warehouse: 'A', pageNum: 3, pageSize: 50 },
+      { warehouse: 'A', pageNum: 3, pageSize: 50 },
+      { warehouse: 'B', pageNum: 1, pageSize: 30 },
+    ]);
+  });
+
   it('adapts completed command pages and preserves evaluated command input', async () => {
     const records = [{ pid: 'candidate-1', quantity: 30 }];
     mockedFetchResult.mockResolvedValueOnce({
@@ -1223,6 +1256,30 @@ describe('DataSourceManager', () => {
     ]);
     expect(params).not.toHaveProperty('bom_std_task_id');
     expect(params).not.toHaveProperty('bom_std_reason_code');
+  });
+
+  it.each([false, true])('preserves unary null checks in dynamic filters (encoded=%s)', async (encoded) => {
+    mockedFetchResult.mockResolvedValueOnce({
+      code: '0',
+      data: { records: [], total: 0, current: 1, pageSize: 20 },
+    } as any);
+    const manager = new DataSourceManager(createExpressionContext({} as any));
+    const filters = [
+      { fieldName: 'seal', operator: 'IS_NOT_NULL' },
+      { fieldName: 'removed_at', operator: 'IS_NULL', value: null },
+      { fieldName: 'barcode', operator: 'EQ', value: '' },
+    ];
+    manager.register('packages', {
+      type: 'api',
+      endpoint: '/api/dynamic/packages/list',
+      method: 'get',
+      adaptor: 'table',
+      autoFetch: false,
+      params: { filters: encoded ? JSON.stringify(filters) : filters },
+    });
+    await manager.fetch('packages');
+    const params = mockedFetchResult.mock.calls.at(-1)?.[1]?.params as Record<string, any>;
+    expect(JSON.parse(params.filters)).toEqual(filters.slice(0, 2));
   });
 
   it('skips blank optional filter-array entries after expression evaluation', async () => {

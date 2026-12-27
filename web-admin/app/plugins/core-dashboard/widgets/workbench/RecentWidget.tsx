@@ -3,6 +3,8 @@
  * Data source: backend engagement API with localStorage as instant cache.
  */
 
+import { useContext } from 'react';
+import { HomeScope } from './HomeScope';
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { dedupeVisits, getRecentVisits, fetchRecentVisits, type RecentVisit } from './useRecentVisits';
 import { useI18n } from '~/contexts/I18nContext';
@@ -112,7 +114,9 @@ export function RecentWidget({
 }: RecentWidgetProps) {
   const { t, locale } = useI18n();
   const rootData = useRootLoaderData();
-  const [visits, setVisits] = useState<RecentVisit[]>(() => getRecentVisits(maxItems));
+  const home = useContext(HomeScope);
+  const scope = home ?? rootData;
+  const [visits, setVisits] = useState<RecentVisit[]>(() => home ? [] : getRecentVisits(maxItems));
 
   const resolvedTitle = title
     ? t(title)
@@ -131,18 +135,18 @@ export function RecentWidget({
   const visibleMenuPaths = useMemo(() => new Set(menuTitleMap.keys()), [menuTitleMap]);
 
   useEffect(() => {
-    // Show localStorage data immediately (already set via initializer)
-    setVisits(getRecentVisits(maxItems));
+    // The home snapshot already has the current actor's visits. Avoid reading
+    // another tab's cached rows during hydration or repeating the initializer.
 
     // Refresh from API in background
     let cancelled = false;
-    fetchRecentVisits(maxItems).then((apiVisits) => {
+    fetchRecentVisits(maxItems, scope).then((apiVisits) => {
       if (!cancelled) {
-        setVisits(apiVisits);
+        setVisits(previous => !previous.length && !apiVisits.length ? previous : apiVisits);
       }
     });
     return () => { cancelled = true; };
-  }, [maxItems]);
+  }, [maxItems, scope]);
 
   const formatTime = (dateStr: string) => {
     const date = new Date(dateStr);

@@ -298,6 +298,8 @@ export interface DataSourceConfig {
   body?: string | Record<string, any>;
   autoFetch?: boolean; // Default: true
   pagination?: boolean;
+  /** Opt in a read-only list command when its page refreshes after an SSE gap. */
+  refreshOnReconnect?: boolean;
   /** Explicit placement of runtime pageNum/pageSize, without changing other request inputs. */
   paginationRequest?: PaginationRequestConfig;
   /** Defaults to optionList. Use raw to retain an API object's explicit paging or business metadata. */
@@ -794,6 +796,8 @@ export interface TableConfig {
 }
 
 export interface PaginationConfig {
+  /** Dynamic model lists default to an extra row probe. */
+  countMode?: 'onDemand' | 'exact' | 'none';
   /** Explicit opt-in for paged API data sources on a table block. */
   mode?: 'server';
   /** Hide pagination only on the first page when the entire result fits. */

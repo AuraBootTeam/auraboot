@@ -3,7 +3,6 @@ import { LayoutRenderer } from '~/framework/meta/rendering/layout';
 import React from 'react';
 import type { ColumnConfig } from '~/framework/meta/schemas/types';
 import { getLegacyCompatibleRecordPid } from '~/framework/meta/utils/publicRecordId';
-import { SmartViewRenderer } from '~/framework/smart/components/view/SmartViewRenderer';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import type { ListPageModel } from './listPageModel';
 import { ListPagination } from './ListPagination';
@@ -11,8 +10,15 @@ import { resolveListReferenceFilterLabel } from './listReferenceDisplay';
 import { ListTable } from './ListTable';
 import { ListToolbar } from './ListToolbar';
 import { renderInlineListFilters } from './ListPageFilters';
+import { lazyPanel } from './lazyPanel';
 import { SelectAllMatchingBanner } from './SelectAllMatchingBanner';
-import { ViewAnalysisDrawer } from './ViewAnalysisDrawer';
+
+const ViewAnalysisDrawer = lazyPanel(() =>
+  import('./ViewAnalysisDrawer').then((m) => m.ViewAnalysisDrawer),
+);
+const SmartViewRenderer = React.lazy(() =>
+  import('~/framework/smart/components/view/SmartViewRenderer'),
+);
 
 /** list page results — preserves the original element and event-handler expressions. */
 export function renderListPageResults(
@@ -26,7 +32,9 @@ export function renderListPageResults(
     | 'miscBlocksPosition'
     | 'schemaExtension'
     | 'workspace'
-    | 'keyword'
+    | 'analysisKeyword'
+    | 'openAnalysis'
+    | 'bindSearchInput'
     | 'tableSearchPlaceholder'
     | 'setKeyword'
     | 'syncKeywordToUrl'
@@ -141,7 +149,9 @@ export function renderListPageResults(
     miscBlocksPosition,
     schemaExtension,
     workspace,
-    keyword,
+    analysisKeyword,
+    openAnalysis,
+    bindSearchInput,
     tableSearchPlaceholder,
     setKeyword,
     syncKeywordToUrl,
@@ -292,7 +302,7 @@ export function renderListPageResults(
             <ListToolbar
               workspace={workspace}
               inlineFilters={renderInlineListFilters(model)}
-              keyword={keyword}
+              bindSearchInput={bindSearchInput}
               searchPlaceholder={tableSearchPlaceholder}
               onKeywordChange={setKeyword}
               onSearch={() => {
@@ -341,7 +351,7 @@ export function renderListPageResults(
               onAnalysisOpen={
                 schemaExtension.hideViewAnalysis || namedQueryCode || isApiDatasourcePage
                   ? undefined
-                  : () => setAnalysisOpen(true)
+                  : openAnalysis
               }
               chipFilters={chipFilters}
               onChipFiltersChange={(nextChipFilters) => {
@@ -446,7 +456,7 @@ export function renderListPageResults(
             onClose={() => setAnalysisOpen(false)}
             modelCode={schema?.modelCode || tableName}
             viewName={getLocalizedText(currentView?.name, locale, t)}
-            keyword={keyword}
+            keyword={analysisKeyword}
             filters={activeRuntimeViewFilters}
             fields={filterFieldMetadata}
             onDrillDown={handleAnalysisDrillDown}
@@ -455,7 +465,7 @@ export function renderListPageResults(
           {/* T9 — cross-page select-all banner. Shown once the whole page
                   is selected and more matching records exist beyond it, or
                   while in "all N matching" mode. */}
-          <SelectAllMatchingBanner
+          {pagination.total != null && <SelectAllMatchingBanner
             enabled={selectionEnabled}
             pageFullySelected={pageFullySelected}
             allMatchingSelected={allMatchingSelected}
@@ -465,7 +475,7 @@ export function renderListPageResults(
             onClearSelection={clearAllSelection}
             t={t}
             locale={locale}
-          />
+          />}
 
           {/* Table area — extracted to ListTable with DnD column reorder */}
           <ListTable
@@ -538,6 +548,10 @@ export function renderListPageResults(
             current={pagination.current}
             pageSize={pagination.pageSize}
             total={pagination.total}
+            hasNext={pagination.hasNext}
+            hasPrevious={pagination.hasPrevious}
+            onRequestTotal={(tableBlock?.table?.pagination ?? tableBlock?.pagination)?.countMode === 'none' || schema?.dataSource?.type === 'api'
+              ? undefined : () => loadData({ exact: true, background: true })}
             onPageChange={handlePageChange}
             onPageSizeChange={handlePageSizeChange}
             t={t}
@@ -565,28 +579,30 @@ export function renderListPageResults(
         </div>
       ) : (
         <div data-aura-block-id={tableBlock?.id} data-aura-element-id={tableBlock?.id}>
-          <SmartViewRenderer
-            view={
-              {
-                ...(activeViewTemplate || currentView || {}),
-                modelCode,
-                viewType: activeViewType,
-                viewConfig: activeViewConfig,
-              } as any
-            }
-            onGanttTaskClick={navigateToRecordView}
-            onOpenViewConfig={() => setViewManageOpen(true)}
-            onSwitchToTableView={() => setActiveViewType('table')}
-            onCardClick={(card) => navigateToRecordView(getLegacyCompatibleRecordPid(card))}
-            onEventClick={navigateToRecordView}
-            onGalleryCardClick={navigateToRecordView}
-            fieldLabels={Object.fromEntries(tableColumns
-              .filter((column: ColumnConfig) => column.field && !column.isActionColumn)
-              .map((column: ColumnConfig) => [column.field, resolveColumnLabel(column)]))}
-            onTreeNodeClick={navigateToRecordView}
-            onDataRefresh={() => loadData({ page: 0, size: pagination.pageSize })}
-            pageKey={pageKey}
-          />
+          <React.Suspense fallback={<progress className="w-full" />}>
+            <SmartViewRenderer
+              view={
+                {
+                  ...(activeViewTemplate || currentView || {}),
+                  modelCode,
+                  viewType: activeViewType,
+                  viewConfig: activeViewConfig,
+                } as any
+              }
+              onGanttTaskClick={navigateToRecordView}
+              onOpenViewConfig={() => setViewManageOpen(true)}
+              onSwitchToTableView={() => setActiveViewType('table')}
+              onCardClick={(card) => navigateToRecordView(getLegacyCompatibleRecordPid(card))}
+              onEventClick={navigateToRecordView}
+              onGalleryCardClick={navigateToRecordView}
+              fieldLabels={Object.fromEntries(tableColumns
+                .filter((column: ColumnConfig) => column.field && !column.isActionColumn)
+                .map((column: ColumnConfig) => [column.field, resolveColumnLabel(column)]))}
+              onTreeNodeClick={navigateToRecordView}
+              onDataRefresh={() => loadData({ page: 0, size: pagination.pageSize })}
+              pageKey={pageKey}
+            />
+          </React.Suspense>
         </div>
       )}
     </>

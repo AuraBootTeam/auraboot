@@ -1,6 +1,12 @@
 package com.auraboot.framework.menu.service.impl;
 
+import com.auraboot.framework.menu.service.ShellReads;
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.application.AgentInstallation;
+import com.auraboot.framework.entitlement.spi.EntitlementSnapshotService;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.auraboot.framework.auth.service.UserInfoService;
+import com.auraboot.framework.menu.service.PlatformManagementNavigation;
 import com.auraboot.framework.menu.entity.Menu;
 import com.auraboot.framework.menu.service.ApplicationNavigationPolicy;
 import com.auraboot.framework.menu.mapper.MenuMapper;
@@ -62,8 +68,37 @@ public class MenuServiceImpl extends ServiceImpl<MenuMapper, Menu> implements Me
     @Value("${aura.application.definition-read.runtime-primary-enabled:false}")
     private boolean applicationRuntimePrimaryEnabled;
     
+    @Resource
+    private UserInfoService userInfoService;
+
+    @Resource
+    private PlatformManagementNavigation platformNavigation;
+
+    @Autowired(required = false)
+    private AgentInstallation installation;
+
+    @Autowired(required = false)
+    private EntitlementSnapshotService entitlements;
+
+    @Override
+    public CurrentNavigation getCurrentNavigation() {
+        Long userId = MetaContext.getCurrentUserId();
+        Long tenantId = MetaContext.getCurrentTenantId();
+        var identity = userInfoService.buildCurrentUserInfo(userId, MetaContext.getCurrentUserPid(), tenantId);
+        // Only release menus use effective codes. Persisted navigation still
+        // evaluates subject visibility, fresh active roles and environment scope.
+        var tree = userMenuTree(userId, tenantId, () -> Set.copyOf(identity.getPermissions().getPermissionCodes()));
+        return new CurrentNavigation(identity, platformNavigation.append(tree, userId, tenantId),
+                installation == null ? null : installation.installed().orElse(null),
+                entitlements != null && entitlements.disabledAndEmpty());
+    }
+
     @Override
     public List<Menu> getUserMenuTree(Long userId, Long tenantId) {
+        return userMenuTree(userId, tenantId, () -> userPermissionService.getUserPermissionCodes(userId));
+    }
+
+    private List<Menu> userMenuTree(Long userId, Long tenantId, java.util.function.Supplier<Set<String>> codes) {
         if (null == tenantId) {
             log.warn("Tenant ID is null, returning empty menu tree for userId={}", userId);
             return Collections.emptyList();
@@ -75,8 +110,9 @@ public class MenuServiceImpl extends ServiceImpl<MenuMapper, Menu> implements Me
                         .filter(menu -> !Boolean.FALSE.equals(menu.getVisible()) && menu.getStatus() == com.auraboot.framework.menu.constant.MenuStatus.ACTIVE)
                         .toList());
         
-        Set<String> userPermissionCodes = userPermissionService.getUserPermissionCodes(userId);
-        List<Menu> releaseMenus = releaseMenuTree(tenantId, userPermissionCodes);
+        List<Menu> releaseMenus = releaseReadsEnabled(tenantId)
+                ? releaseMenuTree(tenantId, codes.get())
+                : List.of();
         if (allMenus.isEmpty()) {
             return releaseMenus;
         }
@@ -221,7 +257,8 @@ public class MenuServiceImpl extends ServiceImpl<MenuMapper, Menu> implements Me
             return true;
         }
         // Platform/legacy menus retain their persisted subject visibility check.
-        Menu menu = baseMapper.findByPermissionCode(permissionCode);
+        Menu menu = ShellReads.read(tenantId, "menu-by-permission", permissionCode,
+                () -> baseMapper.findByPermissionCode(permissionCode));
 
         if (!MenuEnvironmentScopeService.isVisibleIn(
                 menu, MetaContext.getCurrentEnvironmentId())) {

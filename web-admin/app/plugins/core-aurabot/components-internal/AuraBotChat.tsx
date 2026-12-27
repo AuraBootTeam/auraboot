@@ -211,6 +211,11 @@ function MessageBubble({
   // ResultContract — structured Skill/tool output (PR-11). Renders via the
   // renderHint-dispatching ResultContractView; see spec §3.4.
   if (message.type === 'result_contract' && message.resultContract) {
+    const outcome = message.resultContract.data?.outcome;
+    if (
+      /^platform[.:_]filter_set$/.test(message.resultContract.skillCode || '') &&
+      (outcome === 'definitions' || outcome === 'metric_notice')
+    ) return null;
     return (
       <div className="mb-3 flex justify-start">
         <div className="max-w-[88%] min-w-0 rounded-2xl rounded-bl-md bg-white px-3 py-2 shadow-sm dark:bg-gray-700">
@@ -227,6 +232,9 @@ function MessageBubble({
   // Tool result — any result with records array gets a chart card; others get collapsible table
   if (message.type === 'tool_result') {
     if (canonicalListResult) return null;
+    // The canonical receipt owns the related rows and their visibility boundary.
+    if (/^platform[.:_](?:related_records|filter_set)$/.test(message.toolName || '') && message.toolSuccess === true)
+      return null;
     // The verified workbook receipt owns the only download link.
     if (/^xlsx[:_]/.test(message.toolName || '') && message.toolSuccess === true
         && message.toolResult?.format === 'xlsx') return null;

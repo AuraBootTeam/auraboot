@@ -78,6 +78,30 @@ class PermissionSnapshotCacheTest {
     }
 
     @Test
+    void backgroundWriteChecksCurrentDomainsWithoutLoadingOrPublishingTheTenantCatalog() {
+        var read = permission(901L, "example.cap.read");
+        read.setResourceType("operation");
+        read.setResourceCode("example");
+        read.setAction("read");
+        read.setExtension(Map.of("domainModels", Map.of("example_record", List.of("read"))));
+        when(permissionMapper.findResolvableDomainDefinitions(100L)).thenReturn(List.of(read), List.of());
+        when(permissionMapper.findResolvableDomainDefinitions(200L)).thenReturn(List.of());
+        beginTransaction(false, TransactionDefinition.ISOLATION_READ_COMMITTED);
+        try {
+            assertThat(cache.hasDomainModel(100L, "example_record")).isTrue();
+            assertThat(cache.hasDomainModel(200L, "example_record")).isFalse();
+            assertThat(cache.hasDomainModel(100L, "example_record")).isFalse();
+            verify(permissionMapper, times(2)).findResolvableDomainDefinitions(100L);
+            verify(permissionMapper, never()).findResolvableDefinitions(any());
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+        when(permissionMapper.findResolvableDefinitions(100L)).thenReturn(List.of());
+        assertThat(cache.hasDomainModel(100L, "example_record")).isFalse();
+        verify(permissionMapper).findResolvableDefinitions(100L);
+    }
+
+    @Test
     void ordinaryReadCodesAreScopedToModelTenantAndPhysicalSnapshot() {
         var read = permission(901L, "example.cap.read");
         read.setResourceType("operation"); read.setResourceCode("example"); read.setAction("read");
@@ -540,13 +564,16 @@ class PermissionSnapshotCacheTest {
     @Test
     void readAliasesLoadOncePerTenantIncludingAbsentCodes() {
         var codes = List.of("invoice:read", "invoice.read", "model.invoice.read");
-        when(permissionMapper.findLatestByCodes(100L, codes))
+        var batch = new java.util.ArrayList<>(codes);
+        batch.add("*");
+        when(permissionMapper.findLatestByCodes(100L, batch))
                 .thenReturn(List.of(permission(51L, "model.Invoice.read")));
         beginTransaction(true, TransactionDefinition.ISOLATION_REPEATABLE_READ);
         try {
             for (long tenant : List.of(100L, 200L, 100L)) {
                 cache.withFreshReads(() -> {
                     assertThat(cache.resourcePermissionCodes(tenant, "invoice", "read")).isEqualTo(codes);
+                    assertThat(cache.resolvePermissionId(tenant, "*")).isNull();
                     assertThat(cache.resolvePermissionId(tenant, "invoice:read")).isNull();
                     assertThat(cache.resolvePermissionId(tenant, "invoice.read")).isNull();
                     assertThat(cache.resolvePermissionId(tenant, "model.invoice.read"))
@@ -557,8 +584,8 @@ class PermissionSnapshotCacheTest {
         } finally {
             TransactionSynchronizationManager.clear();
         }
-        verify(permissionMapper).findLatestByCodes(100L, codes);
-        verify(permissionMapper).findLatestByCodes(200L, codes);
+        verify(permissionMapper).findLatestByCodes(100L, batch);
+        verify(permissionMapper).findLatestByCodes(200L, batch);
         verify(permissionMapper, never()).findByTenantIdAndCode(any(), any());
     }
 

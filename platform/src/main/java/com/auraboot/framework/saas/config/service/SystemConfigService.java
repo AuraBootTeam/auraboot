@@ -12,6 +12,9 @@ public interface SystemConfigService {
                     String description, boolean readonly);
     boolean isInitialized();
 
+    /** Optional batch hint for the public status and access policy pair. */
+    default void preloadPageSettings() {}
+
     /**
      * Evict the in-memory cache. Used by integration tests after truncating
      * {@code ab_system_config} to ensure subsequent reads hit the DB. Production

@@ -17,7 +17,7 @@ public class OpenApiVirtualResourceReader {
     private final ObjectMapper json;
 
     public Map<String, Object> get(OpenApiResourceAuthorizer.Authorization authority, String pid) {
-        var page = execute(authority, DynamicQueryRequest.builder().pageNum(1).pageSize(2).build(), pid);
+        var page = execute(authority, DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(2).build(), pid);
         var records = page.getRecords();
         if (records.isEmpty()) throw new MetaRecordNotFoundException(authority.contract().modelCode(), pid);
         // A source row budget may truncate records; only an exact total proves a unique PID.

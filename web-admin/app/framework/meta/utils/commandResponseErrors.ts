@@ -102,6 +102,15 @@ export function resolveCommandErrorMessage(
       body.desc,
     ) || fallbackMessage || `Command ${commandCode} failed`;
 
+  if (/^Command permission denied: required one of\s/i.test(resolved)) {
+    const key = 'common.error.commandPermissionDenied';
+    const localized = translate?.(key);
+    if (localized && localized !== key) return localized;
+    return locale?.toLowerCase().startsWith('zh')
+      ? '当前账号没有执行此操作的权限。请刷新页面，或联系管理员核对岗位授权。'
+      : 'Your account cannot perform this action. Refresh the page or ask an administrator to check your role.';
+  }
+
   // Engine configuration errors must remain actionable on every DSL business
   // surface. The original response and server audit retain the technical cause.
   if (/unable to resolve (?:variable|token)/i.test(resolved)) {

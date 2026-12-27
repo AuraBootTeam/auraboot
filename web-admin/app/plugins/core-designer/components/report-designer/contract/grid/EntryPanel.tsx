@@ -123,6 +123,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
     DISPATCH: annual
       ? t('下发年度预算', 'Dispatch budget')
       : t('下发月度填报', 'Dispatch monthly entry'),
+    EXTEND: t('延期', 'Extend due date'),
     REMIND: t('催报未完成任务', 'Remind outstanding owners'),
     SEAL: annual ? t('封存预算', 'Seal budget') : t('封存月度填报', 'Seal monthly entry'),
     NEW: t('未填写', 'New'),
@@ -160,7 +161,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
         id,
         expected:
           (annual || view?.budget || action === 'DISPATCH') &&
-          ['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK'].includes(action)
+          ['DISPATCH', 'REMIND', 'EXTEND', 'SEAL', 'UNLOCK'].includes(action)
             ? (view?.budget?.version ?? 0)
             : (item?.revision ?? 0),
         ...(decision ? { taskId, comment } : {}),
@@ -246,6 +247,15 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
             'Check workflow, task and rejection reason, then reload.',
           ),
         );
+      else if (message.includes('BUDGET_UNBALANCED'))
+        warn(
+          t(
+            '集团合计与控制总额不一致，请复核后再封存。',
+            'Reconcile the group total before sealing.',
+          ),
+        );
+      else if (message.includes('BUDGET_DUE'))
+        warn(t('延期日期必须晚于原截止日期。', 'Choose a later deadline.'));
       else if (message.includes('BUDGET_'))
         warn(
           t(

@@ -120,6 +120,7 @@ export type User = {
 };
 
 export interface Preferences {
+  tenantDisplay?: { tenantId: string; theme?: Record<string, string | undefined> | null };
   timezone: string;
   dateFormat: string;
   datetimeFormat: string;

@@ -111,6 +111,10 @@ public class ObjectResolver {
      * Returns the best match (longest match wins for ambiguity resolution).
      */
     public ObjectResult resolve(Long tenantId, String userMessage) {
+        return resolve(tenantId, userMessage, null);
+    }
+
+    public ObjectResult resolve(Long tenantId, String userMessage, String pageModel) {
         if (userMessage == null || userMessage.isBlank()) {
             return new ObjectResult(null, 0.0, "none", List.of());
         }
@@ -160,6 +164,19 @@ public class ObjectResolver {
         }
 
         if (bestModelCode != null) {
+            // Aliases are many-to-one in the cache. A fresh publication can also postdate the cache.
+            // Resolve the winning label against the current published page before discovering tools.
+            if ("alias".equals(bestMatchType) && tenantId != null && pageModel != null
+                    && !pageModel.isBlank() && !pageModel.equals(bestModelCode)
+                    && !dynamicDataMapper.selectByQuery("""
+                            SELECT code FROM ab_meta_model
+                            WHERE tenant_id = #{params.tenantId} AND code = #{params.page}
+                              AND is_current AND status = 'published' AND NOT deleted_flag
+                              AND lower(COALESCE(extension->>'displayName', extension->'extension'->>'displayName'))
+                                  = #{params.label}
+                            """, Map.of("tenantId", tenantId, "page", pageModel, "label", bestAlias)).isEmpty()) {
+                return new ObjectResult(pageModel, bestConfidence, "context", List.of());
+            }
             return new ObjectResult(bestModelCode, bestConfidence, bestMatchType, List.of());
         }
 

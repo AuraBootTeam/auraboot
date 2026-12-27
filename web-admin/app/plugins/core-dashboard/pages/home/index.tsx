@@ -3,6 +3,8 @@
  * Renders the user's personal workbench dashboard.
  */
 
+import { HomeScope } from '../../widgets/workbench/HomeScope';
+import { initialHome } from '~/shared/services/pageInitialization';
 import { useHydrated } from '~/hooks/useHydrated';
 import { useAuth } from '~/contexts/AuthContext';
 import { ReportShelf } from './ReportShelf';
@@ -28,7 +30,7 @@ import { useSmartText } from '~/utils/i18n';
 export async function loader({ request, context }: LoaderFunctionArgs) {
   if (new URL(request.url).searchParams.get('workspace') === 'analysis')
     return { dashboard: null, loadError: null, accessDenied: false };
-  const { permissions } = await getUserInfo(request, context);
+  const { permissions } = await getUserInfo(request, context, true);
   const mobileLogin = new URL(request.url).searchParams.get('mobileLogin') === '1';
   if (!hasPermission(permissions ?? undefined, 'dashboard.read')) {
     if (permissions) {
@@ -42,6 +44,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     if (!mobileLogin) return { dashboard: null, loadError: null, accessDenied: true };
   }
   if (mobileLogin) throw redirect('/h5-scan');
+  const home = await context?.get(initialHome);
+  if (home) return { dashboard: normalizeDashboard(home.dashboard), widgets: home.widgets, loadError: null, accessDenied: false };
   const result = await fetchResult<Dashboard>('/api/dashboards/workbench', {}, request);
   return result.code === '0' && result.data
     ? { dashboard: normalizeDashboard(result.data), loadError: null, accessDenied: false }
@@ -52,10 +56,22 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
       };
 }
 
+function HydratedAnalysis() {
+  const hydrated = useHydrated();
+  if (!hydrated) return <div role="status">…</div>;
+  return (
+    <React.Suspense fallback={<div role="status">…</div>}>
+      <AnalysisCenter />
+    </React.Suspense>
+  );
+}
+
 const AnalysisCenter = React.lazy(() => import('./AnalysisCenter'));
 export default function WorkbenchPage() {
+  const loaded = useLoaderData<typeof loader>();
+  const widgets = loaded && 'widgets' in loaded ? loaded.widgets : undefined;
+  const scope = React.useMemo(() => widgets ? { homeWidgets: widgets } : undefined, [widgets]);
   const [params] = useSearchParams();
-  const hydrated = useHydrated();
   const { user, impersonation, hasPermission } = useAuth();
   const { locale, t } = useI18n();
   const data = useLoaderData<typeof loader>();
@@ -80,13 +96,7 @@ export default function WorkbenchPage() {
     );
   }
   if (params.get('workspace') === 'analysis')
-    return !hydrated ? (
-      <div role="status">…</div>
-    ) : (
-      <React.Suspense fallback={<div role="status">…</div>}>
-        <AnalysisCenter />
-      </React.Suspense>
-    );
+    return <HydratedAnalysis />;
   const show =
     !!user &&
     !impersonation &&
@@ -94,6 +104,7 @@ export default function WorkbenchPage() {
       hasPermission('dashboard.read') ||
       hasPermission('report.analysis.explore'));
   return (
+    <HomeScope.Provider value={scope}>
     <Workbench
       analysis={
         show ? (
@@ -107,19 +118,10 @@ export default function WorkbenchPage() {
         ) : null
       }
     />
+    </HomeScope.Provider>
   );
 }
-function Workbench({ analysis }: { analysis: React.ReactNode }) {
-  const initialData = useLoaderData<typeof loader>();
-  const { t, locale } = useI18n();
-  const text = useSmartText();
-  const accessDenied = initialData.accessDenied;
-  const { showSuccessToast, showErrorToast } = useToastContext();
-  const [retryDashboard, setDashboard] = useState<Dashboard | null | undefined>(undefined);
-  const dashboard = retryDashboard === undefined ? initialData.dashboard : retryDashboard;
-  const [loading, setLoading] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState<string | null>(initialData.loadError);
+function LocalDateLabel({ locale }: { locale: string }) {
   const [todayLabel, setTodayLabel] = useState('');
 
   // The browser's calendar day may differ from the SSR host's. Both initial
@@ -134,6 +136,20 @@ function Workbench({ analysis }: { analysis: React.ReactNode }) {
     );
   }, [locale]);
 
+  return todayLabel ? <>{todayLabel} · </> : null;
+}
+
+function Workbench({ analysis }: { analysis: React.ReactNode }) {
+  const initialData = useLoaderData<typeof loader>();
+  const { t, locale } = useI18n();
+  const text = useSmartText();
+  const accessDenied = initialData.accessDenied;
+  const { showSuccessToast, showErrorToast } = useToastContext();
+  const [retryDashboard, setDashboard] = useState<Dashboard | null | undefined>(undefined);
+  const dashboard = retryDashboard === undefined ? initialData.dashboard : retryDashboard;
+  const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(initialData.loadError);
   const loadWorkbench = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -263,7 +279,7 @@ function Workbench({ analysis }: { analysis: React.ReactNode }) {
           {t('workbench.title', undefined, '工作台')}
         </h1>
         <div data-testid="workbench-subline" className="mt-1 text-[13px] text-gray-500">
-          {todayLabel && `${todayLabel} · `}
+          <LocalDateLabel locale={locale} />
           {t('workbench.subline', undefined, '概览')}
         </div>
       </div>

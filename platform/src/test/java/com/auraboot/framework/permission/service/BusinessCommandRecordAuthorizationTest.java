@@ -6,12 +6,19 @@ import com.auraboot.framework.permission.engine.evaluator.*;
 import com.auraboot.framework.permission.engine.model.DataScopeCondition;
 import com.auraboot.framework.permission.engine.vocab.PermissionFieldVocabulary;
 import com.auraboot.framework.permission.entity.Permission;
+import com.auraboot.framework.permission.mapper.PermissionMapper;
 import com.auraboot.framework.permission.service.impl.PermissionSnapshotCache;
 import com.auraboot.framework.rbac.mapper.RolePermissionMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
+import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -307,6 +314,84 @@ class BusinessCommandRecordAuthorizationTest {
         verifyNoInteractions(bindings, scopes, policies);
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CRAWLER_REAL_POSTGRES_URL", matches = ".+")
+    void declaredWriteSeesJdbcRevocationAndSavepointRollbackInOneSession() throws Exception {
+        var db = new DriverManagerDataSource(System.getenv("CRAWLER_REAL_POSTGRES_URL"),
+                System.getenv().getOrDefault("CRAWLER_REAL_POSTGRES_USER", "postgres"),
+                System.getenv().getOrDefault("CRAWLER_REAL_POSTGRES_PASSWORD", ""));
+        var config = new MybatisConfiguration(new Environment("writer", new JdbcTransactionFactory(), db));
+        config.setMapUnderscoreToCamelCase(true);
+        config.addMapper(PermissionMapper.class);
+        config.addMapper(RolePermissionMapper.class);
+        try (var session = new SqlSessionFactoryBuilder().build(config).openSession(false);
+             var sql = session.getConnection().createStatement()) {
+            session.getConnection().setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            sql.execute("""
+                    CREATE TEMP TABLE ab_permission (id bigint, tenant_id bigint, code text, resource_code text,
+                        resource_type text, action text, status text, deleted_flag boolean, created_at timestamp);
+                    CREATE TEMP TABLE ab_role_permission (id bigint, tenant_id bigint, role_id bigint, permission_id bigint,
+                        grant_type text, status text, deleted_flag boolean, effective_date date, expiry_date date,
+                        data_scope_ast jsonb, field_scope jsonb, condition_ast jsonb, conditions jsonb);
+                    CREATE TEMP TABLE ab_role (id bigint, tenant_id bigint, status text, deleted_flag boolean);
+                    CREATE TEMP TABLE ab_user_role (tenant_id bigint, role_id bigint, member_id bigint, status text,
+                        deleted_flag boolean, effective_date date, expiry_date date);
+                    CREATE TEMP TABLE ab_tenant_member (id bigint, tenant_id bigint, user_id bigint,
+                        status text, deleted_flag boolean);
+                    CREATE TEMP TABLE ab_user (id bigint, is_enabled boolean, deleted_flag boolean);
+                    INSERT INTO ab_permission VALUES
+                        (7,100,'inventory.receipt.confirm','receipt','operation','manage','active',false,now());
+                    INSERT INTO ab_role_permission VALUES (11,100,101,7,'grant','active',false);
+                    INSERT INTO ab_role VALUES (101,100,'active',false);
+                    INSERT INTO ab_user_role VALUES (100,101,5,'active',false);
+                    INSERT INTO ab_tenant_member VALUES (5,100,1,'active',false);
+                    INSERT INTO ab_user VALUES (1,true,false);
+                    """);
+            var writer = writer(session.getMapper(PermissionMapper.class), session.getMapper(RolePermissionMapper.class));
+            when(policies.loadedConditionGuard(any(), eq(11L), isNull(), isNull()))
+                    .thenReturn(new PermissionPolicyService.ConditionGuard(11L, null));
+            when(scopes.resolveScopeForRole(5L, 101L, MODEL, "manage", MODEL)).thenReturn(DataScopeCondition.all());
+            var row = record(1, "Shanghai");
+            var initial = writer.resolveDeclaredRootWriteOrNull(5L, CODE, MODEL, row, "update");
+            assertThat(initial.result().granted()).as("%s", initial).isTrue();
+            var before = session.getConnection().setSavepoint();
+            sql.executeUpdate("UPDATE pg_temp.ab_role_permission SET status='inactive'");
+            assertThat(writer.resolveDeclaredRootWriteOrNull(5L, CODE, MODEL, row, "update").result().granted()).isFalse();
+            session.getConnection().rollback(before);
+            assertThat(writer.resolveDeclaredRootWriteOrNull(5L, CODE, MODEL, row, "update").result().granted()).isTrue();
+            sql.executeUpdate("UPDATE pg_temp.ab_permission SET deleted_flag=true");
+            assertThatThrownBy(() -> writer.resolveDeclaredRootWriteOrNull(5L, CODE, MODEL, row, "update"))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            session.rollback(true);
+        }
+    }
+
+    @Test void declaredWriteReadsOneDefinitionPerDecisionAndRechecksRevocation() {
+        var mapper = mock(PermissionMapper.class);
+        var writer = writer(mapper, bindings);
+        var definition = permission(CODE);
+        definition.setResourceCode(MODEL);
+        definition.setAction("manage");
+        when(mapper.findDeclaredWriteOwner(100L, CODE)).thenReturn(definition);
+        grants(grant(11, 101, CODE));
+        guards(CODE, new PermissionPolicyService.ConditionGuard(11L, null));
+        when(scopes.resolveScopeForRole(5L, 101L, MODEL, "manage", MODEL)).thenReturn(DataScopeCondition.all());
+
+        var row = record(1, "Shanghai");
+        assertThat(writer.resolveDeclaredRootWriteOrNull(5L, CODE, MODEL, row, "update").result().granted()).isTrue();
+        verify(mapper).findDeclaredWriteOwner(100L, CODE);
+        grants();
+        assertThat(writer.resolveDeclaredRootWriteOrNull(5L, CODE, MODEL, row, "update").result().granted()).isFalse();
+        grants(grant(11, 101, CODE));
+        when(mapper.findDeclaredWriteOwner(100L, CODE)).thenReturn(null);
+        assertThatThrownBy(() -> writer.resolveDeclaredRootWriteOrNull(5L, CODE, MODEL, row, "update"))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        when(mapper.findDeclaredWriteOwner(100L, CODE)).thenReturn(definition);
+        assertThat(writer.resolveDeclaredRootWriteOrNull(5L, CODE, MODEL, row, "update").result().granted()).isTrue();
+        verify(mapper, times(4)).findDeclaredWriteOwner(100L, CODE);
+        verifyNoMoreInteractions(mapper);
+    }
+
     @Test void nativeCommandUsesOneMatchingGrantAndRequiresAnExplicitScope() {
         var definition = permission(CODE); definition.setResourceCode(MODEL); definition.setAction("manage");
         when(snapshots.resolvePermissionDefinition(100L, CODE)).thenReturn(definition);
@@ -480,6 +565,9 @@ class BusinessCommandRecordAuthorizationTest {
         when(recordShares.evaluate(eq(5L),eq(MODEL),eq("read"),any())).thenReturn(
                 new com.auraboot.framework.permission.engine.model.EvaluationStep("RecordShare",
                         com.auraboot.framework.permission.engine.model.EvaluationVerdict.ALLOW,"shared"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authorization.resolveOrdinaryRead(5L, MODEL,
+                new BusinessCommandRecordAuthorization.PartialRead(record(999, "Shanghai"))))
+                .isInstanceOf(BusinessCommandRecordAuthorization.FullRecordRequired.class);
         var allowed = authorization.resolveOrdinaryRead(5L,MODEL,record(999,"Shanghai"));
         assertThat(allowed.canRead("label")).isTrue(); assertThat(allowed.canRead("cost")).isFalse();
         assertThat(authorization.resolveOrdinaryRead(5L,MODEL,record(999,"Beijing")).result().granted()).isFalse();
@@ -758,6 +846,13 @@ class BusinessCommandRecordAuthorizationTest {
                     try{return com.auraboot.framework.meta.security.DocumentArtifactCommandScope.within(context,body::get);}
                     catch(RuntimeException failure){throw failure;}catch(Exception failure){throw new AssertionError(failure);}
                 }))));
+    }
+
+    private BusinessCommandRecordAuthorization writer(PermissionMapper mapper, RolePermissionMapper roles) {
+        var cache = new PermissionSnapshotCache(mapper, null, roles, null, List.of(), null);
+        return new BusinessCommandRecordAuthorization(cache, roles, policies, scopes,
+                new DataScopeEvaluator(scopes, mock(RecordShareService.class), rowSurfaces),
+                new PolicyEvaluator(policies, vocabulary, json, mock(ObjectProvider.class)), json, recordShares);
     }
 
     private void grants(RolePermissionMapper.BusinessGrantRow... rows) {

@@ -488,7 +488,7 @@ public class BusinessCommandDataAccessorFactory {
             filters.keySet().forEach(BusinessResourceAuthorization::identifier);
             var conditions = filters.entrySet().stream().map(entry -> QueryCondition.builder()
                     .fieldName(entry.getKey()).operator(entry.getValue()==null?QueryCondition.Operator.IS_NULL:QueryCondition.Operator.EQ).value(entry.getValue()).build()).toList();
-            var request = DynamicQueryRequest.builder().pageNum(1).pageSize(maximum).conditions(conditions).build();
+            var request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(maximum).conditions(conditions).build();
             var page = nativeCall(BusinessResourceAuthorization.Action.QUERY, model, null, null, request, () -> data.list(model, request));
             if (page == null || page.getRecords() == null || page.getTotal() == null
                     || page.getTotal() > maximum || page.getTotal() != page.getRecords().size()) throw denied();
@@ -524,7 +524,7 @@ public class BusinessCommandDataAccessorFactory {
                     var conditions = request.filters().entrySet().stream().map(entry -> QueryCondition.builder()
                             .fieldName(entry.getKey()).operator(entry.getValue() == null ? QueryCondition.Operator.IS_NULL : QueryCondition.Operator.EQ)
                             .value(entry.getValue()).build()).toList();
-                    var nativeRequest = DynamicQueryRequest.builder().pageNum(pageNumber).pageSize(grant.maximumRows())
+                    var nativeRequest = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(pageNumber).pageSize(grant.maximumRows())
                             .conditions(conditions).sortFields(List.of(SortField.builder().fieldName("pid").build())).build();
                     var page = nativeCall(BusinessResourceAuthorization.Action.QUERY, model, null, null, nativeRequest,
                             () -> data.list(model, nativeRequest));
@@ -603,7 +603,7 @@ public class BusinessCommandDataAccessorFactory {
                         if(readable==null)readable=new HashSet<>(grant.readableFields());else readable.retainAll(grant.readableFields());
                         maximum=Math.min(maximum,grant.maximumRows());
                     }
-                    var request=DynamicQueryRequest.builder().pageNum(1).pageSize(maximum)
+                    var request=DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(maximum)
                             .conditions(List.of(QueryCondition.builder().fieldName(field).operator(QueryCondition.Operator.IN)
                                     .values(new ArrayList<>(values)).build())).build();
                     var page=nativeCall(BusinessResourceAuthorization.Action.QUERY,model,null,null,request,()->data.list(model,request));

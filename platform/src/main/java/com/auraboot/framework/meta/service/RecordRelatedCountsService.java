@@ -92,7 +92,7 @@ public class RecordRelatedCountsService {
         condition.setFieldName(fieldName);
         condition.setOperator(QueryCondition.Operator.EQ);
         condition.setValue(recordPid);
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
+        DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                 .pageNum(1)
                 .pageSize(1)
                 .conditions(List.of(condition))

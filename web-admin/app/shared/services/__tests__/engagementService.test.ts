@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { byLastVisitDesc, listRecentVisits, recordRecentVisit, type UserEngagement } from '../engagementService';
+import { initialInboxPreview, initialInboxStats, byLastVisitDesc, listFavorites, listRecentVisits, recordRecentVisit, type UserEngagement } from '../engagementService';
 
 const visit = (targetId: string, createdAt: string, updatedAt?: string): UserEngagement => ({
   id: targetId,
@@ -21,6 +21,52 @@ function stubEngagementApi(rows: UserEngagement[]): ReturnType<typeof vi.fn> {
 }
 
 describe('engagementService', () => {
+  it('consumes each SSR projection once, including empty inboxes', async () => {
+    const scope = { homeWidgets: { preview: [], engagements: [], statistics: { stats: {} } } };
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await initialInboxPreview(scope)).toEqual([]);
+    expect(await initialInboxPreview(scope)).toBeUndefined();
+    expect(await listFavorites('menu', scope)).toEqual([]);
+    expect(await listRecentVisits(8, scope)).toEqual([]);
+    expect(await initialInboxStats(scope)).toEqual({});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('shares one read across workbench widgets and preserves their independent projections', async () => {
+    const recent = visit('/recent', '2026-01-01T00:00:00Z');
+    const favorite = { ...recent, targetId: 'orders', targetType: 'menu', engagementType: 'favorite' };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ code: '0', data: {
+      engagements: [recent, favorite, { ...favorite, targetType: 'record' }],
+      statistics: { stats: { inbox_pending: 2 } },
+    } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const scope = {};
+    const menus = await listFavorites('menu', scope);
+    const visits = await listRecentVisits(1, scope);
+    expect(await initialInboxStats(scope)).toEqual({ inbox_pending: 2 });
+    expect(await initialInboxStats(scope)).toBeUndefined();
+    expect(menus).toEqual([favorite]);
+    expect(visits).toEqual([recent]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/workbench/initial');
+  });
+
+  it('isolates root snapshots and refreshes repeated reads after a mutation', async () => {
+    const first = {};
+    const second = {};
+    const row = visit('/one', '2026-01-01T00:00:00Z');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: '0', data: { engagements: [row] } }))
+      .mockResolvedValueOnce(Response.json({ code: '0', data: { engagements: [] } }))
+      .mockResolvedValueOnce(Response.json({ code: '0', data: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await listRecentVisits(1, first)).toEqual([row]);
+    expect(await listRecentVisits(1, second)).toEqual([]);
+    expect(await listRecentVisits(1, first)).toEqual([]);
+    expect(String(fetchMock.mock.calls[2][0])).not.toContain('/workbench');
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();

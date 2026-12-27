@@ -16,21 +16,17 @@ import RecordListField, { validRecordList, type RecordListConfig } from './Recor
 import AddressField from '~/ui/smart/picker/AddressField';
 import { validAddressInput } from './addressInput';
 import {
-  createContext,
   useContext,
   useState,
   useEffect,
   useLayoutEffect,
   useRef,
   useCallback,
-  type ReactNode,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { useLocation } from 'react-router';
-import { useAuth } from '~/contexts/AuthContext';
-import { ProtectedFilePreviewProvider } from '~/framework/meta/rendering/components/ProtectedFilePreviewProvider';
+import { SharedFormDialogContext, FormDialogProvider as Provider } from './FormDialogProvider';
 import { useModalFocusTrap } from '~/hooks/useModalFocusTrap';
-import { cancelCurrentFormDialog, registerFormDialogScope, registerActiveFormDialog } from './formDialogLifecycle';
+import { registerActiveFormDialog } from './formDialogLifecycle';
 import type { ResolvedPromptPresentation } from './promptPresentation';
 import { useI18n } from '~/contexts/I18nContext';
 import { useTimezone } from '~/contexts/TimezoneContext';
@@ -230,30 +226,9 @@ function isMissing(value: any) {
   );
 }
 
-const SharedFormDialogContext = createContext(false);
-
-/** One listener per application; old page-local mounts remain standalone-compatible. */
-export function FormDialogProvider({ children }: { children: ReactNode }) {
-  const location = useLocation();
-  const { user } = useAuth();
-  const scope = `${location.key}:${user?.pid ?? user?.id ?? ''}:${user?.tenantId ?? ''}`;
-  useLayoutEffect(() => {
-    const controller = new AbortController();
-    const unregister = registerFormDialogScope(controller.signal);
-    return () => {
-      controller.abort();
-      unregister();
-      cancelCurrentFormDialog();
-    };
-  }, [scope]);
-  return (
-    <ProtectedFilePreviewProvider>
-      <SharedFormDialogContext.Provider value={true}>
-        {children}
-        <FormDialogHost key={scope} />
-      </SharedFormDialogContext.Provider>
-    </ProtectedFilePreviewProvider>
-  );
+// Consumers that already imported the full dialog retain synchronous opening.
+export function FormDialogProvider({ children }: { children: React.ReactNode }) {
+  return <Provider Host={FormDialogHost}>{children}</Provider>;
 }
 
 export default function FormDialog() {
@@ -261,7 +236,7 @@ export default function FormDialog() {
   return shared ? null : <FormDialogHost />;
 }
 
-function FormDialogHost() {
+export function FormDialogHost({ takePending }: { takePending?: () => Event | undefined }) {
   const { t, locale } = useI18n();
   const { timezone } = useTimezone();
   const [state, setState] = useState<FormDialogState>({
@@ -313,8 +288,7 @@ function FormDialogHost() {
         .find((element): element is HTMLElement => Boolean(element)) ?? null;
   }, [state.open, state.fields, formData]);
 
-  // Listen for dialog:form events
-  useEffect(() => {
+  const listen = useCallback(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       if (!detail) return;
@@ -381,6 +355,8 @@ function FormDialogHost() {
     };
     window.addEventListener('dialog:form', handler);
     window.addEventListener('dialog:form:cancel', cancel);
+    const first = takePending?.();
+    if (first) handler(first);
     return () => {
       window.removeEventListener('dialog:form', handler);
       window.removeEventListener('dialog:form:cancel', cancel);
@@ -388,7 +364,27 @@ function FormDialogHost() {
       if (current.open) current.onCancel?.();
       current.submission?.dispose();
     };
-  }, []);
+  }, [takePending]);
+
+  // Standalone hosts must listen before layout callbacks can open a form.
+  useLayoutEffect(() => {
+    if (!takePending) return listen();
+  }, [listen, takePending]);
+
+  // Keep the provider responsible for open/cancel until StrictMode finishes
+  // replaying mount effects. Taking the first event earlier cancels it on replay.
+  useEffect(() => {
+    if (!takePending) return;
+    let active = true;
+    let detach: (() => void) | undefined;
+    queueMicrotask(() => {
+      if (active) detach = listen();
+    });
+    return () => {
+      active = false;
+      detach?.();
+    };
+  }, [listen, takePending]);
 
   const handleCancel = useCallback(() => {
     const current = stateRef.current;

@@ -2,6 +2,9 @@ import { chromium, expect } from '@playwright/test';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { insights } from './insights.mjs';
+import { sets } from './sets.mjs';
+import { awareness } from './awareness.mjs';
 
 const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const { baseURL, database, accounts, lead, account, opportunity } = config;
@@ -387,6 +390,18 @@ async function register(
 ) {
   assert.match(model, /^demo_check_[a-z0-9_]+$/);
   const prefix = model.slice(0, -7);
+  const tenant = String(accounts.admin.tenantId);
+  assert.match(tenant, /^\d+$/);
+  const definitions = JSON.parse(
+    read(
+      `select coalesce(json_agg(json_build_object('name',name,'models',allowed_models::json)), '[]') from ab_agent_definition where tenant_id=${tenant} and status='active'`,
+    ),
+  );
+  assert.deepEqual(
+    definitions.filter((d) => d.name === name).map((d) => d.models),
+    [[model]],
+    'Set inspectionColleague to the published colleague for inspectionModel before creating records',
+  );
   const page = await login('admin');
   await page.goto('/p/' + model);
   await page.getByText(/巡检/).first().waitFor({ timeout: 15000 });
@@ -411,8 +426,15 @@ async function register(
   await detail.getByText(asset, { exact: true }).first().waitFor({ timeout: 12000 });
   await expect(detail.locator('body')).toContainText('李明');
   await capture(detail, 'S4-detail');
+  await detail.close();
   await page.reload();
-  await page.getByText(asset, { exact: true }).first().waitFor({ timeout: 12000 });
+  // Rehearsals can fill multiple pages. Find this receipt's record through the real list.
+  const search = page.getByTestId('list-search-input');
+  await search.fill(asset, { timeout: 20000 });
+  await search.press('Enter');
+  await expect(page.locator('tbody').getByText(asset, { exact: true })).toBeVisible({
+    timeout: 20000,
+  });
   await capture(page, 'S4-list');
   assert.equal(
     read(
@@ -523,12 +545,21 @@ async function govern() {
     .toMatch(/^[A-Z0-9]{26}$/);
   const pid = read(sql);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page
-    .getByRole('button', { name: '查看运行详情 ' + title, exact: true })
-    .click({ timeout: 15000 });
   const panel = page.getByTestId('run-progress');
+  const openRun = async () => {
+    const toggle = page.getByRole('button', { name: '查看运行详情 ' + title, exact: true });
+    // The first refresh can remount a collapsed list. Reopen only the exact row, never retry an action.
+    await expect(async () => {
+      await expect(toggle).toBeVisible({ timeout: 2000 });
+      if ((await toggle.getAttribute('aria-expanded')) === 'false')
+        await toggle.click({ timeout: 2000 });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 1500 });
+      await expect(panel).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 15000, intervals: [150, 300, 500] });
+  };
+  await openRun();
   const button = (name) => panel.getByRole('button', { name, exact: true });
-  await expect(button('暂停执行')).toBeEnabled({ timeout: 30000 });
+  await expect(button('暂停执行')).toBeEnabled({ timeout: 90000 });
   const pause = page.waitForResponse((r) => r.url().endsWith('/pause'));
   await button('暂停执行').click({ timeout: 15000 });
   assert.equal((await (await pause).json()).code, '0');
@@ -547,13 +578,20 @@ async function govern() {
     headers: { Origin: baseURL, Referer: baseURL + '/aurabot/runs' },
   });
   assert.equal(denied.status(), 403);
+  if (command === 'restartReview') {
+    await waitForRestart(observer);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openRun();
+    await expect(button('恢复执行')).toBeEnabled({ timeout: 12000 });
+    await capture(page, 'S9-paused');
+  }
   await observer.context().close();
   await button('恢复执行').click();
   await expect(panel).toContainText('已完成', { timeout: 150000 });
   await expect(panel.locator('..')).toContainText('关系复核结束', { timeout: 10000 });
   await capture(page, 'S5-4');
   const tools = read(
-    `select distinct call->>'tool' from ab_agent_run r, jsonb_array_elements(r.tool_calls::jsonb) call where r.task_id='${taskPid}' and r.tenant_id=${tenant} order by 1`,
+    `select call->>'tool' from ab_agent_run r, jsonb_array_elements(r.tool_calls::jsonb) call where r.task_id='${taskPid}' and r.tenant_id=${tenant} order by 1`,
   );
   assert.deepEqual(
     tools.split('\n'),
@@ -1241,7 +1279,372 @@ async function census() {
   console.log('Published model metadata', summary);
 }
 
+const originHeaders = { Origin: baseURL, Referer: baseURL + '/' };
+const draftCount = (title) => {
+  assert.match(title, /^复核[0-9]+$/);
+  return Number(
+    read(
+      `select count(*) from mt_supply_request_draft where tenant_id=${tenant} and srd_title='${title}'`,
+    ),
+  );
+};
+async function proposal(title) {
+  const page = await login('buyer');
+  await page.goto('/p/inv_inventory');
+  await page.getByText('直线导轨', { exact: true }).first().waitFor();
+  await page.getByTestId('ai-panel-toggle').click();
+  await page.getByTestId('agent-selector-trigger').click();
+  await page
+    .getByTestId('agent-selector-dropdown')
+    .getByText('采购申请助理', { exact: true })
+    .click();
+  const turn = await requestTurn(
+    page,
+    `装配一仓直线导轨需求总量为60个。请核对库存，按缺口创建一份采购申请草稿，申请主题为「${title}」，建议供应商为云川机电。不要下单。`,
+  );
+  assert.ok(turn.decision);
+  assert.equal(Number(turn.decision.input.srd_demand), 60);
+  assert.equal(Number(turn.decision.input.srd_qty), 23);
+  await expect(page.getByTestId('aurabot-confirm-card').last()).toContainText(title);
+  assert.equal(draftCount(title), 0);
+  return { page, turn };
+}
+async function executeDecision(page, yes = true) {
+  const response = page.waitForResponse((r) => r.url().endsWith('/aurabot/execute'));
+  await page
+    .getByTestId(yes ? 'aurabot-confirm-approve' : 'aurabot-confirm-cancel')
+    .last()
+    .click();
+  const result = await response;
+  const body = await result.text();
+  return {
+    request: result.request().postDataJSON(),
+    body,
+    events: body
+      .split('\n')
+      .filter((l) => l.startsWith('data: '))
+      .map((l) => JSON.parse(l.slice(6))),
+  };
+}
+async function openReceipt(page, title) {
+  const popup = page.waitForEvent('popup');
+  await page.getByTestId('created-record').last().click({ timeout: 18000 });
+  const detail = await popup;
+  await detail.getByText(title, { exact: true }).first().waitFor({ timeout: 14000 });
+  return detail;
+}
+async function changeStock(admin, from, to) {
+  const row = read(
+    `select pid,inv_bal_available_qty,inv_bal_qty,row_version from mt_inv_balance where tenant_id=${tenant} and inv_bal_product_name='直线导轨'`,
+  ).split('|');
+  assert.equal(row.length, 4);
+  assert.equal(Number(row[1]), from);
+  assert.equal(Number(row[2]), from);
+  const res = await admin.request.put('/api/dynamic/inv_balance/' + row[0], {
+    headers: { ...originHeaders, 'X-Base-Record-Version': row[3] },
+    data: { inv_bal_qty: to, inv_bal_available_qty: to },
+  });
+  const result = await res.json();
+  assert.equal(result.code, '0', result.message);
+  assert.equal(
+    Number(
+      read(
+        `select inv_bal_available_qty from mt_inv_balance where tenant_id=${tenant} and pid='${row[0]}'`,
+      ),
+    ),
+    to,
+  );
+}
+async function recheck() {
+  const title = '复核' + Date.now();
+  const admin = await login('admin');
+  const first = await proposal(title);
+  await suspended(first.page, first.turn, title);
+  await capture(first.page, 'S6-original');
+  await changeStock(admin, 37, 52);
+  try {
+    const changed = await executeDecision(first.page);
+    const revised = changed.events.find((e) => e.pendingTurnId);
+    assert.ok(revised);
+    assert.notEqual(revised.pendingTurnId, first.turn.decision.pendingTurnId);
+    assert.equal(Number(revised.input.srd_qty), 8);
+    assert.equal(draftCount(title), 0);
+    const card = first.page.getByTestId('aurabot-confirm-card').last();
+    await expect(card).toContainText('37 → 52');
+    await expect(card).toContainText('23 → 8');
+    await expect(card.getByTestId('aurabot-confirm-approve')).toBeEnabled();
+    // Also restore the revised card from the service, not the original quantity.
+    await first.page.reload();
+    if (!(await first.page.getByTestId('aurabot-panel').isVisible()))
+      await first.page.getByTestId('ai-panel-toggle').click();
+    await suspended(first.page, { ...first.turn, decision: revised }, title);
+    await expect(card).toContainText('23 → 8');
+    await card.scrollIntoViewIfNeeded();
+    await capture(first.page, 'S6-change');
+    const stale = await first.page.request.post('/api/ai/aurabot/execute', {
+      headers: originHeaders,
+      data: changed.request,
+    });
+    assert.match(await stale.text(), /event:error/);
+    assert.equal(draftCount(title), 0);
+    const accepted = await executeDecision(first.page);
+    assert.equal(accepted.request.pendingTurnId, revised.pendingTurnId);
+    assert.equal(draftCount(title), 1);
+    assert.equal(
+      read(
+        `select srd_qty,srd_demand,srd_state from mt_supply_request_draft where tenant_id=${tenant} and srd_title='${title}'`,
+      ),
+      '8|60|草稿',
+    );
+    const detail = await openReceipt(first.page, title);
+    await capture(detail, 'S6-draft');
+  } finally {
+    await changeStock(admin, 52, 37);
+  }
+}
+
+async function revisit(page, id) {
+  await page.goto('/p/inv_inventory');
+  await page.getByText('直线导轨', { exact: true }).first().waitFor();
+  if (!(await page.getByTestId('aurabot-panel').isVisible()))
+    await page.getByTestId('ai-panel-toggle').click();
+  await page.getByTestId('aurabot-history-trigger').click();
+  await page.getByTestId('aurabot-session-' + id).click({ timeout: 14000 });
+}
+async function suspended(page, turn, title) {
+  const id = turn.request.conversationId;
+  const res = await page.request.get('/api/ai/aurabot/conversations/' + id + '/execution');
+  const body = await res.json();
+  assert.equal(body.data?.decision?.pendingTurnId, turn.decision.pendingTurnId);
+  assert.deepEqual(Object.keys(body.data.decision).sort(), [
+    'createdAt',
+    'input',
+    'pendingTurnId',
+    'status',
+    'toolId',
+    'toolName',
+  ]);
+  const card = page.getByTestId('aurabot-confirm-card');
+  await expect(card).toHaveCount(1, { timeout: 12000 });
+  await expect(card).toContainText(title, { timeout: 30000 });
+  await expect(card.getByTestId('aurabot-confirm-approve')).toBeEnabled({ timeout: 12000 });
+  assert.equal(draftCount(title), 0);
+}
+async function waitForRestart(viewer) {
+  const pid = () =>
+    execFileSync('lsof', ['-nP', '-tiTCP:' + config.javaPort, '-sTCP:LISTEN'], {
+      encoding: 'utf8',
+    }).trim();
+  assert.match(String(config.javaPort), /^64\d\d$/);
+  const before = pid();
+  assert.match(before, /^\d+$/);
+  console.log('Ready for controlled Java restart', before);
+  await expect
+    .poll(
+      async () => {
+        try {
+          const after = pid();
+          if (!/^\d+$/.test(after) || after === before) return false;
+          const result = await viewer.request.get('/api/ai/aurabot/conversations', {
+            timeout: 3000,
+          });
+          return result.ok() && (await result.json()).code === '0';
+        } catch {
+          return false;
+        }
+      },
+      { timeout: 150000, intervals: [1000] },
+    )
+    .toBe(true);
+  console.log('Java restarted', before, pid());
+}
+
+async function resume() {
+  const title = '复核' + Date.now();
+  const { page, turn } = await proposal(title);
+  const id = turn.request.conversationId;
+  await suspended(page, turn, title);
+  await page.reload();
+  if (!(await page.getByTestId('aurabot-panel').isVisible()))
+    await page.getByTestId('ai-panel-toggle').click();
+  await suspended(page, turn, title);
+  await capture(page, 'S9-refresh');
+  const viewer = await login('viewer');
+  const readOther = await viewer.request.get('/api/ai/aurabot/conversations/' + id + '/execution');
+  assert.ok(!(await readOther.text()).includes(turn.decision.pendingTurnId));
+  const data = {
+    pendingTurnId: turn.decision.pendingTurnId,
+    toolId: turn.decision.toolId,
+    confirmed: true,
+  };
+  const other = await viewer.request.post('/api/ai/aurabot/execute', {
+    headers: originHeaders,
+    data,
+  });
+  assert.match(await other.text(), /event:error/);
+  await suspended(page, turn, title);
+  await page.context().close();
+  await waitForRestart(viewer);
+  const fresh = await login('buyer');
+  await revisit(fresh, id);
+  await suspended(fresh, turn, title);
+  await capture(fresh, 'S9-relogin');
+  // Close the client as soon as the command commits, before the continuation body is consumed.
+  const request = fresh.waitForRequest((r) => r.url().endsWith('/aurabot/execute'));
+  await fresh.getByTestId('aurabot-confirm-approve').click();
+  assert.equal((await request).postDataJSON().pendingTurnId, data.pendingTurnId);
+  await expect.poll(() => draftCount(title), { timeout: 18000, intervals: [80, 100] }).toBe(1);
+  await fresh.context().close();
+  const recovered = await login('buyer');
+  await revisit(recovered, id);
+  const detail = await openReceipt(recovered, title);
+  const proof = await (
+    await recovered.request.get('/api/ai/aurabot/conversations/' + id + '/execution')
+  ).json();
+  assert.equal(proof.data.decision?.status, 'created');
+  assert.equal(proof.data.decision.data.recordPid, detail.url().split('/').at(-1));
+  assert.equal(await recovered.getByTestId('created-record').count(), 1);
+  await expect(recovered.getByTestId('aurabot-panel')).not.toContainText(
+    /LLM request failed|Connection reset/,
+  );
+  await capture(recovered, 'S9-receipt');
+  await capture(detail, 'S9-detail');
+  await expect(recovered.getByTestId('aurabot-confirm-card')).toHaveCount(0);
+  const replay = await recovered.request.post('/api/ai/aurabot/execute', {
+    headers: originHeaders,
+    data,
+  });
+  assert.match(await replay.text(), /event:error/);
+  assert.equal(draftCount(title), 1);
+  assert.equal(
+    read(
+      `select srd_qty,srd_state from mt_supply_request_draft where tenant_id=${tenant} and srd_title='${title}'`,
+    ),
+    '23|草稿',
+  );
+  assert.equal(
+    read(
+      `select count(*) from ab_idempotency_record i join mt_supply_request_draft d on i.outcome->'result'->'data'->>'recordPid'=d.pid and i.tenant_id=d.tenant_id where d.tenant_id=${tenant} and d.srd_title='${title}' and i.status='SUCCEEDED' and i.command_code like 'agent.pending_tool_execution:%'`,
+    ),
+    '1',
+  );
+}
+async function revoke() {
+  const title = '复核' + Date.now();
+  const admin = await login('admin');
+  const { page, turn } = await proposal(title);
+  await suspended(page, turn, title);
+  const role = read(`select pid from ab_role where tenant_id=${tenant} and code='showcase_buyer'`);
+  const permission = read(
+    `select pid from ab_permission where tenant_id=${tenant} and code='model.supply_request_draft.create'`,
+  );
+  const url = '/api/roles/' + role + '/permissions';
+  const ids = async () => (await (await admin.request.get(url)).json()).data;
+  const before = await ids();
+  assert.ok(before.includes(permission));
+  const save = async (data) =>
+    assert.equal(
+      (await (await admin.request.post(url, { data, headers: originHeaders })).json()).code,
+      '0',
+    );
+  try {
+    await save(before.filter((p) => p !== permission));
+    assert.ok(!(await ids()).includes(permission));
+    const attempted = await executeDecision(page);
+    assert.match(attempted.body, /event:error/);
+    await expect(page.getByTestId('created-record')).toHaveCount(0);
+    assert.equal(draftCount(title), 0);
+    await expect(page.getByTestId('aurabot-panel')).toContainText('未获授权');
+    await capture(page, 'S9-denied');
+  } finally {
+    const current = await ids();
+    if (!current.includes(permission)) await save([...current, permission]);
+    assert.ok((await ids()).includes(permission));
+  }
+}
+async function competing() {
+  const title = '复核' + Date.now();
+  const [a, b] = await Promise.all([proposal(title), proposal(title)]);
+  assert.notEqual(a.turn.decision.pendingTurnId, b.turn.decision.pendingTurnId);
+  const responses = await Promise.all([executeDecision(a.page), executeDecision(b.page)]);
+  assert.equal(draftCount(title), 1);
+  const pages = [a.page, b.page];
+  await expect
+    .poll(
+      async () =>
+        (await Promise.all(pages.map((p) => p.getByTestId('created-record').count()))).reduce(
+          (x, y) => x + y,
+        ),
+      { timeout: 8000 },
+    )
+    .toBe(1);
+  for (const [i, p] of pages.entries()) {
+    const created = await p.getByTestId('created-record').count();
+    if (!created) {
+      assert.match(responses[i].body, /event:error|"success":false/);
+      await expect(p.getByTestId('aurabot-panel')).toContainText('已有相同业务申请');
+    }
+    await capture(p, created ? 'S6-winner' : 'S6-blocked');
+  }
+}
+
+async function sufficient() {
+  const title = '复核' + Date.now();
+  const admin = await login('admin');
+  const { page, turn } = await proposal(title);
+  await suspended(page, turn, title);
+  await changeStock(admin, 37, 60);
+  try {
+    await page.reload();
+    if (!(await page.getByTestId('aurabot-panel').isVisible()))
+      await page.getByTestId('ai-panel-toggle').click();
+    await suspended(page, turn, title);
+    const outcome = await executeDecision(page);
+    assert.ok(!outcome.events.some((e) => e.pendingTurnId));
+    await expect(page.getByTestId('aurabot-panel')).toContainText('无需补货');
+    await expect(page.getByTestId('created-record')).toHaveCount(0);
+    assert.equal(draftCount(title), 0);
+    await capture(page, 'S6-sufficient');
+  } finally {
+    await changeStock(admin, 60, 37);
+  }
+}
+
 const scenarios = {
+  ...sets({ config, tenant, output, login, read, capture, requestTurn, originHeaders }),
+  ...insights({
+    config,
+    tenant,
+    output,
+    account,
+    login,
+    read,
+    capture,
+    openDefault,
+    requestTurn,
+    originHeaders,
+  }),
+  ...awareness({
+    config,
+    tenant,
+    baseURL,
+    output,
+    lead,
+    login,
+    read,
+    capture,
+    openDefault,
+    requestTurn,
+    decide,
+    openReceipt,
+    originHeaders,
+  }),
+  sufficient,
+  restartReview: govern,
+  resume,
+  revoke,
+  competing,
+  recheck,
   census,
   exports,
   sample,

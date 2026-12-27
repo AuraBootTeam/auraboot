@@ -1,3 +1,4 @@
+import { reconnectQueryIds, useReconnectRefresh } from '../hooks/useReconnectRefresh';
 import { reloadDetailForReview } from './reloadDetailForReview';
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { usePageRuntime } from '~/framework/meta/rendering/pages/hooks/usePageRuntime';
@@ -64,6 +65,12 @@ export function useDetailRuntime({
   });
   useRuntimeStateSubscription(runtime);
   const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
+  useReconnectRefresh(schema?.extension?.refreshOnReconnect === true, () => {
+    // Refresh read-only queues without replacing the record or in-progress edits.
+    const ids = reconnectQueryIds(schema?.dataSources, permissionHiddenDataSourceIds);
+    if (ids.length) void dataSourceManager.reload(ids, { preservePage: true });
+  });
+
   const refreshDetailAfterChildChange = useCallback(async () => {
     await reloadRecord();
     const sourceIds = Object.keys(schema?.dataSources || {}).filter(

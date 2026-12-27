@@ -128,7 +128,9 @@ export function ConfirmCard({
     ? isZh
       ? '保存建议版本'
       : 'Save suggestion version'
-    : tool?.toolName || formatToolDisplayName(toolName, isZh);
+    : isCommand && !tool?.toolName
+      ? isZh ? '确认业务操作' : 'Review action'
+      : tool?.toolName || formatToolDisplayName(toolName, isZh);
 
   // Filter input params for display
   const visibleParams = Object.entries(businessInput).filter(([key]) =>

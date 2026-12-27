@@ -7,7 +7,7 @@
  * into the same route. Keeping the rules in one place is what stops the
  * `navigate` action and the form back link from drifting apart.
 */
-import { getKernel } from '~/framework/bootstrap';
+import { getKernel } from '~/framework/kernel-runtime';
 
 /**
  * Resolve a DSL navigation target to a route path.

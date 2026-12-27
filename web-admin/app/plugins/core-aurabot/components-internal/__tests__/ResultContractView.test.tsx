@@ -318,6 +318,13 @@ it('renders analytics payloads through the chart card even when the query is emp
 
 
 describe('reference lookup presentation', () => {
+  it('asks for clarification without presenting internal lookup errors as results', () => {
+    render(<ResultContractView contract={{ ...baseContract, status: 'failed',
+      skillCode: 'platform_resolve_reference', data: { message: 'Internal lookup failure' } }} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/选择具体记录|select a specific record/);
+    expect(screen.queryByText('Internal lookup failure')).toBeNull();
+  });
+
   it.each(['platform.resolve_reference', 'platform_resolve_reference'])(
     'shows the matched business label and keeps %s protocol fields in collapsed details', (skillCode) => {
       render(<ResultContractView contract={{...baseContract,skillCode,renderHint:'card',data:{
@@ -348,4 +355,53 @@ it('projects canonical DSL lists as business tables without storage identities o
   expect(screen.queryByText('private-tenant')).not.toBeInTheDocument();
   expect(screen.queryByText('private-pid')).not.toBeInTheDocument();
   expect(screen.queryByText('private-date')).not.toBeInTheDocument();
+});
+
+describe('related record evidence', () => {
+  it('keeps scope and partial coverage visible while collapsing business facts', () => {
+    const receipt = { ...baseContract, skillCode: 'platform.related_records',
+      data: { outcome: 'visible_records', route: ['设备', '工单'], partial: true, rows: [{ 主题: '泵维修' }] } };
+    const view = render(<ResultContractView contract={receipt} />);
+    const card = screen.getByTestId('related-evidence');
+    expect(card).toHaveTextContent('设备 → 工单');
+    expect(card).toHaveTextContent(/部分结果|Partial results/);
+    expect(screen.getByText('泵维修')).not.toBeVisible();
+    fireEvent.click(card.querySelector('summary')!);
+    expect(screen.getByText('泵维修')).toBeVisible();
+    view.rerender(<ResultContractView contract={{ ...receipt, data: { outcome: 'unavailable' } }} />);
+    expect(screen.queryByTestId('related-evidence')).toBeNull();
+    expect(screen.getByTestId('related-unavailable')).toBeVisible();
+  });
+});
+
+it('shows the full population and the business conditions without exposing discovery metadata', () => {
+  const receipt = { ...baseContract, skillCode: 'platform.filter_set',
+    data: { outcome: 'set_result', scope: '当前筛选', scanned: 23, count: 1, conditions: '维修中',
+      coverage: '当前成员可见', rows: ['循环泵'] } };
+  const view = render(<ResultContractView contract={receipt} />);
+  const card = screen.getByTestId('set-evidence');
+  expect(card).toHaveTextContent('1 / 23');
+  fireEvent.click(card.querySelector('summary')!);
+  expect(screen.getByText('循环泵')).toBeVisible();
+  expect(card).toHaveTextContent('当前成员可见');
+  view.rerender(<ResultContractView contract={{ ...receipt, data: { outcome: 'metric_notice' } }} />);
+  expect(screen.queryByTestId('related-unavailable')).toBeNull();
+  view.rerender(<ResultContractView contract={{ ...receipt, data: { outcome: 'definitions' } }} />);
+  expect(screen.queryByTestId('related-unavailable')).toBeNull();
+  expect(screen.queryByTestId('set-evidence')).toBeNull();
+});
+
+it('shows business values and keeps full paths in calculation details', () => {
+  const receipt = { ...baseContract, skillCode: 'platform.filter_set',
+    data: { outcome: 'aggregate_result', dimension: '设备', conditions: '按设备分组',
+      columns: ['工单（设备） → 耗材（工单） · 数量合计'],
+      rows: [{group:'设备甲',values:['12']},{group:'设备乙',values:['—']}] } };
+  render(<ResultContractView contract={receipt} />);
+  const card = screen.getByTestId('aggregate-evidence');
+  expect(card).toHaveTextContent('设备甲');
+  expect(card).toHaveTextContent('12');
+  expect(card).toHaveTextContent('—');
+  fireEvent.click(card.querySelector('summary')!);
+  expect(screen.getByText('按设备分组')).toBeVisible();
+  expect(screen.getByText(receipt.data.columns[0])).toBeVisible();
 });

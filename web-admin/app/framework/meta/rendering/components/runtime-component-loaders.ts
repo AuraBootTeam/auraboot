@@ -6,7 +6,7 @@
 
 import { COMPONENT_RUNTIME_MANIFEST } from '~/framework/meta/registry/components/ComponentRuntimeManifest';
 import type { ComponentRuntimeConfig } from '~/framework/meta/registry/components/ComponentConfig';
-import { getKernel } from '~/framework/bootstrap';
+import { getKernel } from '~/framework/kernel-runtime';
 
 interface RuntimeEntry {
   loader: () => Promise<Record<string, any>>;
@@ -15,11 +15,7 @@ interface RuntimeEntry {
 }
 
 const moduleLoaders: Record<string, () => Promise<Record<string, any>>> = {
-  ...import.meta.glob([
-    '../../../../ui/smart/**/*.tsx',
-    '!../../../../ui/smart/**/__tests__/**',
-    '!../../../../ui/smart/**/*.{test,spec}.tsx',
-  ]),
+  '/app/ui/TimezoneSelect.tsx': () => import('~/ui/TimezoneSelect'),
   ...import.meta.glob([
     '/app/ui/smart/**/*.tsx',
     '!/app/ui/smart/**/__tests__/**',
@@ -64,6 +60,13 @@ function registerFromManifest(type: string, runtime: ComponentRuntimeConfig) {
     }
   });
 }
+
+registerFromManifest('timezone', {
+  componentName: 'TimezoneSelect',
+  modulePath: '/app/ui/TimezoneSelect.tsx',
+  exportName: 'default',
+  aliases: ['timezone_select'],
+});
 
 Object.entries(COMPONENT_RUNTIME_MANIFEST).forEach(([type, runtime]) => {
   registerFromManifest(type, runtime);

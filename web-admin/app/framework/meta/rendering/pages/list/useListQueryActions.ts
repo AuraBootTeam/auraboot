@@ -1,6 +1,5 @@
 import { findListFilterTabsBlock } from './listSchemaPolicy';
 import { hasButtonPermissions } from '~/framework/meta/utils/buttonPermissions';
-import { resolveListReadErrorMessage } from '~/framework/meta/utils/listReadErrors';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { type SetURLSearchParams, type NavigateFunction } from 'react-router';
 
@@ -17,14 +16,12 @@ import {
 import { useDebouncedValue } from '~/hooks/useDebouncedValue';
 import { buildApiEndpoint, getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { fetchResult } from '~/shared/services/http-client';
-import { type User, ResultHelper } from '~/utils/type';
+import { type User } from '~/utils/type';
 
-import { evaluateVisibleWhen as evaluateVisibleWhenExpression } from '../utils/visibleWhen';
+import { evaluateListActionVisibility } from '../utils/visibleWhen';
 import { tabFilterToQueryCondition, type ListQueryFilterCondition } from './listFilterConditions';
 import {
   type ListLoadDataParams,
-  type PaginationResult,
-  beginLatestListRequest,
 } from './listPageStateUtils';
 
 import type { DynamicEntity } from './listPageTypes';
@@ -46,7 +43,7 @@ interface ListQueryActionsInput {
     filters: Record<string, any> | ((prev: Record<string, any>) => Record<string, any>),
   ) => void;
   setKeyword: (keyword: string) => void;
-  pagination: { current: number; pageSize: number; total: number };
+  pagination: import('./listPageStateUtils').ListPaginationState;
   setPagination: (pagination: any) => void;
   dataSourceManager: DataSourceManager;
   locale: string;
@@ -82,29 +79,8 @@ interface ListQueryActionsInput {
     | undefined;
   data: DynamicEntity[];
   setActiveTab: React.Dispatch<React.SetStateAction<string>>;
-  listRequestSeqRef: React.RefObject<number>;
-  setLoading: React.Dispatch<React.SetStateAction<boolean>>;
-  setError: React.Dispatch<React.SetStateAction<string | null>>;
-  auditUserDisplayFields: string | undefined;
   activeSorts: SortConfig[];
-  tableBlock: any;
-  buildFiltersParam: (
-    tabCondition: ListQueryFilterCondition | null,
-    userFilters?: Record<string, any>,
-    chipFiltersList?: ViewFilterConfig[],
-    filterFieldMap?: Map<string, any>,
-  ) => string | undefined;
   chipFilters: ViewFilterConfig[];
-  modelFieldMapRef: React.RefObject<Map<string, any>>;
-  keywordRef: React.RefObject<string>;
-  setData: React.Dispatch<React.SetStateAction<DynamicEntity[]>>;
-  setDataReady: React.Dispatch<React.SetStateAction<boolean>>;
-  setPageState: React.Dispatch<
-    React.SetStateAction<{
-      filters: Record<string, any>;
-      pagination: { current: number; pageSize: number; total: number };
-    }>
-  >;
   hasPermission: (permissionCode: string) => boolean;
   navigate: NavigateFunction;
   shouldPersistPaginationToUrlRef: React.RefObject<boolean>;
@@ -150,19 +126,8 @@ export function useListQueryActions(
     listExtensions,
     data,
     setActiveTab,
-    listRequestSeqRef,
-    setLoading,
-    setError,
-    auditUserDisplayFields,
     activeSorts,
-    tableBlock,
-    buildFiltersParam,
     chipFilters,
-    modelFieldMapRef,
-    keywordRef,
-    setData,
-    setDataReady,
-    setPageState,
     hasPermission,
     navigate,
     shouldPersistPaginationToUrlRef,
@@ -297,7 +262,6 @@ export function useListQueryActions(
     (tabKey: string) => {
       if (skipListData) return;
       setActiveTab(tabKey);
-      const isLatestRequest = beginLatestListRequest(listRequestSeqRef);
       // Compute tab filter directly (don't rely on getTabFilter since activeTab is stale in closure)
       let tabCondition: ListQueryFilterCondition | null = null;
       if (schema?.blocks) {
@@ -308,160 +272,17 @@ export function useListQueryActions(
         }
       }
 
-      // Call loadData with pre-built params (bypass getTabFilter to avoid stale closure)
-      (async () => {
-        try {
-          setLoading(true);
-          setError(null);
-
-          // Resolve endpoint: API datasource vs standard dynamic table
-          let endpoint: string;
-          let method: 'get' | 'post' = 'get';
-          const isApiDatasource = schema?.dataSource?.type === 'api' && schema.dataSource.endpoint;
-          if (isApiDatasource) {
-            endpoint = schema!.dataSource!.endpoint!;
-            method = (schema!.dataSource!.method as 'get' | 'post') || 'get';
-          } else {
-            const apiTableName = schema?.modelCode ? schema.modelCode : tableName;
-            endpoint = `${buildApiEndpoint(apiTableName)}/list`;
-          }
-
-          // Build query params
-          const queryParams: Record<string, any> = {};
-          if (isApiDatasource) {
-            queryParams.page = 0;
-            queryParams.size = pagination.pageSize;
-          } else {
-            queryParams.pageNum = 1;
-            queryParams.pageSize = pagination.pageSize;
-            if (auditUserDisplayFields) {
-              queryParams.auditUserDisplayFields = auditUserDisplayFields;
-            }
-          }
-          if (isApiDatasource) {
-            // API datasource: tab filter as individual query param
-            if (tabCondition) {
-              queryParams[tabCondition.fieldName] = tabCondition.values ?? tabCondition.value;
-            }
-            if (filters) {
-              for (const [key, value] of Object.entries(filters)) {
-                if (value == null || value === '') continue;
-                if (typeof value === 'object' && ('start' in value || 'end' in value)) {
-                  if (value.start) queryParams[`${key}_start`] = String(value.start);
-                  if (value.end) queryParams[`${key}_end`] = String(value.end);
-                } else {
-                  queryParams[key] = String(value);
-                }
-              }
-            }
-            if (activeSorts.length === 1) {
-              queryParams.sortField = activeSorts[0].fieldCode;
-              queryParams.sortOrder = activeSorts[0].direction;
-            } else if (tableBlock?.defaultSort?.field) {
-              queryParams.sortField = tableBlock.defaultSort.field;
-              queryParams.sortOrder = String(tableBlock.defaultSort.order || 'desc').toLowerCase();
-            }
-          } else {
-            const filtersParam = buildFiltersParam(
-              tabCondition,
-              filters,
-              chipFilters,
-              modelFieldMapRef.current,
-            );
-            if (filtersParam) {
-              queryParams.filters = filtersParam;
-            }
-          }
-          if (!isApiDatasource) {
-            if (activeSorts.length > 1)
-              queryParams.sortFields = activeSorts
-                .map((sort) => `${sort.fieldCode}:${sort.direction}`)
-                .join(',');
-            else if (activeSorts.length === 1) {
-              queryParams.sortField = activeSorts[0].fieldCode;
-              queryParams.sortOrder = activeSorts[0].direction;
-            } else if (tableBlock?.defaultSort?.field) {
-              queryParams.sortField = tableBlock.defaultSort.field;
-              queryParams.sortOrder = tableBlock.defaultSort.order || 'desc';
-            }
-          }
-          if (keywordRef.current.trim()) queryParams.keyword = keywordRef.current.trim();
-
-          const result = await fetchResult<PaginationResult<DynamicEntity>>(endpoint, {
-            method,
-            params: queryParams,
-            token: token || undefined,
-          });
-          if (!isLatestRequest()) return;
-          if (ResultHelper.isSuccess(result) && result.data) {
-            const responseData = result.data;
-            if (Array.isArray(responseData)) {
-              // API returned flat array — client-side pagination
-              const sliced = (responseData as any[]).slice(0, pagination.pageSize);
-              setData(sliced as DynamicEntity[]);
-              setDataReady(true);
-              setPageState((prev) => ({
-                ...prev,
-                pagination: {
-                  ...prev.pagination,
-                  total: (responseData as any[]).length,
-                  current: 1,
-                },
-              }));
-            } else {
-              const records = responseData.records ?? [];
-              const currentPage = Number(responseData.page ?? 1) || 1;
-              const total = Number(responseData.total ?? 0);
-              setData(records);
-              setDataReady(true);
-              setPageState((prev) => ({
-                ...prev,
-                pagination: {
-                  ...prev.pagination,
-                  total,
-                  current: currentPage,
-                },
-              }));
-            }
-          } else {
-            setError(resolveListReadErrorMessage(result, locale, t));
-          }
-        } catch (err) {
-          if (!isLatestRequest()) return;
-          setError(resolveListReadErrorMessage(err, locale, t));
-        } finally {
-          if (isLatestRequest()) {
-            setLoading(false);
-          }
-        }
-      })();
+      void loadData({ page: 0, size: pagination.pageSize, tabCondition });
     },
-    [
-      schema,
-      buildFiltersParam,
-      chipFilters,
-      filters,
-      pagination.pageSize,
-      tableName,
-      token,
-      t,
-      activeSorts,
-      tableBlock,
-      auditUserDisplayFields,
-      skipListData,
-    ],
+    [schema, user?.pid, pagination.pageSize, skipListData, setActiveTab, loadData],
   );
 
   // Evaluate visibleWhen expression against a row record
   const evaluateVisibleWhen = useCallback(
     (visibleWhen: string | undefined, record?: Record<string, any>): boolean => {
-      return evaluateVisibleWhenExpression(visibleWhen, {
-        record: record || {},
-        row: record || {},
-        form: record || {},
-      });
+      return evaluateListActionVisibility(visibleWhen, record, user?.pid);
     },
-    [],
+    [user?.pid],
   );
 
   const canUseButton = useCallback(

@@ -225,7 +225,7 @@ public class DatasetReader {
                             page ->
                                     dynamic.list(
                                             model,
-                                            DynamicQueryRequest.builder()
+                                            DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                                                     .pageNum(page)
                                                     .pageSize(PAGE)
                                                     .sortFields(order)

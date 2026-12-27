@@ -1,3 +1,4 @@
+import { lucideCatalog } from './app/tooling/lucide-catalog';
 import { defineConfig, type Plugin } from 'vitest/config';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +35,7 @@ const webContributionsStub: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [tsconfigPaths(), webContributionsStub],
+  plugins: [lucideCatalog(), tsconfigPaths(), webContributionsStub],
   // Node resolution conditions: server-only deps (e.g. @react-router/express) gate
   // their entry on the `node` condition; without it Vitest's import analysis fails,
   // the coverage provider falls back to parsing raw TS with a JS parser, and the file

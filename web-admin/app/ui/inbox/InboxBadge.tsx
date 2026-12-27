@@ -18,12 +18,18 @@ interface InboxBadgeProps {
   className?: string;
 }
 
-export function usePendingCount(pollInterval = 30000) {
+export function usePendingCount(
+  pollInterval = 30000,
+  initial?: number,
+  owner?: { tenantId?: string | number; pid?: string },
+) {
   const { user } = useAuth();
   const scope = `${user?.tenantId ?? ''}:${user?.pid ?? ''}`;
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
-  const [count, setCount] = useState(0);
+  const seed = owner?.pid && owner.pid === user?.pid && owner.tenantId === user?.tenantId
+    ? initial : undefined;
+  const [count, setCount] = useState(seed ?? 0);
 
   const fetchCount = useCallback(async () => {
     try {
@@ -36,11 +42,11 @@ export function usePendingCount(pollInterval = 30000) {
   }, [scope]);
 
   useEffect(() => {
-    setCount(0);
-    fetchCount();
+    setCount(seed ?? 0);
+    if (seed === undefined) void fetchCount();
     const timer = setInterval(fetchCount, pollInterval);
     return () => clearInterval(timer);
-  }, [fetchCount, pollInterval]);
+  }, [fetchCount, pollInterval, seed]);
 
   // Listen for SSE inbox updates
   useEffect(() => {

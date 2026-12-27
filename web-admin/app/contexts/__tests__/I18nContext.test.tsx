@@ -40,6 +40,30 @@ describe('I18nContext missing-key warnings', () => {
     });
   });
 
+  it('renders immediately and cancels obsolete cache writes', () => {
+    const idle = vi.fn().mockReturnValue(42);
+    const cancel = vi.fn();
+    vi.stubGlobal('requestIdleCallback', idle);
+    vi.stubGlobal('cancelIdleCallback', cancel);
+    try {
+      const page = (title: string) => (
+        <I18nProvider initialData={{ title }} initialLocale="zh-CN">
+          <TranslationProbe i18nKey="title" />
+        </I18nProvider>
+      );
+      const view = render(page('first'));
+      expect(screen.getByTestId('translation').textContent).toBe('first');
+      expect(localStorage.getItem('i18n_cache_v2:public:zh-CN')).toBeNull();
+      view.rerender(page('new'));
+      expect(cancel).toHaveBeenCalledWith(42);
+      idle.mock.calls.at(-1)![0]();
+      expect(localStorage.getItem('i18n_cache_v2:public:zh-CN')).toBe(JSON.stringify({ title: 'new' }));
+      view.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('uses the localized view label for generated detail actions', () => {
     render(
       <I18nProvider initialData={{ 'common.button.view': '查看' }} initialLocale="zh-CN">
@@ -101,6 +125,18 @@ describe('I18nContext missing-key warnings', () => {
     expect(html).toContain('i18n-loading');
     expect(html).toContain('search.placeholder');
     expect(html).not.toContain('Cached Search');
+  });
+
+  it('never displays an unverified tenant or legacy bundle during failed recovery', async () => {
+    localStorage.setItem('i18n_cache_zh-CN', '{"title":"legacy"}');
+    localStorage.setItem('i18n_cache_v2:tenant-A:zh-CN', '{"title":"other"}');
+    localStorage.setItem('i18n_cache_v2:tenant-B:zh-CN', '{"title":"stale"}');
+    globalThis.fetch = vi.fn().mockResolvedValue({ json: async () => ({ code: 'failed' }) });
+    render(<I18nProvider cacheScope="tenant-B" initialData={{}} initialLocale="zh-CN">
+      <TranslationProbe i18nKey="title" />
+    </I18nProvider>);
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    expect(screen.getByTestId('translation').textContent).toBe('title');
   });
 
   it('warns after recovery finishes and the key is still missing', async () => {

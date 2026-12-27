@@ -79,4 +79,29 @@ class InboxServiceStatusCaseTest {
         service.createItem(ordinary);verify(push).pushNewItem(ordinary);
     }
 
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void previewKeepsVisibilityAndLimitWithoutCounting() {
+        TableInfoHelper.initTableInfo(new org.apache.ibatis.builder.MapperBuilderAssistant(
+                new MybatisConfiguration(), ""), InboxItem.class);
+        InboxItemMapper mapper = mock(InboxItemMapper.class);
+        when(mapper.selectPage(any(), any())).thenAnswer(call -> call.getArgument(0));
+        InboxServiceImpl service = new InboxServiceImpl(mapper);
+        List<String> types = List.of("task", "approval");
+        IPage<InboxItem> preview = service.listWithoutTotal(1L, 2L, types, "PENDING", 1, 8);
+        IPage<InboxItem> full = service.listByUser(1L, 2L, types, "PENDING", 1, 8);
+        assertFalse(preview.searchCount());
+        assertEquals(-1L, preview.getTotal());
+        assertEquals(8L, preview.getSize());
+        assertTrue(full.searchCount());
+        ArgumentCaptor<LambdaQueryWrapper<InboxItem>> query = ArgumentCaptor.forClass((Class) LambdaQueryWrapper.class);
+        verify(mapper, times(2)).selectPage(any(), query.capture());
+        var first = query.getAllValues().get(0);
+        var second = query.getAllValues().get(1);
+        assertEquals(second.getSqlSegment(), first.getSqlSegment());
+        assertEquals(second.getParamNameValuePairs(), first.getParamNameValuePairs());
+        assertTrue(first.getSqlSegment().contains("ab_announcement_recipient"));
+        assertEquals(1L, service.listWithoutTotal(1L, 2L, types, "pending", 1, -1).getSize());
+    }
 }

@@ -243,7 +243,7 @@ public class ReportPublications {
                             """
                 with latest as (
                   select distinct on (report_pid) report_pid,title,action,tenant_id,audience,
-                    library_period,library_analysis,library_sources
+                    library_period,library_analysis,library_sources,dsl
                   from ab_report_publication where tenant_id=? and env_id=?
                   order by report_pid,generation desc
                 ), trusted as materialized (
@@ -276,7 +276,9 @@ public class ReportPublications {
                       left join trusted t on src->>'kind'='shared' and t.code=src->>'code' and t.version=src->>'version'
                       where t.code is null)))
                     and p.action<>'WITHDRAW' and (not ? or v.favorite) and (not ? or v.last_seen is not null)
-                    and (strpos(lower(p.title),?)>0 or h.pid=any(string_to_array(?,','))) and
+                    and (strpos(lower(p.title),?)>0 or h.pid=any(string_to_array(?,','))
+                         or exists (select 1 from jsonb_path_query(p.dsl,'$.measures[*].label') label
+                                    where strpos(lower(label #>> '{}'),?)>0)) and
                 """
                                     + AUDIENCE
                                     + """
@@ -313,6 +315,7 @@ public class ReportPublications {
                             section.equals("recent"),
                             needle,
                             needle.isEmpty() ? "" : String.join(",", folders),
+                            needle,
                             a.memberId(),
                             after.rank(),
                             after.activity(),
@@ -601,6 +604,14 @@ and
                     412,
                     "STALE_DRAFT");
             audience = audience(change.role());
+            var requested = AnalysisDrafts.accepted(db,security,pid);
+            if (requested != null) {
+                require(requested.role().equals(change.role()) && Boolean.TRUE.equals(db.queryForObject(
+                        "select exists(select 1 from ab_role where tenant_id=? and id::text=? and pid=?"
+                        + " and code=? and name=? and status='active' and not deleted_flag)",
+                        Boolean.class, tenant, audience, requested.pid(), requested.role(), requested.name())),
+                        409, "DRAFT_READER_MISMATCH");
+            }
             item = draft.getFirst();
         } else {
             audience = Objects.toString(current.getFirst().get("audience"), null);
@@ -636,8 +647,8 @@ and
             ReaderProjection.validate(doc);
             ReleaseQuality.check(doc);
             var proof = doc.path("workbookProof");
-            if (doc.has("workbookProof")) archives.verify(proof);
-            WorkbookProof.check(doc, () -> datasets.publicationValues(
+            var formulas = doc.has("workbookProof") ? archives.verify(proof,doc) : Map.<String,WorkbookArchive.Expected>of();
+            WorkbookProof.check(doc, formulas, () -> datasets.publicationValues(
                     (String) draft.getFirst().get("code"), doc, archives.parameters(proof)));
             var fresh = security.sourceStamp(tenant, security.references(doc));
             require(

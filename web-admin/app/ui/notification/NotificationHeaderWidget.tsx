@@ -18,9 +18,11 @@ import { ResultHelper } from '~/utils/type';
  * tenant/actor boundary. A delayed initial count cannot overwrite a newer frame.
  */
 export function NotificationHeaderWidget({
+  expectInitialFrame = false,
   streamCount,
   pendingCount,
 }: {
+  expectInitialFrame?: boolean;
   streamCount?: number;
   pendingCount?: number;
 }) {
@@ -67,8 +69,15 @@ export function NotificationHeaderWidget({
   }, []);
 
   useEffect(() => {
-    refreshUnreadCount();
-  }, [refreshUnreadCount]);
+    if (Number.isSafeInteger(streamCount) && streamCount! >= 0) return;
+    if (!expectInitialFrame) {
+      void refreshUnreadCount();
+      return;
+    }
+    // The managed stream sends the same count on connect. Fall back if it stalls.
+    const timer = setTimeout(() => void refreshUnreadCount(), 1500);
+    return () => clearTimeout(timer);
+  }, [expectInitialFrame, streamCount, refreshUnreadCount]);
 
   const handleMarkAllRead = useCallback(async () => {
     try {

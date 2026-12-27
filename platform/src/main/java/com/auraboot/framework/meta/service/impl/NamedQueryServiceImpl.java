@@ -694,6 +694,7 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         if (request.getParameters() != null) {
             authorizationParams.putAll(request.getParameters());
         }
+        authorizationParams.remove("currentEmployeePid");
         authorizationParams.put("tenantId", tenantId);
         authorizationParams.put("currentUserId", getCurrentUserId());
         authorizationParams.put("currentUserPid", MetaContext.getCurrentUserPid());
@@ -781,6 +782,7 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         params.put("currentUserId", userId != null ? userId.toString() : null);
         params.put("currentUserPid", MetaContext.getCurrentUserPid());
 
+        bindEmployeeIdentity(fromSql, params);
         boolean rootRecordGrant = authorizeRootRecord(query, policy, params);
         boolean aggregateRootGrant = collaboratorGrant || rootRecordGrant;
 
@@ -867,13 +869,14 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
                 ? "CASE WHEN COUNT(*) = COUNT(DISTINCT \"pid\") THEN COUNT(*) ELSE -1 END" : "COUNT(*)";
         String countSql = "SELECT " + countExpression + " FROM (" + sql + ") AS _count_query";
         applyExecutionDeadline(request);
-        Long total = dynamicDataMapper.countByQueryWithoutTenant(countSql, params);
+        boolean probe = request.isProbeNext() && !request.isRequireUniqueResourcePid();
+        Long total = probe ? null : dynamicDataMapper.countByQueryWithoutTenant(countSql, params);
         if (request.isRequireUniqueResourcePid() && (total == null || total < 0)) {
             throw new com.auraboot.framework.meta.exception.NamedQueryResourceIdentityException();
         }
 
         // Add LIMIT/OFFSET
-        sql.append(" LIMIT ").append(pageSize).append(" OFFSET ").append(offset);
+        sql.append(" LIMIT ").append(probe ? pageSize + 1 : pageSize).append(" OFFSET ").append(offset);
 
         // 11. Execute (bypass tenant interceptor — tenant isolation is in the NQ SQL itself)
         applyExecutionDeadline(request);
@@ -886,7 +889,8 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
             records = restoreProjectedNulls(records, selectedFields);
         }
         records = fieldProtection.apply(protection, records);
-        return PaginationResult.of(records, total, pageNum, pageSize);
+        return probe ? PaginationResult.slice(records, pageNum, pageSize)
+                : PaginationResult.of(records, total, pageNum, pageSize);
     }
 
     static List<Map<String, Object>> restoreProjectedNulls(
@@ -1019,6 +1023,27 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         if (permissionEvaluator.canAction(memberId, resourceCode, actionCode)) return;
         if (hasCollaboratorGrant(policy, params, memberId)) return;
         throw new AccessDeniedException("Access denied for named query resource: " + resourceCode);
+    }
+
+    // Resolve only the caller's own identity. Employee records are HR data and
+    // must not require a general employee read grant on a worker's query.
+    void bindEmployeeIdentity(String sql, Map<String, Object> params) {
+        params.remove("currentEmployeePid");
+        if (!sql.contains("#{params.currentEmployeePid}")) return;
+        Long tenant = MetaContext.getCurrentTenantId();
+        Long user = MetaContext.getCurrentUserId();
+        String pid = MetaContext.getCurrentUserPid();
+        String employee = null;
+        if (!MachineDataAccessContext.isActive() && tenant != null && user != null && pid != null && !pid.isBlank()) {
+            var matches = deadlineJdbc.queryForList("""
+                    SELECT pid FROM mt_org_employee
+                    WHERE tenant_id = ? AND deleted_flag = false AND org_emp_status = 'active'
+                      AND org_emp_user_id IN (?, ?)
+                    LIMIT 2
+                    """, String.class, tenant, pid, user.toString());
+            if (matches.size() == 1) employee = matches.getFirst();
+        }
+        params.put("currentEmployeePid", employee);
     }
 
     /**
@@ -1203,6 +1228,8 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         params.put("tenantId", tenantId);
         Long userId = getCurrentUserId();
         params.put("currentUserId", userId != null ? userId.toString() : null);
+        params.put("currentUserPid", MetaContext.getCurrentUserPid());
+        bindEmployeeIdentity(exportFromSql, params);
         boolean rootRecordGrant = authorizeRootRecord(
                 query, query.getPolicy() != null ? query.getPolicy() : new NamedQueryPolicy(), params);
         boolean exportCollaboratorGrant = hasCollaboratorGrant(

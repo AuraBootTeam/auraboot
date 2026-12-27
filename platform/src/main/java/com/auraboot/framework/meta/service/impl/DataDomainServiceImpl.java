@@ -1,6 +1,7 @@
 package com.auraboot.framework.meta.service.impl;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.permission.service.RuntimeAccessReads;
 import com.auraboot.framework.meta.entity.DataDomain;
 import com.auraboot.framework.meta.entity.UserDataDomain;
 import com.auraboot.framework.meta.exception.MetaServiceException;
@@ -10,7 +11,6 @@ import com.auraboot.framework.meta.service.DataDomainService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +29,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class DataDomainServiceImpl implements DataDomainService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeAccessReads runtimeInputs;
+
 
     private final DataDomainMapper domainMapper;
     private final UserDataDomainMapper userDomainMapper;
@@ -202,10 +205,15 @@ public class DataDomainServiceImpl implements DataDomainService {
     }
 
     @Override
-    @Cacheable(value = "userDataDomainIds",
-            key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':' + #userId")
     public Set<Long> getUserDomainIdsWithDescendants(Long userId) {
         Long tenantId = MetaContext.getCurrentTenantId();
+        if (runtimeInputs == null || userId == null || !userId.equals(MetaContext.getCurrentUserId()))
+            return loadDomainIds(tenantId, userId);
+        return runtimeInputs.lookup(tenantId, userId, RuntimeAccessReads.Input.DOMAIN,
+                () -> Set.copyOf(loadDomainIds(tenantId, userId)));
+    }
+
+    private Set<Long> loadDomainIds(Long tenantId, Long userId) {
         List<Long> directDomainIds = userDomainMapper.findDomainIdsByUserId(userId);
 
         if (directDomainIds.isEmpty()) {

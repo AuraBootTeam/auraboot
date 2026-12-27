@@ -191,16 +191,16 @@ final class DynamicDataReadSupport {
     }
 
     List<Map<String, Object>> enrichListRecords(
-            String modelCode,
+            ModelDefinition model,
             List<Map<String, Object>> records) {
         if (records == null || records.isEmpty()) {
             return records;
         }
 
         // Generic REFERENCE field lookup enrichment (GAP-124)
-        enrichReferenceDisplayFields(modelCode, records);
+        enrichReferenceDisplayFields(model, records);
 
-        if (!"tenant_member".equals(modelCode)) {
+        if (!"tenant_member".equals(model.getCode())) {
             return records;
         }
 
@@ -412,6 +412,13 @@ final class DynamicDataReadSupport {
 
     ReferenceReadAccess evaluateReferenceReadAccess(
             Long tenantId, Long userId, String targetModelCode, Set<String> recordPids) {
+        return evaluateReferenceReadAccess(tenantId, userId, targetModelCode, recordPids,
+                metadataService::getModelDefinition);
+    }
+
+    private ReferenceReadAccess evaluateReferenceReadAccess(
+            Long tenantId, Long userId, String targetModelCode, Set<String> recordPids,
+            java.util.function.Function<String, Optional<ModelDefinition>> definitions) {
         if (tenantId == null || userId == null || !org.springframework.util.StringUtils.hasText(targetModelCode)) {
             return ReferenceReadAccess.denied();
         }
@@ -424,7 +431,7 @@ final class DynamicDataReadSupport {
                     || !permissionFacadeSupplier.get().canAction(memberId, targetModelCode, "read")) {
                 return ReferenceReadAccess.denied();
             }
-            var target=recordPids==null ? null : metadataService.getModelDefinition(targetModelCode).orElse(null);
+            var target = recordPids == null ? null : definitions.apply(targetModelCode).orElse(null);
             return ReferenceReadAccess.allowed(recordPids!=null && RequiredReadReferences.policy(target)!=null
                     ? dataPermissionEngine.buildRowFilterForRecords(tenantId,targetModelCode,userId,recordPids)
                     : dataPermissionEngine.buildRowFilter(tenantId, targetModelCode, userId));
@@ -439,34 +446,52 @@ final class DynamicDataReadSupport {
         Optional<ModelDefinition> modelOpt = metadataService.getModelDefinition(modelCode);
         if (modelOpt.isEmpty()) return;
 
-        ModelDefinition model = modelOpt.get();
+        enrichReferenceDisplayFields(modelOpt.get(), records);
+    }
+
+    private void enrichReferenceDisplayFields(ModelDefinition model, List<Map<String, Object>> records) {
+        String modelCode = model.getCode();
         // Enrich `reference` fields AND renderComponent-driven picker fields (userselect /
         // organizationselect) with a resolved `<field>_display` name — see resolveEnrichmentTarget.
-        List<FieldDefinition> refFields = model.getFields().stream()
-                .filter(f -> resolveEnrichmentTarget(f) != null)
-                .toList();
-
-        if (refFields.isEmpty()) return;
-
+        record Target(String model, String display, String scopedField) {}
+        record Column(String field, String column) {}
+        // Only system lookups share a union. Business references must authorize each
+        // field's exact PID set, even when two columns use the same target model.
         Long tenantId = MetaContext.getCurrentTenantId();
         Long userId = MetaContext.getCurrentUserId();
+        Map<Target, List<Column>> groups = new java.util.LinkedHashMap<>();
+        Map<Target, Boolean> masked = new java.util.HashMap<>();
+        Map<String, Optional<ModelDefinition>> targets = new java.util.HashMap<>();
+        java.util.function.Function<String, Optional<ModelDefinition>> definitions =
+                name -> targets.computeIfAbsent(name, metadataService::getModelDefinition);
+        for (FieldDefinition field : model.getFields()) {
+            String[] ref = resolveEnrichmentTarget(field);
+            if (ref == null || ref[0] == null || ref[0].isBlank()) continue;
+            String code = field.getCode();
+            String column = field.getColumnName() == null ? code : field.getColumnName();
+            Target target = new Target(ref[0], ref[1], code);
+            if (SYSTEM_TABLE_MAP.containsKey(ref[0])) {
+                // Check sensitivity under the original logical alias before combining identical
+                // physical user lookups. Never attach a masked column to an allowed group.
+                if (records.stream().noneMatch(row -> row.get(column) != null
+                        && !String.valueOf(row.get(column)).isBlank())) continue;
+                if (ref[1] != null && masked.computeIfAbsent(new Target(ref[0], ref[1], null),
+                        key -> isDisplayFieldMasked(tenantId, userId, key.model(), key.display()))) continue;
+                target = new Target(SYSTEM_TABLE_MAP.get(ref[0]), null, null);
+            }
+            groups.computeIfAbsent(target, ignored -> new java.util.ArrayList<>()).add(new Column(code, column));
+        }
 
-        for (FieldDefinition refField : refFields) {
-            String fieldCode = refField.getCode();
-            String columnName = refField.getColumnName() != null ? refField.getColumnName() : fieldCode;
-
-            String[] canonical = resolveEnrichmentTarget(refField);
-            if (canonical == null) continue;
-            String targetModelCode = canonical[0];
-            String displayField = canonical[1];
-            if (targetModelCode == null || targetModelCode.isBlank()) continue;
-
+        for (var group : groups.entrySet()) {
+            String targetModelCode = group.getKey().model();
+            String displayField = group.getKey().display();
+            String fieldCode = group.getValue().getFirst().field();
             // Collect unique reference IDs
             Set<String> refIds = new java.util.LinkedHashSet<>();
             for (Map<String, Object> record : records) {
-                Object val = record.get(columnName);
-                if (val != null && !String.valueOf(val).isBlank()) {
-                    refIds.add(String.valueOf(val));
+                for (Column column : group.getValue()) {
+                    Object val = record.get(column.column());
+                    if (val != null && !String.valueOf(val).isBlank()) refIds.add(String.valueOf(val));
                 }
             }
             if (refIds.isEmpty()) continue;
@@ -475,7 +500,7 @@ final class DynamicDataReadSupport {
             // row-scope and masking lookups; otherwise every nullable reference on every write
             // read-back pays the full authorization query cost despite having nothing to enrich.
             ReferenceReadAccess targetAccess = evaluateReferenceReadAccess(
-                    tenantId, userId, targetModelCode, refIds);
+                    tenantId, userId, targetModelCode, refIds, definitions);
             if (!targetAccess.allowed()) {
                 continue;
             }
@@ -494,16 +519,20 @@ final class DynamicDataReadSupport {
                 // dynamic model definition. Avoid repeating the same known-negative lookup for
                 // every user/organization reference during list enrichment.
                 Optional<ModelDefinition> targetModelOpt = resolveSystemTable(targetModelCode) == null
-                        ? metadataService.getModelDefinition(targetModelCode)
+                        ? definitions.apply(targetModelCode)
                         : Optional.empty();
                 String targetTable = targetModelOpt
                         .map(ModelDefinition::getTableName)
                         .orElse(resolveSystemTable(targetModelCode));
                 if (targetTable == null) continue;
 
-                String inClause = refIds.stream()
-                        .map(id -> "'" + id.replace("'", "''") + "'")
-                        .collect(java.util.stream.Collectors.joining(","));
+                Map<String, Object> bindings = new java.util.LinkedHashMap<>();
+                var inClause = new java.util.StringJoiner(",");
+                for (String id : refIds) {
+                    String key = "ref" + bindings.size();
+                    bindings.put(key, id);
+                    inClause.add("#{params." + key + "}");
+                }
 
                 // Resolve the display column expression + alias (system tables → safe COALESCE).
                 String[] displayCol = resolveDisplayColumnExpression(targetModelOpt, targetModelCode, displayField);
@@ -516,7 +545,7 @@ final class DynamicDataReadSupport {
                         + buildSoftDeleteClause(targetModelOpt.orElse(null))
                         + (targetAccess.rowFilter().isBlank() ? "" : " " + targetAccess.rowFilter());
 
-                List<Map<String, Object>> targetRows = dynamicDataMapper.selectByQuery(sql, java.util.Collections.emptyMap());
+                List<Map<String, Object>> targetRows = dynamicDataMapper.selectByQuery(sql, bindings);
                 Map<String, String> displayMap = new java.util.HashMap<>();
                 for (Map<String, Object> row : targetRows) {
                     String pid = String.valueOf(row.get("pid"));
@@ -526,15 +555,12 @@ final class DynamicDataReadSupport {
                     }
                 }
 
-                // Populate _display suffix
-                String displayKey = fieldCode + "_display";
-                for (Map<String, Object> record : records) {
-                    Object val = record.get(columnName);
-                    if (val != null) {
-                        String display = displayMap.get(String.valueOf(val));
-                        if (display != null) {
-                            record.put(displayKey, display);
-                        }
+                for (Column column : group.getValue()) {
+                    String displayKey = column.field() + "_display";
+                    for (Map<String, Object> record : records) {
+                        Object val = record.get(column.column());
+                        String display = val == null ? null : displayMap.get(String.valueOf(val));
+                        if (display != null) record.put(displayKey, display);
                     }
                 }
             } catch (Exception e) {

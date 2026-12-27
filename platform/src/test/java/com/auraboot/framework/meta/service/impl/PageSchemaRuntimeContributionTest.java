@@ -122,6 +122,19 @@ class PageSchemaRuntimeContributionTest {
     }
 
     @Test
+    void listRoutingUsesMaterializedIdentityWithoutPresentationReads() {
+        MetaContext.setContext(10L, 1L, "u-1", "user");
+        PageSchemaDTO baseline = new PageSchemaDTO();
+        PageSchemaDTO published = new PageSchemaDTO();
+        published.setModelCode("invoice");
+        when(mapper.selectByPageKey("billing-list")).thenReturn(entity);
+        when(converter.toDTO(entity)).thenReturn(baseline);
+        when(materializer.materialize(baseline)).thenReturn(published);
+        assertThat(service.findListModelCode("billing-list")).isEqualTo("invoice");
+        verifyNoInteractions(providerObject);
+    }
+
+    @Test
     void pageKeyRuntimeReadComparesTheLegacyBaselineBeforeMaterialization() {
         PageSchemaDTO baseline = new PageSchemaDTO();
         when(mapper.selectByPageKey("edu_home")).thenReturn(entity);

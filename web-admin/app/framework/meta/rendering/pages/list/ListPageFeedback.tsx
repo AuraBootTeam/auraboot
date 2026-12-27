@@ -2,8 +2,12 @@ import type { ReactNode } from 'react';
 import { deriveTestId } from '~/framework/meta/rendering/utils/deriveTestId';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '~/ui/ui/dialog';
 import type { ListPageModel } from './listPageModel';
+import { lazyPanel } from './lazyPanel';
 import { SavedViewOverlayStatusBanner } from './SavedViewOverlayStatusBanner';
-import { TenantMemberAccountImportDialog } from './TenantMemberAccountImportDialog';
+
+const TenantMemberAccountImportDialog = lazyPanel(() =>
+  import('./TenantMemberAccountImportDialog').then((m) => m.TenantMemberAccountImportDialog),
+);
 
 /** list page feedback — preserves the original element and event-handler expressions. */
 export function renderListPageFeedback(

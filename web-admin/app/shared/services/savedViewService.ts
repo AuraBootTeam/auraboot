@@ -60,7 +60,64 @@ export type PublicSharedView = PublicSharedViewWire & {
   viewConfig: Record<string, JsonValue>;
 };
 
+function pins(data: SavedViewChipPinWire[]): ChipPin[] {
+  if (!Array.isArray(data)) throw new Error('Invalid saved view pin response');
+  return data.map((item) => {
+    if (
+      !item.viewPid ||
+      typeof item.viewPid !== 'string' ||
+      typeof item.order !== 'number' ||
+      !Number.isFinite(item.order)
+    ) {
+      throw new Error('Invalid saved view pin identity or order');
+    }
+    return { ...item, viewPid: item.viewPid, order: item.order };
+  });
+}
+
 export class SavedViewService {
+  async initialList(model: string, pageKey: string, includePins: boolean, token?: string | null) {
+    const data = responseData(
+      await internalRequest('get', '/api/dynamic/{pageKey}/list-initial', {
+        path: { pageKey: model },
+        query: { viewPageKey: pageKey, includePins },
+        options: { token: token || undefined },
+      }),
+      'Failed to initialize list',
+    );
+    return this.projectInitial(data);
+  }
+
+  projectInitial(
+    data: import('~/generated/internal-api/schema').components['schemas']['ListInitialization'],
+  ) {
+    const { metadata, views: settings } = data;
+    if (!metadata || !Array.isArray(metadata.fields) || !settings?.accessible || !settings.pins) {
+      throw new Error('Incomplete list initialization');
+    }
+    return {
+      metadata,
+      settings: {
+        accessible: views(settings.accessible),
+        selected: settings.selected == null ? null : savedViewForView(settings.selected),
+        pins: pins(settings.pins),
+      },
+    };
+  }
+
+  async initialViews(query: SavedViewQueryParams, includePins: boolean) {
+    const data = responseData(
+      await internalRequest('get', '/api/views/initial', { query: { ...query, includePins } }),
+      'Failed to load saved views',
+    );
+    if (!data.accessible || !data.pins) throw new Error('Incomplete saved view initialization');
+    return {
+      accessible: views(data.accessible),
+      selected: data.selected == null ? null : savedViewForView(data.selected),
+      pins: pins(data.pins),
+    };
+  }
+
   async getView(pid: string, request?: Request): Promise<SavedView> {
     return savedViewForView(
       responseData(
@@ -106,18 +163,7 @@ export class SavedViewService {
       await internalRequest('get', '/api/views/chip-pins', { query, request }),
       'Failed to fetch quick-filter pins',
     );
-    if (!Array.isArray(data)) throw new Error('Invalid saved view pin response');
-    return data.map((item) => {
-      if (
-        !item.viewPid ||
-        typeof item.viewPid !== 'string' ||
-        typeof item.order !== 'number' ||
-        !Number.isFinite(item.order)
-      ) {
-        throw new Error('Invalid saved view pin identity or order');
-      }
-      return { ...item, viewPid: item.viewPid, order: item.order };
-    });
+    return pins(data);
   }
   async pinView(viewPid: string, options: ChipPinOptions = {}, request?: Request): Promise<void> {
     const body = {

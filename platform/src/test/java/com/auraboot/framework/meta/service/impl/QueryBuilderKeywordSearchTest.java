@@ -1,5 +1,6 @@
 package com.auraboot.framework.meta.service.impl;
 
+import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.dto.FieldDefinition;
 import com.auraboot.framework.meta.dto.ModelDefinition;
 import com.auraboot.framework.meta.service.QueryBuilderService;
@@ -22,6 +23,49 @@ class QueryBuilderKeywordSearchTest {
     @BeforeEach
     void setUp() {
         queryBuilderService = new QueryBuilderServiceImpl(org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.DynamicDataMapper.class));
+    }
+
+    @Test
+    void descendingSeekBindsEveryOccurrenceAndKeepsNullAndTieOrder() {
+        var model = ModelDefinition.builder().code("demo").tableName("mt_demo").fields(List.of(
+                FieldDefinition.builder().code("pid").columnName("pid").dataType("text").build())).build();
+        var seek = queryBuilderService.buildConditionQuery(model, List.of());
+        seek.addKeysetCondition("updated_at", "DESC", java.sql.Timestamp.from(java.time.Instant.EPOCH), "anchor");
+        assertTrue(queryBuilderService.validateQuery(seek).isValid());
+        assertTrue(seek.getSql().contains("updated_at <="));
+        assertTrue(seek.getSql().contains("updated_at ="));
+        assertTrue(seek.getSql().contains("pid >"));
+        assertFalse(seek.getSql().contains("anchor"));
+        var nullSeek = queryBuilderService.buildConditionQuery(model, List.of());
+        nullSeek.addKeysetCondition("updated_at", "DESC", null, "anchor");
+        assertTrue(queryBuilderService.validateQuery(nullSeek).isValid());
+        assertTrue(nullSeek.getSql().contains("OR updated_at IS NOT NULL"));
+    }
+
+    @Test
+    void physicalColumnLookupRetriesFailuresAndSharesOnlySuccessfulFactsWithinATenant() {
+        var impl = (QueryBuilderServiceImpl) queryBuilderService;
+        var metadata = org.mockito.Mockito.mock(com.auraboot.framework.meta.ddl.TableMetadataService.class);
+        impl.setTableMetadataService(metadata);
+        var model = ModelDefinition.builder().code("parts").tableName("parts")
+                .fields(List.of(FieldDefinition.builder().code("name").columnName("name").dataType("string").build()))
+                .build();
+        org.mockito.Mockito.when(metadata.getColumnTypeDefinition("parts", "name"))
+                .thenThrow(new IllegalStateException("unavailable")).thenReturn("jsonb", "varchar");
+        java.util.function.Supplier<String> search = () -> impl.buildKeywordSearch(
+                impl.buildConditionQuery(model, List.of()), "bolt", model).getSql().toLowerCase(Locale.ROOT);
+        try {
+            MetaContext.setContext(42L, 1L, "user", "tester");
+            assertTrue(search.get().contains("name ilike"));
+            assertTrue(search.get().contains("cast(name as text) ilike"));
+            assertTrue(search.get().contains("cast(name as text) ilike"));
+            MetaContext.setContext(43L, 1L, "user", "tester");
+            assertTrue(search.get().contains("name ilike"));
+            org.mockito.Mockito.verify(metadata, org.mockito.Mockito.times(3))
+                    .getColumnTypeDefinition("parts", "name");
+        } finally {
+            MetaContext.clear();
+        }
     }
 
     @Test

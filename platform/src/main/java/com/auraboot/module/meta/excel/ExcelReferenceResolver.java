@@ -77,7 +77,7 @@ public class ExcelReferenceResolver {
         for (String matchField : matchFields) {
             PaginationResult<Map<String, Object>> result;
             try {
-                result = dynamicDataService.list(targetModel, DynamicQueryRequest.builder()
+                result = dynamicDataService.list(targetModel, DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                         .pageNum(1)
                         .pageSize(2)
                         .conditions(List.of(QueryCondition.builder()

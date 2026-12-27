@@ -96,6 +96,13 @@ public class UserServiceImpl implements UserService {
         return users != null ? users : Collections.emptyList();
     }
 
+    public UserMapper.LoginRow findLoginRow(String pid, Long tenantId, String sid) {
+        // Pre-authentication only: the session is keyed by signed SID, and membership,
+        // roles and the default environment are explicitly scoped to the signed tenant.
+        return com.auraboot.framework.application.tenant.MetaContext.runWithoutTenantFilter(
+                () -> userMapper.findLoginRow(pid, tenantId, sid));
+    }
+
     @Override
     public User findByPid(String pid) {
         QueryWrapper<User> queryWrapper = new QueryWrapper<>();

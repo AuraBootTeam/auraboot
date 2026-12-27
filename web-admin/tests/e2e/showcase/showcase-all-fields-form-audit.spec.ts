@@ -1,6 +1,7 @@
-import { expandFormSections } from '../helpers/index';
+import { navigateToShowcaseListViaMenu } from './helpers/showcase-navigation';
 import { test, expect, type Page, type APIRequestContext } from '../../fixtures';
 import {
+  expandFormSections,
   clickRowActionByLocator,
   executeCommandViaApi,
   findRowInPaginatedList,
@@ -154,35 +155,6 @@ let recordPid = '';
 let seedUserId = '';
 let defaultTableView: DefaultTableViewState | null = null;
 
-async function navigateToShowcaseListViaMenu(page: Page): Promise<void> {
-  await page.goto('/dashboards', { waitUntil: 'domcontentloaded' }).catch(() => {});
-  await page.evaluate(() => localStorage.removeItem('sidebar-collapsed'));
-  await page.reload({ waitUntil: 'domcontentloaded' });
-
-  const parent = page
-    .locator('button, [role="menuitem"]', {
-      hasText: /字段展示|能力展示|Field Showcase|Showcase|menu\.sc_root/i,
-    })
-    .first();
-  await parent.waitFor({ state: 'visible', timeout: 10_000 });
-  await parent.evaluate((el: HTMLElement) => el.click());
-
-  const listResp = page.waitForResponse(
-    (r) => r.url().includes(`/api/dynamic/${MODEL_CODE}/list`) && r.status() === 200,
-    { timeout: 15_000 },
-  );
-
-  const leaf = page.locator(`a[href="${LIST_URL}"], a[href*="${LIST_URL}"]`).first();
-  await leaf.waitFor({ state: 'attached', timeout: 5_000 });
-  await leaf.evaluate((el: HTMLElement) => el.click());
-  await listResp.catch(() => null);
-
-  await expect(page).toHaveURL(new RegExp(`${LIST_URL}(?:$|\\?)`), { timeout: 10_000 });
-  await expect(page.locator('table, [data-testid="dynamic-list"]').first()).toBeVisible({
-    timeout: 10_000,
-  });
-}
-
 async function deleteRecord(request: APIRequestContext, pid: string): Promise<void> {
   await request
     .post('/api/meta/commands/execute/sc:archive_showcase', {
@@ -292,10 +264,11 @@ async function openEditForm(page: Page, name: string): Promise<void> {
   await clickRowActionByLocator(page, row, 'edit', '编辑');
   await page.waitForURL(new RegExp(`/p/${MODEL_CODE}/edit/.+`), { timeout: 10_000 });
   await waitForFormReady(page, 15_000);
-  await expandFormSections(page);
   await expect(page.locator(`${field('sc_name')} input`).first()).toHaveValue(name, {
     timeout: 15_000,
   });
+  // The page shell also has inputs. Expand only after the edit record has mounted.
+  await expandFormSections(page);
 }
 
 async function openDetailFromList(page: Page, name: string, pid = recordPid): Promise<void> {
