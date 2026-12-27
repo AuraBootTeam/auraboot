@@ -539,6 +539,7 @@ function RuntimeContent({
             {previewPanel}
             {subscribe && (
               <SubscriptionInbox
+                preview={shown?.historical ? undefined : shown?.plan}
                 form={form}
                 input={input}
                 delivery={delivery}

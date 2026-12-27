@@ -235,10 +235,15 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
         mark(false);
         point(undefined);
         warn(
-          t(
-            '当前无权执行此操作，已清空页面中的填报数据。请确认权限后重新打开。',
-            'Access denied. Entry data has been cleared from this page. Check permissions before reopening.',
-          ),
+          e.status === 403 && (message === 'ENTRY_WRITE' || e.name === 'ENTRY_WRITE')
+            ? t(
+                '未入账，页面数据已清空。请联系管理员核对目标数据的写入权限，首次入账需要新增权限，修订入账需要更新权限。',
+                'Not posted. Page data was cleared. Ask an administrator to check write access. New records require create permission and revisions require update permission.',
+              )
+            : t(
+                '当前无权执行此操作，已清空页面中的填报数据。请确认权限后重新打开。',
+                'Access denied. Entry data has been cleared from this page. Check permissions before reopening.',
+              ),
         );
       } else if (message.includes('ENTRY_WORKFLOW'))
         warn(

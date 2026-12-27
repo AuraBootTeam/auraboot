@@ -239,6 +239,8 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
       expect(saved.status(), await saved.text()).toBe(200);
       const draft = (await saved.json()).data;
       expect(draft).toMatchObject({ status: 'PRIVATE', revision: 1, mode });
+      await expect(panel.getByRole('status')).toContainText(draft.title);
+      await expect(panel.getByRole('status')).toContainText(/已保存|Saved/);
       await end_draft();
       await panel.screenshot({ path: info.outputPath('private.png') });
       const path = url + '/' + draft.id + '?revision=1';
@@ -270,6 +272,8 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
           .filter({ hasText: code })
           .getByRole('button', { name: /打开草稿|Open draft/ })
           .click();
+        await expect(panel.getByRole('status')).toContainText(/请先运行分析|Run the analysis/);
+        await expect(saveDraft).toBeDisabled();
         await command(tab, /运行分析|Run analysis/).click();
         await expect(panel.getByRole('combobox')).toHaveValue(mode);
       };
