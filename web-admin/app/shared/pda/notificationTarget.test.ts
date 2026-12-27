@@ -34,6 +34,24 @@ describe('current assignment lookup', () => {
     expect(http.fetchResult).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['wms_handoff_issue_post', 'outboundPid', 'inv_outbound', 'shipmentPid'],
+    ['wms_handoff_ship_dispatch', 'shipmentPid', 'inv_shipment', 'outboundPid'],
+  ])('checks current and overdue destinations for %s', async (type, key, model, other) => {
+    for (const source of [type, 'wms_handoff_due']) {
+      http.fetchResult.mockResolvedValueOnce({ code: '0', data: { [key]: pid } });
+      expect(await resolveWarehouseTarget(source, 14, '/queue')).toBe(
+        '/p/' + model + '/view/' + pid,
+      );
+      for (const data of [{}, { [key]: pid, [other]: pid }, { [key]: '../other' }]) {
+        http.fetchResult.mockResolvedValueOnce({ code: '0', data });
+        expect(await resolveWarehouseTarget(source, 14, '/queue')).toBe('/queue');
+      }
+    }
+    http.fetchResult.mockResolvedValueOnce({ code: '0', data: { [other]: pid } });
+    expect(await resolveWarehouseTarget(type, 14, '/queue')).toBe('/queue');
+  });
+
   it.each(['wms_handoff_weight', 'wms_handoff_due'])(
     'opens only a current package for %s',
     async (type) => {

@@ -32,6 +32,8 @@ export async function resolveWarehouseTarget(
   const due = sourceType === 'wms_handoff_due';
   if (
     !due &&
+    sourceType !== 'wms_handoff_issue_post' &&
+    sourceType !== 'wms_handoff_ship_dispatch' &&
     sourceType !== 'wms_handoff_weight' &&
     sourceType !== 'wms_handoff_hold' &&
     sourceType !== 'wms_handoff_return'
@@ -42,15 +44,25 @@ export async function resolveWarehouseTarget(
       holdPid?: string;
       receiptPid?: string;
       packagePid?: string;
+      outboundPid?: string;
+      shipmentPid?: string;
     }>(`/api/notifications/${encodeURIComponent(notificationId)}/warehouse-assignment`, {
       method: 'get',
     });
     if (!ResultHelper.isSuccess(result)) return queue;
-    const { holdPid, receiptPid, packagePid } = result.data ?? {};
-    if ([holdPid, receiptPid, packagePid].filter((value) => value !== undefined).length !== 1)
+    const { holdPid, receiptPid, packagePid, outboundPid, shipmentPid } = result.data ?? {};
+    if (
+      [holdPid, receiptPid, packagePid, outboundPid, shipmentPid].filter(
+        (value) => value !== undefined,
+      ).length !== 1
+    )
       return queue;
-    const pid = receiptPid ?? holdPid ?? packagePid;
+    const pid = receiptPid ?? holdPid ?? packagePid ?? outboundPid ?? shipmentPid;
     if (typeof pid !== 'string' || !/^[0-9A-Z]{26}$/.test(pid)) return queue;
+    if (outboundPid && (due || sourceType === 'wms_handoff_issue_post'))
+      return '/p/inv_outbound/view/' + pid;
+    if (shipmentPid && (due || sourceType === 'wms_handoff_ship_dispatch'))
+      return '/p/inv_shipment/view/' + pid;
     if (packagePid && (due || sourceType === 'wms_handoff_weight'))
       return '/p/inv_shipment_package/view/' + pid;
     if (receiptPid && (due || sourceType === 'wms_handoff_return'))
