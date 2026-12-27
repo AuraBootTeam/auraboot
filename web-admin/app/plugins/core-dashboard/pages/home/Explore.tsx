@@ -337,7 +337,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
   const source = p.ds.source,
     recommend = recommendation(p);
   return (
-    <fieldset className="min-w-0 space-y-4" disabled={busy}>
+    <fieldset className="@container min-w-0 space-y-4" disabled={busy}>
       <div className="flex flex-wrap items-center gap-3">
         <button className={btn} onClick={close}>
           {l('返回方案', 'Back to plans')}

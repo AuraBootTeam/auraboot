@@ -962,6 +962,7 @@ sys.stdout.buffer.write(out.getvalue())`,
   const asset = center.getByTestId('asset-report-' + pid);
   const anchor = center.getByLabel(/业务日期|Business date/);
   const zone = center.getByLabel(/业务时区|Business time zone/);
+  await center.getByRole('button', { name: /期间与认证|Period and certification/ }).click();
   await center.getByLabel(/期间类型|Period type/).selectOption('fiscalMonth');
   await anchor.fill('2024-02-29');
   await zone.selectOption('America/New_York');

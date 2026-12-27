@@ -64,6 +64,7 @@ function RuntimeContent({
   const exportable = fileAccess && permissions?.export !== false;
   const subscribe =
     usePermission('report.schedule.manage') && exportable && permissions?.schedule !== false;
+  const [readingDetail, setReadingDetail] = useState<boolean>();
   const rotation = useState({ index: 0, paused: false });
   const [delivery, details] = useState<Delivery>();
   const form = useSubscriptionForm();
@@ -333,8 +334,11 @@ function RuntimeContent({
         </p>
       )}
       {primary && !open && exportable && queued && queued.runId === shown?.job.runId && (
-        <div role="status">
-          {available(queued) && timings(queued, t)}
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-blue-50 p-3 text-sm"
+        >
+          {available(queued) && timings(queued, t, false)}
           {queued.state === 'SUCCEEDED' && available(queued) ? (
             <ReaderFile job={queued} key={queued.jobId} />
           ) : pending(queued) ? (
@@ -418,7 +422,13 @@ function RuntimeContent({
                 </a>
               ))}
           </div>
-          {primary ? <ReadingMode plan={shown.plan}>{paperView}</ReadingMode> : paperView}
+          {primary ? (
+            <ReadingMode plan={shown.plan} manual={readingDetail} pick={setReadingDetail}>
+              {paperView}
+            </ReadingMode>
+          ) : (
+            paperView
+          )}
         </section>
       )}
     </>

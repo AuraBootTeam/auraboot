@@ -422,12 +422,12 @@ export function ContractPanel({
       {reading && <div ref={setPreview} className="mx-auto max-w-screen-2xl" />}
       <div
         hidden={reading}
-        className={'mx-auto space-y-5 ' + (layout ? 'max-w-screen-2xl' : 'max-w-5xl')}
+        className={'mx-auto space-y-2 ' + (layout ? 'max-w-screen-2xl' : 'max-w-5xl')}
       >
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-medium text-blue-700">Report DSL · 2.1.0</p>
-            <h1 className="mt-1 text-2xl font-semibold">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <p className="order-last text-xs text-slate-500">Report DSL · 2.1.0</p>
+            <h1 className="text-xl font-semibold">
               {doc?.title || text({ zh: '导入报表模板', en: 'Import report template' })}
             </h1>
           </div>
@@ -498,71 +498,76 @@ export function ContractPanel({
             restore={loadDraft}
           />
         )}
-        {manage && !recover.entry && doc && (
-          <BatchBindings
-            key={JSON.stringify([doc, code, trialParams])}
-            doc={doc}
-            code={code}
-            params={trialParams}
-            disabled={editing || busy || conflict || !!recover.newer || reading || !recover.online}
-            apply={(next) => {
-              journal.replace(record(journal.log, doc, next, 'repair'));
-              edit(next);
-              remount((g) => g + 1);
-            }}
-          />
-        )}
-        {manage && !recover.entry && doc && (
-          <QualityPanel
-            context={{ pid: initial.pid, revision, params: trialParams }}
-            quality={quality}
-            doc={doc}
-            code={code}
-            rollback={
-              !saved && journal.log.past.at(-1)?.action === 'repair'
-                ? () => {
-                    if (journal.move(doc, -1)) remount((g) => g + 1);
-                  }
-                : undefined
-            }
-            disabled={busy || conflict || !!recover.newer || reading || !recover.online}
-            editing={editing}
-            locate={inspectTarget}
-            focusInput={() =>
-              root.current?.querySelector<HTMLInputElement>('[data-formula-input]')?.focus()
-            }
-            apply={({ next, after, decision }) => {
-              if (busy || editing || decision !== 'ok' || after.diagnostic || !after.digest) return;
-              if (trialParams) keepInputs({ schema: inputSchema, params: trialParams });
-              journal.replace(record(journal.log, doc, next, 'repair'));
-              edit(next);
-              setPlan(after);
-              remount((g) => g + 1);
-            }}
-          />
-        )}
-        {manage && !recover.entry && doc && <div ref={setAudit} />}
-        {manage && (
-          <RevisionDesk
-            doc={doc}
-            revision={revision}
-            pid={initial.pid}
-            log={journal.log}
-            recover={recover}
-            disabled={busy || editing}
-            restore={loadDraft}
-            move={(delta) => {
-              if (doc && journal.move(doc, delta)) remount((g) => g + 1);
-            }}
-            apply={(snapshot) => {
-              if (doc) {
-                journal.replace(record(journal.log, doc, snapshot, 'restore'));
-                edit(snapshot);
-                remount((g) => g + 1);
+        <div className="flex flex-wrap items-center gap-2 empty:hidden [&>details[open]]:basis-full [&>div:has(details[open])]:basis-full">
+          {manage && !recover.entry && doc && (
+            <BatchBindings
+              key={JSON.stringify([doc, code, trialParams])}
+              doc={doc}
+              code={code}
+              params={trialParams}
+              disabled={
+                editing || busy || conflict || !!recover.newer || reading || !recover.online
               }
-            }}
-          />
-        )}
+              apply={(next) => {
+                journal.replace(record(journal.log, doc, next, 'repair'));
+                edit(next);
+                remount((g) => g + 1);
+              }}
+            />
+          )}
+          {manage && !recover.entry && doc && (
+            <QualityPanel
+              context={{ pid: initial.pid, revision, params: trialParams }}
+              quality={quality}
+              doc={doc}
+              code={code}
+              rollback={
+                !saved && journal.log.past.at(-1)?.action === 'repair'
+                  ? () => {
+                      if (journal.move(doc, -1)) remount((g) => g + 1);
+                    }
+                  : undefined
+              }
+              disabled={busy || conflict || !!recover.newer || reading || !recover.online}
+              editing={editing}
+              locate={inspectTarget}
+              focusInput={() =>
+                root.current?.querySelector<HTMLInputElement>('[data-formula-input]')?.focus()
+              }
+              apply={({ next, after, decision }) => {
+                if (busy || editing || decision !== 'ok' || after.diagnostic || !after.digest)
+                  return;
+                if (trialParams) keepInputs({ schema: inputSchema, params: trialParams });
+                journal.replace(record(journal.log, doc, next, 'repair'));
+                edit(next);
+                setPlan(after);
+                remount((g) => g + 1);
+              }}
+            />
+          )}
+          {manage && !recover.entry && doc && <div ref={setAudit} />}
+          {manage && (
+            <RevisionDesk
+              doc={doc}
+              revision={revision}
+              pid={initial.pid}
+              log={journal.log}
+              recover={recover}
+              disabled={busy || editing}
+              restore={loadDraft}
+              move={(delta) => {
+                if (doc && journal.move(doc, delta)) remount((g) => g + 1);
+              }}
+              apply={(snapshot) => {
+                if (doc) {
+                  journal.replace(record(journal.log, doc, snapshot, 'restore'));
+                  edit(snapshot);
+                  remount((g) => g + 1);
+                }
+              }}
+            />
+          )}
+        </div>
         {manage && doc && !recover.entry && (
           <div ref={setDock} className="relative z-20 lg:sticky lg:top-0" />
         )}
