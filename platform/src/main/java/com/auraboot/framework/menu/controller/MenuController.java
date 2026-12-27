@@ -342,6 +342,12 @@ public class MenuController {
             @CurrentUserId Long userId,
             @RequestParam("path") String path) {
         Long tenantId = MetaContext.getCurrentTenantId();
+        return shellReads == null ? authorizedMenu(tenantId, userId, path)
+                : shellReads.initialize(tenantId, userId, () -> authorizedMenu(tenantId, userId, path));
+    }
+
+    private ApiResponse<Menu> authorizedMenu(Long tenantId, Long userId, String path) {
+        // Reuse versioned inputs only. Re-evaluate access for every request.
         Menu menu = menuService.getByPath(tenantId, path);
         if (!mayOpen(menu, userId, tenantId)) {
             throw new RootUnCheckedException(ResponseCode.FORBIDDEN, "Access denied for menu path: " + path);

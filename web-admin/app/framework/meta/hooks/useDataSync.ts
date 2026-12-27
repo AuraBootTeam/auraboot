@@ -11,7 +11,7 @@ import { fetchResult } from '~/shared/services/http-client';
  * @param manager - DataSourceManager instance (from usePageDataSources)
  * @param modelCodes - Set of modelCodes the current page uses
  */
-export function useDataSync(manager: DataSourceManager | null, modelCodes: Set<string>) {
+export function useDataSync(manager: DataSourceManager | null, modelCodes: Set<string>, waitForSource = false) {
   const { user } = useUser();
   const currentUserId = user?.pid;
 
@@ -32,11 +32,23 @@ export function useDataSync(manager: DataSourceManager | null, modelCodes: Set<s
       });
     };
 
-    // Subscribe now
-    doSubscribe();
+    // A new record has no persisted changes to receive. Keep the existing
+    // subscription semantics once a reloadable inline source actually mounts.
+    const hasSource = () => !waitForSource ||
+      [...modelCodes].some(code => manager.getDataSourceIdsByModel(code).length > 0);
+    let active = hasSource();
+    if (active) doSubscribe();
+    const stopWaiting = waitForSource ? manager.onModelRegistered(code => {
+      if (active || !modelCodes.has(code)) return;
+      active = true;
+      doSubscribe();
+    }) : undefined;
 
     // Re-subscribe on SSE reconnect
-    const onReconnect = () => doSubscribe();
+    const onReconnect = () => {
+      active = hasSource();
+      if (active) doSubscribe();
+    };
     window.addEventListener('aura:sse-connected', onReconnect);
 
     // Debounced reload handler
@@ -70,11 +82,12 @@ export function useDataSync(manager: DataSourceManager | null, modelCodes: Set<s
     window.addEventListener('aura:data-changed', onDataChanged);
 
     return () => {
+      stopWaiting?.();
       window.removeEventListener('aura:data-changed', onDataChanged);
       window.removeEventListener('aura:sse-connected', onReconnect);
       clearTimeout(debounceTimer);
     };
     // Serialize modelCodes for stable dependency comparison
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [manager, JSON.stringify([...modelCodes].sort()), currentUserId]);
+  }, [manager, JSON.stringify([...modelCodes].sort()), currentUserId, waitForSource]);
 }

@@ -67,7 +67,7 @@ import '~/plugins/core-designer/components/studio/workbench/styles/responsive.cs
 import '~/plugins/core-designer/components/studio/workbench/styles/command.css';
 import '~/plugins/core-designer/components/studio/workbench/styles/drag.css';
 
-import { initialPathDecision, initialHome, requestLocale, type PageInitialization } from '~/shared/services/pageInitialization';
+import { initialPathDecision, initialHome, parentListPath, requestLocale, type PageInitialization } from '~/shared/services/pageInitialization';
 import { getUserInfo } from '~/shared/services/userService';
 import { isPublicRoute } from '~/middleware/sessionMiddlewareFactory';
 import {
@@ -160,7 +160,7 @@ export async function resolveDeploymentBrandingFromBff(
   return payload.branding;
 }
 
-export { revalidateListShell as shouldRevalidate } from '~/shared/services/listRevalidation';
+export { revalidateRootShell as shouldRevalidate } from '~/shared/services/listRevalidation';
 
 export async function loader(args: LoaderFunctionArgs): Promise<RootWireData | Response> {
   let snapshot: PageInitialization | undefined;
@@ -238,7 +238,7 @@ async function loadRoot(
   // the /me -> menus chain, nor should anonymous runtimes ever start it.
   const anonymous = isAnonymousRuntimeProfile(runtimeProfile);
   const session = stage('session', () => getTokenFromRequest(request));
-  const bundled = !anonymous && (pathname === '/home' || /^\/p\/[^/]+\/?$/.test(pathname));
+  const bundled = !anonymous && (pathname === '/home' || !!parentListPath(pathname));
   const privateReads = session.then((token) => {
     if (anonymous || !token) return null;
     const identity = stage('user-info', () => getUserInfo(request, context, bundled));

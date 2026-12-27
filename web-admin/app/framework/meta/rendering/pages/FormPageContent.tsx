@@ -137,6 +137,7 @@ export function FormPageContent(props: PageContentProps) {
     setSummaryErrors,
   });
   const { modelFields, fieldMetaLoaded, aiFields, aiFill } = useFormMetadata({
+    formMetadata: props.formMetadata,
     schema,
     fieldPermissions,
     locale,

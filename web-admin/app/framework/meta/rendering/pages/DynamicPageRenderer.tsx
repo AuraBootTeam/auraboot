@@ -79,9 +79,10 @@ export function DynamicPageRenderer({
   // 2. Load schema
   const { user } = useUser();
   const { locale } = useI18n();
-  const { schema, loading, error, initialList } = useSchemaLoader({
+  const { schema, loading, error, initialPage } = useSchemaLoader({
     ...schemaRequest,
-    listScope: pageType === 'list' && user?.pid ? JSON.stringify([user.tenantId, user.pid, locale]) : undefined,
+    pageScope: (pageType === 'list' || (pageType === 'form' && !presentation)) && user?.pid
+      ? JSON.stringify([user.tenantId, user.pid, locale]) : undefined,
   });
   useSchemaPresentation(
     schema,
@@ -147,6 +148,11 @@ export function DynamicPageRenderer({
 
   // 6. Resolve page renderer from profile
   if (profile) {
+    const model = schema.modelCode || tableName;
+    const fields = initialPage?.settings?.metadata?.fields;
+    const formMetadata = schema.kind === 'form' && initialPage?.page?.modelCode === model && Array.isArray(fields)
+      ? { model, fields }
+      : undefined;
     const PageContent = profile.pageRenderers.get(schema.kind);
     if (PageContent) {
       // Resolve skeleton for loading state during lazy chunk download
@@ -166,10 +172,11 @@ export function DynamicPageRenderer({
                 />
               ) : (
                 <ListMetadataProvider
-                  initial={initialList}
+                  initial={initialPage}
                   model={
-                    schema.kind === 'list' && !shouldSkipModelFieldMeta(schema)
-                      ? schema.modelCode || tableName
+                    (schema.kind === 'list' && !shouldSkipModelFieldMeta(schema)) ||
+                    formMetadata
+                      ? model
                       : undefined
                   }
                   token={token}
@@ -180,6 +187,7 @@ export function DynamicPageRenderer({
                     renderRuntime={(runtimeSchema) => (
                       <PageContent
                         schema={runtimeSchema}
+                        formMetadata={formMetadata}
                         tableName={tableName}
                         recordPid={recordPid}
                         token={token}
@@ -188,6 +196,7 @@ export function DynamicPageRenderer({
                   >
                     <PageContent
                       schema={schema}
+                      formMetadata={formMetadata}
                       tableName={tableName}
                       recordPid={recordPid}
                       token={token}

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { RecordReport } from '../RecordReport';
 import { resolveFormPresentation, formGridClass, formFieldSpanClass } from './formPresentation';
 import { WorkspaceGuidance } from '../form/WorkspaceGuidance';
@@ -10,11 +11,8 @@ import { DynamicPageUnavailable } from '../DynamicPageUnavailable';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { evaluateCondition } from '~/framework/meta/runtime/expression/evaluator';
 import { DataSourceProvider } from '~/framework/meta/contexts/DataSourceContext';
-import { SubTable } from '~/framework/meta/components/SubTable';
-import { ContributedSubTableViewer as SubTableViewer } from '~/framework/extensions/contributed-components';
 import { ComponentLoader } from '~/framework/meta/rendering/components/ComponentLoader';
 import { BlockRenderer, BlockErrorBoundary } from '@auraboot/runtime-kernel';
-import { FormFillReceipt } from '../form/FormFillReceipt';
 import { DslFormFillProvider } from '~/framework/meta/rendering/DslFormFillContext';
 import { deriveTestId, buttonTestId } from '~/framework/meta/rendering/utils/deriveTestId';
 import { RestoreDraftBanner } from '~/framework/meta/rendering/pages/form/RestoreDraftBanner';
@@ -41,6 +39,14 @@ import type { useFormMetadata } from './useFormMetadata';
 import type { useFormFields } from './useFormFields';
 import type { useFormChildren } from './useFormChildren';
 import type { useFormSubmission } from './useFormSubmission';
+
+// Optional controls stay behind their rendering conditions, including embedded forms.
+const SubTable = lazy(() => import('~/framework/meta/components/SubTable')
+  .then(module => ({ default: module.SubTable })));
+const SubTableViewer = lazy(() => import('~/framework/extensions/contributed-components')
+  .then(module => ({ default: module.ContributedSubTableViewer })));
+const FormFillReceipt = lazy(() => import('../form/FormFillReceipt')
+  .then(module => ({ default: module.FormFillReceipt })));
 
 type RenderFormPageViewArgs = Pick<
   ReturnType<typeof useFormPageState>,
@@ -525,12 +531,14 @@ export function renderFormPageView({
                             </div>
                           ))}
                         {aiFill.receipt && (
-                          <FormFillReceipt
-                            receipt={aiFill.receipt}
-                            fields={aiFields}
-                            t={t}
-                            onUndo={aiFill.undo}
-                          />
+                          <Suspense fallback={null}>
+                            <FormFillReceipt
+                              receipt={aiFill.receipt}
+                              fields={aiFields}
+                              t={t}
+                              onUndo={aiFill.undo}
+                            />
+                          </Suspense>
                         )}
                         {customBlocks.length > 0 &&
                           customBlocks.map((block: any) => {
@@ -641,46 +649,48 @@ export function renderFormPageView({
                               {getLocalizedText(block.title, locale, t)}
                             </h3>
                           )}
-                          {isEditMode && hasCommands && subTableConfig ? (
-                            /* Edit mode with commands: use SubTableViewer for command-based CRUD */
-                            <SubTableViewer
-                              key={`${blockKey}-${recordPid}`}
-                              config={subTableConfig}
-                              parentRecordPid={recordPid!}
-                              parentRecordData={{ ...formData, pid: recordPid }}
-                              token={token || undefined}
-                              locale={locale}
-                              t={t}
-                              isEditable={!subTableConfig.readOnly}
-                              runtime={runtime}
-                            />
-                          ) : !editDataLoaded ? (
-                            <div className="text-text-3 py-4 text-center text-sm">
-                              {t('common.loading') || 'Loading...'}
-                            </div>
-                          ) : !isEditMode ? (
-                            /* Create mode: show placeholder — lines can be added after saving */
-                            <div className="rounded-card border-border-strong flex flex-col items-center border border-dashed px-6 py-8 text-center">
-                              <div className="text-text-2 text-sm font-medium">
-                                {createEmptyState.title}
+                          <Suspense fallback={null}>
+                            {isEditMode && hasCommands && subTableConfig ? (
+                              /* Edit mode with commands: use SubTableViewer for command-based CRUD */
+                              <SubTableViewer
+                                key={`${blockKey}-${recordPid}`}
+                                config={subTableConfig}
+                                parentRecordPid={recordPid!}
+                                parentRecordData={{ ...formData, pid: recordPid }}
+                                token={token || undefined}
+                                locale={locale}
+                                t={t}
+                                isEditable={!subTableConfig.readOnly}
+                                runtime={runtime}
+                              />
+                            ) : !editDataLoaded ? (
+                              <div className="text-text-3 py-4 text-center text-sm">
+                                {t('common.loading') || 'Loading...'}
                               </div>
-                              <div className="text-text-3 mt-2 max-w-xl text-sm leading-6">
-                                {createEmptyState.description}
+                            ) : !isEditMode ? (
+                              /* Create mode: show placeholder — lines can be added after saving */
+                              <div className="rounded-card border-border-strong flex flex-col items-center border border-dashed px-6 py-8 text-center">
+                                <div className="text-text-2 text-sm font-medium">
+                                  {createEmptyState.title}
+                                </div>
+                                <div className="text-text-3 mt-2 max-w-xl text-sm leading-6">
+                                  {createEmptyState.description}
+                                </div>
                               </div>
-                            </div>
-                          ) : columns && columns.length > 0 ? (
-                            <SubTable
-                              key={`${blockKey}-${recordPid || 'new'}`}
-                              columns={columns}
-                              value={subTableData[blockKey] || []}
-                              onChange={(rows) =>
-                                setSubTableData((prev) => ({
-                                  ...prev,
-                                  [blockKey]: rows,
-                                }))
-                              }
-                            />
-                          ) : null}
+                            ) : columns && columns.length > 0 ? (
+                              <SubTable
+                                key={`${blockKey}-${recordPid || 'new'}`}
+                                columns={columns}
+                                value={subTableData[blockKey] || []}
+                                onChange={(rows) =>
+                                  setSubTableData((prev) => ({
+                                    ...prev,
+                                    [blockKey]: rows,
+                                  }))
+                                }
+                              />
+                            ) : null}
+                          </Suspense>
                         </div>
                       );
                     })}

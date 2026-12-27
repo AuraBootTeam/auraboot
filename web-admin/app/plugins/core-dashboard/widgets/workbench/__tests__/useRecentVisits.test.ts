@@ -3,8 +3,8 @@
  * home page shows.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchRecentVisits, getRecentVisits, dedupeVisits, type RecentVisit } from '../useRecentVisits';
-import type { UserEngagement } from '~/shared/services/engagementService';
+import { recordVisit, fetchRecentVisits, getRecentVisits, dedupeVisits, type RecentVisit } from '../useRecentVisits';
+import { recordRecentVisit, type UserEngagement } from '~/shared/services/engagementService';
 
 const listRecentVisitsMock = vi.hoisted(() => vi.fn());
 vi.mock('~/shared/services/engagementService', () => ({
@@ -30,6 +30,14 @@ describe('useRecentVisits', () => {
     localStorage.clear();
   });
   afterEach(() => localStorage.clear());
+
+  it('excludes create actions but retains list and saved record visits', () => {
+    for (const path of ['/p/orders/new', '/p/orders/new/']) recordVisit({ path, title: 'Create' });
+    expect(getRecentVisits()).toEqual([]);
+    expect(recordRecentVisit).not.toHaveBeenCalled();
+    for (const path of ['/p/orders', '/p/orders/saved']) recordVisit({ path, title: 'Orders' });
+    expect(recordRecentVisit).toHaveBeenCalledTimes(2);
+  });
 
   it('stamps a row with the latest visit, not with the first one', async () => {
     listRecentVisitsMock.mockResolvedValue([record('/p/x', '2026-11-20T01:00:00Z', '2026-11-26T09:00:00Z')]);

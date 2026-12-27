@@ -1582,7 +1582,7 @@ public class DynamicController {
     @GetMapping("/{pageKey}/page-initial")
     @Parameter(name = "firstPage", in = io.swagger.v3.oas.annotations.enums.ParameterIn.QUERY,
             description = "Include eligible default desktop rows", schema = @io.swagger.v3.oas.annotations.media.Schema(type = "boolean"))
-    @Operation(summary = "Read a published page and authorized list settings in one snapshot")
+    @Operation(summary = "Read a published page and authorized list or form metadata in one snapshot")
     @RequirePermission(com.auraboot.framework.permission.constants.MetaPermission.PAGE_SCHEMA_READ)
     @org.springframework.transaction.annotation.Transactional(readOnly = true,
             isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
@@ -1592,12 +1592,21 @@ public class DynamicController {
         var page = runtimePages.project(pageKey, request);
         var model = page.getModelCode();
         var actor = MetaContext.getCurrentUserId();
-        if (!"list".equalsIgnoreCase(page.getKind()) || actor == null || !StringUtils.hasText(model)
+        boolean form = "form".equalsIgnoreCase(page.getKind());
+        boolean list = "list".equalsIgnoreCase(page.getKind());
+        if ((!list && !form) || actor == null || !StringUtils.hasText(model)
                 || !model.matches("[a-zA-Z0-9_]+") || !pageKey.equals(page.getPageKey())
                 || !userPermissionService.hasPermission(actor, "model." + model + ".read")
-                || !userPermissionService.hasPermission(actor,
-                    com.auraboot.framework.permission.constants.MetaPermission.VIEW_READ)) {
+                || (list && !userPermissionService.hasPermission(actor,
+                    com.auraboot.framework.permission.constants.MetaPermission.VIEW_READ))) {
             return ApiResponse.success(new PageListInitialization(page, null, List.of(), null));
+        }
+        if (form) {
+            // Only the model resolved from the published page can supply fields.
+            // Forms never load saved views, pins, or list rows.
+            var metadata = getListMetadata(model).getData();
+            var settings = metadata == null ? null : new ListInitialization(metadata, null);
+            return ApiResponse.success(new PageListInitialization(page, settings, List.of(), null));
         }
         var settings = loadListSettings(model, pageKey, true).getData();
         var requests = tableDictionaries(page);

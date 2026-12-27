@@ -1,3 +1,4 @@
+import type { PageContentProps } from '@auraboot/runtime-kernel';
 import { useState, useMemo, useEffect } from 'react';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { useComputedFields } from '~/framework/meta/hooks/useComputedFields';
@@ -14,7 +15,20 @@ import type { useFormPageState } from './useFormPageState';
 import type { useFormPageRuntime } from './useFormPageRuntime';
 import type { useFormRecord } from './useFormRecord';
 
-type UseFormMetadataArgs = Pick<
+type FormFields = Array<{
+  code: string;
+  dataType: string;
+  dictCode?: string;
+  refTarget?: Record<string, any> | null;
+  referenceModelCode?: string;
+  extension?: any;
+  uiSchema?: { label?: string };
+  required?: boolean;
+  feature?: Record<string, any>;
+  ruleSchema?: Record<string, any>;
+}>;
+
+type UseFormMetadataArgs = Pick<PageContentProps, 'formMetadata'> & Pick<
   ReturnType<typeof useFormPageState>,
   | 'schema'
   | 'fieldPermissions'
@@ -31,6 +45,7 @@ type UseFormMetadataArgs = Pick<
   >;
 
 export function useFormMetadata({
+  formMetadata,
   schema,
   fieldPermissions,
   locale,
@@ -44,6 +59,7 @@ export function useFormMetadata({
   token,
   syncRuntimeFieldValue,
 }: UseFormMetadataArgs) {
+  const initialFields = formMetadata?.model === (schema?.modelCode || tableName) ? formMetadata?.fields : undefined;
   // Fetch model field metadata for component resolution (must be before early returns)
   const [modelFields, setModelFields] = useState<Record<string, FieldMetaInfo>>({});
   const [fieldMetaLoaded, setFieldMetaLoaded] = useState(false);
@@ -77,28 +93,18 @@ export function useFormMetadata({
     const targetModelCode = schema?.modelCode || tableName;
     // Use /api/dynamic/{pageKey}/field-meta which requires model-level read permission
     // instead of /api/meta/models/{pid}/fields which requires management permission
-    fetchResult<
-      Array<{
-        code: string;
-        dataType: string;
-        dictCode?: string;
-        refTarget?: Record<string, any> | null;
-        referenceModelCode?: string;
-        extension?: any;
-        uiSchema?: { label?: string };
-        required?: boolean;
-        feature?: Record<string, any>;
-        ruleSchema?: Record<string, any>;
-      }>
-    >(`/api/dynamic/${targetModelCode}/field-meta`, {
-      method: 'get',
-      token: token || undefined,
-    })
-      .then((fieldsResp) => {
+    const fields = initialFields
+      ? Promise.resolve(initialFields as FormFields)
+      : fetchResult<FormFields>(`/api/dynamic/${targetModelCode}/field-meta`, {
+          method: 'get',
+          token: token || undefined,
+        }).then(result => ResultHelper.isSuccess(result) ? result.data : undefined);
+    fields
+      .then((data) => {
         if (cancelled) return;
-        if (fieldsResp && ResultHelper.isSuccess(fieldsResp) && Array.isArray(fieldsResp.data)) {
+        if (Array.isArray(data)) {
           const map: Record<string, FieldMetaInfo> = {};
-          for (const f of fieldsResp.data) {
+          for (const f of data) {
             const displayName = resolveExtensionDisplayName(
               f.extension,
               f.code,
@@ -173,7 +179,7 @@ export function useFormMetadata({
     return () => {
       cancelled = true;
     };
-  }, [tableName, schema?.modelCode, token, locale]);
+  }, [tableName, schema?.modelCode, token, locale, initialFields]);
 
   const computedFieldDefs = useMemo<ComputedFieldDef[]>(() => {
     const defs: ComputedFieldDef[] = [];

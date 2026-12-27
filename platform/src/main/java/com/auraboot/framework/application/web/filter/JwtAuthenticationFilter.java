@@ -1,5 +1,6 @@
 package com.auraboot.framework.application.web.filter;
 
+import com.auraboot.framework.auth.service.LoginGeneration;
 import com.auraboot.framework.application.security.WhiteList;
 import com.auraboot.framework.application.security.ExternalMachineAuthenticationFilter;
 import com.auraboot.framework.application.tenant.MetaContext;
@@ -129,9 +130,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     sid = sessionManagementService instanceof com.auraboot.framework.auth.service.SessionSnapshotValidator
                             ? jwtUtil.extractSessionId(jwt) : null;
                     boolean read = "GET".equals(request.getMethod());
-                    snapshot = read && isPageInitialization(request.getServletPath())
-                            ? userDetailsService.loadTenantLogin(userPid, tenantId, sid, true, true)
-                            : userDetailsService.loadTenantLogin(userPid, tenantId, sid, read);
+                    String path = request.getServletPath();
+                    if (read && isPageInitialization(path)) {
+                        snapshot = userDetailsService.loadTenantLogin(userPid, tenantId, sid, true, LoginGeneration.Scope.PAGE);
+                    } else if (read && "/api/menu/by-path".equals(path)) {
+                        snapshot = userDetailsService.loadTenantLogin(userPid, tenantId, sid, true, LoginGeneration.Scope.NAVIGATION);
+                    } else {
+                        snapshot = userDetailsService.loadTenantLogin(userPid, tenantId, sid, read);
+                    }
                 }
                 userDetails = snapshot == null ? userDetailsService.loadUserByPid(userPid) : snapshot.details();
             } catch (UsernameNotFoundException e) {

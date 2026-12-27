@@ -27,11 +27,24 @@ describe('list initialization', () => {
   });
 
   beforeEach(() => vi.resetAllMocks());
+  it('shares form fields and recovery policy only within the resolved model', async () => {
+    const metadata = { fields: [{ code: 'name' }], recoveryPolicy: 'DISABLED' };
+    const seed = { page: { pageKey: 'custom_form', modelCode: 'orders' }, settings: { metadata } };
+    const form = listInitialization('orders', 'actor', seed);
+    expect(form.fields).toBe(metadata.fields);
+    expect(await form.load()).toBe(metadata);
+    expect(listInitialization('other', 'actor', seed).fields).toBeUndefined();
+    expect(mocks.request).not.toHaveBeenCalled();
+    await form.initialViews('custom_form', false);
+    expect(mocks.projectInitial).not.toHaveBeenCalled();
+    expect(mocks.initialViews).toHaveBeenCalledOnce();
+  });
+
   it('seeds fields, view settings and dictionaries once for the same page only', async () => {
     const page = { pageKey: 'orders_list', modelCode: 'orders' };
     const metadata = { fields: [] };
     const dictionaries = [{ code: 'status', items: [] }];
-    const seed = { page, settings: { metadata }, dictionaries };
+    const seed = { page, settings: { metadata, views: {} }, dictionaries };
     const scope = listInitialization('orders', 'actor', seed);
     mocks.projectInitial.mockReturnValue({ settings: { pins: ['a'] } });
     expect(scope.fields).toBe(metadata.fields);
