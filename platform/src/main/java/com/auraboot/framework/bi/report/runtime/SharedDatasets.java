@@ -1276,7 +1276,9 @@ public class SharedDatasets {
         var evidence = TraceEvidence.classify(independent, op, total, out);
         var proof = TraceEvidence.proof(baseline.check, identities.size(), selected.size(),
                 roles.size(), out.size(), evidence, total);
+        var comparison = TraceEvidence.compare(recipe.steps, selected, field, op);
         out.forEach(row -> {
+            if (comparison != null) row.put("_comparison", comparison);
             row.put("_evidence", evidence.name());
             row.put("_proof", proof);
         });

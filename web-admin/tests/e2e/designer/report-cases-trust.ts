@@ -581,7 +581,10 @@ async function inventoryReplay(request: APIRequestContext, document: ReturnType<
       {
         kind: 'group',
         keys: [area],
-        metrics: [{ id: 'stock', op: 'sum', field: 'quantity', label: '库存' }],
+        metrics: [
+          { id: 'stock', op: 'sum', field: 'quantity', label: '实盘' },
+          { id: 'baseline', op: 'sum', field: 'e2et_order_amount', label: '台账' },
+        ],
       },
     ],
   };
@@ -602,6 +605,13 @@ async function inventoryReplay(request: APIRequestContext, document: ReturnType<
     });
     expect(rows).toHaveLength(2);
     for (const row of rows) {
+      expect(row._comparison).toEqual({
+        metric: '实盘',
+        actual: total,
+        reference: '台账',
+        baseline: '300',
+        difference: total === '400' ? '100' : '25',
+      });
       expect(row._proof).toMatchObject({ origins: 2, effects: 2, selected: 1 });
       expect(row).toMatchObject({ _total: total, _readOnly: true, _evidence: 'MARGINAL' });
       expect(row).not.toHaveProperty('pid');

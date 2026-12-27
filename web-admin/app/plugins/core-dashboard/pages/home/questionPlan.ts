@@ -142,11 +142,29 @@ export function decode(p: Plan, question: string, answer: string, today = new Da
     (f) => f.type === 'date' || (f.type === 'string' && /月份|年月|日期|month|date/i.test(f.label)),
   );
   const range = period(question, today);
-  const limit = /(?:top|前|后|倒数)([0-9]+)/i.exec(compact);
+  const ranking = compact
+    .normalize('NFKC')
+    .replace(/(?:前|后)[一二三四五六七八九十0-9]+个?[年月日天周季]/g, '')
+    .replace(/倒数第[一1]名/g, '倒数1')
+    .replace(/(?:第一名|第1名|首位|榜首)/g, '前1')
+    .replace(
+      /(前|后|倒数)([一二三四五六七八九十])(?![一二三四五六七八九十百千万])/g,
+      (_, prefix, digit) => prefix + ('一二三四五六七八九十'.indexOf(digit) + 1),
+    );
+  const limits = [...ranking.matchAll(/(?:top|前|后|倒数)([0-9]+)/gi)];
+  if (
+    /第[一二三四五六七八九十百千万0-9]+名|(?:前|后|倒数)[一二三四五六七八九十百千万]/.test(
+      ranking,
+    ) ||
+    new Set(limits.map((x) => Number(x[1]))).size > 1 ||
+    (/后\d|倒数/.test(ranking) && /前\d|top\d|降序/i.test(ranking))
+  )
+    throw Error('CLARIFY');
+  const limit = limits[0];
   if (limit && (+limit[1] < 1 || +limit[1] > 10000)) throw Error('CLARIFY');
   const selected: Selection = {
     top: limit ? Number(limit[1]) : p.top,
-    sort: /升序|从低到高|从小到大|倒数|后\d+/.test(compact)
+    sort: /升序|从低到高|从小到大|倒数|后\d+/.test(ranking)
       ? 'asc'
       : limit || /降序|从高到低|从大到小/.test(compact)
         ? 'desc'

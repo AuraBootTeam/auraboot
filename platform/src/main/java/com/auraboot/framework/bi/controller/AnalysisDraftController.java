@@ -54,6 +54,13 @@ public class AnalysisDraftController {
     }
 
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    @GetMapping("/intent/{pid}")
+    public ResponseEntity<ApiResponse<java.util.Map<String, AnalysisDrafts.ReaderIntent>>> readerIntent(
+            @PathVariable String pid) {
+        return ok(drafts.intent(pid));
+    }
+
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     @GetMapping("/reviews")
     public ResponseEntity<ApiResponse<List<AnalysisDrafts.Item>>> pendingAnalysisReviews(
             @RequestParam(defaultValue = "0") int offset) {

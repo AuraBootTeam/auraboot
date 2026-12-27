@@ -604,6 +604,14 @@ and
                     412,
                     "STALE_DRAFT");
             audience = audience(change.role());
+            var requested = AnalysisDrafts.accepted(db,security,pid);
+            if (requested != null) {
+                require(requested.role().equals(change.role()) && Boolean.TRUE.equals(db.queryForObject(
+                        "select exists(select 1 from ab_role where tenant_id=? and id::text=? and pid=?"
+                        + " and code=? and name=? and status='active' and not deleted_flag)",
+                        Boolean.class, tenant, audience, requested.pid(), requested.role(), requested.name())),
+                        409, "DRAFT_READER_MISMATCH");
+            }
             item = draft.getFirst();
         } else {
             audience = Objects.toString(current.getFirst().get("audience"), null);

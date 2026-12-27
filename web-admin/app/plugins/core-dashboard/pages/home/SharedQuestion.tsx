@@ -325,8 +325,8 @@ export function SharedQuestion({
                     'Specify the date range. Monthly fields require whole months.',
                   )
                 : t(
-                    '未执行，请重试或检查共享版本、字段及读取权限。',
-                    'Retry or check the shared version, fields and access.',
+                    '未生成可确认的口径。请明确分组、指标和算法，例如“按区域金额合计，降序取前1名”，或手动指定口径。',
+                    'Specify the group, metric and aggregation or choose them manually.',
                   )}
         </p>
       )}

@@ -354,6 +354,17 @@ export const checkP1B01SharedRecipeThroughAgentD04: Scenario = async (
   try {
     const recipe = await publishGroupedOrders(request, code, area, time, value);
     const { chat, ask } = await sharedChat(page, code);
+    await ask.fill('2026年3月按区域销售额排名，取第一名');
+    const ranked = page.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+    await ask.press('Enter');
+    expect((await (await ranked).json()).data.payload.tokens).toBeGreaterThan(0);
+    await expect(chat.getByTestId('ask-axis')).toHaveValue(area);
+    await expect(chat.getByTestId('ask-op')).toHaveValue('sum');
+    await expect(chat.getByTestId('ask-field')).toHaveValue('sales');
+    await expect(chat.getByTestId('ask-from')).toHaveValue('2026-03-01');
+    await expect(chat.getByTestId('ask-until')).toHaveValue('2026-04-01');
+    await expect(chat.getByTestId('ask-sort')).toHaveValue('desc');
+    await expect(chat.getByTestId('ask-top')).toHaveValue('1');
     await ask.fill('按区域看看情况');
     await ask.press('Enter');
     await chat

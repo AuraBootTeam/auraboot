@@ -12934,6 +12934,31 @@
         },
         "type": "object"
       },
+      "ApiResponseMapStringReaderIntent": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReaderIntent"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseMapStringResourceOwnerDTO": {
         "properties": {
           "code": {
@@ -22169,6 +22194,9 @@
           },
           "proposal": {
             "$ref": "#/components/schemas/Proposal"
+          },
+          "reader": {
+            "type": "string"
           },
           "revision": {
             "format": "int32",
@@ -36161,6 +36189,9 @@
             "format": "uuid",
             "type": "string"
           },
+          "intent": {
+            "$ref": "#/components/schemas/ReaderIntent"
+          },
           "mode": {
             "type": "string"
           },
@@ -48944,6 +48975,9 @@
             },
             "type": "array"
           },
+          "intent": {
+            "$ref": "#/components/schemas/ReaderIntent"
+          },
           "mode": {
             "type": "string"
           },
@@ -49542,6 +49576,20 @@
           },
           "view": {
             "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ReaderIntent": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -114663,6 +114711,36 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseOpen"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      }
+    },
+    "/api/report-analysis/intent/{pid}": {
+      "get": {
+        "operationId": "readerIntent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMapStringReaderIntent"
                 }
               }
             },

@@ -74,7 +74,16 @@ export function reviewProposal(p: Plan, question: string, proposal: string, toda
   ];
   const ops = cues.filter(([, re]) => re.test(question));
   if (axes.length > 1 || measures.length > 1 || ops.length > 1) throw Error('CLARIFY');
-  const op = ops[0]?.[0];
+  // Ranking a single monetary amount defaults to its sum. Do not infer a sum
+  // for rates, inventory, balances or a request with multiple candidate fields.
+  const amountRank =
+    measures.length === 1 &&
+    /^(金额|销售额|成交额|交易额)$/.test(measures[0].label) &&
+    /排名|排行|第[一1]名|榜首|首位|倒数|[前后][一二三四五六七八九十0-9]|top\s*\d/i.test(
+      question.normalize('NFKC').replace(/\s/g, ''),
+    ) &&
+    !/中位|占比|比率|增幅|增长|同比|环比|去重|百分位|余额/.test(question);
+  const op = ops[0]?.[0] ?? (amountRank ? 'sum' : undefined);
   const rows = op === 'count' && !/非空|原始/.test(question);
   if (rows && measures.length) throw Error('CLARIFY');
   if (axes.length === 1 && op && (rows || measures.length === 1 || /原始/.test(question))) {

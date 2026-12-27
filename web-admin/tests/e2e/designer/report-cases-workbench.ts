@@ -276,9 +276,17 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
       await open();
       tab.on('dialog', (d) => d.accept());
       const submit = async () => {
+        await panel.getByLabel(/期望读者角色|Requested reader role/).fill(user.roleCode);
         await panel.getByRole('button', { name: /申请发布|Request publication/ }).click();
         await expect(panel).toContainText(/申请已提交|Submitted for review/);
       };
+      expect(
+        (
+          await tab.request.post(url, {
+            data: { action: 'SUBMIT', id: draft.id, revision: 1, reader: '*' },
+          })
+        ).status(),
+      ).toBe(422);
       await submit();
       await panel.screenshot({ path: info.outputPath('submitted.png') });
       expect(
@@ -301,6 +309,7 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
       await reviews.getByRole('button', { name: /刷新列表|Reload list/ }).click();
       await row.getByRole('button', { name: /核对申请|Review request/ }).click();
       await expect(reviews.getByTestId('confirm-conversion')).toBeEnabled({ timeout: 15000 });
+      await expect(reviews.getByTestId('review-audience')).toContainText(user.roleCode);
       await reviews.screenshot({ path: info.outputPath('review.png') });
       await reviews.getByTestId('confirm-conversion').click();
       await reviews
@@ -313,7 +322,18 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
       expect((await tab.request.post(pub, { data })).status()).toBe(403);
       const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
       expect(doc.layout.kind).toBe(mode === 'grid' ? 'cellGrid' : 'block');
-      await post(request, pub, data);
+      expect((await request.post(pub, { data: { ...data, role: '*' } })).status()).toBe(409);
+      const publish = page.locator('#publish');
+      await expect(publish.getByTestId('publication-intent')).toContainText(user.roleCode);
+      const role = publish.getByLabel(/可读角色编码|Reader role code/);
+      await expect(role).toHaveValue(user.roleCode);
+      await expect(role).toBeDisabled();
+      await expect(publish.getByRole('button', { name: /模拟读者|Simulate reader/ })).toBeEnabled();
+      const published = page.waitForResponse(
+        (r) => r.url().endsWith(pub) && r.request().method() === 'POST',
+      );
+      await publish.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
+      expect((await (await published).json()).data.role).toBe(user.roleCode);
       expect((await (await tab.request.get(url)).json()).data[0]).toMatchObject({
         status: 'ACCEPTED',
         reportPid: pid,

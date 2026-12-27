@@ -19,6 +19,7 @@ export type Item = {
   mode: Mode;
   reportPid?: string;
   requester?: string;
+  intent?: { role: string; name: string };
 };
 type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns'> & {
   source: ReturnType<typeof block>;
@@ -233,6 +234,12 @@ export function Reconcile({
       </h3>
       {item && (
         <p>
+          {item.intent && (
+            <strong data-testid="review-audience">
+              {t('期望读者角色', 'Requested reader role')} · {item.intent.name} ({item.intent.role})
+              ·{' '}
+            </strong>
+          )}
           {t('申请人', 'Requested by')} · {item.requester || '—'} · v{item.revision}
         </p>
       )}
@@ -377,6 +384,7 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
     [current, set] = useState(initial),
     [busy, wait] = useState(false),
     [failed, fail] = useState(false);
+  const [reader, target] = useState(initial?.intent?.role ?? '');
   const [last, mark] = useState(initial ? JSON.stringify(p) : '');
   async function act(action: string) {
     wait(true);
@@ -386,6 +394,7 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
         action,
         id: current?.id,
         revision: current?.revision ?? 0,
+        reader: action === 'SUBMIT' ? reader.trim() || undefined : undefined,
         proposal: action === 'SAVE' ? propose(p, mode) : undefined,
       });
       set(row);
@@ -404,7 +413,9 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
       data-testid="personal-draft"
     >
       {current?.status === 'PENDING' ? (
-        <span role="status">{t('申请已提交，请等待审核。', 'Submitted for review.')}</span>
+        <span role="status">
+          {t('申请已提交，请等待审核。', 'Submitted for review.')} {current.intent?.name}
+        </span>
       ) : (
         <>
           <label>
@@ -420,6 +431,19 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
           {current && (
             <>
               <span>v{current.revision}</span>
+              <label>
+                {t('期望读者角色', 'Requested reader role')}
+                <input
+                  className={input}
+                  maxLength={128}
+                  value={reader}
+                  placeholder={t(
+                    '角色全名或编码，留空由审核人选择',
+                    'Exact role name or code, or leave to reviewer',
+                  )}
+                  onChange={(e) => target(e.target.value)}
+                />
+              </label>
               <button
                 className={btn}
                 disabled={
@@ -430,10 +454,12 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
                 onClick={() => {
                   if (
                     window.confirm(
-                      t(
-                        '将报表配置和筛选条件提交给报表管理员审核？',
-                        'Submit the definition and filters for review?',
-                      ),
+                      (reader.trim() || t('由审核人选择读者', 'Reviewer chooses readers')) +
+                        ' · ' +
+                        t(
+                          '将报表配置和筛选条件提交给报表管理员审核？',
+                          'Submit the definition and filters for review?',
+                        ),
                     )
                   )
                     void act('SUBMIT');
@@ -448,8 +474,8 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
       {failed && (
         <span role="alert">
           {t(
-            '操作未完成，请检查权限并重新打开最新版本。',
-            'Check permissions and reopen the latest revision.',
+            '操作未完成，请核对读者角色的全名或编码、权限和草稿版本。',
+            'Check the requested role, permissions and draft revision.',
           )}
         </span>
       )}
@@ -541,6 +567,7 @@ export function DraftShelf({
               >
                 <span className="font-medium">
                   {item.title}
+                  {item.intent && ' · ' + item.intent.name}
                   {reviewing && item.requester && ' · ' + item.requester}
                 </span>
                 <span>
