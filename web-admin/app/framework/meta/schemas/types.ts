@@ -758,6 +758,8 @@ export interface RowExpansionConfig {
 }
 
 export interface TableConfig {
+  /** Stack labeled fields for flat, read-only list pages in narrow containers. */
+  mobileLayout?: 'cards';
   /** Render the block title and existing block buttons together above the rows. */
   showTitle?: boolean;
   /** Optional panel minimum height, including heading, for balanced master-detail layouts. */

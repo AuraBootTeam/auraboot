@@ -470,6 +470,7 @@ export function renderListPageResults(
           {/* Table area — extracted to ListTable with DnD column reorder */}
           <ListTable
             columns={tableColumns}
+            mobileLayout={tableBlock?.table?.mobileLayout}
             data={displayData}
             loading={loading}
             activeSorts={activeSorts}
