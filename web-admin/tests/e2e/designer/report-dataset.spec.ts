@@ -18136,3 +18136,177 @@ test('H02 dynamic library rejects a shifted favorite, title or publication bound
   const last = await boundary();
   expect((await (await request.get(last)).json()).data.items).toHaveLength(1);
 });
+
+for (const sheet of ['Budget', 'GroupedOrders']) {
+  test(
+    'H07 verify imported ' + sheet + ' against live totals before release',
+    async ({ page: admin, browser, request: setup }, info) => {
+      test.setTimeout(180000);
+      const { read } = await import('./report-output-c05');
+      const code = id();
+      for (const amount of [25, 15]) {
+        await post(setup, '/api/dynamic/e2et_order/create', {
+          e2et_order_title: code,
+          e2et_order_remark: 'North',
+          e2et_order_date: '2024-02-01',
+          e2et_order_amount: amount,
+          e2et_order_urgent: false,
+          e2et_order_status: 'draft',
+          e2et_order_type: 'normal',
+        });
+      }
+      const doc = periodOrders(code);
+      doc.parameters = [];
+      const ds = doc.datasets[0];
+      ds.filters = ds.filters.slice(0, 1);
+      ds.grain = ['e2et_order_remark', 'e2et_order_amount'];
+      const designer = await actor(admin, browser, ['model.e2et_order.read', 'e2et.order.read']);
+      try {
+        const page = designer.page;
+        const request = page.request;
+        expect(designer.permissions).not.toContain('report.publication.review');
+        const { market } = await publishIndustry(page, setup, code, doc);
+        const wizard = market.getByTestId('template-workbook');
+        await wizard.locator('summary').click();
+        const upload = async (root: Locator, sample: number, cycle = false, chart = false) => {
+          const buffer = execFileSync('python3', [
+            '-c',
+            `
+import io,sys
+from openpyxl import Workbook
+w=Workbook()
+s=w.active
+s.title='${sheet}'
+s.append(['${sheet === 'Budget' ? 'Budget variance' : 'North orders'}'])
+s.merge_cells('A1:B1')
+s.append(['Value',${sample}])
+s.append(['${sheet === 'Budget' ? 'Variance' : 'North total'}','${cycle ? '=B3' : sheet === 'Budget' ? '=B2-30' : '=B2'}'])
+s.print_title_rows='1:1'
+if ${chart ? 'True' : 'False'}:
+ from openpyxl.chart import PieChart,Reference
+ pie=PieChart()
+ pie.add_data(Reference(s,min_col=2,min_row=2,max_row=3))
+ s.add_chart(pie,'D1')
+out=io.BytesIO()
+w.save(out)
+sys.stdout.buffer.write(out.getvalue())`,
+          ]);
+          await root.locator('input[type=file]').setInputFiles({
+            name: sheet + '.xlsx',
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            buffer,
+          });
+        };
+        await upload(wizard, 35, true);
+        await expect(wizard.getByRole('alert')).toContainText(sheet + '!B3');
+        await upload(wizard, 35);
+        await wizard.getByRole('button', { name: /采用推荐映射|Apply suggested mappings/ }).click();
+        await expect(wizard.getByLabel(/目标格|Target cell/)).toHaveValue('B2');
+        await wizard.locator('details summary').click();
+        await wizard.getByRole('checkbox').check();
+        await wizard.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+        const proof = page.getByTestId('workbook-proof');
+        const compare = proof.getByRole('button', { name: /重新验算|Recalculate and compare/ });
+        await compare.click();
+        await expect(proof.getByRole('alert')).toContainText(/关键差异|Critical differences/);
+        await expect(proof.getByRole('row').filter({ hasText: sheet + '!B2' })).toContainText('40');
+        await proof.screenshot({ path: info.outputPath('mismatch.png') });
+        const save = async () => {
+          await command(page, /重新编译|Recompile/).click();
+          await command(page, /保存报表|Save report/).click({ timeout: 20000 });
+        };
+        await save();
+        await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 30000 });
+        const pid = page.url().split('/').at(-1)!;
+        const definition = '/api/report-definitions/' + pid;
+        const draft = await read(request, definition);
+        const publish = '/api/report-publications/' + pid;
+        const release = { action: 'PUBLISH', revision: draft.version, expected: 0, role: '*' };
+        const denied = await request.post(publish, { data: release });
+        expect(denied.status(), await denied.text()).toBe(422);
+        expect(await denied.text()).toContain('WORKBOOK_VALUE');
+        await page.reload();
+        const book = page.getByTestId('workbook');
+        if (sheet === 'GroupedOrders') {
+          await upload(book, 40, false, true);
+          await book.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+          await expect(proof.getByRole('alert')).toBeVisible();
+          await expect(proof).toContainText(/原对象未还原|Object omitted/);
+          await command(page, /^撤销$|^Undo$/).click();
+        }
+        await upload(book, 40);
+        await expect(book.getByTestId('mapping-plan')).toContainText(/已复用映射|Reused matching/);
+        await expect(book.getByLabel(/目标格|Target cell/)).toHaveValue('B2');
+        await book.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+        await page.locator('[data-slot="B3"]').click();
+        const bar = page.getByLabel(/公式栏|Formula bar/);
+        await bar.fill('123');
+        await bar.press('Enter');
+        await expect(proof.getByRole('alert')).toBeVisible();
+        await expect(proof).toContainText(sheet + '!B3');
+        await command(page, /^撤销$|^Undo$/).click();
+        await compare.click();
+        await expect(proof).toContainText(/已验算|Calculated/);
+        await expect(proof.getByRole('alert')).toHaveCount(0);
+        const saved = page.waitForResponse(
+          (r) => r.url().endsWith(definition) && r.request().method() === 'PUT',
+        );
+        await save();
+        expect((await saved).ok()).toBeTruthy();
+        const current = await read(request, definition);
+        expect(current.version).toBeGreaterThan(draft.version);
+        const approved = { ...release, revision: current.version };
+        if (sheet === 'Budget') {
+          const review = '/api/report-reviews/' + pid;
+          const peer = await actor(admin, browser, [
+            'model.e2et_order.read',
+            'e2et.order.read',
+            'report.publication.review',
+          ]);
+          try {
+            const submit = () =>
+              post(request, review, { ...approved, action: 'REQUEST', note: '核对预算差异' });
+            const first = await submit();
+            await post(peer.page.request, review, {
+              action: 'REJECT',
+              id: first,
+              note: '重新复核总额',
+            });
+            const second = await submit();
+            expect(second).not.toBe(first);
+            await post(peer.page.request, review, {
+              action: 'APPROVE',
+              id: second,
+              note: '已核对',
+            });
+            expect(
+              (await read(request, review)).reviews.map((r: { state: string }) => r.state),
+            ).toEqual(expect.arrayContaining(['REJECTED', 'APPROVED']));
+          } finally {
+            await peer.context.close();
+          }
+        } else {
+          const changed = structuredClone(current.dsl);
+          changed.layout.repeatHeaderRows = 0;
+          const update = async (revision: number, dsl: unknown) => {
+            const res = await request.put(definition, {
+              data: { revision, dsl, title: current.dsl.title },
+            });
+            expect(res.status(), await res.text()).toBe(200);
+            return (await res.json()).data.version;
+          };
+          const revision = await update(current.version, changed);
+          const blocked = await request.post(publish, { data: { ...approved, revision } });
+          expect(blocked.status()).toBe(422);
+          expect(await blocked.text()).toContain('WORKBOOK_PAGE');
+          await post(request, publish, {
+            ...approved,
+            revision: await update(revision, current.dsl),
+          });
+        }
+      } finally {
+        await designer.context.close();
+      }
+    },
+  );
+}
