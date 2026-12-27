@@ -43,7 +43,9 @@ public class ReportPortal {
             int attempts,
             String reason,
             Instant receipt,
-            boolean retryable) {}
+            boolean retryable,
+            Instant opened,
+            boolean watched) {}
 
     static Delivery delivery(
             UUID job,
@@ -54,6 +56,21 @@ public class ReportPortal {
             Instant receipt,
             boolean active,
             boolean external) {
+        return delivery(
+                job, channel, attempts, state, failure, receipt, active, external, null, false);
+    }
+
+    static Delivery delivery(
+            UUID job,
+            String channel,
+            int attempts,
+            String state,
+            String failure,
+            Instant receipt,
+            boolean active,
+            boolean external,
+            Instant opened,
+            boolean watched) {
         boolean failed = "FAILED".equals(state);
         String reason =
                 "DENIED".equals(state)
@@ -73,7 +90,9 @@ public class ReportPortal {
                 attempts,
                 reason,
                 receipt,
-                active && failed && attempts == 3 && (external || "TRANSIENT".equals(reason)));
+                active && failed && attempts == 3 && (external || "TRANSIENT".equals(reason)),
+                opened,
+                watched);
     }
 
     public record Tasks(List<Task> items, boolean more) {}
@@ -115,7 +134,7 @@ public class ReportPortal {
 select r.report_pid,r.revision,coalesce(d.state,j.state),j.format,j.created_at,j.scheduled_at,
  j.id,s.channel,coalesce(d.attempts,j.fence),j.failure,
  case when s.channel='INBOX' then j.delivered_at else d.accepted_at end,
- not s.paused and not r.revoked and r.expires_at>now(), d.job_id is not null, r.expires_at
+ not s.paused and not r.revoked and r.expires_at>now(), d.job_id is not null, r.expires_at,j.opened_at,j.observation is not null
 from ab_report_run r join ab_report_job j on j.tenant_id=r.tenant_id and j.run_id=r.id
 join ab_report_subscription s on s.tenant_id=j.tenant_id and s.id=j.subscription_id
 left join ab_report_dispatch d on d.tenant_id=j.tenant_id and d.job_id=j.id
@@ -169,7 +188,9 @@ order by 5 desc,
                                                         r.getString(10),
                                                         RunLedger.time(r.getTimestamp(11)),
                                                         r.getBoolean(12),
-                                                        r.getBoolean(13))
+                                                        r.getBoolean(13),
+                                                        RunLedger.time(r.getTimestamp(15)),
+                                                        r.getBoolean(16))
                                                 : null),
                         a.tenantId(),
                         env(a),
@@ -245,10 +266,16 @@ order by 5 desc,
         return visits.isEmpty() ? List.of() : visibleVisits(visits, publications.catalog(null));
     }
 
+    public ReportRetention.Manifest prune(String token) {
+        var a = actor();
+        return retention.prune(a.tenantId(), env(a), token);
+    }
+
     public Map<String, Object> admin() {
         var a = actor();
         return Map.of(
-                "retention", retention.inventory(a.tenantId(), env(a)),
+                "retention",
+                retention.inventory(a.tenantId(), env(a)),
                 "folders",
                 db.queryForList(
                         "select"

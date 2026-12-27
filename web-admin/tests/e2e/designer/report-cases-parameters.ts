@@ -100,6 +100,7 @@ export const checkAnnualFE07DispatchAnAnnualBudgetRemind =
       await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
       await budget.getByLabel(/填报人工号|Employee codes/).fill(code + '0,' + code + '1');
       await budget.getByLabel(/截止日期|Due date/).fill('2027-09-30');
+      await budget.getByLabel(/集团控制总额|Group control total/).fill('302');
       const dispatch = page.waitForResponse(
         (r) => r.url().endsWith(entryApi) && r.request().method() === 'POST',
       );
@@ -184,6 +185,17 @@ export const checkAnnualFE07DispatchAnAnnualBudgetRemind =
         expect(posted.current.state).toBe('POSTED');
         if (i === 0) {
           await post(request, entryApi, send('REMIND', 2));
+          const extend = {
+            ...send('EXTEND', 3),
+            dispatch: { employees: [], dataset: 'orders', field: 'amount', due: '2027-10-31' },
+          };
+          const extended = await post(request, entryApi, extend);
+          expect(extended.budget.due).toBe('2027-10-31');
+          expect(
+            (
+              await request.post(entryApi, { data: { ...extend, requestId: randomUUID() } })
+            ).status(),
+          ).toBe(409);
           expect((await post(client, entryApi, send('OPEN'))).budget.reminders).toBe(1);
         }
       }
@@ -192,12 +204,13 @@ export const checkAnnualFE07DispatchAnAnnualBudgetRemind =
       await expect(subtotal).toHaveCount(3);
       await expect(subtotal.first()).toContainText('2 / 2');
       await expect(subtotal.first()).toContainText('302');
+      await expect(budget.getByTestId('budget-control')).toContainText('302');
       await expect(subtotal.filter({ hasText: '东区' })).toContainText('100.25');
       await expect(subtotal.filter({ hasText: '西区' })).toContainText('201.75');
       await move(other.pid);
-      expect((await request.post(entryApi, { data: send('SEAL', 3) })).status()).toBe(403);
+      expect((await request.post(entryApi, { data: send('SEAL', 4) })).status()).toBe(403);
       expect((await post(request, entryApi, send('OPEN'))).budget).toMatchObject({
-        version: 3,
+        version: 4,
         sealed: false,
       });
       await move(parent.pid);
@@ -218,10 +231,10 @@ export const checkAnnualFE07DispatchAnAnnualBudgetRemind =
         expect(await denied.text()).toContain('ENTRY_ROWS');
         expect((await denied.json()).data).toBeFalsy();
       }
-      expect(frozen.budget).toMatchObject({ version: 4, sealed: true });
+      expect(frozen.budget).toMatchObject({ version: 5, sealed: true });
       expect(Number(frozen.budget.totals[0].amount)).toBe(302);
       await entry.getByRole('button', { name: /解锁期间|Unlock period/ }).click();
-      await expect(budget).toContainText('v5');
+      await expect(budget).toContainText('v6');
       await post(east.page.request, entryApi, send('REOPEN', 3));
       const revised = await post(request, entryApi, send('OPEN'));
       expect(Number(revised.budget.totals[0].amount)).toBe(201.75);
@@ -234,7 +247,7 @@ export const checkAnnualFE07DispatchAnAnnualBudgetRemind =
       await expect(archive).toContainText('302');
       await expect(archive).toContainText('100.25');
       expect(revised.history.map((r: { action: string }) => r.action)).toEqual(
-        expect.arrayContaining(['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK']),
+        expect.arrayContaining(['DISPATCH', 'REMIND', 'EXTEND', 'SEAL', 'UNLOCK']),
       );
       await expect(archive).toContainText('-100.25');
       const publishRevision = async (expected: number, revision: number, currency?: string) => {
@@ -267,7 +280,7 @@ export const checkAnnualFE07DispatchAnAnnualBudgetRemind =
         });
       const next = await distribute();
       expect((await post(limited.page.request, entryApi, send('OPEN'))).archives).toEqual([]);
-      expect(next.archives[0]).toMatchObject({ generation: 1, version: 4 });
+      expect(next.archives[0]).toMatchObject({ generation: 1, version: 5 });
       expect(Number(next.archives[0].differences[0].delta)).toBe(-302);
       const client = east.page.request;
       const newEntry = await post(client, entryApi, {

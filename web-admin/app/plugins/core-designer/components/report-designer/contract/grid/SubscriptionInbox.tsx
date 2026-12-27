@@ -1,3 +1,4 @@
+import { PolicyEditor, type Options } from '../DeliveryPolicy';
 import { useState } from 'react';
 import { Inbox } from 'lucide-react';
 import { request } from '../../services/reportDesignerService';
@@ -71,6 +72,7 @@ export function SubscriptionInbox({
   blocked: boolean;
   busy: boolean;
 }) {
+  const [policy, change] = useState<Options>({});
   const t = useLabel();
   const {
     channel,
@@ -244,13 +246,26 @@ export function SubscriptionInbox({
           <option value="pdf">PDF</option>
           <option value="xlsx">Excel</option>
         </select>
+        <PolicyEditor value={policy} onChange={change} once={once} />
         <button
           className={buttonClass}
-          disabled={blocked || (!once && !time)}
+          disabled={
+            blocked ||
+            (!once && !time) ||
+            (!!policy.rule &&
+              (!policy.cell?.trim() || (once && ['RISE', 'FALL'].includes(policy.rule))))
+          }
           onClick={() =>
             act(() =>
               post(schedules, {
                 input,
+                policy: {
+                  keep: policy.keep,
+                  rule: policy.rule,
+                  cell: policy.cell?.trim(),
+                  limit: policy.limit,
+                  workdays: once ? [] : policy.work?.split(/[,，\s]+/).filter(Boolean),
+                },
                 format,
                 zone,
                 channel: delivery?.available ? channel : 'INBOX',

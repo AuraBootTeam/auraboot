@@ -33,9 +33,10 @@ public class AnalysisDrafts {
             int top,
             List<String> rows,
             List<String> columns,
-            ReaderIntent intent) {
+            ReaderIntent intent,
+            List<String> levels) {
         Proposal withIntent(ReaderIntent target) {
-            return new Proposal(source, mode, view, sort, rank, top, rows, columns, target);
+            return new Proposal(source, mode, view, sort, rank, top, rows, columns, target, levels);
         }
     }
 
@@ -220,6 +221,17 @@ public class AnalysisDrafts {
         BlockFacts.requireExploration(p.source());
         var dimensions = new ArrayList<>(p.rows());
         dimensions.addAll(p.columns());
+        if (p.levels() != null) {
+            var fields = new HashSet<String>();
+            p.source().at("/datasets/0/fields").forEach(f -> fields.add(f.path("id").asText()));
+            require(
+                    p.levels().size() <= 10
+                            && new HashSet<>(p.levels()).size() == p.levels().size()
+                            && fields.containsAll(p.levels())
+                            && Collections.disjoint(dimensions, p.levels()),
+                    422,
+                    "DRAFT_LEVELS");
+        }
         require(
                 !dimensions.isEmpty()
                         && dimensions.equals(
@@ -353,7 +365,8 @@ public class AnalysisDrafts {
     void accept(UUID id, int revision, String pid) {
         var s = get(true, id, revision);
         var p = decode(s);
-        if (p.intent()!=null) require(p.intent().equals(resolve(p.intent().role())),409,"DRAFT_READER");
+        if (p.intent() != null)
+            require(p.intent().equals(resolve(p.intent().role())), 409, "DRAFT_READER");
         advance(s, p, "ACCEPT", true, pid);
     }
 }

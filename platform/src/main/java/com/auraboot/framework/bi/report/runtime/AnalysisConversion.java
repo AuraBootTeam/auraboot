@@ -123,6 +123,7 @@ public class AnalysisConversion {
                         && source.path("datasets").equals(target.path("datasets"))
                         && source.path("measures").equals(target.path("measures"))
                         && source.path("analysisOrder").equals(target.path("analysisOrder"))
+                        && source.path("analysisBuckets").equals(target.path("analysisBuckets"))
                         && source.path("title").equals(target.path("title"))
                         && source.path("policy").equals(target.path("policy"))
                         && !source.at("/datasets/0/source").has("analysisId"),
