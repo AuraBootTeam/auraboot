@@ -8,6 +8,7 @@ import type { Revision } from '~/plugins/core-designer/components/report-designe
 type Schema = components['schemas'];
 export type Access = { reports: boolean; boards: boolean; manage: boolean };
 export type Asset = Trust & {
+  matchedQuery?: string;
   monthQuery?: boolean;
   title: string;
   href: string;
@@ -59,6 +60,7 @@ type LibraryFilter = {
   currentOnly: boolean;
   limit: number;
   cursor?: string;
+  folder?: string;
 };
 
 async function reports(
@@ -73,6 +75,7 @@ async function reports(
   do {
     const params = new URLSearchParams({
       section: filter.section,
+      ...(filter.folder ? { folder: filter.folder } : {}),
       query: filter.query.trim(),
       period: String(filter.period),
       currentOnly: String(filter.currentOnly),
@@ -102,6 +105,7 @@ async function reports(
       return [
         {
           kind: 'report' as const,
+          matchedQuery: filter.query.trim().toLowerCase(),
           pid,
           title,
           version: revision,
@@ -241,7 +245,7 @@ export function selectAssets(rows: Asset[], section: Section, kind: string, quer
       (section !== 'favorite' || r.favorite) &&
       (section !== 'recent' || r.seen) &&
       (!kind || r.kind === kind) &&
-      [r.title, r.folder].some((s) => s?.toLowerCase().includes(text)),
+      (r.matchedQuery === text || [r.title, r.folder].some((s) => s?.toLowerCase().includes(text))),
   );
   if (section === 'all' && !text && !kind) {
     const rank = (a: Asset) => (a.favorite ? 0 : a.seen ? 1 : a.kind === 'design' ? 3 : 2);

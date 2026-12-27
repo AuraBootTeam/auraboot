@@ -1,3 +1,4 @@
+import { ReadingAnalysis } from '../ReadingAnalysis';
 import { ReaderFile, available } from './DownloadDiagnostics';
 export { verifyExport } from './DownloadDiagnostics';
 import { Expiry, remaining } from '../Expiry';
@@ -94,10 +95,12 @@ function RuntimeContent({
   permissions,
   jobs: openJobs,
   reader,
+  conditions,
   render,
 }: {
   permissions?: { export: boolean; schedule: boolean; print: boolean };
   jobs?: boolean;
+  conditions?: string;
   reader?: 'ready' | 'route' | 'missing';
   input: {
     publication?: number;
@@ -524,6 +527,7 @@ function RuntimeContent({
           </div>
           {!open && (
             <fieldset className="min-w-0 space-y-3" disabled={busy}>
+              <ReadingAnalysis shown={shown} conditions={conditions ?? ''} />
               {previewPanel}
             </fieldset>
           )}

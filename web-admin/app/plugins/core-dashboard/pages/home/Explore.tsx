@@ -1,7 +1,8 @@
 import { DraftShelf, Reconcile, PersonalDraft, type Item, type Mode } from './ReportDrafts';
 import { RecordActions } from './AnalysisActions';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { savedPlans as list, planKey as key } from './savedPlans';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '~/contexts/AuthContext';
 import { userPreferenceService as prefs } from '~/shared/services/userPreferenceService';
 import {
@@ -27,17 +28,18 @@ import { ExploreFields } from './ExploreFields';
 import { run, Results, recommendation } from './ExploreWidget';
 import { start, plan, dimensions, drill, block, type Plan, type Result } from './exploration';
 
-const key = 'report_explorations';
-async function list() {
-  const data = await prefs.get<unknown[]>(key, { strict: true });
-  return (data ?? []).map(plan);
-}
 export default function Explore({
   catalog = false,
   assistant = false,
   quick = false,
 }: { catalog?: boolean; assistant?: boolean; quick?: boolean } = {}) {
-  const memory = useRef<import('./CatalogPager').Navigation | undefined>(undefined);
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const memory = useRef<import('./CatalogPager').Navigation | undefined>(
+    catalog && typeof state?.sourceSearch === 'string'
+      ? { query: state.sourceSearch, filter: 'all', trail: [''] }
+      : undefined,
+  );
   const l = useLabel();
   const { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
@@ -54,7 +56,13 @@ export default function Explore({
     let active = true;
     list()
       .then((v) => {
-        if (active) store(v);
+        if (!active) return;
+        store(v);
+        if (state?.planTitle && !catalog && !quick) {
+          const chosen = v.find((item) => item.title === state.planTitle);
+          if (chosen) open(chosen);
+          else warn(true);
+        }
       })
       .catch(() => {
         if (active) warn(true);
@@ -62,7 +70,7 @@ export default function Explore({
     return () => {
       active = false;
     };
-  }, []);
+  }, [catalog, quick, state]);
   async function persist(title: string, next?: Plan) {
     lock(true);
     warn(false);
@@ -77,6 +85,11 @@ export default function Explore({
   }
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-4 rounded-xl border bg-white p-4">
+      {state?.fromSearch && (
+        <button className={btn} onClick={() => navigate(-1)}>
+          {l('返回搜索结果', 'Back to search results')}
+        </button>
+      )}
       {error && (
         <p role="alert">
           {l('方案不可用，请检查文件、版本或权限。', 'Check the plan file, version or access.')}

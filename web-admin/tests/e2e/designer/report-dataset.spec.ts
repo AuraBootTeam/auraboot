@@ -11354,7 +11354,11 @@ test('R4 analysis center isolates readers and drops a revoked favorite and direc
     await post(request, adminApi, policy);
     await member.goto('/home?workspace=analysis');
     const center = member.getByTestId('analysis-center');
+    await expect(center.getByTestId('workspace-role')).toHaveText(/阅读工作区|Reader workspace/);
     await center.getByRole('searchbox').fill(code);
+    await center.getByTestId('topics').getByRole('button', { name: folder, exact: true }).click();
+    await expect(center.getByTestId('topics')).toContainText(folder + ' ×');
+    await expect(center.getByTestId('discovery')).toHaveCount(0);
     const asset = center.getByTestId('asset-report-' + pid);
     await expect(asset).toBeVisible();
     await expect(center.getByTestId('center-manage')).toHaveCount(0);
@@ -11370,6 +11374,10 @@ test('R4 analysis center isolates readers and drops a revoked favorite and direc
       ),
     ).toBe(false);
     await member.screenshot({ path: info.outputPath('reader.png') });
+    await asset.getByRole('link').click();
+    const compare = member.getByTestId('reading-analysis');
+    await compare.getByRole('button', { name: /固定本页对照|Pin page/ }).click({ timeout: 25000 });
+    await expect(compare.getByTestId('reference-page')).toBeVisible();
     const other = await actor(
       page,
       browser,
@@ -11379,6 +11387,10 @@ test('R4 analysis center isolates readers and drops a revoked favorite and direc
     );
     try {
       await post(request, adminApi, { ...policy, revision: 1, subject: other.roleCode });
+      await expect(member.getByTestId('reader-shield')).toBeVisible({ timeout: 15000 });
+      await expect(compare).toHaveCount(0);
+      await member.goBack();
+      await expect(center.getByTestId('center-favorite')).toHaveAttribute('aria-current', 'page');
       await other.page.goto('/home?workspace=analysis');
       const second = other.page.getByTestId('analysis-center');
       await second.getByRole('searchbox').fill(code);
@@ -11641,6 +11653,18 @@ test('R5 shared dataset pins the revision and refuses a reader deep link, D03 pr
     await expect(tab.getByText(/方案已保存|Plan saved/)).toBeVisible();
     await tab.reload();
     await tab.getByRole('button', { name: code, exact: true }).click();
+    await expect(tab.getByLabel('Top N', { exact: true })).toHaveValue('1');
+    await tab.getByTestId('center-all').click();
+    const hub = tab.getByTestId('analysis-center');
+    await expect(hub.getByTestId('workspace-role')).toHaveText(/分析工作区|Analyst workspace/);
+    await hub.getByRole('searchbox').fill(code);
+    const matches = hub.getByTestId('discovery');
+    await expect(matches.getByRole('link')).toHaveCount(2);
+    await matches.getByTestId('source-match-' + code).click();
+    await expect(directory.getByRole('searchbox')).toHaveValue(code);
+    await command(tab, /返回搜索结果|Back to search results/).click();
+    await expect(hub.getByRole('searchbox')).toHaveValue(code);
+    await matches.getByTestId('saved-match-' + code).click();
     await expect(tab.getByLabel('Top N', { exact: true })).toHaveValue('1');
     await command(tab, /运行分析|Run analysis/).click();
     await expect(tab.getByTestId('explore-result')).toContainText('South');
@@ -15182,6 +15206,8 @@ for (const mode of ['block', 'cellGrid'])
       }
       const doc = orderEntry(code);
       delete doc.fill;
+      if (mode === 'cellGrid') doc.layout.cells.push(load('charts.cellgrid').layout.cells[1]);
+      const measure = id();
       const automatic = mode === 'block';
       if (automatic) {
         const table = block(
@@ -15189,6 +15215,7 @@ for (const mode of ['block', 'cellGrid'])
           'e2et_order_remark',
           'e2et_order_amount',
         );
+        table.measures[0].label = measure;
         table.datasets[0].fields.push({
           id: 'e2et_order_title',
           type: 'string',
@@ -15220,12 +15247,20 @@ for (const mode of ['block', 'cellGrid'])
       page.on('request', (r) => {
         if (r.url().endsWith('/api/report-runs') && r.method() === 'POST') starts++;
       });
-      await page.goto('/home?workspace=analysis');
+      await page.goto('/home');
+      await page.getByTestId('open-analysis-center').click();
       const center = page.getByTestId('analysis-center');
       await center
         .getByTestId('center-shortcuts')
         .getByRole('button', { name: /查看报表|Reports/ })
         .click();
+      await expect(center.getByTestId('workspace-role')).toHaveText(/管理工作区|Administration/);
+      if (automatic) {
+        await center.getByRole('searchbox').fill(measure);
+        await expect(center.getByTestId('asset-report-' + pid)).toContainText(
+          /命中报表指标|Matched report measure/,
+        );
+      }
       await center.getByRole('searchbox').fill(code);
       const link = center.getByTestId('asset-report-' + pid).getByRole('link');
       await expect(link).toBeVisible();
@@ -15243,12 +15278,51 @@ for (const mode of ['block', 'cellGrid'])
       }
       await expect(result).toContainText('West', { timeout: 30000 });
       expect(starts).toBe(1);
+      const personal = page.getByTestId('personal-queries');
+      await personal.locator('summary').click();
+      await personal.getByLabel(/方案名称|Query name/).fill('West orders');
+      await personal.getByRole('button', { name: /保存当前条件|Save filters/ }).click();
+      await expect(personal.getByRole('button', { name: 'West orders' })).toBeVisible();
+      const comparison = reader.getByTestId('reading-analysis');
+      await comparison.getByRole('button', { name: /固定本页对照|Pin page/ }).click();
+      await comparison.getByLabel(/对照页内查找|Reference page search/).fill('325');
+      await comparison
+        .getByTestId('reference-page')
+        .getByRole('button')
+        .filter({ hasText: /325.*West/ })
+        .click();
       await input.fill(key);
       await expect(result).toHaveCount(0);
       await run.click();
       await expect(result).toContainText('North', { timeout: 30000 });
       expect(starts).toBe(2);
       await expect(result).not.toContainText('West');
+      await expect(comparison).toContainText('West');
+      await expect(comparison).toContainText('North');
+      await expect(
+        comparison.getByTestId('reference-page').getByRole('button', { pressed: true }),
+      ).toContainText('325');
+      await comparison
+        .getByTestId('current-page')
+        .getByRole('button')
+        .filter({ hasText: /285.*North/ })
+        .click();
+      await expect(comparison.getByRole('status')).toContainText('-40');
+      await comparison.screenshot({ path: info.outputPath('compare.png') });
+      await comparison.getByRole('button', { name: /定位到当前报表|Locate in report/ }).click();
+      await expect(
+        result
+          .locator(automatic ? '[data-physical="Y2"]' : '[data-physical="B1"]')
+          .filter({ hasText: '285' }),
+      ).toBeInViewport();
+      await comparison.getByRole('button', { name: /取消对照|Unpin/ }).click();
+      await expect(comparison).not.toContainText('West');
+      await comparison.getByRole('button', { name: /继续分析|Analyze results/ }).click();
+      await personal.getByRole('button', { name: 'West orders' }).click();
+      await expect(input).toHaveValue(code);
+      await expect(result).toHaveCount(0);
+      await input.fill(key);
+      await expect(result).toContainText('North');
       await reader.screenshot({ path: info.outputPath('results.png') });
       const queued = page.waitForResponse(
         (r) => r.url().includes('/exports?format=xlsx') && r.request().method() === 'POST',
@@ -15269,7 +15343,7 @@ for (const mode of ['block', 'cellGrid'])
       );
       expect(cells).toContain('North');
       expect(cells).not.toContain('West');
-      if (automatic) expect(cells).toContain('285');
+      expect(cells).toContain('285');
       const diagnostics = reader.getByTestId('download-diagnostics');
       await diagnostics.getByRole('button').click();
       await expect(diagnostics).toContainText(task.jobId);
