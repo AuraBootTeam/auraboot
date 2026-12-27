@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 5d74a0c2ef56743afad2779aa2b225a5040f160da0b78247d2628068711d04a6
+ * Contract SHA-256: a5839475f84e1900312735d651577d50324b56c3b3ff2d4ecffa9e347295b880
  */
 export interface paths {
     "/api/activities": {
@@ -28656,14 +28656,6 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
-        ApiResponseListExplorationSource: {
-            code?: string;
-            context?: unknown;
-            data?: components["schemas"]["ExplorationSource"][] | null;
-            message?: string;
-            /** Format: int64 */
-            timestamp?: number;
-        };
         ApiResponseListFieldAuditConfig: {
             code?: string;
             context?: unknown;
@@ -29264,14 +29256,6 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ResourceReference"][] | null;
-            message?: string;
-            /** Format: int64 */
-            timestamp?: number;
-        };
-        ApiResponseListResponsibility: {
-            code?: string;
-            context?: unknown;
-            data?: components["schemas"]["Responsibility"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -30849,6 +30833,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseResponsibilityPage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ResponsibilityPage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseResult: {
             code?: string;
             context?: unknown;
@@ -31165,6 +31157,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["SolutionInstallResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseSourcePage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["SourcePage"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -42859,6 +42859,8 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             delivery?: components["schemas"]["Delivery"];
+            /** Format: date-time */
+            expiresAt?: string;
             format?: string;
             /** Format: date-time */
             nextAt?: string;
@@ -43227,6 +43229,11 @@ export interface components {
             /** Format: int32 */
             revision?: number;
             title?: string;
+        };
+        ResponsibilityPage: {
+            assigned?: boolean;
+            items?: components["schemas"]["Responsibility"][];
+            next?: string;
         };
         Result: {
             eventId?: string;
@@ -44868,6 +44875,10 @@ export interface components {
             modelCode?: string;
             name?: string;
             resources?: components["schemas"]["SourceResource"][];
+        };
+        SourcePage: {
+            items?: components["schemas"]["ExplorationSource"][];
+            next?: string;
         };
         SourceResource: {
             code?: string;
@@ -81932,7 +81943,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": string;
+                    "*/*": Blob;
                 };
             };
         };
@@ -82058,7 +82069,13 @@ export interface operations {
     };
     businessSources: {
         parameters: {
-            query?: never;
+            query?: {
+                code?: string;
+                cursor?: string;
+                filter?: string;
+                query?: string;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -82071,7 +82088,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListExplorationSource"];
+                    "*/*": components["schemas"]["ApiResponseSourcePage"];
                 };
             };
         };
@@ -82125,7 +82142,13 @@ export interface operations {
     };
     explorationSources: {
         parameters: {
-            query?: never;
+            query?: {
+                code?: string;
+                cursor?: string;
+                filter?: string;
+                query?: string;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -82138,7 +82161,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListExplorationSource"];
+                    "*/*": components["schemas"]["ApiResponseSourcePage"];
                 };
             };
         };
@@ -83574,7 +83597,11 @@ export interface operations {
     };
     reportResponsibilities: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                query?: string;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -83587,7 +83614,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListResponsibility"];
+                    "*/*": components["schemas"]["ApiResponseResponsibilityPage"];
                 };
             };
         };

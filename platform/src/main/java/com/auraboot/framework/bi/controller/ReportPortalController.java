@@ -46,9 +46,11 @@ public class ReportPortalController {
 
     @GetMapping("/stewards/mine")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
-    public ResponseEntity<ApiResponse<List<ReportActions.Responsibility>>>
-            reportResponsibilities() {
-        return result(actions.responsibilities());
+    public ResponseEntity<ApiResponse<ReportActions.ResponsibilityPage>> reportResponsibilities(
+            @RequestParam(defaultValue = "") String cursor,
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "24") int size) {
+        return result(actions.responsibilities(cursor, query, size));
     }
 
     @GetMapping("/stewards")

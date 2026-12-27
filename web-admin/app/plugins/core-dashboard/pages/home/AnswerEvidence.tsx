@@ -73,9 +73,11 @@ export function AnswerEvidence({
             lock(true);
             show(undefined);
             try {
-              const list = await request<SourceCard[]>(
+              const { items: list } = await request<{ items: SourceCard[] }>(
                 api +
-                  (hasPermission('report.definition.manage') ? '/business' : '/explore/published'),
+                  (hasPermission('report.definition.manage') ? '/business' : '/explore/published') +
+                  '?code=' +
+                  encodeURIComponent(source.code),
               );
               const live = list.find(
                 (r) => r.code === source.code && r.revision === source.version,

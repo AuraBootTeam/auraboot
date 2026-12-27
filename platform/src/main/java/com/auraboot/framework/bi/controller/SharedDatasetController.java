@@ -87,14 +87,24 @@ public class SharedDatasetController {
 
     @GetMapping("/explore/published")
     @RequirePermission(MetaPermission.REPORT_ANALYSIS_EXPLORE)
-    public ApiResponse<List<ExplorationSource>> explorationSources() {
-        return readableCatalog();
+    public ApiResponse<SourcePage> explorationSources(
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "all") String filter,
+            @RequestParam(defaultValue = "") String code,
+            @RequestParam(defaultValue = "") String cursor,
+            @RequestParam(defaultValue = "8") int size) {
+        return readableCatalog(query, filter, code, cursor, size);
     }
 
     @GetMapping("/business")
     @RequirePermission(REPORT_DEFINITION_MANAGE)
-    public ApiResponse<List<ExplorationSource>> businessSources() {
-        return readableCatalog();
+    public ApiResponse<SourcePage> businessSources(
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "all") String filter,
+            @RequestParam(defaultValue = "") String code,
+            @RequestParam(defaultValue = "") String cursor,
+            @RequestParam(defaultValue = "8") int size) {
+        return readableCatalog(query, filter, code, cursor, size);
     }
 
     @PostMapping("/{code}/{revision}/certification")
@@ -104,7 +114,9 @@ public class SharedDatasetController {
         return ApiResponse.success(catalog.certify(code, revision, decision));
     }
 
-    private ApiResponse<List<ExplorationSource>> readableCatalog() {
+    private ApiResponse<SourcePage> readableCatalog(
+            String query, String filter, String code, String cursor, int size) {
+        var decisions = new HashMap<List<String>, Boolean>();
         var member = MetaContext.getCurrentMemberId();
         return ApiResponse.success(
                 catalog.discover(
@@ -126,12 +138,25 @@ public class SharedDatasetController {
                             return SourceGrants.forRequest(
                                     grants,
                                     (resource, action) ->
-                                            permissions.canAction(member, resource, action),
+                                            decisions.computeIfAbsent(
+                                                    List.of(resource, action),
+                                                    k ->
+                                                            permissions.canAction(
+                                                                    member, resource, action)),
                                     () ->
-                                            userPermissions.hasPermission(
-                                                    MetaContext.getCurrentUserId(),
-                                                    MetaPermission.META_SEMANTIC_USE));
-                        }));
+                                            decisions.computeIfAbsent(
+                                                    List.of("semantic"),
+                                                    k ->
+                                                            userPermissions.hasPermission(
+                                                                    MetaContext.getCurrentUserId(),
+                                                                    MetaPermission
+                                                                            .META_SEMANTIC_USE)));
+                        },
+                        query,
+                        filter,
+                        code,
+                        cursor,
+                        size));
     }
 
     @GetMapping("/explore/{code}/{revision}/check")

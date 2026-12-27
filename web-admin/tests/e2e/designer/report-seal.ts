@@ -1,7 +1,10 @@
 import { expect, type APIRequestContext, type Response } from '@playwright/test';
 
 // Independently follow the original run. A 202 response is not a page count.
-export async function sealedRun(client: APIRequestContext, response: Response) {
+export async function sealedRun(
+  client: APIRequestContext,
+  response: Pick<Response, 'status' | 'json'>,
+) {
   expect([200, 202]).toContain(response.status());
   const initial = (await response.json()).data;
   expect(initial.runId).toBeTruthy();

@@ -343,7 +343,7 @@ public class ReportRuntimeController {
 
     @GetMapping("/api/report-artifacts/{id}/content")
     @RequirePermission(REPORT_EXPORT_EXECUTE)
-    public ResponseEntity<byte[]> download(@PathVariable UUID id) {
+    public ResponseEntity<org.springframework.core.io.ByteArrayResource> download(@PathVariable UUID id) {
         var file = ledger.download(id);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -360,7 +360,9 @@ public class ReportRuntimeController {
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"report-" + id + "." + file.format() + "\"")
-                .body(file.bytes());
+                .header("Server-Timing", file.timing().header())
+                .header("X-Report-Job", id.toString())
+                .body(new org.springframework.core.io.ByteArrayResource(file.bytes(), "Report artifact"));
     }
 
     @PostMapping("/api/report-schedules/runtime")

@@ -33,7 +33,7 @@ class SourceGrantsTest {
                         .put("modelCode", "orders");
         var allowed = new java.util.concurrent.atomic.AtomicBoolean(true);
         when(permissions.canAction(7L, "orders", "read")).thenAnswer(i -> allowed.get());
-        when(catalog.discover(any()))
+        when(catalog.discover(any(), anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .thenAnswer(
                         invocation -> {
                             java.util.function.Function<
@@ -44,14 +44,14 @@ class SourceGrantsTest {
                             var read = factory.apply(java.util.Set.of());
                             for (int card = 0; card < 10; card++)
                                 assertEquals(allowed.get(), read.test(model));
-                            return List.of();
+                            return new SharedDatasets.SourcePage(List.of(), null);
                         });
         var previous = MetaContext.getCurrentMemberId();
         try {
             MetaContext.setMemberId(7L);
-            controller.businessSources();
+            controller.businessSources("", "all", "", "", 12);
             allowed.set(false);
-            controller.explorationSources();
+            controller.explorationSources("", "all", "", "", 12);
             verifyNoInteractions(named, mapper);
             verify(permissions, times(2)).canAction(7L, "orders", "read");
         } finally {

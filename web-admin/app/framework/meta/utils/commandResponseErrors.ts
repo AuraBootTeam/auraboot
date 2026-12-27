@@ -45,6 +45,11 @@ export function resolveCommandErrorMessage(
     body.context?.errorCode || (String(body.code) === '40900' ? 'CAS_VERSION_CONFLICT' : ''),
   ).toUpperCase();
   const conflictMessages: Record<string, { key: string; zh: string; en: string }> = {
+    SERIALIZATION_ROLLBACK: {
+      key: 'common.error.serializationRollback',
+      zh: '其他操作同时修改了相关数据，本次提交未生效。请刷新并核对最新结果，避免重复提交。',
+      en: 'Another operation changed related data. Your changes were rolled back. Refresh and check the result before retrying.',
+    },
     CAS_VERSION_CONFLICT: {
       key: 'common.error.recordVersionConflict',
       zh: '这条记录已被其他操作更新，请刷新查看最新内容后再提交。',
