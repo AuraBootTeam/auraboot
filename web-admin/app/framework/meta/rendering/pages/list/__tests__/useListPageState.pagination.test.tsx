@@ -77,3 +77,27 @@ describe('list URL pagination ownership', () => {
     });
   });
 });
+
+it('keeps typing local but exposes the current draft to analysis and programmatic clears', () => {
+  let renders = 0;
+  function SearchProbe() {
+    renders++;
+    const state = useListPageState(props, late);
+    return <>
+      <input aria-label="Search" ref={state.bindSearchInput} onChange={e => state.setKeyword(e.target.value)} />
+      <button onClick={state.openAnalysis}>Analyze draft</button>
+      <button onClick={() => state.writeKeyword('')}>Clear draft</button>
+      <output data-testid="analysis">{state.analysisKeyword}</output>
+    </>;
+  }
+  render(<MemoryRouter initialEntries={['/p/orders?keyword=seed']}><SearchProbe /></MemoryRouter>);
+  const input = screen.getByLabelText('Search');
+  expect(input).toHaveValue('seed');
+  const before = renders;
+  fireEvent.change(input, { target: { value: 'new' } });
+  expect(renders).toBe(before);
+  fireEvent.click(screen.getByText('Analyze draft'));
+  expect(screen.getByTestId('analysis')).toHaveTextContent('new');
+  fireEvent.click(screen.getByText('Clear draft'));
+  expect(input).toHaveValue('');
+});

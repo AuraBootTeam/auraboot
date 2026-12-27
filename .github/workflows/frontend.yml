@@ -114,7 +114,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm build
 
-      - name: Home production bundle budget
+      - name: Home and list production bundles and compressed variants
         run: |
           node --test scripts/performance/check-home-budget.test.mjs
           node scripts/performance/check-home-budget.mjs

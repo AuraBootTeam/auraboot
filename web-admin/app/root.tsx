@@ -160,6 +160,8 @@ export async function resolveDeploymentBrandingFromBff(
   return payload.branding;
 }
 
+export { revalidateListShell as shouldRevalidate } from '~/shared/services/listRevalidation';
+
 export async function loader(args: LoaderFunctionArgs): Promise<RootWireData | Response> {
   let snapshot: PageInitialization | undefined;
   const pending = loadWithDiagnostics(args, value => { snapshot = value; });

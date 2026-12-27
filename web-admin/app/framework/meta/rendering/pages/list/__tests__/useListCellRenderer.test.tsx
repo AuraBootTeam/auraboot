@@ -336,3 +336,12 @@ describe('authored multiline list text', () => {
     );
   });
 });
+
+it('reuses column metadata without carrying inferred values across rows', () => {
+  const column = { field: 'sample' };
+  const { result } = renderHook(() => useListCellRenderer(options()));
+  result.current(column, { sample: true }, 0);
+  result.current(column, { sample: 'text' }, 1);
+  expect(registry.render).toHaveBeenNthCalledWith(1, 'boolean', expect.objectContaining({ value: true }));
+  expect(registry.render).toHaveBeenNthCalledWith(2, undefined, expect.objectContaining({ value: 'text' }));
+});

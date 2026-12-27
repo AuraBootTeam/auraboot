@@ -9,24 +9,17 @@
 
 import type { ColumnConfig, FieldConfig } from '~/framework/meta/schemas/types';
 import type { ExpressionContext } from '~/framework/meta/runtime/expression/context';
-import {
-  ImportModal,
-  type ImportConfiguration,
-} from '~/framework/smart/components/data-tools/ImportModal';
+import type { ImportConfiguration } from '~/framework/smart/components/data-tools/ImportModal';
 import FormDialog from '~/framework/meta/runtime/actions/FormDialog';
-import { ViewManagePanel } from '~/framework/smart/components/view/ViewManagePanel';
-import {
-  ColumnSettingsPanel,
-  type ColumnSettingsDefinition,
-  type ColumnSettingsSavePayload,
-} from '~/framework/smart/components/view/ColumnSettingsPanel';
+import type {
+  ColumnSettingsDefinition,
+  ColumnSettingsSavePayload,
+} from '~/framework/smart/components/view/columnSettingsModel';
 import { FilterFieldPicker } from '~/framework/smart/components/view/FilterFieldPicker';
 import { FilterValuePopover } from '~/framework/smart/components/view/FilterValuePopover';
-import { BulkEditModal } from '~/framework/smart/components/bulk/BulkEditModal';
-import { BulkFieldCommandModal } from '~/framework/smart/components/bulk/BulkFieldCommandModal';
-import { RecordPreviewDrawer } from '~/framework/smart/components/preview/RecordPreviewDrawer';
 import { ColumnContextMenu } from './ColumnContextMenu';
 import type { ListFilterFieldMetadata } from './listFieldMetadata';
+import { lazyPanel } from './lazyPanel';
 import type {
   SavedViewCreateRequest,
   ColumnConfig as ViewColumnConfig,
@@ -35,6 +28,25 @@ import type {
   ViewScope,
   SortConfig,
 } from '~/framework/smart/types/savedView';
+
+const ImportModal = lazyPanel(() =>
+  import('~/framework/smart/components/data-tools/ImportModal').then((m) => m.ImportModal),
+);
+const ViewManagePanel = lazyPanel(() =>
+  import('~/framework/smart/components/view/ViewManagePanel').then((m) => m.ViewManagePanel),
+);
+const ColumnSettingsPanel = lazyPanel(() =>
+  import('~/framework/smart/components/view/ColumnSettingsPanel').then((m) => m.ColumnSettingsPanel),
+);
+const BulkEditModal = lazyPanel(() =>
+  import('~/framework/smart/components/bulk/BulkEditModal').then((m) => m.BulkEditModal),
+);
+const BulkFieldCommandModal = lazyPanel(() =>
+  import('~/framework/smart/components/bulk/BulkFieldCommandModal').then((m) => m.BulkFieldCommandModal),
+);
+const RecordPreviewDrawer = lazyPanel(() =>
+  import('~/framework/smart/components/preview/RecordPreviewDrawer').then((m) => m.RecordPreviewDrawer),
+);
 
 export interface ListModalsProps {
   // BulkEditModal

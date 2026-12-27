@@ -262,7 +262,6 @@ interface ParsedExpression {
   type: ExpressionType;
   content: string;
   ast?: jsep.Expression;
-  messageFormat?: MessageFormat;
 }
 
 /**
@@ -271,13 +270,17 @@ interface ParsedExpression {
 export class ExpressionParser {
   private context: ExpressionContext;
   private cache = new Map<string, ParsedExpression>();
-  private messageFormatCache = new Map<string, MessageFormat>();
+  private static configured = false;
+  private readonly messages = new Map<string, ReturnType<MessageFormat['compile']>>();
 
   constructor(context: ExpressionContext) {
     this.context = context;
 
     // 配置 jsep 支持的操作符
-    this.configureJsep();
+    if (!ExpressionParser.configured) {
+      this.configureJsep();
+      ExpressionParser.configured = true;
+    }
   }
 
   /**
@@ -334,13 +337,6 @@ export class ExpressionParser {
           // 使用 jsep 解析 JavaScript 表达式
           parsed.ast = jsep(parsed.content);
         }
-      } else if (parsed.type === ExpressionType.ICU_MESSAGE) {
-        // 使用 MessageFormat 解析 ICU 消息
-        if (!this.messageFormatCache.has(parsed.content)) {
-          const mf = new MessageFormat('zh-CN'); // 默认中文
-          this.messageFormatCache.set(parsed.content, mf);
-        }
-        parsed.messageFormat = this.messageFormatCache.get(parsed.content)!;
       }
 
       // 缓存结果
@@ -410,7 +406,7 @@ export class ExpressionParser {
    */
   clearCache(): void {
     this.cache.clear();
-    this.messageFormatCache.clear();
+    this.messages.clear();
   }
 
   /**
@@ -418,7 +414,7 @@ export class ExpressionParser {
    */
   getCacheStats(): { size: number; maxSize: number } {
     return {
-      size: this.cache.size + this.messageFormatCache.size,
+      size: this.cache.size + this.messages.size,
       maxSize: 1000, // 可配置的最大缓存大小
     };
   }
@@ -547,8 +543,11 @@ export class ExpressionParser {
    */
   private evaluateICUMessage(content: string, originalExpression: string): any {
     try {
-      const mf = new MessageFormat('zh-CN');
-      const compiled = mf.compile(content);
+      let compiled = this.messages.get(content);
+      if (!compiled) {
+        compiled = new MessageFormat('zh-CN').compile(content);
+        this.messages.set(content, compiled);
+      }
       return compiled(this.context);
     } catch (error) {
       throw new ExpressionRuntimeError(

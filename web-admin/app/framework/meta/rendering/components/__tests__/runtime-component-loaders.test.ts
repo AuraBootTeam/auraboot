@@ -68,7 +68,7 @@ vi.mock('~/framework/meta/registry/components/ComponentRuntimeManifest', async (
       componentName: 'TestOnlyModule', exportName: 'default' },
   } };
 });
-vi.mock('~/framework/bootstrap', () => ({ getKernel: () => ({
+vi.mock('~/framework/kernel-runtime', () => ({ getKernel: () => ({
   contributionRegistry: { getComponentLoader: () => undefined },
 }) }));
 it('does not expose a test module even when a manifest attempts to register it', () => {

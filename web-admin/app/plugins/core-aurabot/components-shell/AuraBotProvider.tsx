@@ -524,7 +524,7 @@ function derivePageContextFromRoute(
   // /p/:pageKey/view/:recordPid → detail
   if (pathname.match(/^\/p\/(?:c\/)?[^/]+\/view\/[^/]+/)) {
     const pageKey = params.pageKey || '';
-    const recordPid = params.recordPid ?? params.recordId;
+    const { recordPid } = params;
     return {
       pageType: 'detail',
       pageKey,
@@ -537,7 +537,7 @@ function derivePageContextFromRoute(
   // /p/:pageKey/edit/:recordPid → form (edit)
   if (pathname.match(/^\/p\/(?:c\/)?[^/]+\/edit\/[^/]+/)) {
     const pageKey = params.pageKey || '';
-    const recordPid = params.recordPid ?? params.recordId;
+    const { recordPid } = params;
     return {
       pageType: 'form',
       pageKey,
@@ -606,6 +606,8 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
   const [executionCheck, setExecutionCheck] = React.useState(0);
   const location = useLocation();
   const params = useParams();
+  const { pageKey } = params;
+  const recordPid = params.recordPid ?? params.recordId;
   const formFillTargetRef = useRef<FormFillTarget | null>(null);
   const formFillTargetsRef = useRef<FormFillTarget[]>([]);
   const [activeFormTarget, setActiveFormTarget] = React.useState<FormFillTarget | null>(null);
@@ -754,9 +756,9 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
 
   // Sync pageContext from route changes
   useEffect(() => {
-    const ctx = derivePageContextFromRoute(location.pathname, params);
+    const ctx = derivePageContextFromRoute(location.pathname, { pageKey, recordPid });
     dispatch({ type: 'set_page_context', payload: ctx });
-  }, [location.pathname, params]);
+  }, [location.pathname, pageKey, recordPid]);
 
   // Panel actions
   const openPanel = useCallback(() => {

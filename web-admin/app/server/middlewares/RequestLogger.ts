@@ -51,6 +51,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   const startTime = Date.now();
   const path = redactSensitiveUrl(req.originalUrl || req.url);
   const skipLogging = shouldSkipLogging(path);
+  // Keep request IDs and error logs, but avoid hundreds of info events per cold load.
+  const staticAsset = (req.method === 'GET' || req.method === 'HEAD') && path.startsWith('/assets/');
 
   // Attach request ID to request object for downstream use
   (req as any).requestId = requestId;
@@ -60,7 +62,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   if (traceId) res.setHeader('X-Trace-Id', traceId);
 
   // Log request start
-  if (!skipLogging) {
+  if (!skipLogging && !staticAsset) {
     logger.info(
       {
         requestId,
@@ -78,7 +80,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   res.on('finish', () => {
     const duration = Date.now() - startTime;
 
-    if (!skipLogging) {
+    if (!skipLogging && (!staticAsset || res.statusCode >= 400)) {
       const logData = {
         requestId,
         traceId,

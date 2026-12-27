@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { internalRequest } from '~/shared/services/http-client/internal-api';
-import { findListDictionaryItem, loadListDictionaries } from '../listDictionaries';
+import { findListDictionaryItem, initialDictionaries, loadListDictionaries } from '../listDictionaries';
 
 vi.mock('~/shared/services/http-client/internal-api', () => ({ internalRequest: vi.fn() }));
 
@@ -26,4 +26,16 @@ it('batches distinct codes and only retries missing results', async () => {
     expect.objectContaining({ path: { code: 'a' } }),
   );
   expect(data.size).toBe(2);
+});
+
+it('seeds only successful requested dictionaries and treats empty results as loaded', async () => {
+  const initial = [
+    { code: 'a', items: [] },
+    { code: 'b', success: false, items: [] },
+    { code: 'other', items: [] },
+  ];
+  expect([...initialDictionaries(['a', 'b'], initial).keys()]).toEqual(['a']);
+  const request = vi.mocked(internalRequest).mockClear();
+  await loadListDictionaries(['a'], undefined, initial);
+  expect(request).not.toHaveBeenCalled();
 });

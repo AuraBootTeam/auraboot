@@ -1,3 +1,4 @@
+import { getTimezoneFromCookie } from '~/shared/services/http-client/RequestContext';
 import type { Request, Response } from 'express';
 import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios';
 import * as http from 'http';
@@ -681,6 +682,14 @@ export class BffProxyService {
       sanitized['Accept-Language'] = locale;
       sanitized['X-Locale'] = locale;
       logger.debug(`设置locale请求头: ${locale}`);
+    }
+
+    // A native preload cannot set X-Timezone. Use the same validated
+    // preference as SSR, without overriding an explicit client header.
+    if (!req.headers['x-timezone'] && req.method === 'GET' &&
+        /^\/api\/dynamic\/\w+_list\/page-initial\?firstPage=true$/.test(path)) {
+      const timezone = getTimezoneFromCookie(req.headers.cookie ?? '');
+      if (timezone) sanitized['x-timezone'] = timezone;
     }
 
     // 如果前端没有发送Authorization header，则从session中提取token

@@ -170,9 +170,23 @@ export function useListPageState(
     return isQuickFilterPresetKey(raw) ? raw : null;
   }, [searchParams]);
 
-  // Search keyword for toolbar search input
-  const [keyword, _setKeyword] = useState(urlKeyword);
-  const keywordRef = useRef(keyword);
+  // Keystrokes belong to the native input. Keep the query ref synchronous
+  // for Enter, export and filters without rendering every row on each edit.
+  const keywordRef = useRef(urlKeyword);
+  const searchInput = useRef<HTMLInputElement | null>(null);
+  const bindSearchInput = useCallback((input: HTMLInputElement | null) => {
+    searchInput.current = input;
+    if (input) input.value = keywordRef.current;
+  }, []);
+  const [analysisKeyword, setAnalysisKeyword] = useState(urlKeyword);
+  const openAnalysis = useCallback(() => {
+    setAnalysisKeyword(keywordRef.current);
+    setAnalysisOpen(true);
+  }, []);
+  const writeKeyword = useCallback((value: string) => {
+    keywordRef.current = value;
+    if (searchInput.current && searchInput.current.value !== value) searchInput.current.value = value;
+  }, []);
   const listRequestSeqRef = useRef(0);
 
   // Debounced URL sync for keyword (300ms) — keeps input responsive while
@@ -214,14 +228,13 @@ export function useListPageState(
   // even when called in the same event cycle as a state update (e.g., Playwright fill + Enter)
   const setKeyword = useCallback(
     (value: string) => {
-      keywordRef.current = value;
-      _setKeyword(value);
+      writeKeyword(value);
       // Sync keyword to URL (debounced 300ms)
       syncKeywordToUrl(value);
       // Auto-search after user stops typing (debounced 300ms)
       debouncedSearch();
     },
-    [syncKeywordToUrl, debouncedSearch],
+    [syncKeywordToUrl, debouncedSearch, writeKeyword],
   );
 
   // Active sort state — initialized from URL > SavedView > DSL defaultSort
@@ -314,10 +327,10 @@ export function useListPageState(
   );
 
   const setPagination = useCallback((pagination: any) => {
-    setPageState((prev) => ({
-      ...prev,
-      pagination: typeof pagination === 'function' ? pagination(prev.pagination) : pagination,
-    }));
+    setPageState((prev) => {
+      const next = typeof pagination === 'function' ? pagination(prev.pagination) : pagination;
+      return next === prev.pagination ? prev : { ...prev, pagination: next };
+    });
   }, []);
 
   const pendingUrlPaginationRef = useRef<{ current: number; pageSize: number } | null>(null);
@@ -536,8 +549,10 @@ export function useListPageState(
     miscBlocksPosition,
     urlViewPid,
     urlPreset,
-    keyword,
-    _setKeyword,
+    analysisKeyword,
+    openAnalysis,
+    bindSearchInput,
+    writeKeyword,
     keywordRef,
     listRequestSeqRef,
     syncKeywordToUrl,

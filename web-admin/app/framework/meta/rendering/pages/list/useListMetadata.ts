@@ -1,6 +1,6 @@
 import { ListMetadataContext } from './ListMetadataContext';
 import { findListFilterTabsBlock } from './listSchemaPolicy';
-import { loadListDictionaries } from './listDictionaries';
+import { initialDictionaries, loadListDictionaries } from './listDictionaries';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DataSourceManager } from '~/framework/meta/runtime/data-pipeline/DataSourceManager';
 import { createExpressionContext } from '~/framework/meta/runtime/expression/context';
@@ -66,8 +66,7 @@ interface ListMetadataInput {
   setPagination: (pagination: any) => void;
   pagination: import('./listPageStateUtils').ListPaginationState;
   activeQuickFilterRef: React.RefObject<string | null>;
-  keywordRef: React.RefObject<string>;
-  _setKeyword: React.Dispatch<React.SetStateAction<string>>;
+  writeKeyword: (value: string) => void;
   tableBlock: any;
   locale: string;
   filters: Record<string, any>;
@@ -108,8 +107,7 @@ export function useListMetadata(
     setPagination,
     pagination,
     activeQuickFilterRef,
-    keywordRef,
-    _setKeyword,
+    writeKeyword,
     tableBlock,
     locale,
     filters,
@@ -144,11 +142,24 @@ export function useListMetadata(
   }, [viewManageOpen, modelScope, skipModelFieldMeta, modelPid]);
 
   const shared = React.useContext(ListMetadataContext);
-  const [modelFieldMap, setModelFieldMap] = useState<Map<string, any>>(new Map());
+  // Seed from the current provider before the first commit. No cross-page
+  // cache: a changed actor, model or language gets a new provider value.
+  const modelKey = schema?.modelCode || tableName;
+  const seedFields = !skipModelFieldMeta && shared?.model === modelKey ? shared?.fields : undefined;
+  const seededMap = useMemo(() => {
+    if (!seedFields) return undefined;
+    const map = new Map<string, any>();
+    for (const field of seedFields) {
+      if (field?.code) map.set(field.code, field);
+    }
+    return map;
+  }, [seedFields]);
+  const [loadedFields, setModelFieldMap] = useState(() => new Map<string, any>());
+  const modelFieldMap = seededMap ?? loadedFields;
   // Call-time mirror of modelFieldMap: loadData / handleTabChange read it when a
   // request fires, so a filter request that waited on fieldMetaReadyRef sees the
   // settled metadata even though its closure was created before the re-render.
-  const modelFieldMapRef = useRef<Map<string, any>>(new Map());
+  const modelFieldMapRef = useRef(modelFieldMap);
   // Resolves once the field metadata for the current model has settled (loaded
   // or failed). The initial list load awaits it when URL-sourced filters are
   // present, so their operators are typed before the first request.
@@ -160,6 +171,11 @@ export function useListMetadata(
   useEffect(() => {
     let cancelled = false;
     const pageKey = schema?.modelCode || tableName;
+    if (seededMap) {
+      modelFieldMapRef.current = seededMap;
+      fieldMetaReadyRef.current = Promise.resolve();
+      return;
+    }
     if (!pageKey || skipModelFieldMeta) {
       modelFieldMapRef.current = new Map();
       setModelFieldMap(new Map());
@@ -203,7 +219,7 @@ export function useListMetadata(
     return () => {
       cancelled = true;
     };
-  }, [schema?.modelCode, tableName, token, skipModelFieldMeta, shared]);
+  }, [schema?.modelCode, tableName, token, skipModelFieldMeta, shared, seededMap]);
 
   // Handle edit view (name, description, scope) via savedViewService + reload
   const handleEditView = useCallback(
@@ -284,12 +300,9 @@ export function useListMetadata(
     applyViewConfigToListState(currentViewConfig);
   }, [applyViewConfigToListState, currentViewConfig, currentViewPid]);
 
-  const clearKeyword = useCallback(() => {
-    keywordRef.current = '';
-    _setKeyword('');
-  }, []);
+  const clearKeyword = useCallback(() => writeKeyword(''), [writeKeyword]);
 
-  // Publish a complete snapshot once. Never show a previous identity's labels.
+  // Use current-page labels immediately and fill gaps only within the same scope.
   const columns: ColumnConfig[] = tableBlock?.table?.columns ?? tableBlock?.columns ?? [];
   const codesKey = JSON.stringify(
     Array.isArray(columns) ? columns.map((c) => c.dictCode).filter(Boolean) : [],
@@ -310,14 +323,18 @@ export function useListMetadata(
     scope: typeof scope;
     data: Map<string, DictItem[]>;
   }>();
+  const seededDictionaries = useMemo(
+    () => initialDictionaries(scope.codes, scope.initial),
+    [scope],
+  );
   const dictDataCache = useMemo(
     () => ({
-      current: snapshot?.scope === scope ? snapshot.data : new Map<string, DictItem[]>(),
+      current: snapshot?.scope === scope ? snapshot.data : seededDictionaries,
     }),
-    [snapshot, scope],
+    [snapshot, scope, seededDictionaries],
   );
   useEffect(() => {
-    if (!scope.codes.length) return;
+    if (scope.codes.every((code) => seededDictionaries.has(code))) return;
     let active = true;
     void loadListDictionaries(scope.codes, scope.token || undefined, scope.initial).then((data) => {
       if (active) setSnapshot({ scope, data });
@@ -325,13 +342,15 @@ export function useListMetadata(
     return () => {
       active = false;
     };
-  }, [scope]);
+  }, [scope, seededDictionaries]);
 
   // Apply DSL pagination.pageSize when schema loads
   useEffect(() => {
     const dslPageSize = tableBlock?.table?.pagination?.pageSize;
     if (dslPageSize && dslPageSize > 0) {
-      setPagination((prev: typeof pagination) => ({ ...prev, pageSize: dslPageSize }));
+      setPagination((prev: typeof pagination) =>
+        prev.pageSize === dslPageSize ? prev : { ...prev, pageSize: dslPageSize },
+      );
     }
   }, [tableBlock, setPagination]);
 
