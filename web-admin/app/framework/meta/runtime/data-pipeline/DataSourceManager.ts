@@ -172,6 +172,7 @@ type DataSourceFetchOptions = {
   [reloadReads]?: Map<string, Promise<unknown>>;
   force?: boolean;
   contextRefresh?: boolean;
+  preservePage?: boolean;
 };
 
 function readNonNegativeNumber(value: unknown, fallback: number): number {
@@ -684,8 +685,16 @@ export class DataSourceManager {
       return null;
     }
 
-    const apiRequest =
+    let apiRequest =
       config.type === 'api' ? this.buildApiRequest(config, extraParams) : undefined;
+    // Resume the current page only while the evaluated parent and filters still match.
+    const page = options?.preservePage && this.dataSourceStates.get(id)?.requestedPage;
+    if (
+      page && apiRequest && config.paginationRequest && !extraParams &&
+      this.apiReadScopes.get(id) === this.buildApiReadScope(config, apiRequest)
+    ) {
+      apiRequest = this.buildApiRequest(config, page);
+    }
     const scopedQuery = config.type === 'namedQuery' && config.coalesceStateReads === true;
     const key = this.buildFetchKey(id, config, extraParams, apiRequest);
     const fetchKey = scopedQuery ? key + '::' + this.getContext().locale : key;
@@ -1146,10 +1155,10 @@ export class DataSourceManager {
   /**
    * 重新加载数据源
    */
-  async reload(id: string | string[]): Promise<void> {
+  async reload(id: string | string[], { preservePage = false } = {}): Promise<void> {
     const ids = Array.from(new Set(Array.isArray(id) ? id : [id]));
 
-    const options = { force: true, [reloadReads]: new Map<string, Promise<unknown>>() };
+    const options = { force: true, preservePage, [reloadReads]: new Map<string, Promise<unknown>>() };
     await Promise.all(ids.map((dsId) => this.fetch(dsId, undefined, options)));
   }
 

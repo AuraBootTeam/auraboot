@@ -68,7 +68,7 @@ export function useDetailRuntime({
   useReconnectRefresh(schema?.extension?.refreshOnReconnect === true, () => {
     // Refresh read-only queues without replacing the record or in-progress edits.
     const ids = reconnectQueryIds(schema?.dataSources, permissionHiddenDataSourceIds);
-    if (ids.length) void dataSourceManager.reload(ids);
+    if (ids.length) void dataSourceManager.reload(ids, { preservePage: true });
   });
 
   const refreshDetailAfterChildChange = useCallback(async () => {
