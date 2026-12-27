@@ -694,6 +694,7 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         if (request.getParameters() != null) {
             authorizationParams.putAll(request.getParameters());
         }
+        authorizationParams.remove("currentEmployeePid");
         authorizationParams.put("tenantId", tenantId);
         authorizationParams.put("currentUserId", getCurrentUserId());
         authorizationParams.put("currentUserPid", MetaContext.getCurrentUserPid());
@@ -781,6 +782,7 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         params.put("currentUserId", userId != null ? userId.toString() : null);
         params.put("currentUserPid", MetaContext.getCurrentUserPid());
 
+        bindEmployeeIdentity(fromSql, params);
         boolean rootRecordGrant = authorizeRootRecord(query, policy, params);
         boolean aggregateRootGrant = collaboratorGrant || rootRecordGrant;
 
@@ -1023,6 +1025,27 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         throw new AccessDeniedException("Access denied for named query resource: " + resourceCode);
     }
 
+    // Resolve only the caller's own identity. Employee records are HR data and
+    // must not require a general employee read grant on a worker's query.
+    void bindEmployeeIdentity(String sql, Map<String, Object> params) {
+        params.remove("currentEmployeePid");
+        if (!sql.contains("#{params.currentEmployeePid}")) return;
+        Long tenant = MetaContext.getCurrentTenantId();
+        Long user = MetaContext.getCurrentUserId();
+        String pid = MetaContext.getCurrentUserPid();
+        String employee = null;
+        if (!MachineDataAccessContext.isActive() && tenant != null && user != null && pid != null && !pid.isBlank()) {
+            var matches = deadlineJdbc.queryForList("""
+                    SELECT pid FROM mt_org_employee
+                    WHERE tenant_id = ? AND deleted_flag = false AND org_emp_status = 'active'
+                      AND org_emp_user_id IN (?, ?)
+                    LIMIT 2
+                    """, String.class, tenant, pid, user.toString());
+            if (matches.size() == 1) employee = matches.getFirst();
+        }
+        params.put("currentEmployeePid", employee);
+    }
+
     /**
      * Authorize a loaded query outside a parameterized execution (e.g. export download) using
      * caller identity only. Without the root-pid request parameter the collaborator shortcut
@@ -1205,6 +1228,8 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         params.put("tenantId", tenantId);
         Long userId = getCurrentUserId();
         params.put("currentUserId", userId != null ? userId.toString() : null);
+        params.put("currentUserPid", MetaContext.getCurrentUserPid());
+        bindEmployeeIdentity(exportFromSql, params);
         boolean rootRecordGrant = authorizeRootRecord(
                 query, query.getPolicy() != null ? query.getPolicy() : new NamedQueryPolicy(), params);
         boolean exportCollaboratorGrant = hasCollaboratorGrant(
