@@ -116,17 +116,17 @@ test('wire gate measures only completed Chromium traffic, including worker fetch
   const log = mkdtempSync(join(tmpdir(), 'http-meter-'));
   t.after(() => rmSync(log, { recursive: true, force: true }));
   const path = join(log, 'wire');
-  writeFileSync(path, '');
-  const fd = openSync(path, 'r');
+  const fd = openSync(path, 'wx+', 0o600);
   t.after(() => closeSync(fd));
   const read = wireSnapshot(fd);
   assert.throws(read);
   const client = { t: Date.now(), kind: 'router', status: 200, client: true, bytes: 653 };
   const loopback = { ...client, kind: 'api', client: false, bytes: 1700 };
-  writeFileSync(path, [client, loopback].map(r => JSON.stringify(r)).join('\n') + '\n');
+  writeFileSync(fd, [client, loopback].map(r => JSON.stringify(r)).join('\n') + '\n');
   assert.deepEqual(read(), { bytes: 653, responses: 1, loopbacks: 1, wire: [client, loopback] });
   for (const changes of [{ bytes: 0 }, { status: 500 }, { client: false }]) {
-    writeFileSync(path, JSON.stringify({ ...client, ...changes }) + '\n');
-    assert.throws(read);
+    const check = wireSnapshot(fd);
+    writeFileSync(fd, JSON.stringify({ ...client, ...changes, t: Date.now() }) + '\n');
+    assert.throws(check);
   }
 });
