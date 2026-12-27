@@ -491,11 +491,22 @@ export const ListTable = React.memo(function ListTable({
     !rowExpansion;
 
   // Virtualizer — always created but only used when enabled
+  const viewportOffset = 280;
   const rowVirtualizer = useVirtualizer({
+    enabled: enableVirtualization,
+    // The loading row is much shorter than the viewport. Seed the first
+    // virtual range from the same height constraint used by the scroll box.
+    initialRect: {
+      width: containerWidth,
+      height: enableVirtualization && typeof window !== 'undefined'
+        ? Math.max(0, window.innerHeight - viewportOffset)
+        : 0,
+    },
     count: enableVirtualization ? visibleData.length : 0,
     getScrollElement: () => scrollContainerRef.current,
     estimateSize: () => rowHeightCfg.px,
-    overscan: 5,
+    // Bound extra cells on wide tables while keeping a buffer on both sides.
+    overscan: orderedDataColumns.length >= 6 ? 3 : 5,
   });
 
   // i18n aria-labels for the tree expand/collapse chevron (T10). The runtime
@@ -627,7 +638,7 @@ export const ListTable = React.memo(function ListTable({
     <div
       ref={scrollContainerRef}
       className={`relative overflow-x-auto ${enableVirtualization ? 'overflow-y-auto' : ''}`}
-      style={enableVirtualization ? { maxHeight: 'calc(100vh - 280px)' } : undefined}
+      style={enableVirtualization ? { maxHeight: `calc(100vh - ${viewportOffset}px)` } : undefined}
       data-testid={deriveTestId('list', modelCode, 'table')}
     >
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>

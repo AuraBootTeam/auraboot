@@ -13,14 +13,13 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import type { ToolbarActionConfig } from '~/framework/smart/types/savedView';
 import { cn } from '~/utils/cn';
-import { ActionConfigPanel } from './ActionConfigPanel';
-import {
-  reportTemplateService,
-  type ReportTemplateDTO,
-} from '~/shared/services/reportTemplateService';
+
+import type { ReportTemplateDTO } from '~/shared/services/reportTemplateService';
 import { ResultHelper } from '~/utils/type';
 import { useToastContext } from '~/contexts/ToastContext';
 import { useI18n } from '~/contexts/I18nContext';
+
+const ActionConfigPanel = React.lazy(() => import('./ActionConfigPanel'));
 
 export interface ToolbarActionGroupProps {
   buttons: ButtonConfig[];
@@ -189,10 +188,10 @@ export const ToolbarActionGroup: React.FC<ToolbarActionGroupProps> = ({
     if (!menuOpen) return;
     let cancelled = false;
     setLoadingReports(true);
-    reportTemplateService
-      .getPublished()
+    import('~/shared/services/reportTemplateService')
+      .then(({ reportTemplateService }) => cancelled ? undefined : reportTemplateService.getPublished())
       .then((resp) => {
-        if (cancelled) return;
+        if (cancelled || !resp) return;
         if (ResultHelper.isSuccess(resp) && resp.data) {
           setReportTemplates(
             resp.data.filter((tpl) => !tpl.category || tpl.category === modelCode),
@@ -215,6 +214,7 @@ export const ToolbarActionGroup: React.FC<ToolbarActionGroupProps> = ({
       setGeneratingReport(true);
       setMenuOpen(false);
       try {
+        const { reportTemplateService } = await import('~/shared/services/reportTemplateService');
         const blob = await reportTemplateService.generate(template.code, { filters });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -485,19 +485,21 @@ export const ToolbarActionGroup: React.FC<ToolbarActionGroupProps> = ({
 
       {/* Action config panel */}
       {configPanelOpen && (
-        <ActionConfigPanel
-          buttons={buttons}
-          currentConfig={toolbarActions}
-          resolveLabel={resolveLabel}
-          t={t}
-          onChange={(config) => onConfigChange(config)}
-          onClose={() => setConfigPanelOpen(false)}
-          hiddenBuiltinCodes={[
-            ...(hideBuiltInImport ? ['_import'] : []),
-            ...(hideBuiltInExport ? ['_export_excel', '_export_csv'] : []),
-            ...(hideBuiltInPrint ? ['_print'] : []),
-          ]}
-        />
+        <React.Suspense fallback={<progress />}>
+          <ActionConfigPanel
+            buttons={buttons}
+            currentConfig={toolbarActions}
+            resolveLabel={resolveLabel}
+            t={t}
+            onChange={(config) => onConfigChange(config)}
+            onClose={() => setConfigPanelOpen(false)}
+            hiddenBuiltinCodes={[
+              ...(hideBuiltInImport ? ['_import'] : []),
+              ...(hideBuiltInExport ? ['_export_excel', '_export_csv'] : []),
+              ...(hideBuiltInPrint ? ['_print'] : []),
+            ]}
+          />
+        </React.Suspense>
       )}
     </>
   );

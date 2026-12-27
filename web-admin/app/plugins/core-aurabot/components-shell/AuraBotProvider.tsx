@@ -605,7 +605,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
   const executionStateRef = useRef(executionState);
   const [executionCheck, setExecutionCheck] = React.useState(0);
   const location = useLocation();
-  const params = useParams();
+  const { pageKey, recordPid, recordId } = useParams();
   const formFillTargetRef = useRef<FormFillTarget | null>(null);
   const formFillTargetsRef = useRef<FormFillTarget[]>([]);
   const [activeFormTarget, setActiveFormTarget] = React.useState<FormFillTarget | null>(null);
@@ -754,9 +754,9 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
 
   // Sync pageContext from route changes
   useEffect(() => {
-    const ctx = derivePageContextFromRoute(location.pathname, params);
+    const ctx = derivePageContextFromRoute(location.pathname, { pageKey, recordPid, recordId });
     dispatch({ type: 'set_page_context', payload: ctx });
-  }, [location.pathname, params]);
+  }, [location.pathname, pageKey, recordPid, recordId]);
 
   // Panel actions
   const openPanel = useCallback(() => {

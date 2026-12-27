@@ -6,7 +6,8 @@ import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
 import { useDictCache } from './pages/hooks/useDictCache';
 import { WorkspaceRecordSection } from './pages/detail/WorkspaceRecordSection';
-import { enrichDetailField, evaluateDetailVisibleWhen } from './pages/DetailPageContent';
+import { enrichDetailField } from './pages/detailPage/detailFieldDisplay';
+import { evaluateDetailVisibleWhen } from './pages/detailPage/detailLayoutValues';
 import type { UseDslFormReturn } from '../hooks/useDslForm';
 
 export interface DslFormReadOnlyOptions {

@@ -17,18 +17,26 @@ export function findListDictionaryItem(items: DictItem[], value: unknown) {
   return index.get(String(value));
 }
 
-export async function loadListDictionaries(
+export function initialDictionaries(
   codes: string[],
-  token?: string,
   initial?: import('~/framework/meta/hooks/useSchemaLoader').InitialListPage['dictionaries'],
 ) {
-  const options = { token };
   const data = new Map<string, DictItem[]>();
   for (const entry of initial ?? []) {
     if (entry.code && codes.includes(entry.code) && entry.success !== false && entry.items) {
       data.set(entry.code, dictionaryData(entry).items);
     }
   }
+  return data;
+}
+
+export async function loadListDictionaries(
+  codes: string[],
+  token?: string,
+  initial?: import('~/framework/meta/hooks/useSchemaLoader').InitialListPage['dictionaries'],
+) {
+  const options = { token };
+  const data = initialDictionaries(codes, initial);
   const unique = [...new Set(codes)].filter((code) => !data.has(code));
   if (unique.length > 1) {
     try {

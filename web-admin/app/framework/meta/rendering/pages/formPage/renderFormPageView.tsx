@@ -243,6 +243,7 @@ export function renderFormPageView({
         description={blockDescription}
         collapsible={(block.collapsible ?? block.extension?.collapsible) === true}
         defaultCollapsed={(block.defaultCollapsed ?? block.extension?.defaultCollapsed) === true}
+        deferInitialMount
         hasError={(block.fields || []).some((field: any) => Boolean(fieldErrors[field.field]))}
         testId={
           isSettingsCard && block.id

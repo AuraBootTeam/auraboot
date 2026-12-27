@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { brotliCompressSync, constants } from 'node:zlib';
+import { brotliCompressSync, constants, brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 function requireBudget(ok, message) {
   if (!ok) throw new Error(message);
@@ -9,7 +9,7 @@ function requireBudget(ok, message) {
 
 // React Router emits the transitive static imports for each route. Sum each
 // asset once, including the manifest, with deterministic compression settings.
-export function bundleBudget(root, limit = 500000) {
+export function bundleBudget(root, limit = 500000, page = 'home') {
   const files = readdirSync(join(root, 'assets')).filter(n => /^manifest-[\w-]+\.js$/.test(n));
   requireBudget(files.length === 1, 'Expected one production route manifest');
   const path = '/assets/' + files[0];
@@ -20,28 +20,52 @@ export function bundleBudget(root, limit = 500000) {
     requireBudget(record?.module && Array.isArray(record.imports), 'Missing route module or imports');
     for (const name of [record.module, ...record.imports]) {
       requireBudget(/^\/assets\/[\w.-]+\.js$/.test(name), 'Unexpected module ' + name);
-      requireBudget(!/\/(ajv|schema-compiler|FormDialog)-/i.test(name), 'Eager dependency ' + name);
+      const forbidden = page === 'home' ? /\/(ajv|schema-compiler|FormDialog)-/i
+        : /\/(ajv|schema-compiler|echarts|EChartsHost|ImportModal|ViewAnalysisDrawer|ColumnSettingsPanel|downloadListExport)-/i;
+      requireBudget(!forbidden.test(name), 'Eager dependency ' + name);
       assets.add(name);
     }
   }
   add(entry);
-  let home = Object.values(routes).find(r => r.path === '/home' || r.path === 'home');
+  const routePath = page === 'home' ? 'home' : 'p/:pageKey';
+  let route = Object.values(routes).find(r => r.path === '/' + routePath || r.path === routePath);
   const seen = new Set();
-  while (home) {
-    requireBudget(!seen.has(home.id), 'Route cycle');
-    seen.add(home.id);
-    add(home);
-    home = routes[home.parentId];
+  while (route) {
+    requireBudget(!seen.has(route.id), 'Route cycle');
+    seen.add(route.id);
+    add(route);
+    route = routes[route.parentId];
   }
-  requireBudget(seen.has('root'), 'Missing home route or root');
+  requireBudget(seen.has('root'), page === 'home' ? 'Missing home route or root' : 'Missing list route or root');
   let bytes = 0;
   for (const name of assets) {
     bytes += brotliCompressSync(readFileSync(join(root, name)), {
       params: { [constants.BROTLI_PARAM_QUALITY]: 4 },
     }).length;
   }
-  requireBudget(bytes <= limit, 'Home JS bytes ' + bytes + ' exceed ' + limit);
+  requireBudget(bytes <= limit, page + ' JS bytes ' + bytes + ' exceed ' + limit);
   return { files: assets.size, bytes, limit };
+}
+
+// Validate the emitted variants, including lazy chunks outside the route graph.
+export function productionBudget(root) {
+  const home = bundleBudget(root);
+  const list = bundleBudget(root, 720000, 'list');
+  requireBudget(home.files <= 120 && list.files <= 175, 'Static route file budget exceeded');
+  const dir = join(root, 'assets');
+  let variants = 0;
+  for (const name of readdirSync(dir)) {
+    if (!/^[\w.$-]+\.(js|css)$/.test(name) || name.startsWith('manifest-')) continue;
+    const file = join(dir, name);
+    const source = readFileSync(file);
+    if (source.length < 1024) continue;
+    for (const [suffix, decode] of [['.br', brotliDecompressSync], ['.gz', gunzipSync]]) {
+      requireBudget(decode(readFileSync(file + suffix)).equals(source), 'Stale variant ' + name + suffix);
+    }
+    variants++;
+  }
+  requireBudget(variants > 0, 'No compressed assets');
+  return { home, list, variants };
 }
 
 // Optional authenticated warm run from measure-home.mjs on a dedicated runner.
@@ -87,6 +111,32 @@ export function listBudget(rows) {
 }
 
 if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  console.log(bundleBudget(process.argv[2] || 'web-admin/build/client'));
+  const root = process.argv[2] || 'web-admin/build/client';
+  console.log(productionBudget(root));
   if (process.argv[3]) console.log(runtimeBudget(JSON.parse(readFileSync(process.argv[3], 'utf8'))));
+}
+
+// Dedicated Chromium + PostgreSQL runner only. Never infer a pass from missing measurements.
+export function interactionBudget(samples) {
+  requireBudget(samples.length >= 20, 'Expected at least 20 complete samples');
+  const result = {};
+  for (const [op, ms, requests, reads, commits] of [
+    ['home', 250, 135, 10], ['list', 300, 190, 15], ['search', 100, 1, 8, 5], ['large', 100, 1, 8, 4],
+  ]) {
+    const rows = samples.map(sample => sample[op]);
+    for (const row of rows) {
+      requireBudget(Number.isFinite(row?.ms) && row.ms > 0 && Number.isSafeInteger(row.requests) &&
+        row.requests > 0 && row.requests <= requests && row.errors === 0, op + ' invalid navigation or request budget');
+      requireBudget(row.sql?.model === (op === 'home' ? 0 : 1) && row.sql.counts === 0 &&
+        Number.isSafeInteger(row.sql.foreground) && row.sql.foreground > 0, op + ' invalid query count');
+      if (commits) requireBudget(Number.isSafeInteger(row.commits) && row.commits > 0 &&
+        row.commits <= commits && row.listRequests === 1, op + ' React or API regression');
+    }
+    const p95 = values => values.sort((a,b) => a-b)[Math.ceil(values.length * .95)-1];
+    const ready = p95(rows.map(r => r.ms));
+    const sql = p95(rows.map(r => r.sql.foreground));
+    requireBudget(ready <= ms && sql <= reads, op + ' P95 exceeded ' + JSON.stringify({ ready, sql }));
+    result[op] = { ready, sql, requests: p95(rows.map(r => r.requests)) };
+  }
+  return result;
 }

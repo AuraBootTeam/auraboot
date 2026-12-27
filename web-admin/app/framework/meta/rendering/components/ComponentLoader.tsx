@@ -4,64 +4,12 @@
  */
 
 import React, { useState, useEffect, type ComponentType } from 'react';
-import {
-  componentRegistry,
-  initializeComponentRegistry,
-} from '~/framework/meta/registry/components';
-import { getRuntimeComponentEntry } from '~/framework/meta/rendering/components/runtime-component-loaders';
-import Input from '~/ui/smart/form/Input';
-import NumberInput from '~/ui/smart/form/NumberInput';
-import DatePicker from '~/ui/smart/datetime/DatePicker';
-import Select from '~/ui/smart/form/Select';
-import Switch from '~/ui/smart/form/Switch';
-import Textarea from '~/ui/smart/form/Textarea';
-import JsonEditor from '~/ui/smart/form/JsonEditor';
-import TimezoneSelect from '~/ui/TimezoneSelect';
-
 // LRU-style component cache with max size
 const MAX_CACHE_SIZE = 100;
 const componentCache = new Map<string, ComponentType<any>>();
 const nameResolutionCache = new Map<string, string>();
-let registryInitialized = false;
 
 const NON_RUNTIME_COMPONENT_PROP_NAMES = new Set(['uiSchema']);
-
-const EAGER_CORE_COMPONENTS: Record<string, ComponentType<any>> = {
-  datepicker: DatePicker,
-  smartdatepicker: DatePicker,
-  DatePicker,
-  SmartDatePicker: DatePicker,
-  input: Input,
-  smartinput: Input,
-  Input,
-  SmartInput: Input,
-  numberinput: NumberInput,
-  smartnumberinput: NumberInput,
-  number: NumberInput,
-  NumberInput,
-  SmartNumberInput: NumberInput,
-  textarea: Textarea,
-  smarttextarea: Textarea,
-  Textarea,
-  SmartTextarea: Textarea,
-  jsoneditor: JsonEditor,
-  'json-editor': JsonEditor,
-  json_editor: JsonEditor,
-  JsonEditor,
-  SmartJsonEditor: JsonEditor,
-  smartjsoneditor: JsonEditor,
-  select: Select,
-  smartselect: Select,
-  Select,
-  SmartSelect: Select,
-  switch: Switch,
-  smartswitch: Switch,
-  Switch,
-  SmartSwitch: Switch,
-  timezoneselect: TimezoneSelect,
-  timezone: TimezoneSelect,
-  TimezoneSelect,
-};
 
 function cacheSet(key: string, value: ComponentType<any>) {
   if (componentCache.size >= MAX_CACHE_SIZE) {
@@ -74,28 +22,10 @@ function cacheSet(key: string, value: ComponentType<any>) {
   componentCache.set(key, value);
 }
 
-function ensureRegistryInitialized() {
-  if (!registryInitialized && componentRegistry.getAllComponents().length === 0) {
-    initializeComponentRegistry();
-    registryInitialized = true;
-  }
-}
-
 export function sanitizeRuntimeComponentProps<T extends Record<string, any>>(props: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(props).filter(([key]) => !NON_RUNTIME_COMPONENT_PROP_NAMES.has(key)),
   ) as Partial<T>;
-}
-
-export function isCoreComponentRegisteredForTest(name: string): boolean {
-  const normalizedName = name.trim();
-  const compactName = normalizedName.replace(/[-_]/g, '');
-  return Boolean(
-    EAGER_CORE_COMPONENTS[normalizedName] ||
-    EAGER_CORE_COMPONENTS[normalizedName.toLowerCase()] ||
-    EAGER_CORE_COMPONENTS[compactName] ||
-    EAGER_CORE_COMPONENTS[compactName.toLowerCase()],
-  );
 }
 
 export interface ComponentLoaderProps {
@@ -124,22 +54,11 @@ export const ComponentLoader: React.FC<ComponentLoaderProps> = ({
         setLoading(true);
         setError(null);
 
-        ensureRegistryInitialized();
-        let normalizedName = resolveComponentName(componentName);
-
-        const eagerComponent =
-          EAGER_CORE_COMPONENTS[normalizedName] ||
-          EAGER_CORE_COMPONENTS[normalizedName.toLowerCase()] ||
-          EAGER_CORE_COMPONENTS[componentName] ||
-          EAGER_CORE_COMPONENTS[componentName.toLowerCase()];
-        if (eagerComponent) {
-          cacheSet(normalizedName, eagerComponent);
-          if (mounted) {
-            setComponent(() => eagerComponent);
-            setLoading(false);
-          }
-          return;
-        }
+        // The runtime manifest is sufficient for rendering. The full property
+        // catalog is initialized by the designer, not by every list or form.
+        const { getRuntimeComponentEntry } = await import('./runtime-component-loaders');
+        if (!mounted) return;
+        const normalizedName = resolveComponentName(componentName, getRuntimeComponentEntry);
 
         if (componentCache.has(normalizedName)) {
           if (mounted) {
@@ -149,7 +68,7 @@ export const ComponentLoader: React.FC<ComponentLoaderProps> = ({
           return;
         }
 
-        let entry =
+        const entry =
           getRuntimeComponentEntry(normalizedName) ||
           getRuntimeComponentEntry(normalizedName.toLowerCase());
         if (!entry) {
@@ -249,7 +168,10 @@ export const ComponentLoader: React.FC<ComponentLoaderProps> = ({
   return <Component {...sanitizeRuntimeComponentProps(props)} />;
 };
 
-function resolveComponentName(name: string): string {
+function resolveComponentName(
+  name: string,
+  hasRuntimeEntry: typeof import('./runtime-component-loaders').getRuntimeComponentEntry,
+): string {
   const cached = nameResolutionCache.get(name);
   if (cached) return cached;
 
@@ -281,21 +203,11 @@ function resolveComponentName(name: string): string {
           : `Smart${compactLower.charAt(0).toUpperCase()}${compactLower.slice(1)}`;
         if (hasRuntimeEntry(compactSmartName)) {
           result = compactSmartName;
-        } else if (componentRegistry.getComponent(compactLower)) {
-          result = compactLower;
-        } else if (componentRegistry.getComponent(lower)) {
-          result = lower;
         }
-      } else if (componentRegistry.getComponent(lower)) {
-        result = lower;
       }
     }
   }
 
   nameResolutionCache.set(name, result);
   return result;
-}
-
-function hasRuntimeEntry(name: string): boolean {
-  return Boolean(getRuntimeComponentEntry(name));
 }

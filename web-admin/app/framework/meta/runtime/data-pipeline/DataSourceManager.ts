@@ -9,6 +9,7 @@ import {
 
 import { completedCommandArray, completedCommandOptions } from './completed-command-array';
 import { completedCommandObject } from './completed-command-object';
+import { internalRequest } from '~/shared/services/http-client/internal-api';
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
 import type { DataSourceConfig } from '~/framework/meta/schemas/types';
@@ -207,6 +208,8 @@ export class DataSourceManager {
   /** Request version counter per data source for dedup — stale responses are discarded */
   private fetchVersions = new Map<string, number>();
   private projectionKeys = new Map<string, string>();
+  // A batch belongs to this page and one synchronous mounting wave only.
+  private dictionaryBatch?: { codes: Set<string>; result: Promise<Map<string, unknown>> };
   private batchReads = new Map<string, Promise<unknown>>();
   private inFlightFetches = new Map<string, Promise<any>>();
   private lastFetchStartedAt = new Map<string, number>();
@@ -318,6 +321,7 @@ export class DataSourceManager {
       });
       this.apiReadScopes.clear();
       this.projectionKeys.clear();
+      this.dictionaryBatch = undefined;
       this.batchReads.clear();
       this.inFlightFetches.clear();
       this.lastFetchStartedAt.clear();
@@ -887,6 +891,36 @@ export class DataSourceManager {
     return { endpoint, params: normalizeApiParams(endpoint, params), requestedPage, scopeParams };
   }
 
+  private async readDictionary(code: string, fallback: () => Promise<unknown>) {
+    if (!this.dictionaryBatch) {
+      const codes = new Set<string>();
+      const result = Promise.resolve().then(async () => {
+        if (this.dictionaryBatch?.codes === codes) this.dictionaryBatch = undefined;
+        const entries = new Map<string, unknown>();
+        if (codes.size < 2) return entries;
+        try {
+          const response = await internalRequest('post', '/api/meta/dict/data/batch', {
+            body: Array.from(codes, (key) => ({ code: key, versionStrategy: 'latest' })),
+          });
+          if (response.code === '0') {
+            for (const entry of response.data ?? []) {
+              if (entry.code && entry.success !== false && Array.isArray(entry.items)) {
+                entries.set(entry.code, entry);
+              }
+            }
+          }
+        } catch {
+          // Preserve individual request errors and retry only missing codes.
+        }
+        return entries;
+      });
+      this.dictionaryBatch = { codes, result };
+    }
+    this.dictionaryBatch.codes.add(code);
+    const entries = await this.dictionaryBatch.result;
+    return entries.get(code) ?? unwrapApiResult(await fallback());
+  }
+
   private async fetchApiDataSource(
     config: DataSourceConfig,
     request: { endpoint: string; params: Record<string, any> },
@@ -900,6 +934,11 @@ export class DataSourceManager {
         params: request.params,
       });
     if (!projection) {
+      if (!force && config.method === 'get' && config.adaptor === 'dictData' &&
+          Object.keys(request.params).every((key) => key === 'datasourceId')) {
+        const code = /^\/api\/meta\/dict\/by-code\/([a-zA-Z0-9_-]+)\/data$/.exec(request.endpoint)?.[1];
+        if (code) return this.adaptData(await this.readDictionary(code, load), config);
+      }
       return this.adaptData(unwrapApiResult(await load()), config);
     }
 

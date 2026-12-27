@@ -1,3 +1,4 @@
+import { compressedAssets } from './middlewares/compressed-assets';
 import { safeLoginRedirect } from './auth/login-redirect';
 import { trustedProxyPolicy } from './auth/trusted-proxies';
 import express from 'express';
@@ -433,6 +434,10 @@ app.use('/assets', (_req, res, next) => {
   res.set('Cache-Control', 'public, max-age=31536000, immutable');
   next();
 });
+
+if (process.env.NODE_ENV === 'production') {
+  app.use('/assets', compressedAssets('build/client/assets'));
+}
 
 // Static file serving with default 1-day cache for non-hashed files
 app.use(express.static('build/client', {

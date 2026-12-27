@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-import { getKernel } from '../bootstrap'
+import { getKernel } from '../kernel-runtime'
 
 export function useContributionRegistry() {
   const registry = getKernel().contributionRegistry

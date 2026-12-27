@@ -15,7 +15,7 @@ import {
   buildColumnSettingsRows,
   serializeColumnSettings,
   type ColumnSettingsSavePayload,
-} from '~/framework/smart/components/view/ColumnSettingsPanel';
+} from '~/framework/smart/components/view/columnSettingsModel';
 import { useAutoSaveView } from '~/framework/smart/hooks/useAutoSaveView';
 
 import {

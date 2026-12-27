@@ -166,3 +166,72 @@ An authoritative 401 clears the cookie and immediately removes protected content
 Local spans `session.context.request`, `identity`, `menus` and `renewal` correlate the browser request, BFF and backend. A transient response includes the failed stage and correlation IDs, and the browser records the first failure per outage. Default local trace retention applies in development and production without requiring a remote collector.
 
 The product diagnostic `scripts/verify-session-maintenance.mjs` validates workbench, DSL list, unsaved form and display through real login and menu entries. Each surface must cover owned backend outage/recovery, browser offline/reconnect, real wall-clock renewal beyond the short fixture JWT lifetime, session withdrawal and role withdrawal. Route/document request counters, mounted-node witnesses and business-write guards make accidental business revalidation falsifiable. Accelerated 24-hour scheduling tests supplement, and do not replace, recorded wall-clock runtime evidence.
+
+## P0-81 through P0-95 · list and form delivery
+
+React Router remains the default web runtime. The server checks page access before emitting a credentialed desktop preload for a plain list URL. A filtered URL or client navigation uses the normal schema loader. The BFF fills a missing timezone for that specific GET from the validated preference. API authorization still runs. A same-path change restricted to keyword, pageNum or pageSize can reuse the shell. Mutations, explicit refreshes and other query keys keep the router decision.
+
+- Start loading list and form renderers alongside metadata. Share code promises only. Reuse initial field and dictionary data within its scope. Batch eligible dictionary reads within one turn.
+- Split charts, analysis, column settings and file actions at first use. Keep opened panels mounted. Group common controls and icons. FormDialog remains in the dynamic list graph and is excluded from home.
+- Keep draft input local, synchronize the committed query with navigation and snapshot the draft on opening analysis. Reuse column plans within a metadata instance. Seed the virtual viewport before measurement. Mount deferred form sections on first expansion or validation error.
+- Emit Brotli quality 4 and gzip variants of JS and CSS from 1 KiB. Ship the complete client directory with its matching server. Production negotiates variants and varies by Accept-Encoding. Identity, range requests and older builds can use the existing static path. The extra files trade disk space for lower Node CPU. Do not cache authenticated HTML, query results or credentials in the asset layer.
+
+### Regression checks
+
+The frontend workflow runs the production gate after the build. It measures unique static JS in the React Router manifest including parents, not total wire bytes. The home limits are 120 files and 500,000 Brotli bytes. The list limits are 175 files and 720,000 bytes. Both variants must decode to the original bytes for emitted assets above the threshold, excluding the separately generated router manifest. The gate also rejects eager feature chunks.
+
+Run the following separate browser gate on a dedicated local production stack with pg_stat_statements, psql access and a private authenticated Playwright state file. Use an empty-inbox Chinese demo administrator and 100,000 showcase rows, including 1,000 PERF baseline records. The initial unfiltered page should contain other records. The existing exact-count CRUD journey requires its own 1,000-row fixture. Never point either workload at a shared database.
+
+```bash
+node --test scripts/performance/*.test.mjs
+node scripts/performance/check-home-budget.mjs
+PERF_WEB_BASE="$LOCAL_BFF" PERF_STORAGE_STATE="$PRIVATE_ADMIN_STATE" \
+  PERF_SQL_DATABASE="$ISOLATED_DATABASE" PERF_OUTPUT="$EVIDENCE_DIR/list.json" \
+  PERF_SAMPLES=22 node scripts/performance/measure-list-interactions.mjs
+```
+
+A warm server serves a fresh Chromium context per page. Discard one warmup. Require at least 20 complete serial samples. Home uses the workbench marks. List readiness requires 20 rendered rows. Search runs from input through Enter to matching text. The 100-row operation verifies the API page size and waits for visible virtual rows 0 and 12. The DOM durations exclude the extra observation windows used for duplicate request and commit detection. They do not measure INP.
+
+| Scenario | DOM P95 ceiling (ms) | Requests per sample | Foreground reads P95 | React commits per sample |
+| --- | ---: | ---: | ---: | ---: |
+| Home | 250 | ≤135 | ≤10 | — |
+| List | 300 | ≤190 | ≤15 | — |
+| Search | 100 | 1 | ≤8 | ≤5 |
+| Switch to 100 | 100 | 1 | ≤8 | ≤4 |
+
+The list target remains 250 ms. The dedicated regression ceiling allows for host variance. Each list operation requires one model read without COUNT. Missing instrumentation, HTTP errors and missing samples fail the run. Keep runtime results separate from the CI bundle gate. Review foreground SQL alongside raw reads and background polls in the sample file.
+
+### Historical paired experiment
+
+P0-93 versus P0-95 on the isolated 100k fixture, before integrating subsequent main changes. Each version used 22 cold contexts per route and 24 interactions per operation. Fixed reads replayed previously captured responses while Node rendered live. The real run used Spring Boot. Durations below are DOM P95 in milliseconds.
+
+| Upstream | Home | List | Search | Switch to 100 |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed | 155.8 → 133.0 | 227.1 → 209.4 | 29.7 → 24.1 | 22.6 → 19.6 |
+| Real | 164.7 → 155.7 | 297.0 → 244.5 | 55.2 → 52.7 | 46.2 → 43.5 |
+
+Search commits fell from six to five and pagination from six to four. Median Node CPU over the real asset window fell from 206.8 to 66.9 ms for home and 246.0 to 99.7 ms for list. Browser document TTFB did not consistently improve. Do not infer an SSR speedup from the asset CPU reduction.
+
+Earlier paired checkpoints used independent runs on the same fixture. Compare within a row only. Host load, cache state and observation windows varied across rounds.
+
+| Checkpoint | Before → after | Trade-off |
+| --- | --- | --- |
+| P0-81 | Warm response-to-DOM P95 314.4 → 28.3 ms | Renderer code starts earlier. Request count stayed flat. |
+| P0-82/83 | Cold list JS requests 311 → 259. Compressed JS bodies 1,463,521 → 830,548 bytes | Charts and file actions fetch code on demand. |
+| P0-84/86 | First byte to page-initial start P95 206.6 → 1.8 ms. List requests 266 → 199 | Median foreground reads changed from 11 to 12. |
+| P0-89/90 | Cold list requests 199 → 181. List P95 215.4 → 204.4 ms | Home P95 142.8 → 151.0 ms in the same comparison. |
+| P0-91–93 | Search and page-size requests 2 → 1 each. First form DOM P95 528.6 → 197.9 ms | First section expansion P95 4.4 → 30.1 ms. Page-size P95 44.7 → 59.3 ms led to P0-94. |
+
+Compressed JS body counts use the proxy measurements. Browser Resource Timing alone returned zero for some preloaded modules. Preserve original sample scope when comparing reports. The optional template lookup on opening the list overflow menu can return HTTP 404 on a stack without the report-template service. Checking the import dialog and CSV download does not validate template publishing.
+
+### Integration verification
+
+The production frontend on f3b7f82f3 plus this series ran against frozen Spring Boot ecd5ab791. The first 22 samples failed the dedicated gate. List P95 was 349.5 ms with 18 estimated foreground reads, and one page-size sample recorded five commits. The shared host had concurrent jobs. A separate 40-sample run with stricter fixture and response assertions passed the unchanged thresholds. This is evidence of variance, not proof that load alone explains the outliers.
+
+| Extended run | Home | List | Search | Switch to 100 |
+| --- | ---: | ---: | ---: | ---: |
+| DOM P95 (ms) | 151.7 | 215.7 | 28.4 | 28.1 |
+| Request P95 | 129 | 182 | 1 | 1 |
+| Estimated foreground reads P95 | 7 | 14 | 3 | 3 |
+
+The exact-count and persisted CRUD journey ran separately on the isolated 1,000-row fixture. Both Playwright cases passed, covering PERF-01 through PERF-13 including anonymous access. The browser figures above precede the separate main report update in 1be1d5f14.

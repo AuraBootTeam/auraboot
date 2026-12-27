@@ -40,6 +40,7 @@ export function listInitialization(
           params.listFields === first.fields && params.sortField === first.sortField &&
           params.sortOrder === first.sortOrder) return first.result;
     },
+    fields: Array.isArray(seed?.settings?.metadata?.fields) ? seed.settings.metadata.fields : undefined,
     dictionaries: seed?.dictionaries,
     load: () =>
       (pending ??= Promise.resolve()

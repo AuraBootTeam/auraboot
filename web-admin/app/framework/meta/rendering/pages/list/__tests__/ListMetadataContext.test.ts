@@ -34,6 +34,8 @@ describe('list initialization', () => {
     const seed = { page, settings: { metadata }, dictionaries };
     const scope = listInitialization('orders', 'actor', seed);
     mocks.projectInitial.mockReturnValue({ settings: { pins: ['a'] } });
+    expect(scope.fields).toBe(metadata.fields);
+    expect(listInitialization('other', 'actor', seed).fields).toBeUndefined();
     expect(await scope.load()).toBe(metadata);
     expect(scope.dictionaries).toBe(dictionaries);
     expect((await scope.initialViews('orders_list', false)).pins).toEqual([]);

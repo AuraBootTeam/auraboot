@@ -1,3 +1,5 @@
+import { compressedAssets } from './app/tooling/compressed-assets';
+import { runtimeChunk } from './app/tooling/runtime-chunks';
 import { lucideCatalog } from './app/tooling/lucide-catalog';
 import { reactRouter } from '@react-router/dev/vite';
 import tailwindcss from '@tailwindcss/vite';
@@ -152,6 +154,7 @@ export default defineConfig({
   // optimizer cache there can mix stale React chunks between runtimes.
   cacheDir: viteCacheDir,
   plugins: [
+    compressedAssets(),
     lucideCatalog(),
     e2eCoveragePlugin,
     tailwindcss(),
@@ -359,19 +362,34 @@ export default defineConfig({
     cssCodeSplit: true,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          // Shared dynamic-import glue must not pull a lazy vendor into the entry graph.
-          if (id === '\0vite/preload-helper.js') return 'preload-helper';
-          // Isolate heavy vendor libraries into separate chunks
-          // so they are only loaded when the consuming route is visited.
-          if (id.includes('node_modules/xlsx')) return 'vendor-xlsx';
-          if (id.includes('node_modules/jspdf')) return 'vendor-jspdf';
-          if (id.includes('node_modules/html2canvas')) return 'vendor-html2canvas';
-          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) return 'vendor-charts';
-          if (id.includes('node_modules/@dnd-kit')) return 'vendor-dnd-kit';
-          if (id.includes('node_modules/reactflow') || id.includes('node_modules/@reactflow')) return 'vendor-reactflow';
-          if (id.includes('node_modules/@bpmn-io') || id.includes('node_modules/bpmn-js')) return 'vendor-bpmn';
-          if (id.includes('node_modules/@tanstack/react-virtual')) return 'vendor-virtual';
+        codeSplitting: {
+          groups: [
+            // Group shared runtimes first so optional icons never own React.
+            { name: 'preload-helper', test: /\0vite\/preload-helper\.js$/, priority: 40 },
+            { name: 'react-runtime', test: /\/node_modules\/react\//, priority: 30 },
+            {
+              name: 'ui-runtime',
+              test: /\/(?:app\/utils\/cn\.ts|node_modules\/react-dom\/index\.js)$/,
+              priority: 25,
+            },
+            { name: 'icon-runtime', test: /\/lucide-react\/dist\/esm\/createLucideIcon\.js$/, priority: 20 },
+            { name: runtimeChunk, debugName: 'runtime-controls', priority: 10 },
+            {
+              debugName: 'vendors',
+              name(id) {
+                // Isolate heavy vendor libraries into separate chunks
+                // so they are only loaded when the consuming route is visited.
+                if (id.includes('node_modules/xlsx')) return 'vendor-xlsx';
+                if (id.includes('node_modules/jspdf')) return 'vendor-jspdf';
+                if (id.includes('node_modules/html2canvas')) return 'vendor-html2canvas';
+                if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) return 'vendor-charts';
+                if (id.includes('node_modules/@dnd-kit')) return 'vendor-dnd-kit';
+                if (id.includes('node_modules/reactflow') || id.includes('node_modules/@reactflow')) return 'vendor-reactflow';
+                if (id.includes('node_modules/@bpmn-io') || id.includes('node_modules/bpmn-js')) return 'vendor-bpmn';
+                if (id.includes('node_modules/@tanstack/react-virtual')) return 'vendor-virtual';
+              },
+            },
+          ],
         },
       },
     },

@@ -31,3 +31,33 @@ describe('DSL FormSection', () => {
     expect(document.querySelector('details')).toBeNull();
   });
 });
+
+it('defers page controls until first reveal and keeps them after collapse', () => {
+  const { container } = render(
+    <FormSection title="More" collapsible defaultCollapsed deferInitialMount>
+      <input aria-label="Later" />
+    </FormSection>,
+  );
+  expect(screen.queryByLabelText('Later')).toBeNull();
+  const details = container.querySelector('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  const input = screen.getByLabelText('Later');
+  fireEvent.change(input, { target: { value: 'draft' } });
+  details.open = false;
+  fireEvent(details, new Event('toggle'));
+  expect(screen.getByLabelText('Later')).toBe(input);
+  expect(input).toHaveValue('draft');
+});
+
+it('mounts and opens an unvisited section for validation errors', () => {
+  const section = (hasError: boolean) => (
+    <FormSection title="More" collapsible defaultCollapsed deferInitialMount hasError={hasError}>
+      <input aria-label="Invalid" />
+    </FormSection>
+  );
+  const { rerender } = render(section(false));
+  expect(screen.queryByLabelText('Invalid')).toBeNull();
+  rerender(section(true));
+  expect(screen.getByLabelText('Invalid').closest('details')).toHaveAttribute('open');
+});

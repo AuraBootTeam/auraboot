@@ -14,7 +14,8 @@ import { useDetailPresentation } from './detail/DetailPresentationContext';
  *   <DynamicPageRenderer tableName="order" pageType="form" recordPid="123" />  // edit mode
  */
 
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect } from 'react';
+import { preloadPage } from '../../profiles/preloadablePage';
 import { useUser } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { ListMetadataProvider } from './list/ListMetadataContext';
@@ -66,6 +67,14 @@ export function DynamicPageRenderer({
         type: isValidPageType ? pageType : 'list',
         token: token || undefined,
       };
+
+  // Start the route's code and schema together. The returned schema still
+  // controls the final profile and renderer selection below.
+  useEffect(() => {
+    if ((pageType === 'list' || pageType === 'form') && pageKey !== '__disabled__') {
+      preloadPage(profileRegistry.get(profileName)?.pageRenderers.get(pageType));
+    }
+  }, [pageType, profileName, pageKey, tableName]);
 
   // 2. Load schema
   const { user } = useUser();
