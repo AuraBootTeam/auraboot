@@ -31,7 +31,7 @@ export function FormDialogProvider({ children, Host = DeferredHost }: { children
 }
 
 // Keep only a scope-bound listener in the shell. The real host takes over
-// synchronously when mounted, including the latest non-cancelled request.
+// after mount settles, including the latest non-cancelled request.
 function DeferredHost() {
   const [host, setHost] = useState<ReactNode>(null);
   useLayoutEffect(() => {

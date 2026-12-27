@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateVisibleWhen } from '../utils/visibleWhen'
+import { evaluateListActionVisibility, evaluateVisibleWhen } from '../utils/visibleWhen'
 
 describe('evaluateVisibleWhen', () => {
   it('returns true when condition is absent', () => {
@@ -33,5 +33,22 @@ describe('evaluateVisibleWhen', () => {
         row: { status: 'draft' },
       }),
     ).toBe(false)
+  })
+})
+
+describe('list action visibility', () => {
+  const condition = "row.status === 'pending' && args.currentUserPid && row.owner && row.owner !== args.currentUserPid"
+  const row = { status: 'pending', owner: 'alice', args: { currentUserPid: 'bob' } }
+
+  it('compares the authenticated user with the owner, independent of row arguments', () => {
+    expect(evaluateListActionVisibility(condition, row, 'alice')).toBe(false)
+    expect(evaluateListActionVisibility(condition, row, 'bob')).toBe(true)
+    expect(evaluateListActionVisibility(condition, { ...row, status: 'done' }, 'bob')).toBe(false)
+  })
+
+  it('hides decisions when either identity is unknown and preserves the record aliases', () => {
+    expect(evaluateListActionVisibility(condition, row)).toBe(false)
+    expect(evaluateListActionVisibility(condition, { status: 'pending' }, 'bob')).toBe(false)
+    expect(evaluateListActionVisibility('record.owner === form.owner', row)).toBe(true)
   })
 })

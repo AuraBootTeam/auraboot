@@ -36,3 +36,15 @@ export function evaluateVisibleWhen(
     }),
   )
 }
+
+// Supply only the authenticated public identifier. Row data cannot override it.
+export function evaluateListActionVisibility(
+  condition: string | undefined,
+  row: VisibleWhenRecord | undefined,
+  currentUserPid?: string,
+): boolean {
+  return evaluateVisibleWhen(condition, {
+    row,
+    context: { args: { currentUserPid: currentUserPid ?? null } },
+  })
+}
