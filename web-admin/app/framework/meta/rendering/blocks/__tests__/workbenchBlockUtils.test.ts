@@ -54,7 +54,7 @@ function makeRuntime(overrides: Partial<any> = {}): SchemaRuntime {
 }
 
 describe('workbenchBlockUtils action runner', () => {
-  it.each([['zh-CN', '请勿重复提交'], ['en-US', 'Do not submit again']])(
+  it.each([['zh-CN', '请勿重复提交。联网后用原账号核对作业状态'], ['en-US', 'Do not submit again. Reconnect with the same account']])(
     'keeps device captures pending without running success or failure actions in %s',
     async (locale, text) => {
       const toast = vi.fn();

@@ -675,8 +675,8 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
         submissionFeedback.completeResult(result);
         if (submissionFeedback.requestId === undefined) {
           const message = runtime.getContext().locale?.toLowerCase().startsWith('zh')
-            ? '已暂存本机，请勿重复提交。请在 PDA 作业回执中核对结果。'
-            : 'Saved on this device. Do not submit again. Check your PDA receipt for the result.';
+            ? '已暂存本机，请勿重复提交。联网后用原账号核对作业状态。'
+            : 'Saved on this device. Do not submit again. Reconnect with the same account to check task status.';
           showCommandFeedback(runtime, {}, 'pendingMessage', 'info', message);
         }
         return;
