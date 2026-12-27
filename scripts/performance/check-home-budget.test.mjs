@@ -1,7 +1,7 @@
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { openSync, closeSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sqlDelta } from './sql-snapshot.mjs';
@@ -109,7 +109,9 @@ test('wire gate measures only completed Chromium traffic, including worker fetch
   t.after(() => rmSync(log, { recursive: true, force: true }));
   const path = join(log, 'wire');
   writeFileSync(path, '');
-  const read = wireSnapshot(path);
+  const fd = openSync(path, 'r');
+  t.after(() => closeSync(fd));
+  const read = wireSnapshot(fd);
   assert.throws(read);
   const client = { t: Date.now(), kind: 'router', status: 200, client: true, bytes: 653 };
   const loopback = { ...client, kind: 'api', client: false, bytes: 1700 };

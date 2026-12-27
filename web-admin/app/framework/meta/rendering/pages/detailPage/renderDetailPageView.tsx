@@ -246,6 +246,15 @@ export function renderDetailPageView({
   }
 
   const workspace = schema.extension?.presentation === 'workspace';
+  // Resolve only active, visible sidebar blocks once per render. Grouping
+  // must retain schema order and must not instantiate denied blocks.
+  const visibleAside = workspace && asideBlockIds.size
+    ? (activeDetailTab?.tab.blocks ?? []).filter(block =>
+        asideBlockIds.has(block.id) && (!block.permissionCode || hasPermission(block.permissionCode)))
+    : [];
+  const asideGroups = Array.isArray(schema.extension?.detailAsideGroups)
+    ? schema.extension.detailAsideGroups.map((ids: string[]) => visibleAside.filter(block => ids.includes(block.id)))
+    : visibleAside.map(block => [block]);
   const compactWorkspaceDetail = workspace && schema.extension?.detailWorkspaceDensity === 'compact';
   const workspaceGridGap = compactWorkspaceDetail ? 'gap-3 sm:gap-4' : 'gap-5';
   const standardDetail = !presentation && !schema.extension?.presentation;
@@ -671,7 +680,7 @@ export function renderDetailPageView({
                   >
                     {workspace ? (
                       <div
-                        className={`grid min-w-0 grid-cols-1 items-start ${workspaceGridGap} ${(activeDetailTab.tab.blocks || []).some((block) => asideBlockIds.has(block.id) && (!block.permissionCode || hasPermission(block.permissionCode))) ? 'xl:grid-cols-[minmax(0,1fr)_290px]' : ''}`}
+                        className={`grid min-w-0 grid-cols-1 items-start ${workspaceGridGap} ${visibleAside.length > 0 ? 'xl:grid-cols-[minmax(0,1fr)_290px]' : ''}`}
                         data-testid="detail-workspace-layout"
                       >
                         <div className="min-w-0 space-y-4" data-testid="detail-workspace-main">
@@ -679,21 +688,9 @@ export function renderDetailPageView({
                             .filter((block) => !asideBlockIds.has(block.id))
                             .map(renderWorkspaceBlock)}
                         </div>
-                        {(activeDetailTab.tab.blocks || []).some((block) =>
-                          asideBlockIds.has(block.id),
-                        ) && (
+                        {visibleAside.length > 0 && (
                           <aside className="min-w-0 space-y-4" data-testid="detail-workspace-aside">
-                            {(Array.isArray(schema.extension?.detailAsideGroups)
-                              ? schema.extension.detailAsideGroups
-                              : (activeDetailTab.tab.blocks || [])
-                                  .filter((block) => asideBlockIds.has(block.id))
-                                  .map((block) => [block.id])
-                            ).map((ids: string[], groupIndex: number) => {
-                              const group = (activeDetailTab.tab.blocks || []).filter(
-                                (block) =>
-                                  ids.includes(block.id) &&
-                                  (!block.permissionCode || hasPermission(block.permissionCode)),
-                              );
+                            {asideGroups.map((group, groupIndex) => {
                               return group.length ? (
                                 <section
                                   key={groupIndex}

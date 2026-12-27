@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { createFormFieldResolver } from './formPage/formFieldMetadata';
 import { DetailChecks, useDetailChecks } from '../formDetailChecks';
 import { type PageContentProps } from '@auraboot/runtime-kernel';
 import { useFormPageState } from './formPage/useFormPageState';
@@ -246,7 +248,13 @@ export function FormPageContent(props: PageContentProps) {
     urlDefaultValues,
     clearFormDraftRef,
   });
+  const modelCode = schema?.modelCode || tableName;
+  const resolveField = useMemo(
+    () => createFormFieldResolver(modelFields, modelCode, t, locale),
+    [modelFields, modelCode, t, locale],
+  );
   const content = renderFormPageView({
+    resolveField,
     schema,
     urlCommandCode,
     mainRecordLoaded,

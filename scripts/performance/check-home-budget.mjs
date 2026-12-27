@@ -21,7 +21,7 @@ export function bundleBudget(root, limit = 500000, page = 'home') {
     for (const name of [record.module, ...record.imports]) {
       requireBudget(/^\/assets\/[\w.-]+\.js$/.test(name), 'Unexpected module ' + name);
       const forbidden = page === 'home' ? /\/(ajv|schema-compiler|FormDialog)-/i
-        : /\/(ajv|schema-compiler|echarts|EChartsHost|ImportModal|ViewAnalysisDrawer|ColumnSettingsPanel|downloadListExport)-/i;
+        : /\/(ajv|schema-compiler|FormDialog|echarts|EChartsHost|ImportModal|ViewAnalysisDrawer|ColumnSettingsPanel|downloadListExport)-/i;
       requireBudget(!forbidden.test(name), 'Eager dependency ' + name);
       assets.add(name);
     }

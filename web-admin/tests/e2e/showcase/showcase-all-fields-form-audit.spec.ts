@@ -292,10 +292,11 @@ async function openEditForm(page: Page, name: string): Promise<void> {
   await clickRowActionByLocator(page, row, 'edit', '编辑');
   await page.waitForURL(new RegExp(`/p/${MODEL_CODE}/edit/.+`), { timeout: 10_000 });
   await waitForFormReady(page, 15_000);
-  await expandFormSections(page);
   await expect(page.locator(`${field('sc_name')} input`).first()).toHaveValue(name, {
     timeout: 15_000,
   });
+  // The page shell also has inputs. Expand only after the edit record has mounted.
+  await expandFormSections(page);
 }
 
 async function openDetailFromList(page: Page, name: string, pid = recordPid): Promise<void> {

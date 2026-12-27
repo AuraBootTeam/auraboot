@@ -2,7 +2,7 @@
 import { loadavg } from 'node:os';
 import { wireSnapshot } from './wire-snapshot.mjs';
 import { createRequire } from 'node:module';
-import { writeFileSync } from 'node:fs';
+import { openSync, closeSync, writeFileSync } from 'node:fs';
 import { installHomeReadiness } from './home-readiness.mjs';
 import { sqlSnapshot, sqlDelta } from './sql-snapshot.mjs';
 import { interactionBudget } from './check-home-budget.mjs';
@@ -15,6 +15,7 @@ if (!meter || !baseURL || !storageState || !output || !process.env.PERF_SQL_DATA
 }
 const browser = await chromium.launch({ args: ['--no-proxy-server'] });
 const samples = [];
+const log = openSync(meter, 'r');
 try {
   for (let i = 0; i <= count; i++) {
     const sample = {};
@@ -28,7 +29,7 @@ try {
       let errors = 0, requests, listRequests, api, canceled, before, wire, cpu;
       page.on('pageerror', () => errors++);
       page.on('requestfailed', r => {
-        if (r.failure()?.errorText === 'net::ERR_ABORTED') canceled.push(r.resourceType() + (r.url().includes('.data') ? '-router' : ''));
+        if (r.failure()?.errorText === 'net::ERR_ABORTED') canceled.push(r.resourceType() + (new URL(r.url()).pathname === '/p/showcase_all_fields/new.data' ? '-create-route' : ''));
         else errors++;
       });
       page.on('response', r => { if (r.status() >= 400) errors++; });
@@ -43,7 +44,7 @@ try {
         canceled = [];
         before = sqlSnapshot();
         cpu = await taskMs();
-        wire = wireSnapshot(meter);
+        wire = wireSnapshot(log);
       }
       async function finish(ms) {
         const commits = await page.evaluate(() => window.commits);
@@ -99,6 +100,38 @@ try {
           }, { capture: true, once: true });
         }, op);
         if (op === 'form') {
+          // Observe the router's own reader. Cloning or draining another stream changes cancellation.
+          await page.evaluate(() => {
+            const fetch = window.fetch;
+            const route = window.createRoute = { requests: 0, chunks: 0, eof: false };
+            window.fetch = async function (...args) {
+              const url = new URL(args[0]?.url ?? args[0], location.href);
+              if (url.origin !== location.origin || url.pathname !== '/p/showcase_all_fields/new.data')
+                return fetch.apply(this, args);
+              route.requests++;
+              const response = await fetch.apply(this, args);
+              route.status = response.status;
+              if (!response.body) return response;
+              const pipe = response.body.pipeThrough.bind(response.body);
+              response.body.pipeThrough = (...options) => {
+                const stream = pipe(...options);
+                const getReader = stream.getReader.bind(stream);
+                stream.getReader = (...params) => {
+                  const reader = getReader(...params);
+                  const read = reader.read.bind(reader);
+                  reader.read = async (...params) => {
+                    const result = await read(...params);
+                    if (result.done) route.eof = true;
+                    else if (result.value?.length) route.chunks++;
+                    return result;
+                  };
+                  return reader;
+                };
+                return stream;
+              };
+              return response;
+            };
+          });
           const initial = page.waitForResponse(r =>
             new URL(r.url()).pathname === '/api/dynamic/showcase_all_fields_form/page-initial');
           await page.getByTestId('toolbar-btn-create').click();
@@ -107,6 +140,7 @@ try {
           await page.waitForTimeout(850);
           if (!await page.locator('#sc_name').isEditable()) throw new Error('Form not editable');
           sample.form = await finish(await page.evaluate(() => window.elapsed));
+          sample.form.route = await page.evaluate(() => window.createRoute);
           continue;
         }
         const response = page.waitForResponse(r => {
@@ -139,5 +173,6 @@ try {
   }
   console.log(interactionBudget(samples));
 } finally {
+  closeSync(log);
   await browser.close();
 }

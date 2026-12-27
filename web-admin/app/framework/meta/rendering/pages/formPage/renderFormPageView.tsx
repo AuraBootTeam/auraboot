@@ -16,11 +16,7 @@ import { BlockRenderer, BlockErrorBoundary } from '@auraboot/runtime-kernel';
 import { DslFormFillProvider } from '~/framework/meta/rendering/DslFormFillContext';
 import { deriveTestId, buttonTestId } from '~/framework/meta/rendering/utils/deriveTestId';
 import { RestoreDraftBanner } from '~/framework/meta/rendering/pages/form/RestoreDraftBanner';
-import {
-  mergeRefTarget,
-  resolveComponentByFieldMeta,
-  mergeFieldValidationRules,
-} from './formFieldMetadata';
+import { createFormFieldResolver } from './formFieldMetadata';
 import {
   resolveFormButtonContent,
   resolveActionType,
@@ -98,6 +94,7 @@ type RenderFormPageViewArgs = Pick<
     | 'setSubTableData'
   > &
   Pick<ReturnType<typeof useFormSubmission>, 'handleFormAction'> & {
+    resolveField?: ReturnType<typeof createFormFieldResolver>;
     validateWizardStep: (blocks: readonly BlockConfig[]) => boolean;
   };
 
@@ -129,6 +126,7 @@ export function renderFormPageView({
   fieldErrors,
   fieldPermissions,
   modelFields,
+  resolveField = createFormFieldResolver(modelFields, schema?.modelCode || tableName, t, locale),
   renderSmartField,
   subTableBlocks,
   enhancedColumns,
@@ -269,51 +267,7 @@ export function renderFormPageView({
               const externalPerm = fieldPermissions?.[rawField.field];
               if (externalPerm === 'hidden') return null;
 
-              // Enrich field with metadata (component, dictCode) when available
-              const meta = modelFields[rawField.field];
-              const mergedValidationRules = mergeFieldValidationRules(rawField, meta, t, locale);
-              const maxLength = Number(meta?.feature?.validation?.maxLength);
-              // Use pre-computed extensionProps (stable reference from modelFields)
-              const extensionProps = meta?.extensionProps;
-              let field = meta
-                ? {
-                    ...rawField,
-                    modelCode: schema?.modelCode || tableName,
-                    label: rawField.label || meta.displayName || rawField.label,
-                    dataType: rawField.dataType || meta.dataType,
-                    component:
-                      rawField.component ||
-                      meta.component ||
-                      resolveComponentByFieldMeta(meta.dataType),
-                    dictCode: rawField.dictCode || meta.dictCode || extensionProps?.dictCode,
-                    refTarget: mergeRefTarget(rawField.refTarget, meta.refTarget),
-                    referenceModelCode: rawField.referenceModelCode || meta.referenceModelCode,
-                    // A read-only field is never user-required (it is
-                    // auto-generated / system-managed and cannot be typed
-                    // into), so the `*` marker must match the submit gate,
-                    // which excludes read-only fields from required
-                    // validation (mergeFieldValidationRules: `!rawField.readOnly`).
-                    // Without this guard an auto-numbered read-only field
-                    // (e.g. sc_code) shows a misleading required `*`.
-                    required: rawField.readOnly ? false : (rawField.required ?? meta.required),
-                    readOnly:
-                      rawField.readOnly ??
-                      meta.extension?.readOnly ??
-                      (meta.extension as any)?.extension?.readOnly ??
-                      (extensionProps?.computed === true ? true : undefined),
-                    validation: mergedValidationRules,
-                    props: {
-                      ...(extensionProps || {}),
-                      ...(rawField.props || {}),
-                      ...(Number.isFinite(maxLength) && maxLength > 0 && !rawField.props?.maxLength
-                        ? { maxLength }
-                        : {}),
-                    },
-                  }
-                : {
-                    ...rawField,
-                    modelCode: schema?.modelCode || tableName,
-                  };
+              let field = resolveField(rawField);
 
               // L1 SDK: apply external readonly permission override
               if (externalPerm === 'readonly') {
