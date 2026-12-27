@@ -217,6 +217,35 @@ describe('grounded question review and execution', () => {
       'DENY',
     );
   });
+  it.each(['取第一名', '第１名', '榜首', '首位', 'Top 1', '前一名'])(
+    'grounds amount ranking %s',
+    (rank) => {
+      const { question } = resolveTerms(draft, '2026年3月按区域销售额' + rank);
+      const result = reviewProposal(draft, question, '月份 min 编造 all', today);
+      expect(result.adjusted).toBe(true);
+      expect(result.selected).toMatchObject({
+        axis: 'region',
+        field: 'amount',
+        op: 'sum',
+        top: 1,
+        sort: 'desc',
+        from: '2026-03-01',
+        until: '2026-04-01',
+      });
+    },
+  );
+  it('keeps explicit statistics and rejects ambiguous ranks', () => {
+    expect(
+      reviewProposal(draft, '按区域平均金额倒数三名', '区域 sum 金额 all', today).selected,
+    ).toMatchObject({ op: 'avg', top: 3, sort: 'asc' });
+    expect(
+      reviewProposal(draft, '按区域金额倒数第一名', '区域 sum 金额 all', today).selected,
+    ).toMatchObject({ op: 'sum', top: 1, sort: 'asc' });
+    for (const q of ['前二和前三', '前一和倒数一', '排名第二名', '前十一名'])
+      expect(() => reviewProposal(draft, '按区域金额合计' + q, '区域 sum 金额 all', today)).toThrow(
+        'CLARIFY',
+      );
+  });
   it('corrects wrong fields, dates and operation but never uses invented values', () => {
     const r = reviewProposal(draft, '上月各区域平均金额', '月份 min 编造 all', today);
     expect(r.adjusted).toBe(true);

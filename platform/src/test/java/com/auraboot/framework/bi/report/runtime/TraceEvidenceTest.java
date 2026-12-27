@@ -12,6 +12,27 @@ import java.util.Map;
 
 class TraceEvidenceTest {
     @Test
+    void reconcilesOnlyNamedPublishedSumsAtOneGrain() throws Exception {
+        var group = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"kind":"group","metrics":[{"id":"stock","label":"Count","op":"sum"},
+                {"id":"ledger","label":"Ledger","op":"sum"}]}
+                """);
+        var steps = List.of(group);
+        var row = Map.<String, Object>of("stock", new BigDecimal("325.01"), "ledger", 300);
+        var rows = List.of(row);
+        assertEquals(new Comparison("Count", "325.01", "Ledger", "300", "25.01"),
+                compare(steps, rows, "stock", "sum"));
+        assertEquals("-25.01", compare(steps, rows, "ledger", "sum").difference());
+        assertNull(compare(steps, rows, "stock", "avg"));
+        assertNull(compare(steps, rows, "hidden", "sum"));
+        assertNull(compare(steps, List.of(row, row), "stock", "sum"));
+        assertNull(compare(steps, List.of(Map.of("stock", 3)), "stock", "sum"));
+        assertNull(compare(List.of(), rows, "stock", "sum"));
+        ((com.fasterxml.jackson.databind.node.ArrayNode) group.get("metrics")).remove(1);
+        assertNull(compare(steps, rows, "stock", "sum"));
+    }
+
+    @Test
     void boundedReplay() {
         inputs(128);
         results(512);

@@ -3,6 +3,13 @@ import { useNames } from '~/plugins/core-designer/components/report-designer/con
 import type { Plan } from './exploration';
 
 export type ProofRow = {
+  _comparison?: {
+    metric: string;
+    actual: string;
+    reference: string;
+    baseline: string;
+    difference: string;
+  };
   _origin?: number;
   _instance?: { run: string; position: string; value: string };
   _release?: { code: string; version: number };
@@ -28,6 +35,7 @@ export function TraceProof({ row }: { row: ProofRow }) {
     scope: t('当前筛选', 'Current filters'),
   };
   const { _proof: proof, _verification: check, _instance: instance } = row;
+  const pair = row._comparison;
   if (!proof) return null;
   return (
     <section
@@ -35,6 +43,21 @@ export function TraceProof({ row }: { row: ProofRow }) {
       data-testid="trace-proof"
     >
       <h4 className="font-medium">{t('加工与贡献核对', 'Transformation and contributions')}</h4>
+      {pair && (
+        <div data-testid="published-comparison" className="rounded border bg-white p-3">
+          <strong>{t('同组指标核对', 'Same-group comparison')}</strong>
+          <p>
+            {pair.metric} {pair.actual} − {pair.reference} {pair.baseline} ={' '}
+            {t('差额', 'Difference')} {pair.difference}
+          </p>
+          <p>
+            {t(
+              '按当前筛选与权限计算。下方边际影响不可相加。',
+              'Uses current filters and permissions. Do not add marginal effects.',
+            )}
+          </p>
+        </div>
+      )}
       {row._release && (
         <p>
           {row._release.code} · v{row._release.version}

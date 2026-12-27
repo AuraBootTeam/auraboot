@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 24dbe5bfb0107a6adbfb9846695f6ca40fede56104c97e4be8fa68fffd774f23
+ * Contract SHA-256: 178877a8e43fefe407e2734ab16c8cd624a712cbf3c042da204339b54ef3d356
  */
 export interface paths {
     "/api/activities": {
@@ -21321,6 +21321,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-analysis/intent/{pid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readerIntent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-analysis/reviews": {
         parameters: {
             query?: never;
@@ -30039,6 +30055,16 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseMapStringReaderIntent: {
+            code?: string;
+            context?: unknown;
+            data?: {
+                [key: string]: components["schemas"]["ReaderIntent"];
+            } | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseMapStringResourceOwnerDTO: {
             code?: string;
             context?: unknown;
@@ -33058,6 +33084,7 @@ export interface components {
             /** Format: uuid */
             id?: string;
             proposal?: components["schemas"]["Proposal"];
+            reader?: string;
             /** Format: int32 */
             revision?: number;
         };
@@ -37921,6 +37948,7 @@ export interface components {
         Item: {
             /** Format: uuid */
             id?: string;
+            intent?: components["schemas"]["ReaderIntent"];
             mode?: string;
             reportPid?: string;
             requester?: string;
@@ -42421,6 +42449,7 @@ export interface components {
         };
         Proposal: {
             columns?: string[];
+            intent?: components["schemas"]["ReaderIntent"];
             mode?: string;
             rank?: string;
             rows?: string[];
@@ -42620,6 +42649,11 @@ export interface components {
             export?: boolean;
             folder?: boolean;
             view?: boolean;
+        };
+        ReaderIntent: {
+            name?: string;
+            pid?: string;
+            role?: string;
         };
         ReaderProjection: {
             groups?: components["schemas"]["DisplayGroup"][];
@@ -82529,6 +82563,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseOpen"];
+                };
+            };
+        };
+    };
+    readerIntent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMapStringReaderIntent"];
                 };
             };
         };

@@ -141,6 +141,13 @@ it('keeps the original group while narrowing an oversized result and clears stal
         _readOnly: true,
         _evidence: 'MARGINAL',
         _impact: '183',
+        _comparison: {
+          metric: 'Count',
+          actual: '400',
+          reference: 'Ledger',
+          baseline: '300',
+          difference: '100',
+        },
         _proof: {
           inputs: 57,
           selected: 57,
@@ -168,6 +175,9 @@ it('keeps the original group while narrowing an oversized result and clears stal
   fireEvent.change(screen.getByLabelText('Match value'), { target: { value: 'March' } });
   fireEvent.click(screen.getByText('Narrow and retry'));
   const proof = await screen.findByTestId('trace-proof');
+  expect(screen.getByTestId('published-comparison').textContent).toContain(
+    'Count 400 − Ledger 300 = Difference 100',
+  );
   expect(proof.textContent).toContain('Unpivot');
   expect(proof.textContent).toContain('Distinct records 1');
   expect(proof.textContent).not.toContain('366');
