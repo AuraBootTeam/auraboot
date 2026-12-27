@@ -103,6 +103,10 @@ class AnalysisHistoryTest {
 
     @Test
     void incompatibleUnitNoticeDoesNotInventSourceUnits() {
+        String padded = "工时（小时）" + " ".repeat(100_000);
+        assertFalse(MetricUnits.incompatibleRequest(padded + "结束"));
+        assertTrue(MetricUnits.incompatibleRequest(padded + "换算为千克。"));
+        assertTrue(MetricUnits.incompatibleRequest(padded + "平均值 , 折算成米。"));
         assertTrue(MetricUnits.incompatibleRequest("维修时长（小时）合计，换算为千克。"));
         assertFalse(MetricUnits.incompatibleRequest("维修时长（小时）合计，换算为分钟。"));
         assertFalse(MetricUnits.incompatibleRequest("工时合计，换算为千克。"));
