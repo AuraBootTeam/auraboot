@@ -67,7 +67,7 @@ export const SubTableSummaryRow: React.FC<SubTableSummaryRowProps> = ({
           if (colIndex === 0 && !summaryValues.some((s) => s.field === col.field)) {
             return (
               <td key={col.field} className="px-4 py-2.5 text-sm font-semibold text-gray-500">
-                {t('common.total') !== 'common.total' ? t('common.total') : '合计'}
+                {t('common.total') !== 'common.total' ? t('common.total') : locale.startsWith('en') ? 'Total' : '合计'}
               </td>
             );
           }

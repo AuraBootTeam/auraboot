@@ -11,6 +11,11 @@ describe('authored field labels', () => {
       ),
     ).toBe('客户名称');
   });
+  it('uses plugin language keys while preferring exact regional labels', () => {
+    const labels = { 'displayName:en': 'Owner', 'displayName:en-GB': 'Lead', displayName: '负责人' };
+    expect(resolveExtensionDisplayName(labels, 'owner', 'en-US')).toBe('Owner');
+    expect(resolveExtensionDisplayName(labels, 'owner', 'en-GB')).toBe('Lead');
+  });
   it('keeps existing localized-extension labels when no UI label is authored', () => {
     expect(
       resolveExtensionDisplayName({ 'displayName:zh-CN': '客户名称' }, 'customer', 'zh-CN'),

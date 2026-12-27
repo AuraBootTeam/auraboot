@@ -306,5 +306,12 @@
     "en-US": "Delete Milestone",
     "source": "import",
     "refType": "action"
+  },
+  {
+    "key": "model.tpm_project.tpm_pj_progress.label",
+    "zh-CN": "交付进度",
+    "en-US": "Delivery progress",
+    "source": "import",
+    "refType": "field"
   }
 ]

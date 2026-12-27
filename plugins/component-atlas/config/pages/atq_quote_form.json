@@ -33,7 +33,7 @@
           },
           "label": {
             "zh-CN": "报价主题",
-            "en-US": "报价主题"
+            "en-US": "Quote title"
           },
           "dataType": "string",
           "component": "input",
@@ -66,7 +66,7 @@
           },
           "label": {
             "zh-CN": "客户",
-            "en-US": "客户"
+            "en-US": "Customer"
           },
           "dataType": "reference",
           "component": "select",
@@ -86,7 +86,7 @@
           },
           "label": {
             "zh-CN": "交付负责人",
-            "en-US": "交付负责人"
+            "en-US": "Delivery lead"
           },
           "dataType": "string",
           "component": "input",
@@ -103,7 +103,7 @@
           },
           "label": {
             "zh-CN": "项目经理",
-            "en-US": "项目经理"
+            "en-US": "Project manager"
           },
           "dataType": "string",
           "component": "memberpicker",
@@ -120,7 +120,7 @@
           },
           "label": {
             "zh-CN": "交付组织",
-            "en-US": "交付组织"
+            "en-US": "Delivery team"
           },
           "dataType": "string",
           "component": "organizationselect",
@@ -140,7 +140,7 @@
           },
           "label": {
             "zh-CN": "报价日期",
-            "en-US": "报价日期"
+            "en-US": "Quote date"
           },
           "dataType": "date",
           "component": "datepicker",
@@ -160,7 +160,7 @@
           },
           "label": {
             "zh-CN": "交付日期",
-            "en-US": "交付日期"
+            "en-US": "Delivery date"
           },
           "dataType": "date",
           "component": "datepicker",
@@ -175,7 +175,7 @@
       "blockType": "sub-table",
       "title": {
         "zh-CN": "交付报价明细",
-        "en-US": "交付报价明细"
+        "en-US": "Quote lines"
       },
       "subTable": {
         "childModel": "atq_line",
@@ -186,7 +186,7 @@
             "field": "atq_item",
             "label": {
               "zh-CN": "交付事项",
-              "en-US": "交付事项"
+              "en-US": "Deliverable"
             },
             "width": 224,
             "required": true
@@ -195,7 +195,7 @@
             "field": "atq_category",
             "label": {
               "zh-CN": "交付类别",
-              "en-US": "交付类别"
+              "en-US": "Category"
             },
             "width": 105,
             "required": true
@@ -204,7 +204,7 @@
             "field": "atq_quantity",
             "label": {
               "zh-CN": "数量",
-              "en-US": "数量"
+              "en-US": "Quantity"
             },
             "width": 72,
             "required": true
@@ -213,7 +213,7 @@
             "field": "atq_unit",
             "label": {
               "zh-CN": "单位",
-              "en-US": "单位"
+              "en-US": "Unit"
             },
             "width": 64,
             "required": false
@@ -222,7 +222,7 @@
             "field": "atq_unit_price",
             "label": {
               "zh-CN": "参考单价（元）",
-              "en-US": "参考单价（元）"
+              "en-US": "Unit price (CNY)"
             },
             "width": 122,
             "required": false,
@@ -234,7 +234,7 @@
             "field": "atq_amount",
             "label": {
               "zh-CN": "报价金额（元）",
-              "en-US": "报价金额（元）"
+              "en-US": "Amount (CNY)"
             },
             "width": 132,
             "required": true,
@@ -246,7 +246,7 @@
             "field": "atq_assignee",
             "label": {
               "zh-CN": "责任人",
-              "en-US": "责任人"
+              "en-US": "Owner"
             },
             "width": 95,
             "required": false
@@ -255,7 +255,7 @@
             "field": "atq_deadline",
             "label": {
               "zh-CN": "完成日期",
-              "en-US": "完成日期"
+              "en-US": "Due date"
             },
             "width": 120,
             "required": false
@@ -276,7 +276,7 @@
               "aggregation": "sum",
               "label": {
                 "zh-CN": "数量合计",
-                "en-US": "数量合计"
+                "en-US": "Total quantity"
               }
             },
             {
@@ -284,7 +284,7 @@
               "aggregation": "sum",
               "label": {
                 "zh-CN": "报价合计",
-                "en-US": "报价合计"
+                "en-US": "Total quote"
               }
             }
           ]
@@ -298,22 +298,22 @@
             "value": "${record.atq_budget}",
             "message": {
               "zh-CN": "报价合计不能超过预算上限，请调整明细金额或先修改预算。",
-              "en-US": "报价合计不能超过预算上限，请调整明细金额或先修改预算。"
+              "en-US": "The total exceeds the budget. Adjust the line items or revise the budget."
             }
           }
         ],
         "emptyState": {
           "title": {
             "zh-CN": "补充第一项交付内容",
-            "en-US": "补充第一项交付内容"
+            "en-US": "Add your first deliverable"
           },
           "description": {
             "zh-CN": "逐项列出交付事项、数量与报价；金额为人工确认的报价金额。",
-            "en-US": "逐项列出交付事项、数量与报价；金额为人工确认的报价金额。"
+            "en-US": "List each deliverable and quantity. Confirm the quoted amounts manually."
           },
           "actionLabel": {
             "zh-CN": "新增明细",
-            "en-US": "新增明细"
+            "en-US": "Add line"
           }
         }
       }
@@ -326,7 +326,7 @@
           "key": "plan",
           "label": {
             "zh-CN": "范围与计划",
-            "en-US": "范围与计划"
+            "en-US": "Scope and schedule"
           },
           "blocks": [
             {
@@ -408,7 +408,7 @@
                   },
                   "label": {
                     "zh-CN": "服务模块",
-                    "en-US": "服务模块"
+                    "en-US": "Services"
                   },
                   "dataType": "json",
                   "component": "multiselect",
@@ -457,7 +457,7 @@
                   },
                   "label": {
                     "zh-CN": "业务领域",
-                    "en-US": "业务领域"
+                    "en-US": "Business area"
                   },
                   "dataType": "string",
                   "component": "treeselect",
@@ -511,7 +511,7 @@
                   },
                   "label": {
                     "zh-CN": "实施区域",
-                    "en-US": "实施区域"
+                    "en-US": "Region"
                   },
                   "dataType": "json",
                   "component": "cascadeselect",
@@ -531,7 +531,7 @@
                   },
                   "label": {
                     "zh-CN": "当前阶段",
-                    "en-US": "当前阶段"
+                    "en-US": "Current stage"
                   },
                   "dataType": "string",
                   "component": "input",
@@ -578,7 +578,7 @@
           "key": "team",
           "label": {
             "zh-CN": "协作与进度",
-            "en-US": "协作与进度"
+            "en-US": "Team and progress"
           },
           "blocks": [
             {
@@ -586,7 +586,7 @@
               "blockType": "form-section",
               "title": {
                 "zh-CN": "进度与交付条件",
-                "en-US": "进度与交付条件"
+                "en-US": "Progress and requirements"
               },
               "fields": [
                 {
@@ -621,7 +621,7 @@
                   },
                   "label": {
                     "zh-CN": "方案成熟度",
-                    "en-US": "方案成熟度"
+                    "en-US": "Readiness"
                   },
                   "dataType": "integer",
                   "component": "rating",
@@ -641,7 +641,7 @@
                   },
                   "label": {
                     "zh-CN": "支持远程交付",
-                    "en-US": "支持远程交付"
+                    "en-US": "Remote delivery available"
                   },
                   "dataType": "boolean",
                   "component": "switch",
@@ -661,7 +661,7 @@
                   },
                   "label": {
                     "zh-CN": "客户已确认范围",
-                    "en-US": "客户已确认范围"
+                    "en-US": "Customer confirmed scope"
                   },
                   "dataType": "boolean",
                   "component": "checkbox",
@@ -681,7 +681,7 @@
                   },
                   "label": {
                     "zh-CN": "项目标识色",
-                    "en-US": "项目标识色"
+                    "en-US": "Project color"
                   },
                   "dataType": "string",
                   "component": "colorpicker",
@@ -696,7 +696,7 @@
               "blockType": "form-section",
               "title": {
                 "zh-CN": "方案与验收说明",
-                "en-US": "方案与验收说明"
+                "en-US": "Plan and acceptance"
               },
               "fields": [
                 {
@@ -708,7 +708,7 @@
                   },
                   "label": {
                     "zh-CN": "方案与验收说明",
-                    "en-US": "方案与验收说明"
+                    "en-US": "Plan and acceptance"
                   },
                   "dataType": "text",
                   "component": "richtext",
@@ -724,7 +724,7 @@
           "key": "files",
           "label": {
             "zh-CN": "附件与约定",
-            "en-US": "附件与约定"
+            "en-US": "Files and terms"
           },
           "blocks": [
             {
@@ -732,7 +732,7 @@
               "blockType": "form-section",
               "title": {
                 "zh-CN": "交付材料",
-                "en-US": "交付材料"
+                "en-US": "Materials"
               },
               "fields": [
                 {
@@ -746,7 +746,7 @@
                   },
                   "label": {
                     "zh-CN": "交付附件",
-                    "en-US": "交付附件"
+                    "en-US": "Files"
                   },
                   "dataType": "json",
                   "component": "upload",
@@ -766,7 +766,7 @@
                   },
                   "label": {
                     "zh-CN": "交付范围与验收要求",
-                    "en-US": "交付范围与验收要求"
+                    "en-US": "Scope and acceptance criteria"
                   },
                   "dataType": "text",
                   "component": "textarea",
@@ -786,7 +786,7 @@
                   },
                   "label": {
                     "zh-CN": "商务与交付说明",
-                    "en-US": "商务与交付说明"
+                    "en-US": "Delivery terms"
                   },
                   "dataType": "text",
                   "component": "textarea",
@@ -811,7 +811,7 @@
           "primary": true,
           "label": {
             "zh-CN": "保存报价单",
-            "en-US": "保存报价单"
+            "en-US": "Save quote"
           },
           "visibleWhen": "!form.pid"
         },
@@ -822,7 +822,7 @@
           "primary": true,
           "label": {
             "zh-CN": "保存报价单",
-            "en-US": "保存报价单"
+            "en-US": "Save quote"
           },
           "visibleWhen": "!!form.pid"
         },
@@ -831,7 +831,7 @@
           "action": "cancel",
           "label": {
             "zh-CN": "取消",
-            "en-US": "取消"
+            "en-US": "Cancel"
           }
         }
       ]
