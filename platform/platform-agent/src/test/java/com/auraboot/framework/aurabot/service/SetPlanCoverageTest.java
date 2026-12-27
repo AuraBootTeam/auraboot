@@ -8,6 +8,13 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SetPlanCoverageTest {
+    @Test void separateSingleRecordConditionsFromGroupedThresholds() {
+        var turn = new SetPlanCoverage();
+        assertNotNull(turn.aggregateCorrection(Map.of(), "哪些客户有单笔金额大于20万的订单且没有跟进？"));
+        assertFalse(SetPlanCoverage.membershipOnly("哪些客户订单金额合计超过20万？"));
+        assertFalse(SetPlanCoverage.membershipOnly("Which accounts have the highest total?"));
+    }
+
     @Test void exclusionsCannotBeDroppedBetweenDiscoveryAndExecution() {
         var turn = new SetPlanCoverage();
         assertTrue(turn.allows("list_assets"));
@@ -26,5 +33,32 @@ class SetPlanCoverageTest {
                 Map.of("outcome", "definitions"), "Select equipment by Parts name");
         assertNotNull(turn.correction(List.of(Map.of("path", List.of("Jobs", "Lines")))));
         assertNull(turn.correction(List.of(Map.of("path", List.of("Jobs", "Lines", "Parts（Reference）")))));
+    }
+
+    @Test void requireHavingSortAndTopBeforeComputing() {
+        var coverage = new SetPlanCoverage();
+        var plan = new java.util.HashMap<String, Object>();
+        String question = "按合计超过50万筛选，降序取前2名";
+        plan.put("metrics", List.of(Map.of("op", "count"), Map.of("op", "sum")));
+        assertNotNull(coverage.aggregateCorrection(plan, question));
+        plan.put("limit", 2);
+        plan.put("orderBy", Map.of("metric", 2, "direction", "desc"));
+        plan.put("having", Map.of("metric", 1, "op", "gt", "value", 500000));
+        assertNotNull(coverage.aggregateCorrection(plan, question));
+        plan.put("having", Map.of("metric", 2, "op", "gt", "value", 500000));
+        assertNull(coverage.aggregateCorrection(plan, question));
+    }
+
+    @Test void quotedConditionCannotDisappearOrMoveToASimilarField() {
+        var coverage = new SetPlanCoverage();
+        String question = "按项目统计物料名称为「配件」的数量合计";
+        var metric = new java.util.HashMap<String, Object>();
+        metric.put("op", "sum");
+        var plan = Map.of("metrics", List.of(metric));
+        assertNotNull(coverage.aggregateCorrection(plan, question));
+        metric.put("filters", List.of(Map.of("op", "eq", "field", "明细名称", "value", "配件")));
+        assertNotNull(coverage.aggregateCorrection(plan, question));
+        metric.put("filters", List.of(Map.of("op", "eq", "field", "物料名称", "value", "配件")));
+        assertNull(coverage.aggregateCorrection(plan, question));
     }
 }

@@ -757,12 +757,14 @@ public class ChatTurnRuntime {
                     lastRuntimeState = runtimeState;
                     if ("platform_filter_set".equals(toolName)
                             && (!success || !"definitions".equals(result.get("outcome")))) {
-                        String note = success && "set_result".equals(result.get("outcome"))
+                        boolean verifiedList = success && ("set_result".equals(result.get("outcome"))
+                                || "aggregate_result".equals(result.get("outcome")));
+                        String note = verifiedList
                                 ? String.valueOf(result.get("summary"))
                                 : "当前无法完整核实筛选范围、关联条件或访问权限。请核对业务口径或缩小列表范围，不能据此认定没有记录。";
                         spec.sink().onTextChunk(note);
                         spec.sink().onDone(note, spec.traceId());
-                        if (success && "set_result".equals(result.get("outcome"))) {
+                        if (verifiedList) {
                             reduceRuntimeState(callbacks, runtimeState, AgentRuntimeEvent.turnCompleted(round));
                             return new TurnOutcome.Success(note, Map.of());
                         }

@@ -12,6 +12,12 @@ final class SetPlanCoverage {
     private final Set<String> requestedObjects = new LinkedHashSet<>();
     private boolean started;
 
+    static boolean membershipOnly(String question) {
+        return question != null && question.matches("(?is).*(哪些|\\bwhich\\b).*")
+                && !question.matches("(?is).*(统计|合计|汇总|总额|总数|平均|最大|最小|排名|排序|前\\s*\\d+|分组|几笔|多少|笔数|数量|总金额"
+                        + "|至少\\s*\\d+|\\b(count|rank|sum|avg|average|total|top|group by|max|min)\\b).*");
+    }
+
     boolean allows(String name) {
         return !started || "platform_filter_set".equals(name);
     }
@@ -47,6 +53,18 @@ final class SetPlanCoverage {
         }
     }
 
+    Map<String, Object> aggregateCorrection(Map<?, ?> plan, String question) {
+        started = true;
+        if (membershipOnly(question)) {
+            return Map.of("success", true, "outcome", "definitions",
+                    "instruction", "Return matching records via rules only. Use match:any for existence and match:none for exclusions.");
+        }
+        var metrics = plan.get("metrics");
+        var problem = correction(metrics);
+        if (problem != null || question == null || !(metrics instanceof List<?> list)) return problem;
+        return AggregatePlanChecks.validate(plan, question, list);
+    }
+
     private static String label(Object token) {
         return String.valueOf(token).split("（", 2)[0];
     }
@@ -80,7 +98,7 @@ final class SetPlanCoverage {
         if (missing.isEmpty() && values.isEmpty()) return null;
         return Map.of("success", true, "outcome", "definitions", "missingBranches", missing.stream().toList(),
                 "missingChoices", values.stream().toList(), "instruction",
-                "No records queried. Submit all required branches and values together in ONE rules array. "
+                "No records queried. Include all requested branches and values in one aggregate or one rules array. "
                         + "Use match=none for exclusions, days for rolling dates. If unclear ask the user.");
     }
 }

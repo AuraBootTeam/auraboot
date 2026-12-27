@@ -48,8 +48,24 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
     assert.ok(
       calls.every((e) => e.toolName === 'platform_filter_set' && !e.input.page && !e.input.scope),
     );
-    const hit = facts.find((f) => f.outcome === 'set_result');
-    if (hit) {
+    const hit = facts.find((f) => ['set_result', 'aggregate_result'].includes(f.outcome));
+    if (hit?.outcome === 'aggregate_result') {
+      const card = page.getByTestId('aggregate-evidence').last();
+      await expect(card).toBeVisible();
+      assert.equal(answer, hit.summary);
+      await card.locator('summary').click();
+      await expect(card).toContainText(hit.conditions);
+      for (const column of hit.columns) await expect(card).toContainText(column);
+      const groups = card.getByTestId('aggregate-group');
+      await expect(groups).toHaveCount(hit.rows.length);
+      for (const [index, row] of hit.rows.entries()) {
+        await expect(groups.nth(index)).toContainText(row.group);
+        assert.deepEqual(await groups.nth(index).locator('dd').allTextContents(), row.values);
+      }
+      await capture(page, id + '-basis');
+      await card.locator('summary').click();
+    }
+    if (hit?.outcome === 'set_result') {
       const evidence = page.getByTestId('set-evidence').last();
       await expect(evidence).toContainText(hit.scope);
       await evidence.locator('summary').click();
@@ -59,7 +75,7 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
     await capture(page, id);
     check(hit, answer, scope, facts);
   }
-  async function salesSet() {
+  async function salesSet(aggregate = false) {
     const mark = '筛查' + Date.now().toString().slice(-7);
     const sales = await login('sales');
     async function cmd(code, payload, recordPid) {
@@ -71,6 +87,72 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
       const result = await res.json();
       if (recordPid) await actor.context().close();
       assert.equal(result.code, '0', result.message);
+    }
+    if (aggregate) {
+      for (const [suffix, amounts] of [
+        ['甲', [300000, 300000]],
+        ['乙', [200000, 300000]],
+        ['丙', [120000, 250000, 310000]],
+        ['丁', [520000]],
+        ['戊', [10000]],
+      ]) {
+        const title = mark + suffix;
+        await cmd('create_account', {
+          crm_acc_name: title,
+          crm_acc_rating: ['甲', '丙'].includes(suffix) ? 'A' : 'B',
+        });
+        const account = read(
+          `select pid from mt_crm_account_common where tenant_id=${tenant} and crm_acc_name='${title}'`,
+        );
+        assert.match(account, /^[A-Z0-9]{26}$/);
+        for (const [i, amount] of amounts.entries())
+          await cmd('create_opportunity', {
+            crm_opp_name: title + i,
+            crm_opp_account_id: account,
+            crm_opp_expected_amount: amount,
+            crm_opp_currency_code: 'CNY',
+          });
+      }
+      await sales.context().close();
+      const sql = `select c.crm_acc_name as label,count(o.pid) as n,trim_scale(sum(o.crm_opp_expected_amount))::text as total,trim_scale(round(avg(o.crm_opp_expected_amount),8))::text as mean,trim_scale(min(o.crm_opp_expected_amount))::text as low,trim_scale(max(o.crm_opp_expected_amount))::text as high from mt_crm_account_common c join mt_crm_opportunity_common o on o.tenant_id=c.tenant_id and o.crm_opp_account_id=c.pid where c.tenant_id=${tenant} and c.crm_acc_name like '${mark}%' and o.crm_opp_currency_code='CNY' group by c.pid,c.crm_acc_name having sum(o.crm_opp_expected_amount)>500000 order by sum(o.crm_opp_expected_amount) desc limit 2`;
+      const expected = oracle('S7-aggregate', sql);
+      assert.deepEqual(
+        expected.map((r) => r.label),
+        [mark + '丙', mark + '甲'],
+      );
+      const page = await list('sales', 'crm_account_common', mark);
+      await ask(
+        page,
+        'S7-aggregate',
+        '请按当前列表的每个客户统计关联商机的笔数、预期金额合计、平均值、最小值和最大值。仅保留合计严格超过50万元的客户，按合计降序列前2名。',
+        (hit, answer, scope) => {
+          assert.equal(scope.keyword, mark);
+          compare(hit, 5, 3, expected, [/数量/, /合计/, /平均/, /最小/, /最大/]);
+          assert.match(hit.columns[1], /CNY/);
+        },
+      );
+      await page.context().close();
+      const ratingSql = `select c.crm_acc_rating||'级' as label,count(o.pid) as n,trim_scale(sum(o.crm_opp_expected_amount))::text as total,trim_scale(round(avg(o.crm_opp_expected_amount),8))::text as mean
+        from mt_crm_account_common c join mt_crm_opportunity_common o on o.tenant_id=c.tenant_id and o.crm_opp_account_id=c.pid
+        where c.tenant_id=${tenant} and c.crm_acc_name like '${mark}%' and o.crm_opp_currency_code='CNY'
+        group by c.crm_acc_rating order by sum(o.crm_opp_expected_amount) desc`;
+      const ratings = oracle('S7-rating', ratingSql);
+      assert.deepEqual(
+        ratings.map((r) => r.label),
+        ['A级', 'B级'],
+      );
+      const groups = await list('sales', 'crm_account_common', mark);
+      await ask(
+        groups,
+        'S7-rating',
+        '请把当前列表客户按客户评级分组，分别统计每组关联商机的笔数、预期金额合计和每笔商机的平均值，按合计降序。',
+        (hit, answer, scope) => {
+          assert.equal(scope.keyword, mark);
+          compare(hit, 5, 2, ratings, [/数量/, /合计/, /平均/]);
+          assert.equal(hit.dimension, '评级');
+        },
+      );
+      return;
     }
     const expected = [];
     for (const name of ['潜力', '已接洽', '小额', '组合']) {
@@ -114,10 +196,10 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
       if (name === '潜力') expected.push(title);
     }
     await sales.context().close();
-    const oracle = read(
+    const expectedNames = read(
       `select c.crm_acc_name from mt_crm_account_common c where c.tenant_id=${tenant} and c.crm_acc_name like '${mark}%' and exists(select 1 from mt_crm_opportunity_common o where o.tenant_id=c.tenant_id and o.crm_opp_account_id=c.pid and o.crm_opp_expected_amount>200000 and o.crm_opp_stage in ('discovery','qualification','proposal','negotiation')) and not exists(select 1 from mt_crm_activity_common a where a.tenant_id=c.tenant_id and a.crm_act_type in ('call','visit') and a.crm_act_date between now()-interval '30 days' and now() and ((a.crm_act_related_model='crm_account_common' and a.crm_act_related_id=c.pid) or (a.crm_act_related_model='crm_opportunity_common' and a.crm_act_related_id in (select pid from mt_crm_opportunity_common where tenant_id=c.tenant_id and crm_opp_account_id=c.pid))))`,
     );
-    assert.deepEqual(oracle.split('\n'), expected);
+    assert.deepEqual(expectedNames.split('\n'), expected);
     const page = await list('sales', 'crm_account_common', mark);
     await ask(
       page,
@@ -158,7 +240,27 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
       },
     );
   }
-  async function repairSet() {
+  function oracle(id, sql) {
+    const rows = JSON.parse(read(`select json_agg(t) from (${sql}) t`));
+    writeFileSync(output + '/' + id + '-oracle.json', JSON.stringify({ sql, rows }, null, 2));
+    return rows;
+  }
+  function compare(hit, scanned, count, expected, patterns) {
+    assert.equal(hit?.outcome, 'aggregate_result');
+    assert.equal(hit.scanned, scanned);
+    assert.equal(hit.count, count);
+    assert.equal(hit.partial, count > expected.length);
+    assert.equal(hit.columns.length, patterns.length);
+    patterns.forEach((pattern, i) => assert.match(hit.columns[i], pattern));
+    assert.deepEqual(
+      hit.rows,
+      expected.map(({ label, ...metrics }) => ({
+        group: label,
+        values: Object.values(metrics).map((v) => (v === null ? '—' : String(v))),
+      })),
+    );
+  }
+  async function repairSet(aggregate = false) {
     const prefix = config.insightPrefix;
     assert.match(prefix, /^fix_[a-f0-9]{6}$/);
     const mark = '联查' + Date.now().toString().slice(-7);
@@ -184,6 +286,70 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
     }
     const part = '轴承' + mark;
     const partId = await create('part', { part_name: part });
+    if (aggregate) {
+      for (let n = 0; n < 3; n++) {
+        const asset = await create('asset', { asset_name: mark + '泵' + n });
+        for (let j = 0; j < 2 - n; j++) {
+          const job = await create('job', {
+            subject: mark + '维修' + n + j,
+            asset_id: asset,
+            stage: j === 0 ? 'working' : 'fixed',
+          });
+          for (let k = 1; k <= 3; k++)
+            await create('usage', {
+              usage_name: mark + '耗材' + n + j + k,
+              job_id: job,
+              part_id: partId,
+              qty: k,
+            });
+          for (let k = 1; k <= 2; k++)
+            await create('review', { review_name: mark + '复检' + n + j + k, review_job_id: job });
+        }
+      }
+      await seed.context().close();
+      const sql = `select a.${prefix}_asset_name as label,
+       (select count(*) from mt_${prefix}_job j where j.tenant_id=a.tenant_id and j.${prefix}_asset_id=a.pid) as jobs,
+       (select count(*) from mt_${prefix}_job j where j.tenant_id=a.tenant_id and j.${prefix}_asset_id=a.pid and j.${prefix}_stage='working') as active,
+       (select count(*) from mt_${prefix}_usage u join mt_${prefix}_job j on j.pid=u.${prefix}_job_id and j.tenant_id=u.tenant_id where j.tenant_id=a.tenant_id and j.${prefix}_asset_id=a.pid) as lines,
+       (select sum(u.${prefix}_qty) from mt_${prefix}_usage u join mt_${prefix}_job j on j.pid=u.${prefix}_job_id and j.tenant_id=u.tenant_id where j.tenant_id=a.tenant_id and j.${prefix}_asset_id=a.pid) as qty,
+       (select count(*) from mt_${prefix}_review r join mt_${prefix}_job j on j.pid=r.${prefix}_review_job_id and j.tenant_id=r.tenant_id where j.tenant_id=a.tenant_id and j.${prefix}_asset_id=a.pid) as reviews
+       from mt_${prefix}_asset a where a.tenant_id=${tenant} and a.${prefix}_asset_name like '${mark}%' order by jobs desc`;
+      const expected = oracle('S10-aggregate', sql);
+      assert.deepEqual(
+        expected.map((r) => r.jobs),
+        [2, 1, 0],
+      );
+      const page = await list('buyer', prefix + '_asset', mark);
+      await ask(
+        page,
+        'S10-aggregate',
+        '请按当前列表的每台设备依次统计维修工单总数、其中维修中的工单数、全部耗材明细条数、耗材数量合计、复检记录次数。按工单总数降序，没有工单的设备也保留。',
+        (hit, answer, scope) => {
+          assert.equal(scope.keyword, mark);
+          compare(hit, 3, 3, expected, [
+            /维修工单.*数量/,
+            /维修中/,
+            /耗材明细.*数量/,
+            /数量合计/,
+            /复检记录.*数量/,
+          ]);
+        },
+      );
+      await page.context().close();
+      const restricted = await list('viewer', prefix + '_asset', mark);
+      await ask(
+        restricted,
+        'S10-aggregate-denied',
+        '请按当前列表的每台设备统计维修工单耗材明细中备件档案名称为「轴承」的耗材数量合计。不能核实请说明。',
+        (hit, answer, scope, facts) => {
+          assert.equal(scope.keyword, mark);
+          assert.ok(!hit);
+          assert.match(answer, /权限|无法|不可|不能|未能|不足|不支持|未开放/);
+          assert.ok(!JSON.stringify({ answer, facts }).includes(part));
+        },
+      );
+      return;
+    }
     const assets = [];
     for (let n = 0; n < 23; n++)
       assets.push(await create('asset', { asset_name: mark + '泵' + n }));
@@ -247,5 +413,10 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
       },
     );
   }
-  return { salesSet, repairSet };
+  return {
+    salesSet,
+    repairSet,
+    salesAggregate: () => salesSet(true),
+    repairAggregate: () => repairSet(true),
+  };
 }

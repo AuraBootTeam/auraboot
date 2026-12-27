@@ -223,6 +223,40 @@ export function ResultContractView({
   if (/^platform[.:_](?:related_records|filter_set)$/.test(contract.skillCode || '')) {
     const data = contract.data;
     if (data?.outcome === 'definitions') return null;
+    if (contract.status === 'success' && data?.outcome === 'aggregate_result'
+        && Array.isArray(data.rows) && Array.isArray(data.columns)) {
+      const columns = data.columns.map(String);
+      return (
+        <section className="min-w-0 max-w-full space-y-2 break-words text-sm" data-testid="aggregate-evidence">
+          <details className="text-xs">
+            <summary className="cursor-pointer font-medium">
+              {text({ 'zh-CN': '计算依据', 'en-US': 'Calculation details' })} · {String(data.dimension)}
+            </summary>
+            <p className="mt-2">{String(data.conditions)}</p>
+            <ol className="list-decimal space-y-1 pl-5">
+              {columns.map((column, i) => <li key={i}>{column}</li>)}
+            </ol>
+          </details>
+          <div className="max-h-80 space-y-2 overflow-y-auto">
+            {data.rows.map((row, i) => (
+              <div key={i} className="rounded-lg border border-border-subtle p-2" data-testid="aggregate-group">
+                <strong>{String(row.group)}</strong>
+                <dl className="mt-1 space-y-1">
+                  {Array.isArray(row.values) && row.values.map((value: unknown, j: number) => (
+                    <div key={j} className="flex flex-wrap justify-between gap-x-2 text-xs">
+                      <dt className="min-w-0 flex-1 text-text-secondary">
+                        {columns[j]?.split(' → ').at(-1)?.replace(/（[^）]*） · /, ' · ')}
+                      </dt>
+                      <dd className="max-w-full shrink-0 font-medium tabular-nums [overflow-wrap:anywhere]">{String(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+    }
     if (contract.status === 'success' && data?.outcome === 'set_result' && Array.isArray(data.rows)) {
       return (
         <details className="max-w-full text-sm" data-testid="set-evidence">

@@ -34,6 +34,7 @@ public class RelatedSetQuery {
     private final PageTimelineSource timelines;
     private final DynamicDataService data;
     private final ObjectMapper json;
+    private final com.auraboot.framework.meta.service.AggregateQueryService aggregates;
     private static final int PAGE = 100;
     private static final int MAX_ROWS = 5000;
 
@@ -70,6 +71,10 @@ public class RelatedSetQuery {
                     "next", view == null || path.size() == 3 || route.timeline() != null ? List.of()
                             : RelatedRecordQuery.options(node.model(), view.links(), visited),
                     "timelines", path.isEmpty() ? timelines.captions(tenant, model) : List.of());
+        }
+        if (input.get("aggregate") instanceof Map<?, ?> plan) {
+            var roots = read(model, scopeConditions(root, scope), keyword(scope));
+            return new RelatedAggregation(this, aggregates, tenant, root, roots).execute(plan, scope);
         }
         var now = java.time.Instant.now();
         var rules = new ArrayList<Rule>();
@@ -168,7 +173,12 @@ public class RelatedSetQuery {
         }
     }
 
-    private Route route(Long tenant, Node root, List<?> path) {
+    private static String keyword(Map<?, ?> scope) {
+        if (scope.get("keyword") instanceof String value && value.length() <= 128) return value;
+        throw unavailable();
+    }
+
+    Route route(Long tenant, Node root, List<?> path) {
         var nodes = new ArrayList<Node>();
         nodes.add(root);
         var edges = new ArrayList<Edge>();
@@ -198,7 +208,7 @@ public class RelatedSetQuery {
 
     // Restrict each authorized read to the preceding frontier. A bad dictionary value
     // on an unrelated record must never influence this list or reveal its existence.
-    private List<Map<String, Object>> readLinked(String model, String field, Set<String> keys, int budget) {
+    List<Map<String, Object>> readLinked(String model, String field, Set<String> keys, int budget) {
         var values = new ArrayList<Object>(keys);
         var rows = new ArrayList<Map<String, Object>>();
         for (int start = 0; start < values.size(); start += 250) {
