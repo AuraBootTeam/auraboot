@@ -1626,6 +1626,14 @@
               },
               "minItems": 1,
               "maxItems": 16
+            },
+            "groupMatch": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GroupMatch"
+              },
+              "minItems": 1,
+              "maxItems": 8
             }
           },
           "required": [
@@ -5577,6 +5585,20 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 8192
+        },
+        "groupMatch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GroupMatch"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "appearance": {
+          "$ref": "#/$defs/Style"
+        },
+        "format": {
+          "$ref": "#/$defs/Format"
         }
       }
     },
@@ -5631,6 +5653,22 @@
           },
           "minItems": 0,
           "maxItems": 10000
+        },
+        "widths": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 0,
+          "maxItems": 1024
+        },
+        "heights": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 0,
+          "maxItems": 10000
         }
       }
     },
@@ -5659,6 +5697,57 @@
           },
           "minItems": 0,
           "maxItems": 1024
+        },
+        "archive": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "digest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "value"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/SymbolId"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192
+              }
+            }
+          },
+          "minItems": 0,
+          "maxItems": 128
+        }
+      }
+    },
+    "GroupMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "field",
+        "value"
+      ],
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
         }
       }
     }

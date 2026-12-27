@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 0700bb8b941cccc3dc352479c1ecfd247a7e5ed002271beed7a5e5f3f7e68776
+ * Contract SHA-256: 66320c976c9a598fa827e8993cb87cf7befdedf132e375ae010a729907e2beaa
  */
 export interface paths {
     "/api/activities": {
@@ -22718,6 +22718,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-workbooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["archiveWorkbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-workbooks/mappings/{structure}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["workbookMappings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/export/excel": {
         parameters: {
             query?: never;
@@ -28880,6 +28912,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListMapping: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Mapping"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListMapStringObject: {
             code?: string;
             context?: unknown;
@@ -30645,6 +30685,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["RebuildResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseReceipt: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Receipt"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -37922,6 +37970,13 @@ export interface components {
             query?: components["schemas"]["Lookup"];
             report?: components["schemas"]["Command"];
         };
+        Mapping: {
+            field?: string;
+            fieldType?: string;
+            ref?: string;
+            /** Format: int32 */
+            tab?: number;
+        };
         MarketplaceCategory: {
             code?: string;
             /** Format: date-time */
@@ -42257,6 +42312,11 @@ export interface components {
             fieldCode?: string;
             parentModel?: string;
         };
+        Receipt: {
+            /** Format: uuid */
+            archive?: string;
+            digest?: string;
+        };
         ReceiptView: {
             /** Format: date-time */
             appliedAt?: string;
@@ -45745,6 +45805,13 @@ export interface components {
             tenantId?: string;
             /** Format: int64 */
             version?: number;
+        };
+        Upload: {
+            digest?: string;
+            /** Format: byte */
+            file?: string;
+            proof?: components["schemas"]["JsonNode"];
+            structure?: string;
         };
         UploadLimits: {
             /** Format: int64 */
@@ -84483,6 +84550,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    archiveWorkbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Upload"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceipt"];
+                };
+            };
+        };
+    };
+    workbookMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                structure: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMapping"];
                 };
             };
         };

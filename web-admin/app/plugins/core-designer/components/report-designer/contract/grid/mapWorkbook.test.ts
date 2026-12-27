@@ -118,3 +118,45 @@ it('checks grouped orders headers, formulas, paging, bindings and original numbe
     expect.arrayContaining(['breaks', 'formula', 'text', 'field']),
   );
 });
+
+it('maps each row with multiple keys including vertically merged parent labels', () => {
+  const src = template();
+  const ds = src.next.datasets[0];
+  ds.fields.push({ id: 'region', label: 'Region', type: 'string', nullable: false });
+  src.next = change(src.next, (d) => {
+    paste(d, { r: 0, c: 0 }, 'Region\tDate\tGross\nNorth\tJan\t10\n\tFeb\t20\nSouth\tJan\t30');
+    d.layout.merges.push({
+      anchor: new Coordinates(d.layout).ref('A2', 0).cell,
+      rowSpan: 2,
+      columnSpan: 1,
+    });
+  });
+  const plan = suggest(src);
+  expect(plan.bindings.map((b) => b.groupMatch?.map((g) => g.value))).toEqual([
+    ['North', 'Jan'],
+    ['North', 'Feb'],
+    ['South', 'Jan'],
+  ]);
+  const doc = attach(mapWorkbook(src.next, plan.bindings, ''), plan.proof, plan.bindings, []);
+  expect(doc.measures).toHaveLength(3);
+  expect(compareWorkbook(doc).filter((d) => d.critical)).toEqual([]);
+  doc.layout.columns[1].widthMm += 2;
+  doc.layout.rows[1].heightMm += 1;
+  doc.layout.cells[0].format = { kind: 'currency', scale: 2 };
+  expect(compareWorkbook(doc).map((x) => x.kind)).toEqual(
+    expect.arrayContaining(['width', 'height', 'format']),
+  );
+  const m = doc.measures[0];
+  if (m.kind === 'aggregate') m.groupMatch![0].value = 'South';
+  expect(compareWorkbook(doc)).toContainEqual(
+    expect.objectContaining({ at: 'Orders!C2', kind: 'field' }),
+  );
+});
+
+it('reuses an external field mapping without adopting another report’s original numbers or locks', () => {
+  const src = template();
+  const plan = suggest(src, [{ tab: 0, ref: 'B2', field: 'amount', fieldType: 'decimal' }]);
+  expect(plan.bindings).toContainEqual({ tab: 0, ref: 'B2', field: 'amount' });
+  expect(plan.locked).toEqual([]);
+  expect(plan.proof.sheets[0].checks.find((x) => x.ref === 'B2')?.original).toBe('-50');
+});

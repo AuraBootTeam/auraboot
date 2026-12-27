@@ -10121,6 +10121,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListMapping": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListMarketplaceCategory": {
         "properties": {
           "code": {
@@ -15588,6 +15613,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RebuildResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseReceipt": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Receipt"
               },
               {
                 "type": "null"
@@ -36689,6 +36740,24 @@
         },
         "type": "object"
       },
+      "Mapping": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "fieldType": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "tab": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "MarketplaceCategory": {
         "properties": {
           "code": {
@@ -48937,6 +49006,18 @@
         },
         "type": "object"
       },
+      "Receipt": {
+        "properties": {
+          "archive": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ReceiptView": {
         "properties": {
           "appliedAt": {
@@ -59577,6 +59658,24 @@
           "version": {
             "format": "int64",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Upload": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "file": {
+            "format": "byte",
+            "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "structure": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -117252,6 +117351,66 @@
         "summary": "Trigger immediate test delivery for a schedule",
         "tags": [
           "Report Schedules"
+        ]
+      }
+    },
+    "/api/report-workbooks": {
+      "post": {
+        "operationId": "archiveWorkbook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Upload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReceipt"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-workbooks/mappings/{structure}": {
+      "get": {
+        "operationId": "workbookMappings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "structure",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMapping"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
         ]
       }
     },

@@ -1,6 +1,7 @@
-import type { CellGridReport, WorkbookProof } from '../report';
+import type { components } from '~/generated/internal-api/schema';
+import type { CellGridReport, WorkbookProof, Field, GroupMatch } from '../report';
 import type { importWorkbook } from './excel';
-import { Coordinates } from './coordinates';
+import { Coordinates, address } from './coordinates';
 import type { Binding } from './mapWorkbook';
 import { tabs } from './workbook';
 import type { Instance } from '../MatrixPreview';
@@ -21,9 +22,13 @@ function reference(result: Parsed): WorkbookProof {
         dataset: g.dataset,
         page,
         headers: g.repeatHeaderRows,
+        widths: g.columns.map((c) => c.widthMm),
+        heights: g.rows.map((r) => r.heightMm),
         breaks: g.rows.filter((r) => r.breakAfter).map((r) => r.id),
         merges: g.merges,
-        checks: g.cells.map(({ id, content, chart }) => ({
+        checks: g.cells.map(({ id, content, chart, style, format }) => ({
+          ...(style ? { appearance: result.next.styles.find((s) => s.id === style) } : {}),
+          ...(format ? { format } : {}),
           id,
           ref: idx.label(id),
           content,
@@ -55,29 +60,99 @@ function shape(p: WorkbookProof) {
     }),
   );
 }
-export function suggest(result: Parsed) {
+export type SharedMapping = Required<components['schemas']['Mapping']>;
+export function structure(result: Parsed) {
+  const doc = result.next;
+  return JSON.stringify([
+    doc.datasets.find((d) => d.id === doc.layout.dataset)?.source,
+    shape(reference(result)),
+  ]);
+}
+
+// A contiguous heading row defines a table. Only explicit cells and vertical merges supply group keys.
+function grouping(idx: Coordinates, fields: Field[]) {
+  const text = (r: number, c: number) => {
+    const x = idx.get({ r, c })?.content;
+    return x?.kind === 'text' ? x.text.trim() : '';
+  };
+  const matches = (value: string) =>
+    fields.filter(
+      (f) => normalize(value) === normalize(f.label) || normalize(value) === normalize(f.id),
+    );
+  const anchors = new Map<string, string>();
+  for (const m of idx.grid.merges) {
+    const p = idx.point(m.anchor);
+    for (let i = 1; i < m.rowSpan; i++) anchors.set(p.r + i + ',' + p.c, text(p.r, p.c));
+  }
+  const groups = new Map<string, { title: string; keys: GroupMatch[]; invalid: boolean }>();
+  const headers = new Map<
+    number,
+    { title: string; dims: { col: number; field: string }[]; invalid: boolean }
+  >();
+  for (let r = 0; r < idx.grid.rows.length; r++) {
+    const dims: { col: number; field: string }[] = [];
+    let invalid = false;
+    for (let c = 0; c < idx.grid.columns.length; c++) {
+      const title = text(r, c);
+      if (title) {
+        const candidates = matches(title);
+        if (candidates.some((f) => ['decimal', 'integer'].includes(f.type)) && dims.length)
+          headers.set(c, { title, dims: [...dims], invalid });
+        else if (candidates.length) {
+          if (candidates.length !== 1 || dims.some((d) => d.field === candidates[0].id))
+            invalid = true;
+          dims.push({ col: c, field: candidates[0].id });
+        }
+      }
+      const cell = idx.get({ r, c }),
+        h = headers.get(c);
+      if (cell?.content.kind !== 'number' || !h) continue;
+      const keys = h.dims.map(({ col, field }) => ({
+        field,
+        value: text(r, col) || anchors.get(r + ',' + col) || '',
+      }));
+      groups.set(cell.id, {
+        title: normalize(h.title),
+        keys,
+        invalid: h.invalid || keys.length > 8 || keys.some((k) => !k.value || k.value.length > 512),
+      });
+    }
+  }
+  return groups;
+}
+export function suggest(result: Parsed, shared: SharedMapping[] = []) {
   const proof = reference(result),
     prior = result.next.workbookProof;
   const reuse = !!prior && shape(proof) === shape(prior);
   const bindings: Binding[] = [],
-    issues: { at: string; reason: 'missing' | 'type' | 'duplicate' | 'limit' }[] = [];
+    issues: { at: string; reason: 'missing' | 'type' | 'duplicate' | 'limit' | 'group' }[] = [];
   const locked: string[] = [];
   const required: Binding[] = [];
+  const byTarget = new Map<string, GroupMatch[]>();
   tabs(result.next).forEach(({ layout }, tab) => {
     const old = new Map((reuse ? prior.sheets[tab].checks : []).map((c) => [c.ref, c]));
     const idx = new Coordinates(layout),
       fields = result.next.datasets.find((d) => d.id === layout.dataset)!.fields;
+    const grouped = grouping(idx, fields);
     for (const cell of proof.sheets[tab].checks) {
       const { ref, id } = cell,
-        prev = old.get(ref),
+        priorCell = old.get(ref),
+        prev = priorCell ?? shared.find((b) => b.tab === tab && b.ref === ref),
         at = idx.name + '!' + ref;
       if (prev?.field) required.push({ tab, ref, field: prev.field });
-      if (prev?.locked && cell.original !== undefined) locked.push(id);
+      if (priorCell?.locked && cell.original !== undefined) locked.push(id);
       if (cell.content.kind !== 'number') continue;
       const { r, c } = idx.point(id);
       const titles = [idx.get({ r, c: c - 1 }), idx.get({ r: r - 1, c })]
         .flatMap((x) => (x?.content.kind === 'text' ? [normalize(x.content.text)] : []))
         .filter(Boolean);
+      const group = grouped.get(id);
+      if (group?.invalid) {
+        issues.push({ at, reason: 'group' });
+        continue;
+      }
+      if (group) byTarget.set(tab + '!' + ref, group.keys);
+      if (group) titles.splice(0, titles.length, group.title);
       const candidates = fields.filter((f) =>
         prev?.field
           ? f.id === prev.field
@@ -106,10 +181,10 @@ export function suggest(result: Parsed) {
         issues.push({ at, reason: 'limit' });
         continue;
       }
-      bindings.push({ tab, ref, field: f.id });
+      bindings.push({ tab, ref, field: f.id, ...(group ? { groupMatch: group.keys } : {}) });
     }
   });
-  return { proof, bindings, issues, reuse, locked, required };
+  return { proof, bindings, issues, reuse, locked, required, byTarget };
 }
 
 export function attach(
@@ -127,6 +202,7 @@ export function attach(
       if (b) {
         const field = fields.find((f) => f.id === b.field)!;
         item.field = field.id;
+        if (b.groupMatch) item.groupMatch = structuredClone(b.groupMatch);
         item.fieldType = field.type as 'decimal' | 'integer';
         item.content = structuredClone(idx.byId(item.id).content);
       }
@@ -153,6 +229,10 @@ function decimal(s: string) {
 export type Difference = {
   at: string;
   kind:
+    | 'width'
+    | 'height'
+    | 'style'
+    | 'format'
     | 'sheet'
     | 'page'
     | 'headers'
@@ -195,6 +275,33 @@ export function compareWorkbook(doc: CellGridReport, instances?: Instance[]) {
       return;
     }
     const idx = new Coordinates(g);
+    const dimensions = (
+      expected: number[] | undefined,
+      actual: number[],
+      kind: 'width' | 'height',
+    ) => {
+      if (!expected) return;
+      for (let n = 0; n < Math.max(expected.length, actual.length); n++) {
+        if (expected[n] !== actual[n])
+          diffs.push({
+            at: s.name + '!' + address(kind === 'width' ? { r: 0, c: n } : { r: n, c: 0 }),
+            kind,
+            critical: true,
+            before: String(expected[n] ?? '—'),
+            after: String(actual[n] ?? '—'),
+          });
+      }
+    };
+    dimensions(
+      s.widths,
+      g.columns.map((c) => c.widthMm),
+      'width',
+    );
+    dimensions(
+      s.heights,
+      g.rows.map((r) => r.heightMm),
+      'height',
+    );
     const breaks = g.rows.filter((r) => r.breakAfter).map((r) => r.id);
     if (!same(s.page, tab.page)) diffs.push({ at: s.name, kind: 'page', critical: true });
     if (s.headers !== g.repeatHeaderRows)
@@ -234,6 +341,16 @@ export function compareWorkbook(doc: CellGridReport, instances?: Instance[]) {
         changed('sheet', c.ref, live ? idx.label(c.id) : '—');
         continue;
       }
+      if (s.widths) {
+        if (
+          !same(
+            c.appearance,
+            doc.styles.find((x) => x.id === live.style),
+          )
+        )
+          changed('style');
+        if (!same(c.format, live.format)) changed('format');
+      }
       if (!same(c.chart, live.chart)) changed('chart');
       const content = c.content;
       if (c.field) {
@@ -246,6 +363,7 @@ export function compareWorkbook(doc: CellGridReport, instances?: Instance[]) {
           m?.kind !== 'aggregate' ||
           m.field !== c.field ||
           m.dataset !== s.dataset ||
+          !same(m.groupMatch, c.groupMatch) ||
           m.op !== 'sum'
         )
           changed('field', c.field, m?.label);

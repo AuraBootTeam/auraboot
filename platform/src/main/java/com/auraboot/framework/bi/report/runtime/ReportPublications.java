@@ -27,6 +27,8 @@ public class ReportPublications {
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
     private DatasetEngine datasets;
+    @org.springframework.beans.factory.annotation.Autowired
+    private WorkbookArchive archives;
 
     @Schema(name = "ReportPublicationsChange")
     public record Change(
@@ -633,8 +635,10 @@ and
             require(bound.diagnostic() == null, 422, "INVALID_BINDING");
             ReaderProjection.validate(doc);
             ReleaseQuality.check(doc);
+            var proof = doc.path("workbookProof");
+            if (doc.has("workbookProof")) archives.verify(proof);
             WorkbookProof.check(doc, () -> datasets.publicationValues(
-                    (String) draft.getFirst().get("code"), doc));
+                    (String) draft.getFirst().get("code"), doc, archives.parameters(proof)));
             var fresh = security.sourceStamp(tenant, security.references(doc));
             require(
                     !rollback || (fresh.equals(stamp) && bound.digest().equals(digest)),
