@@ -113,9 +113,18 @@ export function QuickDates({
   );
 }
 
-export function ReadingMode({ plan, children }: { plan: Plan; children: ReactNode }) {
+export function ReadingMode({
+  plan,
+  children,
+  manual,
+  pick,
+}: {
+  plan: Plan;
+  children: ReactNode;
+  manual: boolean | undefined;
+  pick: (value: boolean) => void;
+}) {
   const t = useLabel();
-  const [manual, pick] = useState<boolean>();
   const [narrow, resize] = useState(
     () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 640px)').matches,
   );
