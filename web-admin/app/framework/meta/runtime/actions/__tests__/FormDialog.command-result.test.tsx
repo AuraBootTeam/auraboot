@@ -272,6 +272,7 @@ describe('actual FormDialog and native executor result handshake', () => {
     fireEvent.click(screen.getByTestId('form-dialog-close-refresh'));
     await waitFor(() => expect(screen.queryByTestId('form-dialog')).not.toBeInTheDocument());
     expect(fixture.refresh).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('native-error')).not.toBeInTheDocument();
     expect(fixture.requests).toEqual([request]);
   });
   it.each([
@@ -372,6 +373,7 @@ describe('actual FormDialog and native executor result handshake', () => {
     );
     expect(screen.getByTestId('form-dialog-field-note')).toHaveValue('Retain this exact note');
     expect(screen.getByTestId('form-dialog-submit')).toBeDisabled();
+    expect(screen.getByTestId('native-error')).toBeInTheDocument();
     expect(refresh).toHaveBeenCalledOnce();
     expect(fixture.requests).toHaveLength(1);
   });

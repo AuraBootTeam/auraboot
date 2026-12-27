@@ -820,10 +820,19 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
       const actionSignal = promptLifecycle.current?.signal;
       const actionScope = currentFormDialogScope();
       let reviewableConfirmation = false;
+      const refreshForReview = context.loadDataForReview;
+      let submittedError: string | null = null;
       const submissionFeedback = createPromptSubmissionFeedback({
         t,
         locale,
-        refresh: context.loadDataForReview,
+        refresh: refreshForReview
+          ? async () => {
+              await refreshForReview();
+              // Keep a failed refresh or a newer action's error visible.
+              const reviewed = submittedError;
+              if (reviewed) setError((current) => (current === reviewed ? null : current));
+            }
+          : undefined,
       });
 
       try {
@@ -1626,6 +1635,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
         );
         const errorObject = err instanceof Error ? err : new Error(errorMessage);
         console.error(`[useActionHandler] Action execution failed (${button.code}):`, err);
+        submittedError = errorMessage;
         setError(errorMessage);
         notifyToast(errorMessage, 'error');
         if (onError) onError(errorObject);
