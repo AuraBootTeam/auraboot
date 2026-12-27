@@ -1,3 +1,4 @@
+import { Discussion } from './Discussion';
 import { ReadingAnalysis } from '../ReadingAnalysis';
 import { ReaderFile, available } from './DownloadDiagnostics';
 import { Expiry, remaining } from '../Expiry';
@@ -366,6 +367,9 @@ function RuntimeContent({
           className="rounded bg-slate-100 p-3 max-md:flex max-md:flex-col max-md:p-1"
           data-testid="sealed-preview"
         >
+          {primary && input.publication != null && (
+            <Discussion key={shown.job.jobId} job={shown.job.jobId} page={shown.page} />
+          )}
           {shown.plan.noData && (
             <p role="status" data-testid="empty-period" className="p-2 text-sm">
               {t(

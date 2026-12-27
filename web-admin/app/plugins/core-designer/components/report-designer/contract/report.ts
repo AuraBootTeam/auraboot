@@ -749,14 +749,22 @@ export type Policy = {
   formats: Array<OutputFormat>;
 };
 
+export type AnalysisBucket = {
+  field: SymbolId;
+  members: Array<string>;
+  label?: string;
+};
+
 export type AnalysisOrder = {
   axes: Array<SymbolId>;
   measure: SymbolId;
   direction: 'asc' | 'desc';
   top: number;
+  remainder?: string;
 };
 
 export type BlockReport = {
+  analysisBuckets?: Array<AnalysisBucket>;
   analysisOrder?: AnalysisOrder;
   $schema: 'auraboot://schemas/report/v2.1';
   version: '2.1.0';
@@ -785,6 +793,7 @@ export type BlockReport = {
 };
 
 export type CellGridReport = {
+  analysisBuckets?: Array<AnalysisBucket>;
   analysisOrder?: AnalysisOrder;
   $schema: 'auraboot://schemas/report/v2.1';
   version: '2.1.0';

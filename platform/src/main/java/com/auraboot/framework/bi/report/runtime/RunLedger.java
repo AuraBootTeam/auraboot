@@ -50,7 +50,8 @@ cross join lateral (
 left join ab_report_attempt a on a.tenant_id=j.tenant_id and a.job_id=j.id and a.fence=1
 where j.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
 """;
-    static final String DOWNLOAD = COLUMNS + ", r.scope_hash, r.request_body " + POINT + " and j.id=?";
+    static final String DOWNLOAD =
+            COLUMNS + ", r.scope_hash, r.request_body " + POINT + " and j.id=?";
 
     static Instant time(Timestamp t) {
         return t == null ? null : t.toInstant();
@@ -533,6 +534,120 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
         return snapshot;
     }
 
+    public record Annotation(int page, String kind, String text) {}
+
+    public record Comment(int page, String kind, String text, boolean mine, Instant created) {}
+
+    @org.springframework.transaction.annotation.Transactional
+    public List<Comment> discussion(UUID job, Annotation note) {
+        var row = owned(job);
+        var view = row.job();
+        var cmd = validate(view, false, row.scope(), row.body()).input();
+        require(
+                cmd.publication() != null
+                        && view.pages() != null
+                        && "SUCCEEDED".equals(view.state()),
+                403,
+                "PUBLISHED_ONLY");
+        var a = actor();
+        long t = a.tenantId();
+        if (note != null) {
+            require(validNote(note, view.pages()), 422, "ANNOTATION");
+            var id = UUID.randomUUID();
+            db.update(
+                    """
+insert into ab_report_annotation(tenant_id,env_id,report_pid,revision,publication,id,member_id,page,kind,content)
+values(?,?,?,?,?,?,?,?,?,?)
+""",
+                    t,
+                    env(a),
+                    cmd.pid(),
+                    cmd.revision(),
+                    cmd.publication(),
+                    id,
+                    a.memberId(),
+                    note.page(),
+                    note.kind(),
+                    security.protect(t, id, "annotation", note.text().strip()));
+        }
+        return db.query(
+                """
+select id,page,kind,content,member_id,created_at from ab_report_annotation
+where tenant_id=? and env_id=? and report_pid=? and revision=? and publication=?
+order by created_at desc,id limit 50
+""",
+                (rs, n) ->
+                        new Comment(
+                                rs.getInt(2),
+                                rs.getString(3),
+                                security.open(
+                                        t,
+                                        rs.getObject(1, UUID.class),
+                                        "annotation",
+                                        rs.getString(4)),
+                                rs.getLong(5) == a.memberId(),
+                                rs.getTimestamp(6).toInstant()),
+                t,
+                env(a),
+                cmd.pid(),
+                cmd.revision(),
+                cmd.publication());
+    }
+
+    static boolean validNote(Annotation n, int pages) {
+        return n.page() > 0
+                && n.page() <= pages
+                && n.kind() != null
+                && Set.of("NOTE", "CONCLUSION").contains(n.kind())
+                && n.text() != null
+                && !n.text().isBlank()
+                && n.text().length() <= 1000;
+    }
+
+    public record Follow(String phase, String resolution) {}
+
+    @Transactional
+    public MetricWatch.Observation follow(UUID id, Follow input) {
+        var t = actor().tenantId();
+        var snapshot = snapshot(id);
+        validate(snapshot.job(), true, snapshot.scope(), snapshot.body());
+        String previous =
+                db.queryForObject(
+                        "select observation from ab_report_job where tenant_id=? and id=? for"
+                            + " update",
+                        String.class,
+                        t,
+                        id);
+        var result = observation(id).advance(input.phase(), input.resolution());
+        require(
+                db.update(
+                                "update ab_report_job set observation=? where tenant_id=? and id=?"
+                                    + " and observation=?",
+                                security.protect(t, id, "signal", security.encode(result)),
+                                t,
+                                id,
+                                previous)
+                        == 1,
+                409,
+                "STALE_ALERT");
+        return result;
+    }
+
+    public MetricWatch.Observation observation(UUID id) {
+        var row = owned(id);
+        validate(row.job(), true, row.scope(), row.body());
+        var t = actor().tenantId();
+        String encrypted =
+                db.queryForObject(
+                        "select observation from ab_report_job where tenant_id=? and id=?",
+                        String.class,
+                        t,
+                        id);
+        require(encrypted != null, 404, "NOT_FOUND");
+        return security.parse(
+                security.open(t, id, "signal", encrypted), MetricWatch.Observation.class);
+    }
+
     public File download(UUID id) {
         long start = System.nanoTime();
         var before = snapshot(id);
@@ -540,47 +655,80 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
         var input = validate(v, true, before.scope(), before.body());
         long tenant = actor().tenantId();
         long checked = System.nanoTime();
-        var artifact = db.execute((org.springframework.jdbc.core.ConnectionCallback<Artifact>) connection -> {
-            long acquired = System.nanoTime();
-            try (var statement = connection.prepareStatement(
-                    "select artifact from ab_report_job where tenant_id=? and id=? and state='SUCCEEDED' and checksum=?")) {
-                statement.setLong(1, tenant);
-                statement.setObject(2, id);
-                statement.setString(3, v.checksum());
-                try (var result = statement.executeQuery()) {
-                    require(result.next(), 410, "UNAVAILABLE");
-                    return new Artifact(acquired, result.getString(1));
-                }
-            }
-        });
+        var artifact =
+                db.execute(
+                        (org.springframework.jdbc.core.ConnectionCallback<Artifact>)
+                                connection -> {
+                                    long acquired = System.nanoTime();
+                                    try (var statement =
+                                            connection.prepareStatement(
+                                                    "select artifact from ab_report_job where"
+                                                        + " tenant_id=? and id=? and"
+                                                        + " state='SUCCEEDED' and checksum=?")) {
+                                        statement.setLong(1, tenant);
+                                        statement.setObject(2, id);
+                                        statement.setString(3, v.checksum());
+                                        try (var result = statement.executeQuery()) {
+                                            require(result.next(), 410, "UNAVAILABLE");
+                                            return new Artifact(acquired, result.getString(1));
+                                        }
+                                    }
+                                });
         long read = System.nanoTime();
         var bytes = Base64.getDecoder().decode(security.open(tenant, id, v.format(), artifact.encrypted()));
-        require(v.bytes()!=null && bytes.length==v.bytes() && hash(bytes).equals(v.checksum()), 410, "INTEGRITY");
+        require(
+                v.bytes() != null && bytes.length == v.bytes() && hash(bytes).equals(v.checksum()),
+                410,
+                "INTEGRITY");
         long verified = System.nanoTime();
         // Reuse only this request's decoded envelope. Re-read ownership, expiry and live grants.
         var after = snapshot(id);
         require(before.equals(after), 409, "RESULT_CHANGED");
         authorize(after.job(), true, after.scope(), input);
         require(v.expiresAt().isAfter(Instant.now()), 410, "EXPIRED");
+        if (v.subscriptionId() != null)
+            db.update(
+                    "update ab_report_job set opened_at=now() where tenant_id=? and id=? and"
+                        + " opened_at is null",
+                    tenant,
+                    id);
         var diagnostic = DownloadTiming.measure(start, checked, artifact.acquired(), read, verified, System.nanoTime());
-        LOG.info("report.download job={} env={} revision={} bytes={} queueMs={} processingMs={} stages={}",
-                id, env(actor()), v.revision(), bytes.length, v.queueMs(), v.processingMs(), diagnostic.header());
+        LOG.info(
+                "report.download job={} env={} revision={} bytes={} queueMs={} processingMs={}"
+                    + " stages={}",
+                id,
+                env(actor()),
+                v.revision(),
+                bytes.length,
+                v.queueMs(),
+                v.processingMs(),
+                diagnostic.header());
         return new File(v.format(), bytes, diagnostic, exportName(title(input.input()), v));
     }
 
     private String title(Command command) {
         var a = actor();
         // Never name historical files after a newer draft.
-        var names = command.publication() == null
-                ? db.queryForList(
-                        "select dsl->>'title' from ab_report where tenant_id=? and pid=? and version=? and not deleted_flag",
-                        String.class, a.tenantId(), command.pid(), command.revision())
-                : db.queryForList(
-                        """
+        var names =
+                command.publication() == null
+                        ? db.queryForList(
+                                "select dsl->>'title' from ab_report where tenant_id=? and pid=?"
+                                    + " and version=? and not deleted_flag",
+                                String.class,
+                                a.tenantId(),
+                                command.pid(),
+                                command.revision())
+                        : db.queryForList(
+                                """
                         select title from ab_report_publication
                         where tenant_id=? and env_id=? and report_pid=? and revision=? and generation=?
                         """,
-                        String.class, a.tenantId(), env(a), command.pid(), command.revision(), command.publication());
+                                String.class,
+                                a.tenantId(),
+                                env(a),
+                                command.pid(),
+                                command.revision(),
+                                command.publication());
         return names.size() == 1 ? names.getFirst() : null;
     }
 
@@ -653,7 +801,7 @@ and state=coalesce(?::text,state)
                 id);
         db.update(
                 """
-update ab_report_job set artifact=null,state=case when finished_at is null then 'CANCELLED' else state end,
+update ab_report_job set artifact=null,observation=null,state=case when finished_at is null then 'CANCELLED' else state end,
 finished_at=coalesce(finished_at,now()),lease_until=null where tenant_id=? and run_id=?
 """,
                 t,
@@ -754,6 +902,7 @@ where tenant_id=? and member_id=? and user_id=? and env_id=? and report_pid=? or
                         && ((s.cron() == null) != (s.firstAt() == null)),
                 422,
                 "SCHEDULE_TIME");
+        MetricWatch.validate(s.policy());
         var holidays = s.holidays() == null ? List.<LocalDate>of() : s.holidays();
         require(
                 s.cron() != null || (!s.weekdaysOnly() && holidays.isEmpty() && !s.catchUp()),
@@ -776,7 +925,7 @@ select exists(select 1 from ab_report_subscription where tenant_id=? and env_id=
                     422,
                     "UPSTREAM_UNAVAILABLE");
         Instant now = Instant.now(),
-                next = calendar(s.cron(), s.zone(), now, s.weekdaysOnly(), holidays);
+                next = calendar(s.cron(), s.zone(), now, s.weekdaysOnly(), holidays, s.policy());
         if (s.cron() == null) next = s.firstAt();
         require(
                 next != null
@@ -797,8 +946,8 @@ select exists(select 1 from ab_report_subscription where tenant_id=? and env_id=
         UUID id = UUID.randomUUID();
         db.update(
                 """
-insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,weekdays_only,holidays,upstream_ids,catch_up,channel,department)
-values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::uuid[],?,?,?)
+insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,weekdays_only,holidays,upstream_ids,catch_up,channel,department,keep_files)
+values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::uuid[],?,?,?,?)
 """,
                 t,
                 a.memberId(),
@@ -814,7 +963,9 @@ values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::uuid[],?,?,?)
                         t,
                         id,
                         "schedule",
-                        security.encode(security.capture(s.input(), format(s.format())))),
+                        security.encode(
+                                security.capture(s.input(), format(s.format()))
+                                        .withPolicy(s.policy()))),
                 s.format(),
                 s.zone(),
                 s.cron(),
@@ -824,7 +975,8 @@ values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::uuid[],?,?,?)
                 "{" + String.join(",", upstreams.stream().map(UUID::toString).toList()) + "}",
                 s.catchUp(),
                 Objects.toString(s.channel(), "INBOX"),
-                s.department());
+                s.department(),
+                s.policy() == null ? null : s.policy().keep());
         return id;
     }
 
@@ -906,7 +1058,8 @@ order by tenant_id<=?,tenant_id,next_at,id limit 1 for update skip locked
                             (String) row.get("zone_id"),
                             since,
                             (boolean) row.get("weekdays_only"),
-                            days);
+                            days,
+                            input.policy());
         } catch (Problem ex) {
             db.update(
                     "update ab_report_subscription set paused=true where tenant_id=? and id=?",
@@ -990,7 +1143,7 @@ order by tenant_id<=?,tenant_id,next_at,id limit 1 for update skip locked
                 "SCOPE_CHANGED");
         quota(tenant);
         return insert(
-                security.capture(original.input(), original.format()),
+                security.capture(original.input(), original.format()).withPolicy(original.policy()),
                 request,
                 hash(id.toString()),
                 scope,

@@ -22,7 +22,7 @@ export type Item = {
   requester?: string;
   intent?: { role: string; name: string };
 };
-type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns'> & {
+type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns' | 'levels'> & {
   source: ReturnType<typeof block>;
   mode: Mode;
 };
@@ -105,6 +105,7 @@ export function propose(p: Plan, mode: Mode): Proposal {
     top: v.top,
     rows: v.rows,
     columns: v.columns,
+    levels: v.levels,
   };
 }
 export function reopen({ source, mode: _mode, ...display }: Proposal) {
@@ -112,6 +113,8 @@ export function reopen({ source, mode: _mode, ...display }: Proposal) {
     ...display,
     title: source.title,
     ds: source.datasets[0],
+    buckets: source.analysisBuckets,
+    remainder: source.analysisOrder?.remainder,
     measures: source.measures,
   });
 }
