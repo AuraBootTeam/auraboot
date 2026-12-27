@@ -199,7 +199,7 @@ export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus>
     const replayed = await sweepQueue(actor);
     if (currentPdaActor() === actor && (replayed.replayed || replayed.rejected)) {
       const codes = ['inv_pda_queue_view', 'inv_pda_home_summary'];
-      if (replayed.replayed) codes.push('inv_pda_task_home');
+      if (replayed.replayed) codes.push('inv_pda_task_home', ...replayed.changedViews);
       notifyNamedQueryChanges(codes);
     }
     if (replayed.total > 0) {
@@ -303,7 +303,18 @@ interface QueueRow {
   row_version: number;
 }
 
-async function sweepQueue(actor: string): Promise<{ total: number; replayed: number; rejected: number }> {
+// An acknowledged replay bypasses the page action's normal data-source reload.
+// Derive the affected views from the executed command, never the supplied row label.
+const operationViews: Record<string, readonly string[]> = {
+  receive: ['inv_pda_receive_view', 'inv_arrival_putaway_lines'],
+  putaway: ['inv_pda_putaway_view', 'inv_pda_location_lookup'],
+  pick: ['inv_pda_pick_view'],
+  replenishment: ['inv_pda_replenishment_view'],
+  stockcheck: ['inv_pda_stockcheck_view', 'inv_pda_stockcheck_target', 'inv_pda_stockcheck_lines'],
+};
+
+async function sweepQueue(actor: string) {
+  const changedViews = new Set<string>();
   const { fetchResult } = await import('~/shared/services/http-client/HttpClient');
   const listed = await fetchResult<{ records?: QueueRow[] }>('/api/datasource/list', {
     method: 'get',
@@ -313,7 +324,7 @@ async function sweepQueue(actor: string): Promise<{ total: number; replayed: num
     const error = listed.message || 'Too many requests. Refresh receipts in one minute.';
     status.lastError = error;
     deferSweep(actor, error);
-    return { total: 0, replayed: 0, rejected: 0 };
+    return { total: 0, replayed: 0, rejected: 0, changedViews };
   }
   if (listed.code !== '0') throw new Error(listed.message ?? 'Could not load PDA queue');
   const freshCutoff = Date.now() - 24 * 3600 * 1000;
@@ -327,10 +338,14 @@ async function sweepQueue(actor: string): Promise<{ total: number; replayed: num
     if (currentPdaActor() !== actor) break;
     const outcome = await replayRow(row, actor);
     if (outcome === 'deferred') break;
-    if (outcome === 'replayed') replayed += 1;
+    if (outcome === 'replayed') {
+      replayed += 1;
+      const kind = pdaCommandKind(row.command_code);
+      if (kind) for (const view of operationViews[kind] ?? []) changedViews.add(view);
+    }
     if (outcome === 'rejected') rejected += 1;
   }
-  return { total: queued.length, replayed, rejected };
+  return { total: queued.length, replayed, rejected, changedViews };
 }
 
 async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 'rejected' | 'skipped' | 'deferred'> {
