@@ -6,6 +6,7 @@ describe('warehouse handoff destinations', () => {
     ['transfer_receive', 'transfer-receive'],
     ['transfer_send', 'transfer-dispatch'],
     ['return', 'return-inspections'],
+    ['hold', 'inventory-holds'],
     ['issue_post', 'task-pool-workbench'],
     ['ship_dispatch', 'task-pool-workbench'],
     ['due', 'task-pool-workbench'],
