@@ -167,7 +167,8 @@ export function NotificationDropdown({
       generation.current++;
       setLoading(false);
     }
-  }, [open, fetchLatest]);
+    // Delivery can commit after the reconnect snapshot but before the next count frame.
+  }, [open, fetchLatest, unreadCount]);
 
   // Close on click outside
   useEffect(() => {

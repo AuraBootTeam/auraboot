@@ -96,3 +96,24 @@ it('recovers missed notifications without reopening the dropdown', async () => {
   window.dispatchEvent(new CustomEvent('aura:sse-connected'));
   expect(http.fetchResult).toHaveBeenCalledTimes(2);
 });
+
+it('shows a delivery committed after the reconnect snapshot in the still-open panel', async () => {
+  const empty = { code: '0', data: { records: [], total: 0 } };
+  http.fetchResult.mockReset()
+    .mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ code: '0', data: { records: [notification], total: 1 } });
+  const panel = (count: number) => (
+    <MemoryRouter><NotificationDropdown unreadCount={count} onMarkAllRead={vi.fn()} /></MemoryRouter>
+  );
+  const { rerender } = render(panel(0));
+  fireEvent.click(screen.getByTestId('notification-bell'));
+  await waitFor(() => expect(http.fetchResult).toHaveBeenCalledOnce());
+  fireEvent(window, new CustomEvent('aura:sse-connected'));
+  await waitFor(() => expect(http.fetchResult).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText(notification.title)).not.toBeInTheDocument();
+  rerender(panel(1));
+  expect(await screen.findByText(notification.title)).toBeVisible();
+  rerender(panel(1));
+  expect(http.fetchResult).toHaveBeenCalledTimes(3);
+});
