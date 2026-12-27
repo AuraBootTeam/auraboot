@@ -3,6 +3,7 @@ package com.auraboot.framework.bi.report.runtime;
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.auraboot.framework.bi.report.compiler.ReportCompilation;
+import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.bi.service.ReportStorageService;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -23,6 +24,9 @@ public class ReportPublications {
     private final JdbcTemplate db;
     private final RunSecurity security;
     private final ReportStorageService reports;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private DatasetEngine datasets;
 
     @Schema(name = "ReportPublicationsChange")
     public record Change(
@@ -629,6 +633,8 @@ and
             require(bound.diagnostic() == null, 422, "INVALID_BINDING");
             ReaderProjection.validate(doc);
             ReleaseQuality.check(doc);
+            WorkbookProof.check(doc, () -> datasets.publicationValues(
+                    (String) draft.getFirst().get("code"), doc));
             var fresh = security.sourceStamp(tenant, security.references(doc));
             require(
                     !rollback || (fresh.equals(stamp) && bound.digest().equals(digest)),

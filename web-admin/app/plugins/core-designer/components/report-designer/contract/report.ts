@@ -803,6 +803,7 @@ export type CellGridReport = {
   chartRefreshSeconds?: number;
   fill?: EntryForm;
   stage?: ReportStage;
+  workbookProof?: WorkbookProof;
 };
 
 export type ReportDocument = BlockReport | CellGridReport;
@@ -1320,4 +1321,31 @@ export type AnalysisQuery = {
     to?: string;
   };
   limit: number;
+};
+
+export type ImportCheck = {
+  id: SymbolId;
+  ref: string;
+  content: Content;
+  chart?: GridChart;
+  field?: SymbolId;
+  fieldType?: 'integer' | 'decimal';
+  original?: DecimalText;
+  locked?: boolean;
+  formula?: string;
+};
+
+export type ImportSheet = {
+  name: string;
+  dataset: SymbolId;
+  page: Page;
+  headers: number;
+  breaks: Array<SymbolId>;
+  merges: Array<Merge>;
+  checks: Array<ImportCheck>;
+};
+
+export type WorkbookProof = {
+  sheets: Array<ImportSheet>;
+  omissions: Array<string>;
 };

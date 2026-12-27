@@ -172,6 +172,7 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
   );
   const list: Tab[] = [],
     warnings = new Set<string>();
+  const originals = new Map<string, { formula: string; original?: string }>();
   const pending: { cell: Cell; source: string; delta?: Point; tab: number; at: string }[] = [];
   const conditions: { cell: Cell; rule: CellRule; source: string; tab: number; delta: Point }[] =
     [];
@@ -344,6 +345,10 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
           throw new GridError('FORMULA', 0, name + '!' + ref);
         const pt = point(ref),
           delta = master ? { r: pt.r - master.origin.r, c: pt.c - master.origin.c } : undefined;
+        originals.set(c.id, {
+          formula: source,
+          ...(/^-?\d+(?:\.\d+)?$/.test(value) ? { original: value } : {}),
+        });
         pending.push({ cell: c, source, delta, tab: i, at: name + '!' + ref });
       } else if (value && (!type || type === 'n')) {
         if (fmt?.format?.kind === 'date') {
@@ -532,6 +537,7 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
   validateGrid(next.layout);
   return {
     next,
+    originals,
     warnings: [...warnings],
     sheetsInfo: list.map(({ layout }, i) => ({
       name: indices[i].name,

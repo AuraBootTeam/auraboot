@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { CellGridReport } from '../report';
 import { mapWorkbook, type Binding } from './mapWorkbook';
+import { attach, suggest } from './workbookProof';
 import { GridError } from './coordinates';
 import { buttonClass as button, useLabel } from './GridSetup';
 import type { importWorkbook } from './excel';
@@ -17,12 +18,18 @@ export function ExcelImport({
   const t = useLabel();
   const [review, set] = useState<{
     base: CellGridReport;
+    plan: ReturnType<typeof suggest>;
     result: Awaited<ReturnType<typeof importWorkbook>>;
   }>();
   const [error, warn] = useState(''),
     [busy, wait] = useState(false);
   const [bindings, bind] = useState<Binding[]>([]);
   const [period, range] = useState('');
+  const [acceptStatic, confirmStatic] = useState(false);
+  const [locked, lock] = useState<string[]>([]);
+  const plan = review?.base === doc ? review.plan : undefined;
+  const unbound =
+    plan?.required.filter((r) => !bindings.some((b) => b.tab === r.tab && b.ref === r.ref)) ?? [];
   const dataset = doc.datasets.find((d) => d.id === doc.layout.dataset)!;
   const metrics = dataset.fields.filter((f) => f.type === 'integer' || f.type === 'decimal');
   const dates = dataset.fields.filter((f) => f.type === 'date');
@@ -34,11 +41,17 @@ export function ExcelImport({
     warn('');
     set(undefined);
     bind([]);
+    confirmStatic(false);
     range('');
     try {
       const { importWorkbook } = await import('./excel');
       const parsed = await importWorkbook(file, doc);
-      if (version === generation.current) set({ base: doc, result: parsed });
+      if (version === generation.current) {
+        const plan = suggest(parsed);
+        set({ base: doc, result: parsed, plan });
+        lock(plan.locked);
+        if (plan.reuse) bind(plan.bindings);
+      }
     } catch (e) {
       if (version === generation.current) {
         const reason = e instanceof GridError ? e.code : 'PACKAGE';
@@ -83,7 +96,7 @@ export function ExcelImport({
           {error}
         </span>
       )}
-      {result ? (
+      {result && plan ? (
         <div data-testid="excel-review" className="flex flex-wrap items-center gap-2">
           <b>
             {result.sheets} {t('张表', 'sheets')} · {result.cells} {t('格', 'cells')} ·{' '}
@@ -107,6 +120,88 @@ export function ExcelImport({
           </ul>
           <div className="w-full space-y-2 rounded border p-2" data-testid="import-bindings">
             <strong>{t('绑定模板中的数值单元格', 'Bind numeric cells')}</strong>
+            <div className="flex flex-wrap items-center gap-2" data-testid="mapping-plan">
+              <span>
+                {plan.reuse
+                  ? t('同结构模板，已复用映射', 'Reused matching template')
+                  : t('按相邻标题推荐', 'Matched nearby captions')}{' '}
+                · {plan.bindings.length}
+              </span>
+              {!!plan.bindings.length && (
+                <button className={button} type="button" onClick={() => bind(plan.bindings)}>
+                  {t('采用推荐映射', 'Apply suggested mappings')}
+                </button>
+              )}
+              <span>
+                {t(
+                  '每个映射均汇总筛选后的全部记录。分组明细请先核对范围。',
+                  'Each mapping sums all filtered rows. Check the scope for grouped detail.',
+                )}
+              </span>
+            </div>
+            {plan.issues.map(({ at, reason }) => (
+              <div className="text-amber-800" key={at}>
+                {at} ·{' '}
+                {
+                  {
+                    missing: t('原字段已删除', 'Field removed'),
+                    type: t('字段类型变化或非数值', 'Changed or nonnumeric type'),
+                    duplicate: t('字段重名或多个匹配', 'Ambiguous field'),
+                    limit: t('映射超过上限', 'Mapping limit'),
+                  }[reason]
+                }{' '}
+                · {t('请手动确认', 'Review manually')}
+              </div>
+            ))}
+            {unbound.length > 0 && (
+              <label className="block text-red-700">
+                <input
+                  type="checkbox"
+                  checked={acceptStatic}
+                  onChange={(e) => confirmStatic(e.target.checked)}
+                />
+                {t(
+                  '原映射缺失，请重新绑定或确认改用固定值',
+                  'Missing mappings. Rebind or accept static values',
+                )}{' '}
+                · {unbound.map((b) => plan.proof.sheets[b.tab].name + '!' + b.ref).join(', ')}
+              </label>
+            )}
+            <details>
+              <summary>
+                {t('锁定关键原值，发布时重新验算', 'Lock original values for publication')} ·{' '}
+                {locked.length}
+              </summary>
+              <p>
+                {t(
+                  '仅适用于无必填输入的报表。公式需要 Excel 已保存计算结果。',
+                  'Requires no mandatory inputs. Formulas need a cached Excel result.',
+                )}
+              </p>
+              <div className="max-h-36 overflow-auto">
+                {plan.proof.sheets.map((s) =>
+                  s.checks
+                    .filter((c) => c.original !== undefined)
+                    .map((c) => (
+                      <label key={c.id} className="block">
+                        <input
+                          type="checkbox"
+                          checked={locked.includes(c.id)}
+                          disabled={!!period || doc.parameters.some((p) => p.required)}
+                          onChange={(e) =>
+                            lock(
+                              e.target.checked
+                                ? [...locked, c.id]
+                                : locked.filter((id) => id !== c.id),
+                            )
+                          }
+                        />{' '}
+                        {s.name}!{c.ref} · {c.original}
+                      </label>
+                    )),
+                )}
+              </div>
+            </details>
             {bindings.map((b, i) => {
               const change = (patch: Partial<Binding>) =>
                 bind(bindings.map((item, n) => (i === n ? { ...item, ...patch } : item)));
@@ -139,6 +234,7 @@ export function ExcelImport({
                     {metrics.map((f) => (
                       <option key={f.id} value={f.id}>
                         {f.label}
+                        {metrics.filter((m) => m.label === f.label).length > 1 ? ' · ' + f.id : ''}
                       </option>
                     ))}
                   </select>
@@ -161,7 +257,11 @@ export function ExcelImport({
             {!!dates.length && (
               <label>
                 {t('业务期间', 'Business period')}
-                <select value={period} onChange={(e) => range(e.target.value)}>
+                <select
+                  disabled={locked.length > 0}
+                  value={period}
+                  onChange={(e) => range(e.target.value)}
+                >
                   <option value="">{t('保留现有筛选', 'Keep current filters')}</option>
                   {dates.map((f) => (
                     <option key={f.id} value={f.id}>
@@ -178,14 +278,14 @@ export function ExcelImport({
             </span>
           )}
           <button
-            disabled={disabled}
+            disabled={disabled || (unbound.length > 0 && !acceptStatic)}
             className={button}
             type="button"
             onClick={() => {
               try {
                 const next = mapWorkbook(result.next, bindings, period);
                 warn('');
-                if (apply(() => next)) set(undefined);
+                if (apply(() => attach(next, plan.proof, bindings, locked))) set(undefined);
               } catch (e) {
                 warn(
                   t(
