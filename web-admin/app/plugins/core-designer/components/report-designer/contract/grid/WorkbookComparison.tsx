@@ -1,3 +1,4 @@
+import { LayoutProof } from './LayoutProof';
 import { useState, useMemo } from 'react';
 import { request } from '../../services/reportDesignerService';
 import type { CellGridReport } from '../report';
@@ -29,7 +30,20 @@ export function WorkbookComparison({
     [doc, current],
   );
   const blocked = differences.filter((d) => d.critical).length;
+  const proof = doc.workbookProof!;
+  const locked = useMemo(() => {
+    if (!proof.inputs?.length) return undefined;
+    try {
+      return Object.fromEntries(proof.inputs.map((p) => [p.id, JSON.parse(p.value)]));
+    } catch {
+      return null;
+    }
+  }, [proof.inputs]);
   const labels = {
+    width: t('列宽变化 (mm)', 'Column width (mm)'),
+    height: t('行高变化 (mm)', 'Row height (mm)'),
+    style: t('字体、边框或样式变化', 'Font, border or style changed'),
+    format: t('显示格式变化', 'Display format changed'),
     sheet: t('工作表或位置变化', 'Sheet or address changed'),
     page: t('纸张或分页设置变化', 'Page or paper settings changed'),
     headers: t('重复表头行数变化', 'Repeated header rows changed'),
@@ -45,11 +59,19 @@ export function WorkbookComparison({
   };
   async function calculate() {
     verify(undefined);
+    if (locked === null) {
+      set({ doc, params, failed: true });
+      return;
+    }
     set({ doc, params });
     try {
       const trial = await request<Trial>('/api/report-definitions/calculate', {
         method: 'POST',
-        body: JSON.stringify({ code, dsl: doc, parameters: params ? JSON.parse(params) : {} }),
+        body: JSON.stringify({
+          code,
+          dsl: doc,
+          parameters: locked ?? (params ? JSON.parse(params) : {}),
+        }),
       });
       set({ doc, params, trial });
       if (!compareWorkbook(doc, trial.preview.instances).some((d) => d.critical)) verify(doc);
@@ -79,6 +101,25 @@ export function WorkbookComparison({
           </span>
         )}
       </div>
+      <LayoutProof doc={doc} />
+      {proof.digest && (
+        <p className="text-xs break-all text-slate-500">
+          {t('已封存原件', 'Archived original')} · SHA-256 {proof.digest}
+        </p>
+      )}
+      {locked && (
+        <p data-testid="proof-inputs">
+          {t('锁定验算参数', 'Frozen comparison inputs')} ·{' '}
+          {Object.entries(locked)
+            .map(
+              ([id, v]) =>
+                (doc.parameters.find((p) => p.id === id)?.label ?? id) +
+                ' ' +
+                (v?.start ? String(v.start) + ' – ' + String(v.end) : String(v)),
+            )
+            .join(' · ')}
+        </p>
+      )}
       {blocked > 0 && (
         <div role="alert" className="text-red-700">
           {t(

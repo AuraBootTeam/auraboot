@@ -103,8 +103,8 @@ public class DatasetEngine {
             propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
             isolation = Isolation.REPEATABLE_READ,
             timeout = 30)
-    public List<ReportInstances.Cell> publicationValues(String code, JsonNode candidate) {
-        return calculate(new Trial(code, candidate, Map.of(), null, null)).preview().instances();
+    public List<ReportInstances.Cell> publicationValues(String code, JsonNode candidate, Map<String, JsonNode> parameters) {
+        return calculate(new Trial(code, candidate, parameters, null, null)).preview().instances();
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)

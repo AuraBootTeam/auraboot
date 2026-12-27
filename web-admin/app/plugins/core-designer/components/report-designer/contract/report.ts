@@ -403,6 +403,7 @@ export type Measure =
       op: 'sum' | 'avg' | 'min' | 'max' | 'count';
       field: SymbolId;
       rules?: Array<Threshold>;
+      groupMatch?: Array<GroupMatch>;
     }
   | {
       id: SymbolId;
@@ -1333,6 +1334,9 @@ export type ImportCheck = {
   original?: DecimalText;
   locked?: boolean;
   formula?: string;
+  groupMatch?: Array<GroupMatch>;
+  appearance?: Style;
+  format?: Format;
 };
 
 export type ImportSheet = {
@@ -1343,9 +1347,22 @@ export type ImportSheet = {
   breaks: Array<SymbolId>;
   merges: Array<Merge>;
   checks: Array<ImportCheck>;
+  widths?: Array<number>;
+  heights?: Array<number>;
 };
 
 export type WorkbookProof = {
   sheets: Array<ImportSheet>;
   omissions: Array<string>;
+  archive?: string;
+  digest?: string;
+  inputs?: Array<{
+    id: SymbolId;
+    value: string;
+  }>;
+};
+
+export type GroupMatch = {
+  field: SymbolId;
+  value: string;
 };

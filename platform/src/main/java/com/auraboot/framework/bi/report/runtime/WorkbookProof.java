@@ -25,6 +25,7 @@ final class WorkbookProof {
         var book = WorkbookGrid.ordered(doc);
         var sheets = proof.path("sheets");
         require(book.size() == sheets.size(), 422, "WORKBOOK_SHEETS");
+        var styles = index(doc.path("styles"));
         var measures = index(doc.path("measures"));
         var datasets = index(doc.path("datasets"));
         var locked = new HashMap<String, BigDecimal>();
@@ -43,6 +44,10 @@ final class WorkbookProof {
                             && sheet.path("merges").equals(grid.path("merges"))
                             && breaks.equals(java.util.stream.StreamSupport.stream(sheet.path("breaks").spliterator(), false).map(JsonNode::asText).toList()),
                     422, "WORKBOOK_PAGE");
+            if (sheet.has("widths")) {
+                dimensions(sheet.path("widths"), grid.path("columns"), "widthMm");
+                dimensions(sheet.path("heights"), grid.path("rows"), "heightMm");
+            }
             var dataset = datasets.get(grid.path("dataset").asText());
             require(dataset != null, 422, "WORKBOOK_DATASET");
             var fields = index(dataset.path("fields"));
@@ -57,6 +62,10 @@ final class WorkbookProof {
                                         rows.getOrDefault(cell.path("row").asText(), 0))),
                         422, "WORKBOOK_ADDRESS");
                 require(check.path("chart").equals(cell.path("chart")), 422, "WORKBOOK_CHART");
+                if (sheet.has("widths"))
+                    require(Objects.equals(check.get("appearance"), styles.get(cell.path("style").asText()))
+                                    && check.path("format").equals(cell.path("format")),
+                            422, "WORKBOOK_LAYOUT");
                 var content = check.path("content");
                 if (!"number".equals(content.path("kind").asText()) || check.path("locked").asBoolean())
                     require(content.equals(cell.path("content")), 422, "WORKBOOK_CONTENT");
@@ -67,6 +76,7 @@ final class WorkbookProof {
                                     && measure != null && "aggregate".equals(measure.path("kind").asText())
                                     && "sum".equals(measure.path("op").asText())
                                     && measure.path("dataset").equals(grid.path("dataset"))
+                                    && measure.path("groupMatch").equals(check.path("groupMatch"))
                                     && measure.path("field").equals(check.path("field")),
                             422, "WORKBOOK_FIELD");
                 }
@@ -87,6 +97,13 @@ final class WorkbookProof {
                     422, "WORKBOOK_VALUE");
         }
         require(seen.size() == locked.size(), 422, "WORKBOOK_VALUE");
+    }
+
+    private static void dimensions(JsonNode sizes, JsonNode tracks, String key) {
+        require(sizes.size() == tracks.size(), 422, "WORKBOOK_LAYOUT");
+        for (int i = 0; i < tracks.size(); i++)
+            require(sizes.get(i).decimalValue().compareTo(tracks.get(i).path(key).decimalValue()) == 0,
+                    422, "WORKBOOK_LAYOUT");
     }
 
     private static Map<String, JsonNode> index(JsonNode items) {

@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import type { CellGridReport } from '../report';
 import { mapWorkbook, type Binding } from './mapWorkbook';
-import { attach, suggest } from './workbookProof';
+import { planImport, seal } from './archive';
+import { attach } from './workbookProof';
 import { GridError } from './coordinates';
 import { buttonClass as button, useLabel } from './GridSetup';
 import type { importWorkbook } from './excel';
@@ -18,7 +19,7 @@ export function ExcelImport({
   const t = useLabel();
   const [review, set] = useState<{
     base: CellGridReport;
-    plan: ReturnType<typeof suggest>;
+    imported: Awaited<ReturnType<typeof planImport>>;
     result: Awaited<ReturnType<typeof importWorkbook>>;
   }>();
   const [error, warn] = useState(''),
@@ -27,9 +28,12 @@ export function ExcelImport({
   const [period, range] = useState('');
   const [acceptStatic, confirmStatic] = useState(false);
   const [locked, lock] = useState<string[]>([]);
-  const plan = review?.base === doc ? review.plan : undefined;
+  const plan = review?.base === doc ? review.imported.plan : undefined;
   const unbound =
     plan?.required.filter((r) => !bindings.some((b) => b.tab === r.tab && b.ref === r.ref)) ?? [];
+  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const latest = useRef(doc);
+  latest.current = doc;
   const dataset = doc.datasets.find((d) => d.id === doc.layout.dataset)!;
   const metrics = dataset.fields.filter((f) => f.type === 'integer' || f.type === 'decimal');
   const dates = dataset.fields.filter((f) => f.type === 'date');
@@ -46,11 +50,17 @@ export function ExcelImport({
     try {
       const { importWorkbook } = await import('./excel');
       const parsed = await importWorkbook(file, doc);
+      const imported = await planImport(parsed, file);
       if (version === generation.current) {
-        const plan = suggest(parsed);
-        set({ base: doc, result: parsed, plan });
+        const { plan } = imported;
+        set({ base: doc, result: parsed, imported });
+        setInputs(
+          Object.fromEntries(
+            (plan.reuse ? (doc.workbookProof?.inputs ?? []) : []).map((p) => [p.id, p.value]),
+          ),
+        );
         lock(plan.locked);
-        if (plan.reuse) bind(plan.bindings);
+        if (plan.reuse || imported.shared) bind(plan.bindings);
       }
     } catch (e) {
       if (version === generation.current) {
@@ -91,6 +101,16 @@ export function ExcelImport({
           }}
         />
       </label>
+      {busy && review && (
+        <div
+          role="status"
+          className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/10"
+        >
+          <span className="rounded bg-white p-4 shadow">
+            {t('正在核验并封存原件，请稍候…', 'Checking and archiving original workbook…')}
+          </span>
+        </div>
+      )}
       {error && (
         <span role="alert" className="text-red-700">
           {error}
@@ -122,9 +142,11 @@ export function ExcelImport({
             <strong>{t('绑定模板中的数值单元格', 'Bind numeric cells')}</strong>
             <div className="flex flex-wrap items-center gap-2" data-testid="mapping-plan">
               <span>
-                {plan.reuse
-                  ? t('同结构模板，已复用映射', 'Reused matching template')
-                  : t('按相邻标题推荐', 'Matched nearby captions')}{' '}
+                {review?.imported.shared
+                  ? t('已复用其他报表的映射', 'Reused mappings from another report')
+                  : plan.reuse
+                    ? t('同结构模板，已复用映射', 'Reused matching template')
+                    : t('按相邻标题推荐', 'Matched nearby captions')}{' '}
                 · {plan.bindings.length}
               </span>
               {!!plan.bindings.length && (
@@ -134,8 +156,8 @@ export function ExcelImport({
               )}
               <span>
                 {t(
-                  '每个映射均汇总筛选后的全部记录。分组明细请先核对范围。',
-                  'Each mapping sums all filtered rows. Check the scope for grouped detail.',
+                  '按分组键汇总，未列出分组键的映射汇总全部筛选结果。',
+                  'Grouped sums use the listed keys. Other mappings sum all filtered rows.',
                 )}
               </span>
             </div>
@@ -144,6 +166,7 @@ export function ExcelImport({
                 {at} ·{' '}
                 {
                   {
+                    group: t('分组键缺失或不唯一', 'Incomplete or ambiguous group'),
                     missing: t('原字段已删除', 'Field removed'),
                     type: t('字段类型变化或非数值', 'Changed or nonnumeric type'),
                     duplicate: t('字段重名或多个匹配', 'Ambiguous field'),
@@ -174,10 +197,50 @@ export function ExcelImport({
               </summary>
               <p>
                 {t(
-                  '仅适用于无必填输入的报表。公式需要 Excel 已保存计算结果。',
-                  'Requires no mandatory inputs. Formulas need a cached Excel result.',
+                  '勾选后将按以下固定参数复算，公式需要 Excel 已保存计算结果。',
+                  'Checked values use the frozen inputs below. Formulas need a cached Excel result.',
                 )}
               </p>
+              {locked.length > 0 &&
+                [
+                  ...doc.parameters,
+                  ...(period
+                    ? [{ id: 'period', label: t('业务期间', 'Business period'), kind: 'dateRange' }]
+                    : []),
+                ].map((p) => {
+                  const value = JSON.parse(inputs[p.id] ?? 'null');
+                  const update = (v: unknown) =>
+                    setInputs({ ...inputs, [p.id]: JSON.stringify(v) });
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-center gap-2 py-1"
+                      data-testid="locked-input"
+                    >
+                      {p.label}
+                      {p.kind === 'dateRange' ? (
+                        (['start', 'end'] as const).map((k) => (
+                          <label key={k}>
+                            {k === 'start' ? t('开始', 'Start') : t('结束', 'End')}
+                            <input
+                              type="date"
+                              value={value?.[k] ?? ''}
+                              onChange={(e) => update({ ...value, [k]: e.target.value })}
+                            />
+                          </label>
+                        ))
+                      ) : (
+                        <input
+                          className="border"
+                          aria-label={p.label}
+                          type={p.kind === 'date' ? 'date' : 'text'}
+                          value={value ?? ''}
+                          onChange={(e) => update(e.target.value)}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               <div className="max-h-36 overflow-auto">
                 {plan.proof.sheets.map((s) =>
                   s.checks
@@ -187,7 +250,7 @@ export function ExcelImport({
                         <input
                           type="checkbox"
                           checked={locked.includes(c.id)}
-                          disabled={!!period || doc.parameters.some((p) => p.required)}
+                          disabled={busy}
                           onChange={(e) =>
                             lock(
                               e.target.checked
@@ -204,9 +267,21 @@ export function ExcelImport({
             </details>
             {bindings.map((b, i) => {
               const change = (patch: Partial<Binding>) =>
-                bind(bindings.map((item, n) => (i === n ? { ...item, ...patch } : item)));
+                bind(
+                  bindings.map((item, n) => {
+                    if (i !== n) return item;
+                    const next = { ...item, ...patch };
+                    next.groupMatch = plan.byTarget.get(next.tab + '!' + next.ref);
+                    return next;
+                  }),
+                );
               return (
                 <div key={i} className="flex flex-wrap gap-2">
+                  {b.groupMatch?.map((g) => (
+                    <span key={g.field} className="rounded bg-blue-50 px-2 py-1">
+                      {dataset.fields.find((f) => f.id === g.field)?.label} = {g.value}
+                    </span>
+                  ))}
                   <select
                     aria-label={t('目标表', 'Target sheet')}
                     value={b.tab}
@@ -257,11 +332,7 @@ export function ExcelImport({
             {!!dates.length && (
               <label>
                 {t('业务期间', 'Business period')}
-                <select
-                  disabled={locked.length > 0}
-                  value={period}
-                  onChange={(e) => range(e.target.value)}
-                >
+                <select disabled={busy} value={period} onChange={(e) => range(e.target.value)}>
                   <option value="">{t('保留现有筛选', 'Keep current filters')}</option>
                   {dates.map((f) => (
                     <option key={f.id} value={f.id}>
@@ -278,15 +349,52 @@ export function ExcelImport({
             </span>
           )}
           <button
-            disabled={disabled || (unbound.length > 0 && !acceptStatic)}
+            disabled={busy || disabled || (unbound.length > 0 && !acceptStatic)}
             className={button}
             type="button"
-            onClick={() => {
+            onClick={async () => {
+              if (!review) return;
+              const version = ++generation.current;
+              wait(true);
               try {
-                const next = mapWorkbook(result.next, bindings, period);
+                const next = attach(
+                  mapWorkbook(result.next, bindings, period),
+                  plan.proof,
+                  bindings,
+                  locked,
+                );
                 warn('');
-                if (apply(() => attach(next, plan.proof, bindings, locked))) set(undefined);
+                if (locked.length) {
+                  next.workbookProof!.inputs = [];
+                  for (const p of next.parameters) {
+                    const value = JSON.parse(inputs[p.id] ?? 'null');
+                    if (!value && !p.required) continue;
+                    if (
+                      !value ||
+                      (p.kind === 'dateRange' &&
+                        (!value.start || !value.end || value.start > value.end))
+                    ) {
+                      warn(
+                        t('请填写有效的锁定参数', 'Enter valid frozen inputs') + ' · ' + p.label,
+                      );
+                      return;
+                    }
+                    next.workbookProof!.inputs.push({ id: p.id, value: JSON.stringify(value) });
+                  }
+                }
+                next.workbookProof = await seal(review.imported, next.workbookProof!);
+                if (latest.current === doc && version === generation.current && apply(() => next))
+                  set(undefined);
               } catch (e) {
+                if (!(e instanceof GridError)) {
+                  warn(
+                    t(
+                      '原始模板封存失败，请核对文件并重试',
+                      'Original workbook verification failed. Check the file and retry.',
+                    ),
+                  );
+                  return;
+                }
                 warn(
                   t(
                     '映射失败，请使用未重复的数值格，检查期间字段',
@@ -295,6 +403,8 @@ export function ExcelImport({
                     ' ' +
                     (e instanceof GridError ? e.token : ''),
                 );
+              } finally {
+                wait(false);
               }
             }}
           >
@@ -304,6 +414,7 @@ export function ExcelImport({
             className={button}
             type="button"
             onClick={() => {
+              generation.current++;
               warn('');
               set(undefined);
             }}

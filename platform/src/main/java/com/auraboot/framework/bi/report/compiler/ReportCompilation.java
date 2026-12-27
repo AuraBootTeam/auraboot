@@ -180,6 +180,9 @@ public final class ReportCompilation {
     public static void validateWrite(
             ReportEntity report, ReportEntity existing, Function<String, ReportEntity> lookup) {
         var d = parse(report.getDsl());
+        if (!d.has("workbookProof") && existing != null && existing.getDsl() != null
+                && existing.getDsl().contains("workbookProof") && parse(existing.getDsl()).has("workbookProof"))
+            throw new BusinessException(ResponseCode.BadParam, "WORKBOOK_ARCHIVE_REQUIRED");
         if (!"2.1.0".equals(str(d, "version")))
             throw new BusinessException(ResponseCode.BadParam, "REPORT_VERSION_REQUIRED");
         if (d.has("format"))

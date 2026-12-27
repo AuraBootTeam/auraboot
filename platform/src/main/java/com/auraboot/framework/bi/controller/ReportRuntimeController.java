@@ -173,6 +173,19 @@ public class ReportRuntimeController {
 
     private final RuntimeWorker worker;
     private final ReportPublications publications;
+    private final WorkbookArchive archives;
+
+    @PostMapping("/api/report-workbooks")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<WorkbookArchive.Receipt> archiveWorkbook(@RequestBody WorkbookArchive.Upload input) {
+        return ApiResponse.success(archives.store(input));
+    }
+
+    @GetMapping("/api/report-workbooks/mappings/{structure}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<List<WorkbookArchive.Mapping>>> workbookMappings(@PathVariable String structure) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(archives.mappings(structure)));
+    }
 
     public record LookupInput(Command report, DatasetEngine.Lookup query) {}
 
