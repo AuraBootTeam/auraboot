@@ -167,7 +167,8 @@ public class PlanService {
             if (toolCode != null && !toolCode.isBlank() && !validToolCodes.contains(toolCode)) {
                 log.warn("Plan validation: step {} references non-existent tool '{}', clearing",
                         step.getStepIndex(), toolCode);
-                step.setToolCode(null); // Clear hallucinated tool code
+                step.setRequiredOperation("tool");
+                step.setToolCode(null); // Require evidence from an available alternative
                 invalidCount++;
                 toolCode = null;
             }

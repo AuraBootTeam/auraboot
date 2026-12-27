@@ -1,3 +1,4 @@
+import { usePermission } from '~/contexts/AuthContext';
 import { approvalDecisionFeedback } from './approvalDecisionFeedback';
 import { agentFetch } from '~/shared/services/application-capabilities';
 import { useApplicationCapabilities } from '~/contexts/ApplicationCapabilitiesContext';
@@ -644,10 +645,15 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
           timer = setTimeout(() => { void check(); }, 1000);
           return;
         }
-        if (sawRunning) {
+        // The SSE confirmation may arrive before the server releases its conversation lease.
+        // History has no actionable pendingTurnId and cannot replace this local decision.
+        const pendingDecision = () => stateRef.current.messages.some(message =>
+          message.pendingTurnId && (message.type === 'confirm_card' || message.type === 'skill_preview_card'));
+        if (sawRunning && !pendingDecision()) {
           // Only recover a remotely executing turn. Never overwrite a local streaming response.
           const history = await auraBotApi.getConversationMessages(conversationId);
           if (!current() || stateRef.current.isLoading) return;
+          if (pendingDecision()) { update('idle'); return; }
           dispatch({ type: 'hydrate_session', payload: {
             sessionId: stateRef.current.sessionId, conversationId,
             messages: history.flatMap(toSimpleMessages), selectedAgentCode: stateRef.current.selectedAgentCode,
@@ -809,9 +815,14 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
     dispatch({ type: 'toggle_knowledge_base', payload: kbPid });
   }, []);
 
+  const canReadKnowledge = usePermission('ai.knowledge.read');
   // Load knowledge bases when panel expands
   useEffect(() => {
     if (agent !== 'installed' || state.panelState !== 'expanded') return;
+    if (!canReadKnowledge) {
+      dispatch({ type: 'set_knowledge_bases', payload: [] });
+      return;
+    }
     const loadKbs = async () => {
       try {
         const res = await agentFetch('/api/ai/knowledge', { credentials: 'include' });
@@ -831,7 +842,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
  console.warn('[AuraBotProvider] previously-silent catch', error);      }
     };
     loadKbs();
-  }, [state.panelState, agent]);
+  }, [state.panelState, agent, canReadKnowledge]);
 
   // PageContext (manual override)
   const setPageContext = useCallback(
@@ -1347,7 +1358,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
         failDecision(error instanceof Error ? error.message : 'Execute failed');
       }
     },
-    [state.currentConversationId, state.sessionId, state.messages, locale, t],
+    [state.messages, locale, t],
   );
 
   // Cancellation is acknowledged only after the existing server decision path completes.

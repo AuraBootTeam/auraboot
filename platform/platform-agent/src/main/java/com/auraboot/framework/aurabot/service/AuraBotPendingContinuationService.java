@@ -42,6 +42,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
+import com.auraboot.framework.agent.runtime.policy.AgentProfile;
+import com.auraboot.framework.agent.runtime.policy.DefaultAgentProfileResolver;
+import com.auraboot.framework.agent.service.AgentReleaseDeploymentService;
+import com.auraboot.framework.permission.service.UserPermissionService;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * AuraBot-backed implementation for chat pending continuations.
@@ -61,6 +68,50 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
     private final ToolLoopService toolLoopService;
     private final ChatTurnRuntime chatTurnRuntime;
     private final PendingToolSnapshotFactory pendingToolSnapshotFactory;
+
+    @Autowired
+    private UserPermissionService permissionService;
+
+    @Autowired
+    private AgentReleaseDeploymentService deployments;
+
+    // Only new named-agent snapshots carry a catalog already narrowed by the
+    // initial round. A snapshot is an upper bound, never a permission grant.
+    private boolean filtered(PendingToolSnapshot pending) {
+        return pending.getExtension() != null &&
+                Boolean.TRUE.equals(pending.getExtension().get("filteredAgentCatalog"));
+    }
+
+    record Access(Set<String> permissions, AgentProfile profile) {}
+
+    Access currentAccess(TurnContext ctx, PendingToolSnapshot pending, List<ToolDefinition> tools) {
+        if (!filtered(pending)) return new Access(Set.of(), null);
+        var binding = deployments.requireActive(ctx.tenantId(), pending.getAgentCode());
+        var principal = pending.getExecutionPrincipal();
+        if (principal == null || principal.tenantId() != ctx.tenantId()
+                || !binding.releasePid().equals(principal.agentReleasePid())
+                || !binding.deploymentPid().equals(principal.deploymentPid())
+                || !Long.valueOf(principal.actorUserId()).equals(ctx.executionUserId())
+                || !Long.valueOf(principal.actorMemberId()).equals(ctx.executionMemberId())) {
+            throw new IllegalStateException("Execution identity or deployment changed. Start a new request.");
+        }
+        AgentProfile profile = DefaultAgentProfileResolver.INSTANCE.resolve(objectMapper, binding.releaseSpec());
+        Set<String> granted = new HashSet<>();
+        for (var tool : tools) {
+            if (tool.getRequiredPermissions() == null) continue;
+            for (String permission : tool.getRequiredPermissions()) {
+                if ((profile.profilePermissions() == null || profile.profilePermissions().contains(permission))
+                        && permissionService.hasPermission(ctx.tenantId(), ctx.executionUserId(),
+                                ctx.executionMemberId(), permission)) granted.add(permission);
+            }
+        }
+        var selected = tools.stream().filter(t -> pending.getToolName().equals(t.getToolName()))
+                .findFirst().orElseThrow(() -> new IllegalStateException("Action unavailable"));
+        if (selected.getRequiredPermissions() != null && !granted.containsAll(selected.getRequiredPermissions())) {
+            throw new IllegalStateException("Permission to perform this action was revoked.");
+        }
+        return new Access(Set.copyOf(granted), profile);
+    }
 
     @Value("${aurabot.max-tool-rounds:20}")
     private int maxToolRounds;
@@ -111,6 +162,8 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
 
         List<LlmChatRequest.Message> messages = LlmMessageTapeSupport.deserializeMessages(pending.getMessages());
 
+        List<ToolDefinition> toolDefinitions = toolDefinitionsFromPendingSnapshot(pending);
+        Access access = currentAccess(ctx, pending, toolDefinitions);
         aiTraceService.updateSpanStatus(pending.getToolSpanId(), "confirmed");
         sink.onToolStart(toolId, pending.getToolName(), pending.getInput());
 
@@ -118,7 +171,16 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
         boolean success = Boolean.TRUE.equals(result.get("success"));
 
         sink.onToolResult(toolId, result, success);
-        LlmChatRequest.ContentBlock toolResultBlock = LlmMessageTapeSupport.buildToolResultBlock(objectMapper, toolId, result);
+        // The verified result card owns the download. Do not put private file URLs or task IDs
+        // back into the model's continuation, where they can become duplicate Markdown links.
+        Map<String, Object> modelResult = result;
+        if (success && pending.getToolName() != null && pending.getToolName().startsWith("xlsx_")
+                && "xlsx".equals(result.get("format"))
+                && result.get("rows") instanceof Number rows) {
+            modelResult = Map.of("success", true, "rows", rows, "format", "xlsx", "downloadCardShown", true);
+        }
+        LlmChatRequest.ContentBlock toolResultBlock =
+                LlmMessageTapeSupport.buildToolResultBlock(objectMapper, toolId, modelResult);
 
         messages.add(LlmMessageTapeSupport.buildToolResultMessage(List.of(toolResultBlock)));
 
@@ -154,7 +216,7 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
         }
 
         List<LlmChatRequest.Tool> tools = toolsFromPendingSnapshot(pending);
-        List<ToolDefinition> toolDefinitions = toolDefinitionsFromPendingSnapshot(pending);
+
         int remainingRounds = Math.max(0, maxToolRounds - pending.getCurrentLoop());
 
         return chatTurnRuntime.runToolLoop(
@@ -172,11 +234,11 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
                         messages,
                         tools,
                         toolDefinitions,
-                        null,
-                        null,
+                        access.permissions(),
+                        access.profile(),
                         sessionId,
                         sink,
-                        false,
+                        filtered(pending) && Boolean.TRUE.equals(pending.getExtension().get("persistTape")),
                         false,
                         remainingRounds,
                         null,
@@ -344,6 +406,8 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
                         basis,
                         PendingToolSnapshotFactory.BasisSnapshot.builder()
                                 .ctx(ctx)
+                                .extension(filtered(basis) ? Map.of("filteredAgentCatalog", true,
+                                        "persistTape", pending.persistTape()) : null)
                                 .toolId(pending.toolId())
                                 .toolName(pending.toolName())
                                 .input(pending.input())

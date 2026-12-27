@@ -1,0 +1,50 @@
+{
+  "code": "supply_stock_review",
+  "title": "可用库存预警明细",
+  "description": "列出低于安全库存的物料、可用量、安全库存与缺口。",
+  "resourceCode": "inv_balance",
+  "actionCode": "read",
+  "fromSql": "mt_inv_balance WHERE tenant_id = #{params.tenantId} AND inv_bal_available_qty < inv_bal_safety_stock",
+  "fields": [
+    {
+      "fieldCode": "material",
+      "displayName": "物料",
+      "columnExpr": "inv_bal_product_name",
+      "dataType": "string",
+      "sortOrder": 1,
+      "operators": [
+        "eq"
+      ]
+    },
+    {
+      "fieldCode": "balance",
+      "displayName": "可用量",
+      "columnExpr": "inv_bal_available_qty",
+      "dataType": "number",
+      "sortOrder": 2,
+      "operators": [
+        "eq"
+      ]
+    },
+    {
+      "fieldCode": "minimum",
+      "displayName": "安全库存",
+      "columnExpr": "inv_bal_safety_stock",
+      "dataType": "number",
+      "sortOrder": 3,
+      "operators": [
+        "eq"
+      ]
+    },
+    {
+      "fieldCode": "gap",
+      "displayName": "缺口",
+      "columnExpr": "inv_bal_safety_stock - inv_bal_available_qty",
+      "dataType": "number",
+      "sortOrder": 4,
+      "operators": [
+        "eq"
+      ]
+    }
+  ]
+}

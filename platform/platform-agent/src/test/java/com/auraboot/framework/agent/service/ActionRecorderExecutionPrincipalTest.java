@@ -40,6 +40,7 @@ class ActionRecorderExecutionPrincipalTest {
     @DisplayName("action row separates employee actor from human initiator")
     void stampsActorAndInitiatorSeparately() {
         when(fidelityGrader.grade(any())).thenReturn("semantic");
+        when(dynamicDataMapper.insertWithJsonb(eq("ab_agent_action"), any(), any())).thenReturn(1);
         ActionRecorder recorder =
                 new ActionRecorder(dynamicDataMapper, new ObjectMapper(), fidelityGrader);
         ExecutionPrincipal principal = new ExecutionPrincipal(

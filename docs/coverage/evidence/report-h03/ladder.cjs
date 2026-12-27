@@ -22,10 +22,13 @@ const clients = {},
 const write = (row) =>
   fs.appendFileSync(out + "/batches.jsonl", JSON.stringify(row) + "\n");
 assert(!fs.existsSync(out + "/batches.jsonl"));
-async function setup(slot) {
+async function init(slot) {
   const c = await connect(dir + "/ip/profiles", slot);
   clients[slot] = c;
   c.tag = identity(c, slot, dir);
+}
+async function setup(slot) {
+  const c = clients[slot];
   const pid = await c.samplePid();
   const dsl = (
     await c.db.query("select dsl::jsonb from ab_report where pid=$1", [pid])
@@ -117,7 +120,34 @@ async function drain(c) {
   throw Error("QUEUE_TIMEOUT");
 }
 async function main() {
+  await Promise.all(slots.map(init));
+  const { exclusive, measure } = require("./isolation.cjs");
+  const baseline = process.env.H03_EXCLUSIVE
+    ? await exclusive(dir, clients)
+    : null;
   await Promise.all(slots.map(setup));
+  if (baseline) {
+    const ready = await measure(clients);
+    for (const s of slots) {
+      const b = baseline.initial[s],
+        r = ready[s];
+      assert.equal(r.jobs, b.jobs + 132);
+      assert.equal(r.attempts, b.attempts + 132);
+      assert.equal(r.runs, b.runs + 2);
+      assert.equal(r.pending, 0);
+    }
+    require("./isolation.cjs").aligned(ready);
+    fs.writeFileSync(
+      dir + "/baseline.json",
+      JSON.stringify({ ...baseline, ready }),
+      { flag: "wx" },
+    );
+    const until = Date.now() + 120000;
+    while (!slots.every((k) => fs.existsSync(dir + "/soak/" + k + ".jsonl"))) {
+      assert(Date.now() < until, "missing mixed reader");
+      await sleep(100);
+    }
+  }
   for (const round of [1, 2, 3])
     for (const level of [1, 2, 4])
       for (const kind of all)

@@ -97,6 +97,16 @@ public class DatasetEngine {
                             sheet, dataset, history, scanned, (System.nanoTime() - start) / 1000));
     }
 
+    /** The surrounding publication transaction holds the revision lock at READ_COMMITTED.
+     * Read model fields and rows in a separate, coherent snapshot using the same actor. */
+    @Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
+            isolation = Isolation.REPEATABLE_READ,
+            timeout = 30)
+    public List<ReportInstances.Cell> publicationValues(String code, JsonNode candidate, Map<String, JsonNode> parameters) {
+        return calculate(new Trial(code, candidate, parameters, null, null)).preview().instances();
+    }
+
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public Calculation calculate(Trial trial) {
         return calculate(trial, null);

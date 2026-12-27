@@ -1,4 +1,4 @@
-import { pdaNotificationTarget } from '~/shared/pda/notificationTarget';
+import { pdaNotificationTarget, resolveWarehouseTarget } from '~/shared/pda/notificationTarget';
 import { InboxHeaderWidget } from '~/ui/inbox/InboxDropdown';
 /**
  * NotificationDropdown — Bell icon dropdown in header that shows
@@ -158,12 +158,17 @@ export function NotificationDropdown({
     setOpen((prev) => !prev);
   }, []);
   useEffect(() => {
-    if (open) void fetchLatest();
-    else {
+    if (open) {
+      void fetchLatest();
+      const refresh = () => void fetchLatest();
+      window.addEventListener('aura:sse-connected', refresh);
+      return () => window.removeEventListener('aura:sse-connected', refresh);
+    } else {
       generation.current++;
       setLoading(false);
     }
-  }, [open, fetchLatest]);
+    // Delivery can commit after the reconnect snapshot but before the next count frame.
+  }, [open, fetchLatest, unreadCount]);
 
   // Close on click outside
   useEffect(() => {
@@ -191,10 +196,13 @@ export function NotificationDropdown({
 
   // Handle notification click — navigate to source or notification center
   const handleNotificationClick = useCallback(
-    (notification: Notification) => {
+    async (notification: Notification) => {
       setOpen(false);
-      const pda = pdaNotificationTarget(notification.sourceType);
-      if (pda) {
+      const queue = pdaNotificationTarget(notification.sourceType);
+      if (queue) {
+        const origin = window.location.href;
+        const pda = await resolveWarehouseTarget(notification.sourceType, notification.id, queue);
+        if (window.location.href !== origin) return;
         const refreshQueue =
           window.location.pathname === pda && notification.sourceType?.startsWith('wms_handoff_');
         const read = notification.isRead

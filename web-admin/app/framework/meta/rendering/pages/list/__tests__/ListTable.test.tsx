@@ -603,3 +603,38 @@ it('keeps narrow authored headers, business values and summaries on compact padd
     expect(screen.getByTestId(`summary-cell-${field}`)).toHaveClass('px-3');
   }
 });
+
+describe('opt-in mobile list cards', () => {
+  it('keeps labels, original cell values and keyboard activation in narrow read-only lists', () => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    try {
+      const onRowClick = vi.fn();
+      renderListTable({ mobileLayout: 'cards', onRowClick });
+      const row = screen.getByTestId('table-row-0');
+      expect(row).toHaveAttribute('data-mobile-card', 'true');
+      expect(row).toHaveTextContent('页面名称');
+      expect(row).toHaveTextContent('Mission Control');
+      fireEvent.keyDown(row, { key: 'Enter' });
+      expect(onRowClick).toHaveBeenCalledTimes(1);
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  it.each([
+    [360, undefined, false],
+    [641, 'cards', false],
+    [360, 'cards', true],
+  ] as const)(
+    'retains the table at %i with layout %s and selection %s',
+    (size, mobileLayout, enableSelection) => {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(size);
+      try {
+        renderListTable({ mobileLayout, enableSelection });
+        expect(screen.getByTestId('table-row-0')).not.toHaveAttribute('data-mobile-card');
+      } finally {
+        width.mockRestore();
+      }
+    },
+  );
+});

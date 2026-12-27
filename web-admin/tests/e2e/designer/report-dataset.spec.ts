@@ -18136,3 +18136,350 @@ test('H02 dynamic library rejects a shifted favorite, title or publication bound
   const last = await boundary();
   expect((await (await request.get(last)).json()).data.items).toHaveLength(1);
 });
+
+for (const sheet of ['Budget', 'GroupedOrders']) {
+  test(
+    'H07 verify imported ' + sheet + ' against live totals before release',
+    async ({ page: admin, browser, request: setup }, info) => {
+      test.setTimeout(180000);
+      const { read } = await import('./report-output-c05');
+      const code = id();
+      for (const amount of [25, 15]) {
+        await post(setup, '/api/dynamic/e2et_order/create', {
+          e2et_order_title: code,
+          e2et_order_remark: 'North',
+          e2et_order_date: '2024-02-01',
+          e2et_order_amount: amount,
+          e2et_order_urgent: false,
+          e2et_order_status: 'draft',
+          e2et_order_type: 'normal',
+        });
+      }
+      const doc = periodOrders(code);
+      doc.parameters = [];
+      const ds = doc.datasets[0];
+      ds.filters = ds.filters.slice(0, 1);
+      ds.grain = ['e2et_order_remark', 'e2et_order_amount'];
+      const designer = await actor(admin, browser, ['model.e2et_order.read', 'e2et.order.read']);
+      try {
+        const page = designer.page;
+        const request = page.request;
+        expect(designer.permissions).not.toContain('report.publication.review');
+        const { market } = await publishIndustry(page, setup, code, doc);
+        const wizard = market.getByTestId('template-workbook');
+        await wizard.locator('summary').click();
+        const upload = async (root: Locator, sample: number, cycle = false, chart = false) => {
+          const buffer = execFileSync('python3', [
+            '-c',
+            `
+import io,sys
+from openpyxl import Workbook
+w=Workbook()
+s=w.active
+s.title='${sheet}'
+s.append(['${sheet === 'Budget' ? 'Budget variance' : 'North orders'}'])
+s.merge_cells('A1:B1')
+s.append(['Value',${sample}])
+s.append(['${sheet === 'Budget' ? 'Variance' : 'North total'}','${cycle ? '=B3' : sheet === 'Budget' ? '=B2-30' : '=B2'}'])
+s.print_title_rows='1:1'
+if ${chart ? 'True' : 'False'}:
+ from openpyxl.chart import PieChart,Reference
+ pie=PieChart()
+ pie.add_data(Reference(s,min_col=2,min_row=2,max_row=3))
+ s.add_chart(pie,'D1')
+out=io.BytesIO()
+w.save(out)
+sys.stdout.buffer.write(out.getvalue())`,
+          ]);
+          await root.locator('input[type=file]').setInputFiles({
+            name: sheet + '.xlsx',
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            buffer,
+          });
+        };
+        await upload(wizard, 35, true);
+        await expect(wizard.getByRole('alert')).toContainText(sheet + '!B3');
+        await upload(wizard, 35);
+        await wizard.getByRole('button', { name: /采用推荐映射|Apply suggested mappings/ }).click();
+        await expect(wizard.getByLabel(/目标格|Target cell/)).toHaveValue('B2');
+        await wizard.locator('details summary').click();
+        await wizard.getByRole('checkbox').check();
+        await wizard.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+        const proof = page.getByTestId('workbook-proof');
+        const compare = proof.getByRole('button', { name: /重新验算|Recalculate and compare/ });
+        await compare.click();
+        await expect(proof.getByRole('alert')).toContainText(/关键差异|Critical differences/);
+        await expect(proof.getByRole('row').filter({ hasText: sheet + '!B2' })).toContainText('40');
+        await proof.screenshot({ path: info.outputPath('mismatch.png') });
+        const save = async () => {
+          await command(page, /重新编译|Recompile/).click();
+          await command(page, /保存报表|Save report/).click({ timeout: 20000 });
+        };
+        await save();
+        await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 30000 });
+        const pid = page.url().split('/').at(-1)!;
+        const definition = '/api/report-definitions/' + pid;
+        const draft = await read(request, definition);
+        const publish = '/api/report-publications/' + pid;
+        const release = { action: 'PUBLISH', revision: draft.version, expected: 0, role: '*' };
+        const denied = await request.post(publish, { data: release });
+        expect(denied.status(), await denied.text()).toBe(422);
+        expect(await denied.text()).toContain('WORKBOOK_VALUE');
+        await page.reload();
+        const book = page.getByTestId('workbook');
+        if (sheet === 'GroupedOrders') {
+          await upload(book, 40, false, true);
+          await book.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+          await expect(proof.getByRole('alert')).toBeVisible();
+          await expect(proof).toContainText(/原对象未还原|Object omitted/);
+          await command(page, /^撤销$|^Undo$/).click();
+        }
+        await upload(book, 40);
+        await expect(book.getByTestId('mapping-plan')).toContainText(/已复用映射|Reused matching/);
+        await expect(book.getByLabel(/目标格|Target cell/)).toHaveValue('B2');
+        await book.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+        await expect(book.getByTestId('excel-review')).toHaveCount(0);
+        await page.locator('[data-slot="B3"]').click();
+        const bar = page.getByLabel(/公式栏|Formula bar/);
+        await bar.fill('123');
+        await bar.press('Enter');
+        await expect(proof.getByRole('alert')).toBeVisible();
+        await expect(proof).toContainText(sheet + '!B3');
+        await command(page, /^撤销$|^Undo$/).click();
+        await compare.click();
+        await expect(proof).toContainText(/已验算|Calculated/);
+        await expect(proof.getByRole('alert')).toHaveCount(0);
+        const saved = page.waitForResponse(
+          (r) => r.url().endsWith(definition) && r.request().method() === 'PUT',
+        );
+        await save();
+        expect((await saved).ok()).toBeTruthy();
+        const current = await read(request, definition);
+        expect(current.version).toBeGreaterThan(draft.version);
+        const approved = { ...release, revision: current.version };
+        if (sheet === 'Budget') {
+          const review = '/api/report-reviews/' + pid;
+          const peer = await actor(admin, browser, [
+            'model.e2et_order.read',
+            'e2et.order.read',
+            'report.publication.review',
+          ]);
+          try {
+            const submit = () =>
+              post(request, review, { ...approved, action: 'REQUEST', note: '核对预算差异' });
+            const first = await submit();
+            await post(peer.page.request, review, {
+              action: 'REJECT',
+              id: first,
+              note: '重新复核总额',
+            });
+            const second = await submit();
+            expect(second).not.toBe(first);
+            await post(peer.page.request, review, {
+              action: 'APPROVE',
+              id: second,
+              note: '已核对',
+            });
+            expect(
+              (await read(request, review)).reviews.map((r: { state: string }) => r.state),
+            ).toEqual(expect.arrayContaining(['REJECTED', 'APPROVED']));
+          } finally {
+            await peer.context.close();
+          }
+        } else {
+          const changed = structuredClone(current.dsl);
+          changed.layout.repeatHeaderRows = 0;
+          const update = async (revision: number, dsl: unknown) => {
+            const res = await request.put(definition, {
+              data: { revision, dsl, title: current.dsl.title },
+            });
+            expect(res.status(), await res.text()).toBe(200);
+            return (await res.json()).data.version;
+          };
+          const revision = await update(current.version, changed);
+          const blocked = await request.post(publish, { data: { ...approved, revision } });
+          expect(blocked.status()).toBe(422);
+          expect(await blocked.text()).toContain('WORKBOOK_PAGE');
+          await post(request, publish, {
+            ...approved,
+            revision: await update(revision, current.dsl),
+          });
+        }
+      } finally {
+        await designer.context.close();
+      }
+    },
+  );
+}
+test('H07x group mapping across reports, locked period and immutable layout reference', async ({
+  request,
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(210000);
+  const { read } = await import('./report-output-c05');
+  const code = id();
+  for (const [area, day, amount] of [
+    ['North', '2024-02-01', 15],
+    ['North', '2024-02-01', 10],
+    ['North', '2024-02-02', 20],
+    ['South', '2024-02-01', 35],
+    ['South', '2024-03-01', 90],
+  ] as const) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: area,
+      e2et_order_date: day,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  const doc = periodOrders(code);
+  doc.parameters = [];
+  const ds = doc.datasets[0];
+  ds.filters = ds.filters.slice(0, 1);
+  ds.grain = ['e2et_order_remark', 'e2et_order_date', 'e2et_order_amount'];
+  const designer = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read']);
+  try {
+    const tab = designer.page,
+      client = tab.request;
+    const { market, open } = await publishIndustry(tab, request, code, doc);
+    const wizard = market.getByTestId('template-workbook');
+    const upload = async (value: number) => {
+      await wizard.locator('summary').click();
+      const buffer = execFileSync('python3', [
+        '-c',
+        `
+from openpyxl import Workbook
+from openpyxl.styles import Font
+import io,sys
+w=Workbook()
+s=w.active
+s.title='Sales'
+s.append(['Group','订单日期','Value'])
+s.append(['North','2024-02-01',${value}])
+s.append([None,'2024-02-02',20])
+s.append(['South','2024-02-01',35])
+s.append(['Total',None,'=C2+C3+C4'])
+s.merge_cells('A2:A3')
+s['C1'].font=Font(bold=True)
+s.column_dimensions['B'].width=24
+s.print_title_rows='1:1'
+o=io.BytesIO()
+w.save(o)
+sys.stdout.buffer.write(o.getvalue())`,
+      ]);
+      await wizard.locator('input[type=file]').setInputFiles({
+        name: 'sales.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer,
+      });
+    };
+    await upload(25);
+    await wizard.getByRole('button', { name: /采用推荐映射|Apply suggested mappings/ }).click();
+    await expect(wizard.getByLabel(/目标格|Target cell/)).toHaveCount(3);
+    await expect(wizard.getByText('Group = North', { exact: true })).toHaveCount(2);
+    await wizard.getByLabel(/业务期间|Business period/).selectOption('e2et_order_date');
+    await wizard.locator('details summary').click();
+    for (const c of await wizard.getByRole('checkbox').all()) await c.check();
+    const date = wizard.getByTestId('locked-input').locator('input');
+    await date.nth(0).fill('2024-02-01');
+    await date.nth(1).fill('2024-02-29');
+    const archive = tab.waitForResponse(
+      (r) => r.url().endsWith('/api/report-workbooks') && r.request().method() === 'POST',
+    );
+    await wizard.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+    const saved = await archive;
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+    const input = saved.request().postDataJSON();
+    const forged = await client.post('/api/report-workbooks', {
+      data: { ...input, digest: '0'.repeat(64) },
+    });
+    expect(forged.status()).toBe(422);
+    const proof = tab.getByTestId('workbook-proof');
+    await expect(proof.getByTestId('proof-inputs')).toContainText('2024-02-29');
+    await proof.getByRole('button', { name: /重新验算|Recalculate and compare/ }).click();
+    await expect(proof).toContainText(/已验算|Calculated/);
+    await expect(proof.getByRole('alert')).toHaveCount(0);
+    const visual = proof.getByTestId('layout-proof');
+    await visual.locator('summary').click();
+    await expect(visual.locator('canvas')).toHaveCount(3);
+    await expect(visual.locator('p')).toContainText(/· 0$/);
+    await proof.screenshot({ path: info.outputPath('locked.png') });
+    await command(tab, /重新编译|Recompile/).click();
+    await command(tab, /保存报表|Save report/).click({ timeout: 20000 });
+    await tab.waitForURL(/report-designer\/[^/]+$/, { timeout: 30000 });
+    const pid = tab.url().split('/').at(-1)!;
+    const path = '/api/report-definitions/' + pid;
+    const draft = await read(client, path);
+    const pub = '/api/report-publications/' + pid;
+    let revision = draft.version;
+    const update = async (dsl: unknown) => {
+      const response = await client.put(path, { data: { revision, dsl, title: draft.dsl.title } });
+      expect(response.ok(), await response.text()).toBeTruthy();
+      revision = (await response.json()).data.version;
+    };
+    const release = () =>
+      client.post(pub, { data: { action: 'PUBLISH', expected: 0, revision, role: '*' } });
+    const stripped = structuredClone(draft.dsl);
+    delete stripped.workbookProof;
+    const bypass = await client.put(path, {
+      data: { revision, dsl: stripped, title: draft.dsl.title },
+    });
+    expect(bypass.status(), await bypass.text()).toBe(400);
+    expect(await bypass.text()).toContain('WORKBOOK_ARCHIVE_REQUIRED');
+    for (const kind of ['archive', 'layout', 'inputs']) {
+      const changed = structuredClone(draft.dsl);
+      if (kind === 'archive') changed.workbookProof.digest = '0'.repeat(64);
+      if (kind === 'inputs') changed.workbookProof.inputs[0].value = '{}';
+      if (kind === 'layout') changed.layout.columns[1].widthMm += 2;
+      await update(changed);
+      if (kind === 'layout') {
+        await tab.reload();
+        await expect(proof).toContainText(/列宽变化|Column width/);
+        await visual.locator('summary').click();
+        await expect(visual.locator('p')).toContainText(/· [1-9]\d*$/);
+        await proof.screenshot({ path: info.outputPath('overlay.png') });
+      }
+      const denied = await release();
+      expect(denied.status(), await denied.text()).toBe(422);
+      expect(await denied.text()).toContain(
+        kind === 'layout' ? 'WORKBOOK_LAYOUT' : 'WORKBOOK_ARCHIVE',
+      );
+    }
+    await update(draft.dsl);
+    const ok = await release();
+    expect(ok.status(), await ok.text()).toBe(200);
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: 'North',
+      e2et_order_date: '2024-02-01',
+      e2et_order_amount: 5,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+    await update(draft.dsl);
+    const stale = await client.post(pub, {
+      data: { action: 'PUBLISH', expected: 1, revision, role: '*' },
+    });
+    expect(stale.status(), await stale.text()).toBe(422);
+    expect(await stale.text()).toContain('WORKBOOK_VALUE');
+    const mapping = '/api/report-workbooks/mappings/' + input.structure;
+    expect(await read(request, mapping)).toEqual([]);
+    const shared = await read(client, mapping);
+    expect(shared).toHaveLength(3);
+    expect(Object.keys(shared[0]).sort()).toEqual(['field', 'fieldType', 'ref', 'tab']);
+    await open();
+    await upload(99);
+    await expect(wizard.getByTestId('mapping-plan')).toContainText(/其他报表|another report/);
+    await expect(wizard.getByLabel(/目标格|Target cell/)).toHaveCount(3);
+    await wizard.locator('details summary').click();
+    await expect(wizard.getByRole('checkbox').first()).not.toBeChecked();
+    await expect(wizard).toContainText('Sales!C2 · 99');
+  } finally {
+    await designer.context.close();
+  }
+});

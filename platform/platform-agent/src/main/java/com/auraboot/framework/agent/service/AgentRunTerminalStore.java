@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,18 +29,40 @@ public class AgentRunTerminalStore {
     private final DynamicDataMapper data;
     private final BehaviorOutcomePublisher outcomes;
 
+    /** Recover only abandoned dispatches. The parent row lock serializes this update with admission. */
+    public int recoverAbandonedResume(long tenantId, String source) {
+        return jdbc.update("""
+                UPDATE ab_agent_run r SET error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP,
+                    metadata = (r.metadata::jsonb - 'resumeClaim')::text
+                WHERE r.tenant_id = ? AND r.pid = ? AND r.run_status = 'pending' AND r.error_message = 'RESUME_DISPATCHED'
+                  AND r.updated_at < CURRENT_TIMESTAMP - (? * INTERVAL '1 minute')
+                  AND r.metadata::jsonb->>'resumeClaim' IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM ab_agent_task t WHERE t.tenant_id = r.tenant_id AND t.pid = r.task_id
+                      AND NOT t.deleted_flag AND t.task_status = 'in_progress')
+                  AND NOT EXISTS (SELECT 1 FROM ab_agent_run c WHERE c.tenant_id = r.tenant_id
+                      AND c.task_id = r.task_id AND c.resumed_from = r.pid)
+                """, tenantId, source, RunLifecycleService.STALE_RUN_THRESHOLD_MINUTES);
+    }
+
     /** Creates a run and updates its owning task atomically; admission is not an execution-start fact. */
     @Transactional
     public void create(Long tenantId, String runPid, String taskPid,
                        Map<String, Object> run, Map<String, Object> taskUpdate) {
-        createScoped(tenantId, runPid, taskPid, run, taskUpdate, false);
+        createScoped(tenantId, runPid, taskPid, run, taskUpdate, false, null);
+    }
+
+    @Transactional
+    public void createClaimed(Long tenantId, String runPid, String taskPid, Map<String, Object> run,
+                              Map<String, Object> taskUpdate, int limit) {
+        if (!(run.get("resumed_from") instanceof String)) throw new IllegalArgumentException("Missing pause source");
+        createScoped(tenantId, runPid, taskPid, run, taskUpdate, false, limit);
     }
 
     /** Admits only the first run, including recovery after task creation without dispatch. */
     @Transactional
     public void createInitialAnalyticsRun(Long tenantId, String runPid, String taskPid,
                                           Map<String, Object> run, Map<String, Object> taskUpdate) {
-        createScoped(tenantId, runPid, taskPid, run, taskUpdate, true);
+        createScoped(tenantId, runPid, taskPid, run, taskUpdate, true, null);
     }
 
     public static final class AnalyticsRunAlreadyAdmitted extends RuntimeException {
@@ -49,20 +72,56 @@ public class AgentRunTerminalStore {
     }
 
     private void createScoped(Long tenantId, String runPid, String taskPid,
-                              Map<String, Object> run, Map<String, Object> taskUpdate, boolean initialAnalytics) {
+                              Map<String, Object> run, Map<String, Object> taskUpdate, boolean initialAnalytics, Integer claimedLimit) {
         if (!java.util.Objects.equals(tenantId, run.get("tenant_id"))
                 || !java.util.Objects.equals(runPid, run.get("pid"))
                 || !java.util.Objects.equals(taskPid, run.get("task_id"))) {
             throw new IllegalArgumentException("Run identity does not match its persistence scope");
         }
         List<Map<String, Object>> tasks = jdbc.queryForList("""
-                SELECT pid FROM ab_agent_task
+                SELECT pid, task_status FROM ab_agent_task
                 WHERE tenant_id = ? AND pid = ? AND deleted_flag = FALSE
                 FOR UPDATE
                 """, tenantId, taskPid);
         if (tasks.size() != 1) throw new IllegalStateException("Run task is unavailable");
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Run creation requires a transaction");
+        }
+        if (run.get("resumed_from") instanceof String source) {
+            if ("cancelled".equals(tasks.getFirst().get("task_status"))) {
+                throw new IllegalStateException("Cannot resume a cancelled task");
+            }
+            var parents = jdbc.queryForList("""
+                    SELECT run_status, error_message, initiator_user_id, actor_user_id,
+                           metadata::jsonb->>'resumeClaim' AS claim FROM ab_agent_run
+                    WHERE tenant_id = ? AND task_id = ? AND pid = ? AND agent_id = ? FOR UPDATE
+                    """, tenantId, taskPid, source, run.get("agent_id"));
+            if (parents.size() != 1 || "cancelled".equals(parents.getFirst().get("run_status"))) {
+                throw new IllegalStateException("Resume source unavailable");
+            }
+            var parent = parents.getFirst();
+            String marker = String.valueOf(parent.get("error_message"));
+            if (claimedLimit != null || Set.of("WAITING_USER", "RESUME_DISPATCHED", "RESUMED").contains(marker) || parent.get("claim") != null) {
+                if (claimedLimit == null || !"pending".equals(parent.get("run_status")) || !"in_progress".equals(tasks.getFirst().get("task_status"))
+                        || !"RESUME_DISPATCHED".equals(marker) || !runPid.equals(parent.get("claim"))
+                        || parent.get("initiator_user_id") == null
+                        || !java.util.Objects.equals(parent.get("initiator_user_id"), run.get("initiator_user_id"))
+                        || !java.util.Objects.equals(parent.get("actor_user_id"), run.get("actor_user_id"))) {
+                    throw new IllegalStateException("Resume claim or identity mismatch");
+                }
+                // Competing paused tasks share the same tenant/agent slot pool.
+                jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?::text, 0))",
+                        "resume:" + tenantId + ":" + run.get("agent_id"));
+                int active = jdbc.queryForObject("""
+                        SELECT count(*) FROM ab_agent_run WHERE tenant_id = ? AND agent_id = ? AND run_status = 'running'
+                        """, Integer.class, tenantId, run.get("agent_id"));
+                if (active >= claimedLimit) throw new IllegalStateException("No capacity to resume");
+                jdbc.update("""
+                        UPDATE ab_agent_run SET error_message = 'RESUMED', updated_at = CURRENT_TIMESTAMP,
+                            metadata = jsonb_set(metadata::jsonb - 'resumeClaim', '{resumedTo}', to_jsonb(?::text))::text
+                        WHERE tenant_id = ? AND pid = ?
+                        """, runPid, tenantId, source);
+            }
         }
         if (initialAnalytics) {
             var bindings = jdbc.queryForList("""
@@ -247,5 +306,59 @@ public class AgentRunTerminalStore {
             }
         });
         return true;
+    }
+
+    /** The scheduler's candidate list is advisory. A heartbeat may have won since the scan. */
+    @Transactional
+    public boolean failStale(long tenant, String run, String task, Runnable signal) {
+        int minutes = RunLifecycleService.STALE_RUN_THRESHOLD_MINUTES;
+        var rows = jdbc.queryForList("""
+                SELECT r.metadata::jsonb->'pendingCommand' IS NOT NULL AS interrupted,
+                       greatest(0, extract(epoch FROM (CURRENT_TIMESTAMP - r.started_at))*1000)::bigint AS elapsed
+                FROM ab_agent_run r JOIN ab_agent_task t ON t.tenant_id=r.tenant_id AND t.pid=r.task_id
+                WHERE r.tenant_id=? AND r.pid=? AND t.pid=? AND NOT t.deleted_flag
+                  AND r.run_status='running' AND t.task_status='in_progress'
+                  AND r.updated_at < CURRENT_TIMESTAMP - (? * interval '1 minute')
+                FOR UPDATE OF r,t
+                """, tenant, run, task, minutes);
+        if (rows.isEmpty()) return false;
+        var row = rows.getFirst();
+        String reason = "Run stalled — no heartbeat for " + minutes + " minutes";
+        if (Boolean.TRUE.equals(row.get("interrupted"))) {
+            boolean recovered = reconcileCommand(tenant, run);
+            reason = recovered ? "PARTIAL: Original command receipt recovered. Review remaining steps."
+                    : "PARTIAL: Interrupted command. Check existing actions and business records before continuing.";
+        }
+        LocalDateTime now = LocalDateTime.now();
+        return completeScoped(tenant, run, task, Map.of("run_status", "failed", "error_message", reason,
+                        "duration_ms", row.get("elapsed"), "completed_at", now, "updated_at", now),
+                Map.of("task_status", "blocked", "completed_at", now, "updated_at", now), signal, false);
+    }
+
+    // No dispatch or invented undo data. If the original writer persisted the action, its PID wins.
+    private boolean reconcileCommand(long tenant, String run) {
+        return jdbc.update("""
+                INSERT INTO ab_agent_action (tenant_id,pid,run_id,step_index,command_code,action_code,
+                    target_model,target_record_pid,actor_user_id,actor_member_id,initiator_user_id,initiator_member_id,
+                    action_type,action_status,command_result,affected_count,reversal_mode,transaction_scope,
+                    side_effect_type,intent_summary,executed_at,artifact_refs)
+                SELECT r.tenant_id,p->>'action',r.pid,(p->>'step')::int,i.command_code,'command.receipt',
+                    p->>'model',i.outcome->>'recordPid',r.actor_user_id,r.actor_member_id,r.initiator_user_id,r.initiator_member_id,
+                    'read','success','replayed',0,'irreversible','read_only','none',
+                    'Recovered the original command receipt',CURRENT_TIMESTAMP,
+                    jsonb_build_array(jsonb_build_object('type','record','modelCode',p->>'model','recordPid',i.outcome->>'recordPid'))
+                FROM ab_agent_run r
+                CROSS JOIN LATERAL (SELECT r.metadata::jsonb->'pendingCommand' AS p) journal
+                JOIN ab_idempotency_record i ON i.tenant_id=r.tenant_id AND i.command_code=p->>'command'
+                  AND i.client_request_id=i.command_code || ':' || (p->>'request')
+                WHERE r.tenant_id=? AND r.pid=? AND i.status='completed' AND i.expires_at>CURRENT_TIMESTAMP
+                  AND length(p->>'model') BETWEEN 1 AND 100 AND length(p->>'action')=26
+                  AND (p->>'step') ~ '^[0-9]{1,9}$'
+                  AND coalesce(i.outcome->>'success','true')='true'
+                  AND coalesce(i.outcome->>'failedCount','0')='0'
+                  AND jsonb_typeof(i.outcome->'recordPid')='string'
+                  AND length(i.outcome->>'recordPid') BETWEEN 1 AND 64 AND trim(i.outcome->>'recordPid') <> ''
+                ON CONFLICT (pid) DO NOTHING
+                """, tenant, run) == 1;
     }
 }

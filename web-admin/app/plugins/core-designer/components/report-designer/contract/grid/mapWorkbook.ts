@@ -4,14 +4,19 @@ import { view } from './workbook';
 import { aggregate } from './GridProperties';
 import { validateGrid } from './commands';
 
-export type Binding = { tab: number; ref: string; field: string };
+export type Binding = {
+  tab: number;
+  ref: string;
+  field: string;
+  groupMatch?: import('../report').GroupMatch[];
+};
 
 // Replace only a literal, preserving the imported cell ID used by formulas and styles.
 export function mapWorkbook(base: CellGridReport, bindings: Binding[], period: string) {
   if (!bindings.length && !period) return base;
   let next = structuredClone(base);
   const seen = new Set<string>();
-  for (const { tab, ref, field } of bindings) {
+  for (const { tab, ref, field, groupMatch } of bindings) {
     next = view(next, tab);
     const index = new Coordinates(next.layout);
     const token = index.name + '!' + ref;
@@ -31,7 +36,9 @@ export function mapWorkbook(base: CellGridReport, bindings: Binding[], period: s
     )
       throw new GridError('SLOT', 0, token);
     seen.add(id);
-    aggregate(next, point, field, 'sum');
+    if (groupMatch?.some((g) => !ds.fields.some((f) => f.id === g.field) || !g.value))
+      throw new GridError('REF', 0, token);
+    aggregate(next, point, field, 'sum', groupMatch);
   }
   next = view(next, base.layout.sheet?.position ?? 0);
   if (period) {

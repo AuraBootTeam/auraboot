@@ -57,7 +57,13 @@ final class DatasetReducer {
 
         void add(Map<String, Object> row) {
             rows++;
+            measuresLoop:
             for (var m : measures) {
+                for (var match : m.path("groupMatch")) {
+                    Object value = row.get(match.path("field").asText());
+                    if (value == null || !match.path("value").asText().equals(value.toString()))
+                        continue measuresLoop;
+                }
                 String id = m.path("id").asText();
                 Object value =
                         switch (m.path("kind").asText()) {

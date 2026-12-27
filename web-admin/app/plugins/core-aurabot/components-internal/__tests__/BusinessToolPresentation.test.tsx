@@ -110,3 +110,16 @@ describe('business tool presentation', () => {
     await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
   });
 });
+
+it('resolves an entity-only reference before allowing confirmation', async () => {
+  configured();
+  get.mockResolvedValueOnce({ code: '0', data: { tools: [
+    { toolCode: 'cmd:tpm:create_task', toolName: '新建任务', modelCode: 'tpm_task' },
+  ] } }).mockResolvedValueOnce({ code: '0', data: [
+    { code: 'tpm_ts_project_id', displayName: '所属项目', refTarget: { targetEntity: 'tpm_project' } },
+  ] });
+  render(<ConfirmCard toolId="pending" toolName="cmd_tpm_create_task" description=""
+    input={{ tpm_ts_project_id: project }} onConfirm={vi.fn()} onCancel={vi.fn()} />);
+  await screen.findByText('华辰门户交付');
+  expect(screen.getByTestId('aurabot-confirm-approve')).toBeEnabled();
+});

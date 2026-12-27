@@ -142,6 +142,8 @@ class AgentChatToolRuntimeAdapter {
                         PendingToolSnapshotFactory.Snapshot.builder()
                                 .ctx(pending.ctx())
                                 .agentCode(pending.agentCode())
+                                .extension(pending.ctx().executionPrincipal() == null ? null :
+                                        Map.of("filteredAgentCatalog", true, "persistTape", pending.persistTape()))
                                 .sessionId(pending.sessionId())
                                 .toolId(pending.toolId())
                                 .toolName(pending.toolName())

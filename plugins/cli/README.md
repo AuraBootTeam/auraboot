@@ -17,6 +17,25 @@ npx tsx src/index.ts plugin <command>
 
 ## Commands
 
+### `aura ops runs`
+
+Use the signed-in initiator's session. The server checks agent installation and permissions.
+For a running plan, request a pause and poll until the next step boundary.
+
+```sh
+aura --agent-mode ops runs progress "$RUN_PID"
+aura ops runs pause "$RUN_PID"
+aura ops runs progress "$RUN_PID"
+# Only after WAITING_USER
+aura ops runs instruction "$RUN_PID" < instruction.txt
+aura ops runs resume "$RUN_PID"
+aura ops runs progress "$RUN_PID"
+```
+
+An accepted request can still be pending. Progress follows resumed runs. For a subsequent
+change, explicitly use the current `runPid` from progress. Supply an instruction via UTF-8
+standard input (1–2000 characters). Approval decisions use the existing approval flow.
+
 ### `aura plugin validate [dir]`
 
 Validate plugin configuration with 3-layer checks.

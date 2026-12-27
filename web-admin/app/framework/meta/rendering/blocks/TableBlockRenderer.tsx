@@ -200,6 +200,15 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
   const rowActions: ButtonConfig[] = Array.isArray(block.rowActions)
     ? (block.rowActions as ButtonConfig[])
     : [];
+  const actionAnchor = block.rowActionsAfter
+    ? columns.findIndex((column) => column.field === block.rowActionsAfter)
+    : -1;
+  function withRowActions(cells: React.ReactElement[], actions: React.ReactElement) {
+    if (rowActions.length > 0) {
+      cells.splice(actionAnchor < 0 ? cells.length : actionAnchor + 1, 0, actions);
+    }
+    return cells;
+  }
   const mobileCardConfig = ((block as any).mobileCard || {}) as Record<string, any>;
   const useMobileCards = useMediaQuery('(max-width: 640px)') && mobileCardConfig.enabled !== false;
   const rowClassRules: Array<{ when?: string; className?: string }> = Array.isArray(
@@ -1191,7 +1200,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                       {renderCellContent(eyebrowColumn, row)}
                     </div>
                   )}
-                  <h3 className="text-text text-base leading-6 font-semibold">
+                  <h3 className="text-text text-base leading-6 font-semibold [overflow-wrap:anywhere]">
                     {renderCellContent(titleColumn, row)}
                   </h3>
                 </div>
@@ -1671,13 +1680,14 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                   )}
                 </th>
               )}
-              {columns.map(renderColumnHeader)}
-              {rowActions.length > 0 && (
+              {withRowActions(
+                columns.map(renderColumnHeader),
                 <th
+                  key="__row_actions__"
                   className={`${headerCellClass} text-text-2 text-left text-xs font-medium tracking-wider uppercase`}
                 >
                   {t('common.actions') !== 'common.actions' ? t('common.actions') : 'Actions'}
-                </th>
+                </th>,
               )}
             </tr>
           </thead>
@@ -1710,7 +1720,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                       />
                     </td>
                   )}
-                  {columns.map((column, colIdx) => (
+                  {withRowActions(columns.map((column, colIdx) => (
                     <td
                       key={column.field}
                       className={`${bodyCellClass} text-text text-sm ${
@@ -1774,12 +1784,11 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                         renderCellContent(column, row)
                       )}
                     </td>
-                  ))}
-                  {rowActions.length > 0 && (
-                    <td className={`${bodyCellClass} text-text text-sm`}>
+                  )), (
+                    <td key="__row_actions__" className={`${bodyCellClass} text-text text-sm`}>
                       {renderRowActions(row)}
                     </td>
-                  )}
+                  ))}
                 </tr>
               );
             })}

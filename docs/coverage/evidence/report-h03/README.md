@@ -6,6 +6,8 @@ created: 2026-12-26
 
 # H03 报表下载诊断与失效验证
 
+[后续 P0 隔离复测、七组归因和优化结果](P0.md)
+
 [验收计划](../report-g-review/plan.md) · [本轮分组结果](results.json) · [可执行判定](gate.cjs)
 
 ## 用户路径与实现边界

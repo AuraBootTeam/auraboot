@@ -1,4 +1,7 @@
-/** Always reopen the current authorized queue. Historical assignments may no longer be actionable. */
+import { fetchResult } from '~/shared/services/http-client';
+import { ResultHelper } from '~/utils/type';
+
+/** Never interpret an assignment history ID as a warehouse document ID. */
 export function pdaNotificationTarget(sourceType?: string | null): string | undefined {
   switch (sourceType) {
     case 'wms_kit_recovery':
@@ -7,6 +10,8 @@ export function pdaNotificationTarget(sourceType?: string | null): string | unde
       return '/inventory/transfer-dispatch';
     case 'wms_handoff_transfer_receive':
       return '/inventory/transfer-receive';
+    case 'wms_handoff_hold':
+      return '/inventory/inventory-holds';
     case 'wms_handoff_return':
       return '/inventory/return-inspections';
     case 'wms_handoff_issue_post':
@@ -16,4 +21,32 @@ export function pdaNotificationTarget(sourceType?: string | null): string | unde
     default:
       return undefined;
   }
+}
+
+export async function resolveWarehouseTarget(
+  sourceType: string | null,
+  notificationId: number,
+  queue: string,
+): Promise<string> {
+  const due = sourceType === 'wms_handoff_due';
+  if (!due && sourceType !== 'wms_handoff_hold' && sourceType !== 'wms_handoff_return')
+    return queue;
+  try {
+    const result = await fetchResult<{ holdPid?: string; receiptPid?: string }>(
+      `/api/notifications/${encodeURIComponent(notificationId)}/warehouse-assignment`,
+      { method: 'get' },
+    );
+    if (!ResultHelper.isSuccess(result)) return queue;
+    const { holdPid, receiptPid } = result.data ?? {};
+    if (holdPid !== undefined && receiptPid !== undefined) return queue;
+    const pid = receiptPid ?? holdPid;
+    if (typeof pid !== 'string' || !/^[0-9A-Z]{26}$/.test(pid)) return queue;
+    if (receiptPid && (due || sourceType === 'wms_handoff_return'))
+      return '/p/inv_shipment_return_receipt/view/' + pid;
+    if (holdPid && (due || sourceType === 'wms_handoff_hold'))
+      return '/p/inv_inventory_hold/view/' + pid;
+  } catch {
+    // Offline, unavailable, and historical assignments retain their authorized queue.
+  }
+  return queue;
 }

@@ -30,6 +30,19 @@ import static org.mockito.Mockito.when;
 
 @DisplayName("StepLoopService durable workflow checkpoints")
 class StepLoopServiceCheckpointTest {
+    @org.junit.jupiter.api.Test
+    void detailOnlyReviewLimitsEachStepToItsOwnAuthorizedReceipt() {
+        var lead = com.auraboot.framework.agent.dto.AgentToolDefinition.builder().name("get:lead").build();
+        var contact = com.auraboot.framework.agent.dto.AgentToolDefinition.builder().name("get:contact").build();
+        var list = com.auraboot.framework.agent.dto.AgentToolDefinition.builder().name("list:contact").build();
+        var reads = java.util.List.of(lead, contact);
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(contact), StepLoopService.stepTools(reads, "get:contact"));
+        org.junit.jupiter.api.Assertions.assertSame(reads, StepLoopService.stepTools(reads, null));
+        org.junit.jupiter.api.Assertions.assertSame(reads, StepLoopService.stepTools(reads, "get:unavailable"));
+        var mixed = java.util.List.of(lead, list);
+        org.junit.jupiter.api.Assertions.assertSame(mixed, StepLoopService.stepTools(mixed, "get:lead"));
+    }
+
 
     @Test
     @DisplayName("executePlanSteps records checkpoint history after successful plan persistence")
@@ -91,5 +104,18 @@ class StepLoopServiceCheckpointTest {
         config.setBaseUrl("https://example.invalid");
         config.setMaxTokens(1000);
         return config;
+    }
+    @Test
+    void checkpointKeepsOnlyPublicReferencesFromSuccessfulReads() {
+        String pid = "01MAS34NKXV9S81AEKMKXB3T5R";
+        String response = """
+                {"record":{"contact_id":"%s","id":42,"name":"%s","other_id":"LAB123"}}
+                """.formatted(pid, pid);
+        var references = StepLoopService.recordReferences(List.of(
+                Map.of("tool", "get:lead", "output", response),
+                Map.of("tool", "cmd:create", "output", response),
+                Map.of("tool", "get:failed", "output", response.replace("{\"record", "{\"success\":false,\"record"))),
+                new ObjectMapper());
+        org.junit.jupiter.api.Assertions.assertEquals(Map.of("get:lead.contact_id", pid), references);
     }
 }

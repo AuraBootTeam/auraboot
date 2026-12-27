@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 58fba0428ef16f5778ef468e7c7e4b80e19fa721a9740165f43577ae02d38340
+ * Contract SHA-256: 66320c976c9a598fa827e8993cb87cf7befdedf132e375ae010a729907e2beaa
  */
 export interface paths {
     "/api/activities": {
@@ -2592,6 +2592,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent/run/{runPid}/instruction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addInstruction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/run/{runPid}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pauseRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/run/{runPid}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["progress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/run/{runPid}/resume": {
         parameters: {
             query?: never;
@@ -3146,6 +3194,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["streamChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/aurabot/colleagues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listChatColleagues"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -22654,6 +22718,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-workbooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["archiveWorkbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-workbooks/mappings/{structure}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["workbookMappings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/export/excel": {
         parameters: {
             query?: never;
@@ -28272,6 +28368,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListColleague: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Colleague"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListCommandDefinitionDTO: {
             code?: string;
             context?: unknown;
@@ -28804,6 +28908,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: number[] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListMapping: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Mapping"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -30577,6 +30689,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseReceipt: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Receipt"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseRecipe: {
             code?: string;
             context?: unknown;
@@ -30933,6 +31053,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["RunDrillResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseRunProgress: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["RunProgress"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -32917,6 +33045,11 @@ export interface components {
             permission?: string | null;
             principalPid?: string | null;
             principalType?: string | null;
+        };
+        Colleague: {
+            agent_code?: string;
+            name?: string;
+            status?: string;
         };
         CollectRequest: {
             events?: components["schemas"]["BehaviorEventInput"][];
@@ -37837,6 +37970,13 @@ export interface components {
             query?: components["schemas"]["Lookup"];
             report?: components["schemas"]["Command"];
         };
+        Mapping: {
+            field?: string;
+            fieldType?: string;
+            ref?: string;
+            /** Format: int32 */
+            tab?: number;
+        };
         MarketplaceCategory: {
             code?: string;
             /** Format: date-time */
@@ -42172,6 +42312,11 @@ export interface components {
             fieldCode?: string;
             parentModel?: string;
         };
+        Receipt: {
+            /** Format: uuid */
+            archive?: string;
+            digest?: string;
+        };
         ReceiptView: {
             /** Format: date-time */
             appliedAt?: string;
@@ -43893,6 +44038,15 @@ export interface components {
         RunMetric: {
             id?: string;
             label?: string;
+        };
+        RunProgress: {
+            pauseRequested?: boolean;
+            runPid?: string;
+            /** @enum {string} */
+            state?: "RUNNING" | "QUEUED" | "COMPLETED" | "PARTIAL" | "WAITING_APPROVAL" | "WAITING_USER" | "BUDGET_EXCEEDED" | "FAILED" | "CANCELLED";
+            /** Format: int32 */
+            step?: number;
+            taskPid?: string;
         };
         RunProtocolView: {
             /** Format: int32 */
@@ -45651,6 +45805,13 @@ export interface components {
             tenantId?: string;
             /** Format: int64 */
             version?: number;
+        };
+        Upload: {
+            digest?: string;
+            /** Format: byte */
+            file?: string;
+            proof?: components["schemas"]["JsonNode"];
+            structure?: string;
         };
         UploadLimits: {
             /** Format: int64 */
@@ -50612,6 +50773,78 @@ export interface operations {
             };
         };
     };
+    addInstruction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    pauseRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRunProgress"];
+                };
+            };
+        };
+    };
     resumeRun: {
         parameters: {
             query?: never;
@@ -51419,6 +51652,26 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream;charset=UTF-8": components["schemas"]["SseEmitter"];
+                };
+            };
+        };
+    };
+    listChatColleagues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListColleague"];
                 };
             };
         };
@@ -84297,6 +84550,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    archiveWorkbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Upload"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceipt"];
+                };
+            };
+        };
+    };
+    workbookMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                structure: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMapping"];
                 };
             };
         };

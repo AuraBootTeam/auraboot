@@ -96,6 +96,134 @@ class RunLedgerPostgresTest {
     }
 
     @Test
+    void compactGrantStampIncludesContentAndIgnoresForeignRows() {
+        db.execute("""
+                create table ab_tenant(id bigint,deleted_flag boolean,status text);
+                create table ab_user(id bigint,deleted_flag boolean,security_version int,
+                 is_enabled boolean,is_account_non_expired boolean,is_account_non_locked boolean);
+                create table ab_tenant_member(tenant_id bigint,id bigint,user_id bigint,
+                 employee_id bigint,permissions text,updated_at int,deleted_flag boolean,status text);
+                create table ab_user_role(tenant_id bigint,member_id bigint,role_id bigint,
+                 updated_at int,deleted_flag boolean,status text,effective_date date,expiry_date date);
+                create table ab_role(tenant_id bigint,id bigint,updated_at int,status text,
+                 scope_type text,scope_content text,deleted_flag boolean);
+                create table ab_role_permission(tenant_id bigint,id bigint,role_id bigint,
+                 conditions text,deleted_flag boolean,effective_date date,expiry_date date);
+                create table ab_role_data_scope(tenant_id bigint,id bigint,role_id bigint);
+                create table ab_team_member(tenant_id bigint,id bigint,user_id bigint);
+                create table ab_field_mask_config(tenant_id bigint,id bigint);
+                create table ab_data_permission_policy(tenant_id bigint,id bigint);
+                create table ab_data_permission_role_binding(tenant_id bigint,id bigint);
+                insert into ab_tenant values (1,false,'active');
+                insert into ab_user values (1,false,1,true,true,true);
+                insert into ab_tenant_member values (1,1,1,1,'p',1,false,'active');
+                insert into ab_user_role values (1,1,3,1,false,'active',null,null);
+                insert into ab_role values (1,3,1,'active','scope','value',false);
+                insert into ab_role_permission select 1,i,3,'original',false,null,null
+                 from generate_series(1,1000) i;
+                """);
+        java.util.function.Supplier<String> stamp =
+                () -> db.queryForObject(RunSecurity.POLICY, String.class, 1L, 1L, 1L);
+        String original = stamp.get();
+        assertFalse(original.contains("original"));
+        assertTrue(original.length() < 1024);
+        db.update("insert into ab_role_permission values (2,1001,3,'other',false,null,null)");
+        assertEquals(original, stamp.get());
+        db.update("update ab_role_permission set conditions='changed' where id=999");
+        assertNotEquals(original, stamp.get());
+        db.update("update ab_role_permission set conditions='original' where id=999");
+        assertEquals(original, stamp.get());
+        db.update("update ab_role_permission set expiry_date=current_date-1 where id=999");
+        assertNotEquals(original, stamp.get());
+    }
+
+    @Test
+    void exportDoesNotBlockClaimDuringPolicyReadAndRejectsRevocationBeforeAdmission() {
+        var security = org.mockito.Mockito.mock(RunSecurity.class);
+        var ledger = new RunLedger(db, security);
+        var actor = new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        var command = new Command("test", 1, Map.of(), null, null);
+        var input = new Envelope(actor, command, "pdf", Map.of(), "stamp");
+        db.update("update ab_report_job set state='SUCCEEDED'");
+        db.update("update ab_report_run set checkpoint='sealed',digest=?", hash("plan"));
+        org.mockito.Mockito.when(security.open(1L, id, "input", "e")).thenReturn("body");
+        org.mockito.Mockito.when(security.parse("body", Envelope.class)).thenReturn(input);
+        org.mockito.Mockito.when(security.sourceStamp(1L, input.codes())).thenReturn("stamp");
+        org.mockito.Mockito.when(security.scope(command, true, false)).thenAnswer(invocation -> {
+            // Use a distinct physical connection outside the admission transaction.
+            try (var c = java.sql.DriverManager.getConnection(url);
+                    var stmt = c.createStatement();
+                    var row = stmt.executeQuery("select pg_try_advisory_xact_lock(" + (1L ^ 0x525054L) + ")")) {
+                assertTrue(row.next() && row.getBoolean(1));
+            }
+            return "s";
+        });
+        org.mockito.Mockito.when(security.open(1L, id, "plan", "sealed")).thenReturn("plan");
+        org.mockito.Mockito.when(security.parse("plan", Seal.class)).thenAnswer(invocation -> {
+            db.update("update ab_report_run set revoked=true");
+            return new Seal(null, List.of("xlsx"), null, null, null, false);
+        });
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        MetaContext.runWithSnapshot(actor, () -> {
+            assertEquals(410, assertThrows(Problem.class,
+                    () -> tx.execute(s -> ledger.export(id, "xlsx", "sample"))).status);
+            assertEquals(1, db.queryForObject("select count(*) from ab_report_job", Integer.class));
+        });
+    }
+
+    @Test
+    void pointReadsUseBoundedPrimaryKeysWithGenericPlans() {
+        db.update("""
+                insert into ab_report_run(tenant_id,member_id,user_id,env_id,id,report_pid,revision,
+                 request_key,fingerprint,scope_hash,request_body,expires_at)
+                select 1,1,1,0,gen_random_uuid(),'test',1,'key'||i,'f','s','e',now()+interval '1 day'
+                from generate_series(1,2500) i
+                """);
+        db.update("""
+                insert into ab_report_job(tenant_id,id,run_id,format,request_key)
+                select 1,id,id,'pdf','base' from ab_report_run where id<>?
+                """, id);
+        db.execute("analyze ab_report_run");
+        db.execute("analyze ab_report_job");
+        db.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+            try (var statement = connection.createStatement()) {
+                statement.execute("set plan_cache_mode=force_generic_plan");
+                String sql = RunLedger.DOWNLOAD;
+                for (int i = 1; i <= 5; i++) sql = sql.replaceFirst("[?]", "@" + i);
+                statement.execute("prepare point_read(bigint,bigint,bigint,bigint,uuid) as "
+                        + sql.replace('@', '$'));
+                try (var rows = statement.executeQuery("explain (analyze,buffers,format json)"
+                        + " execute point_read(1,1,1,0,'" + id + "')")) {
+                    assertTrue(rows.next());
+                    var plan = new com.fasterxml.jackson.databind.ObjectMapper()
+                            .readTree(rows.getString(1)).get(0).get("Plan");
+                    assertEquals(1, plan.get("Actual Rows").asInt());
+                    assertTrue(plan.get("Shared Hit Blocks").asInt()
+                            + plan.get("Shared Read Blocks").asInt() < 100, plan::toString);
+                } catch (java.io.IOException invalid) {
+                    throw new AssertionError(invalid);
+                }
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void pointReadsRespectRunOwnershipAndTenantBoundaries() {
+        var ledger = new RunLedger(db, null);
+        var actor = new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        MetaContext.runWithSnapshot(actor, () -> {
+            assertEquals(id, ledger.status(id).jobId());
+            for (String column : List.of("member_id", "user_id", "env_id")) {
+                db.update("update ab_report_run set " + column + "=" + column + "+1");
+                assertEquals(404, assertThrows(Problem.class, () -> ledger.status(id)).status);
+                db.update("update ab_report_run set " + column + "=" + column + "-1");
+            }
+            assertEquals(id, ledger.status(id).runId());
+        });
+    }
+
+    @Test
     void downloadTimesAreNumericAndLocaleIndependent() {
         var timing = DownloadTiming.measure(0, 1200000, 1201000, 1203000, 1206000, 1210000);
         assertEquals(

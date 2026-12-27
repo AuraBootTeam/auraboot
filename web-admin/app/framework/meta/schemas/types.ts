@@ -221,6 +221,8 @@ export interface BlockConfig {
   table?: TableConfig;
   columns?: number | ColumnConfig[];
   rowActions?: ButtonConfig[];
+  /** Desktop data field after which row actions appear. Unknown fields keep the trailing position. */
+  rowActionsAfter?: string;
   dataSource?: string | DataSourceConfig;
   /** Business-only history reads an existing named source and never requests audit activities. */
   businessOnly?: boolean;
@@ -756,6 +758,8 @@ export interface RowExpansionConfig {
 }
 
 export interface TableConfig {
+  /** Stack labeled fields for flat, read-only list pages in narrow containers. */
+  mobileLayout?: 'cards';
   /** Render the block title and existing block buttons together above the rows. */
   showTitle?: boolean;
   /** Optional panel minimum height, including heading, for balanced master-detail layouts. */

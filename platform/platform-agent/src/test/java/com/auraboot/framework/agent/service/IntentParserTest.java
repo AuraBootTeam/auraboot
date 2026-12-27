@@ -25,6 +25,10 @@ class IntentParserTest {
         assertIntent("创建一条线索", "create");
         assertIntent("添加一个联系人", "create");
         assertIntent("录入采购订单", "create");
+        assertIntent("帮张三登记借用一台投影仪", "create");
+        assertIntent("登记一次设备巡检", "create");
+        assertIntent("查看已登记的设备", "query");
+        assertIntent("登记表有哪些记录", "query");
     }
 
     @Test
@@ -306,5 +310,23 @@ class IntentParserTest {
         assertThat(result.getConfidence())
                 .as("Confidence should be > 0.5 for message: %s", message)
                 .isGreaterThan(0.5);
+    }
+
+    @Test
+    void objectResolutionExcludesQuotedBusinessValuesButKeepsExplicitTargets() {
+        assertThat(GroundingService.objectText("请新建一条记录，课程名称为「项目管理」，学员姓名为赵宁。"))
+                .doesNotContain("项目管理");
+        assertThat(GroundingService.objectText("新建项目，名称为“客户管理”")).contains("项目").doesNotContain("客户");
+        assertThat(GroundingService.objectText("查询《各仓库库存金额》")).contains("各仓库库存金额");
+    }
+
+    @Test
+    void objectResolutionPreservesUnclosedValuesAndStillRecognizesLaterAssignments() {
+        for (String opener : java.util.List.of("「", "『", "“")) {
+            String unfinished = ("名称为" + opener).repeat(20_000);
+            assertThat(GroundingService.objectText(unfinished)).isEqualTo(unfinished);
+        }
+        assertThat(GroundingService.objectText("项目名称为「未闭合，课程是『项目管理』，客户 named \"CRM\""))
+                .contains("项目名称为「未闭合").doesNotContain("项目管理", "CRM");
     }
 }

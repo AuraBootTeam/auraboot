@@ -220,7 +220,7 @@ public class AgentRunService {
                     : null;
             ContextEnvelope envelope = resumeFromRunPid == null
                     ? null
-                    : restoreResumeEnvelope(tenantId, agentCode, resumeFromRunPid);
+                    : restoreResumeEnvelope(tenantId, taskPid, agentCode, resumeFromRunPid);
             ExecutionPrincipal principal = envelope != null
                     ? envelope.principal()
                     : executionPrincipalResolver.resolve(
@@ -298,14 +298,37 @@ public class AgentRunService {
                         persistenceFailure);
             }
         } finally {
-            if (installedSystemTenant) {
-                MetaContext.clear();
+            if (installedSystemTenant) MetaContext.clear();
+        }
+    }
+
+    /** The reserved successor PID fences delayed workers from a later resume request. */
+    @Async
+    public void executeClaimedResume(Long tenantId, String taskPid, String agentCode, String source, String claim) {
+        boolean installTenant = MetaContext.snapshot() == null;
+        if (installTenant) MetaContext.setSystemTenantContext(tenantId);
+        try {
+            var envelope = restoreResumeEnvelope(tenantId, taskPid, agentCode, source);
+            ExecutionPrincipalContext.callAs(envelope.principal(), () -> ContextEnvelopeContext.callWith(envelope,
+                    () -> executeTaskSync(tenantId, taskPid, agentCode, source, null, false, claim)));
+        } finally {
+            try {
+                dynamicDataMapper.updateByQuery("""
+                        UPDATE ab_agent_run SET error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP,
+                            metadata = (metadata::jsonb - 'resumeClaim')::text
+                        WHERE tenant_id = #{params.tenant} AND task_id = #{params.task}
+                          AND pid = #{params.source} AND agent_id = #{params.agent}
+                          AND run_status = 'pending' AND error_message = 'RESUME_DISPATCHED'
+                          AND metadata::jsonb->>'resumeClaim' = #{params.claim}
+                        """, Map.of("tenant", tenantId, "task", taskPid, "source", source, "agent", agentCode, "claim", claim));
+            } finally {
+                if (installTenant) MetaContext.clear();
             }
         }
     }
 
     private ContextEnvelope restoreResumeEnvelope(
-            Long tenantId,
+            Long tenantId, String taskPid,
             String agentCode,
             String resumeFromRunPid) {
         String sql = """
@@ -313,6 +336,7 @@ public class AgentRunService {
                 FROM ab_agent_run
                 WHERE tenant_id = #{params.tenantId}
                   AND pid = #{params.runPid}
+                  AND task_id = #{params.taskPid}
                   AND agent_id = #{params.agentCode}
                 LIMIT 1
                 """;
@@ -320,7 +344,7 @@ public class AgentRunService {
                 sql,
                 Map.of(
                         "tenantId", tenantId,
-                        "runPid", resumeFromRunPid,
+                        "runPid", resumeFromRunPid, "taskPid", taskPid,
                         "agentCode", agentCode));
         if (rows.size() != 1) {
             throw new IllegalStateException(
@@ -408,12 +432,12 @@ public class AgentRunService {
      */
     public RunOutcome executeTaskSync(Long tenantId, String taskPid, String agentCode,
                                       String resumeFromRunPid, String existingRunPid) {
-        return executeTaskSync(tenantId, taskPid, agentCode, resumeFromRunPid, existingRunPid, false);
+        return executeTaskSync(tenantId, taskPid, agentCode, resumeFromRunPid, existingRunPid, false, null);
     }
 
     /** Resume under the original immutable execution identity, not the approving actor. */
     public RunOutcome resumeTaskSync(Long tenantId, String taskPid, String agentCode, String resumeFromRunPid) {
-        ContextEnvelope envelope = restoreResumeEnvelope(tenantId, agentCode, resumeFromRunPid);
+        ContextEnvelope envelope = restoreResumeEnvelope(tenantId, taskPid, agentCode, resumeFromRunPid);
         return ExecutionPrincipalContext.callAs(envelope.principal(),
                 () -> ContextEnvelopeContext.callWith(envelope,
                         () -> executeTaskSync(tenantId, taskPid, agentCode, resumeFromRunPid)));
@@ -421,17 +445,18 @@ public class AgentRunService {
 
     /** Retries unadmitted analytics tasks without creating another execution attempt. */
     public RunOutcome executeInitialAnalyticsTaskSync(Long tenantId, String taskPid, String agentCode) {
-        return executeTaskSync(tenantId, taskPid, agentCode, null, null, true);
+        return executeTaskSync(tenantId, taskPid, agentCode, null, null, true, null);
     }
 
     private RunOutcome executeTaskSync(Long tenantId, String taskPid, String agentCode,
-                                       String resumeFromRunPid, String existingRunPid, boolean initialAnalytics) {
+                                       String resumeFromRunPid, String existingRunPid, boolean initialAnalytics, String claim) {
         if (!agentProperties.isEnabled()) {
             log.warn("Agent runtime is disabled, skipping task: {}", taskPid);
             return new RunOutcome.Skipped("Agent runtime disabled");
         }
 
-        String runPid = existingRunPid != null ? existingRunPid : UniqueIdGenerator.generate();
+        String runPid = claim != null ? claim : existingRunPid != null ? existingRunPid : UniqueIdGenerator.generate();
+        boolean runCreated = false;
         LocalDateTime startedAt = LocalDateTime.now();
 
         // Create trace for observability (non-blocking — failures logged and ignored)
@@ -449,14 +474,18 @@ public class AgentRunService {
         try {
             Map<String, Object> agentDef = loadAgentDefinition(tenantId, agentCode);
             if (agentDef == null) {
+                if (claim != null) return new RunOutcome.Skipped("Paused agent unavailable");
                 String agentMissingMsg = "Agent not found: " + agentCode;
                 if (existingRunPid == null) {
-                    if (initialAnalytics) {
+                    if (resumeFromRunPid != null) {
+                        runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt, false, resumeFromRunPid, null);
+                    } else if (initialAnalytics) {
                         runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt, true);
                     } else {
                         runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt);
                     }
                 }
+                runCreated = true;
                 runLifecycleService.failRun(tenantId, runPid, taskPid, startedAt, agentMissingMsg);
                 return runLifecycleService.readTerminalOutcome(tenantId, runPid, taskPid);
             }
@@ -475,13 +504,20 @@ public class AgentRunService {
             String preferredProviderCode = providerCode;
             String model = LlmRuntimeResolver.resolveAgentModel(providerFactory, agentDef, providerCode);
 
+            int maxConcurrent = agentDef.get("max_concurrent_runs") != null
+                    ? ((Number) agentDef.get("max_concurrent_runs")).intValue()
+                    : RunLifecycleService.DEFAULT_MAX_CONCURRENT_RUNS;
+
             // Create run record first (even if API key missing, we want the record).
             // When the caller pre-seeded the row (existingRunPid != null, e.g.
             // SubAgentRunner.spawn), skip the INSERT and mutate the existing row
             // so we don't double-write a parallel un-linked run record for the
             // same logical execution.
             if (existingRunPid == null) {
-                if (initialAnalytics) {
+                if (resumeFromRunPid != null) {
+                    runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, false,
+                            resumeFromRunPid, claim == null ? null : maxConcurrent);
+                } else if (initialAnalytics) {
                     runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, true);
                 } else {
                     runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt);
@@ -497,13 +533,7 @@ public class AgentRunService {
                 dynamicDataMapper.update("ab_agent_run", runUpdate, Map.of("pid", runPid));
             }
 
-            // If resuming, link to original run
-            if (resumeFromRunPid != null) {
-                dynamicDataMapper.update("ab_agent_run",
-                        Map.of("resumed_from", resumeFromRunPid, "updated_at", LocalDateTime.now()),
-                        Map.of("pid", runPid));
-            }
-
+            runCreated = true;
             if (providerCode == null || providerCode.isBlank()) {
                 String noProviderMsg = "No LLM provider configured for agent: " + agentCode +
                         ". Define guardrails.provider, guardrails.preferredProvider, or a known model.";
@@ -512,11 +542,9 @@ public class AgentRunService {
             }
 
             // Concurrency control: check active runs for this agent
-            int maxConcurrent = agentDef != null && agentDef.get("max_concurrent_runs") != null
-                    ? ((Number) agentDef.get("max_concurrent_runs")).intValue()
-                    : RunLifecycleService.DEFAULT_MAX_CONCURRENT_RUNS;
-            int activeRuns = runLifecycleService.countActiveRuns(tenantId, agentCode, runPid);
-            if (activeRuns >= maxConcurrent) {
+            // Claimed resumes reserve capacity in the same transaction as successor creation.
+            int activeRuns = claim == null ? runLifecycleService.countActiveRuns(tenantId, agentCode, runPid) : 0;
+            if (claim == null && activeRuns >= maxConcurrent) {
                 String concurrencyMsg = "Concurrency limit: " + activeRuns + "/" + maxConcurrent + " runs active";
                 log.info("Agent '{}' concurrency limit reached ({}/{}), queuing run {}",
                         agentCode, activeRuns, maxConcurrent, runPid);
@@ -709,6 +737,9 @@ public class AgentRunService {
                 tools = merged;
             }
 
+            boolean declaredOnly = AgentChatToolDiscoveryAdapter.declaredCatalog(objectMapper, agentDef);
+            RunToolWindow.Catalog catalog = declaredOnly ? null :
+                    runCatalog(discoveryCtx, agentDef, bif, declaredCodes, toolLimit);
             // Resume the saved skill, independent of the model-facing discovery budget.
             // Resolve its current definition under the current actor's permissions, then
             // apply the same scope filter below; a checkpoint never grants visibility.
@@ -719,6 +750,16 @@ public class AgentRunService {
                 if (pendingIndex < resumedPlan.size()) {
                     AgentPlanStep pending = resumedPlan.get(pendingIndex);
                     Map<String, Object> saved = pending.getOutput();
+                    if (catalog != null && pending.getStatus() == AgentPlanStep.StepStatus.AWAITING_APPROVAL
+                            && saved != null && saved.get("approvalToolName") instanceof String name
+                            && tools.stream().noneMatch(tool -> name.equals(tool.getName()))) {
+                        var refreshed = new ArrayList<>(tools);
+                        java.util.stream.Stream.concat(catalog.search().apply(name).stream(),
+                                catalog.skills().stream().flatMap(code -> catalog.load().apply(code).stream()))
+                                .filter(tool -> name.equals(tool.getName()))
+                                .findFirst().ifPresent(refreshed::add);
+                        tools = refreshed;
+                    }
                     if (pending.getStatus() == AgentPlanStep.StepStatus.AWAITING_APPROVAL && saved != null
                             && saved.get("approvalPreviewToken") instanceof String token && !token.isBlank()
                             && saved.get("approvalToolName") instanceof String exactTool
@@ -738,6 +779,9 @@ public class AgentRunService {
                 }
             }
 
+            if (declaredOnly) {
+                tools = tools.stream().filter(tool -> declaredCodes.contains(tool.getName())).toList();
+            }
             // B4: the allowed_models / allowed_operations guardrails restrict what the
             // assembled tool list may contain. The tool list is the enforcement
             // boundary on this engine — ToolLoopService rejects any call not in it —
@@ -745,6 +789,22 @@ public class AgentRunService {
             // Restriction wins over declared tools by design.
             tools = agentToolScopePolicy.filterAgentTools(
                     agentToolScopePolicy.scopeOf(agentDef), tools, agentCode);
+
+            var readCeiling = ContextEnvelopeContext.current()
+                    .map(e -> e.allowedReadOnlyTools()).orElse(Set.of());
+            if (!readCeiling.isEmpty()) {
+                tools = tools.stream().filter(t -> "dsl_query".equals(t.getToolType())
+                        && readCeiling.contains(t.getName())).toList();
+            }
+
+            if (resumeFromRunPid == null && qualityIssue == null && bif != null
+                    && "read_only".equals(bif.getActionability())
+                    && ("query".equals(bif.getIntent()) || "analyze".equals(bif.getIntent()))
+                    && tools.stream().anyMatch(t -> "dsl_query".equals(t.getToolType()))
+                    && tools.stream().allMatch(t -> "dsl_query".equals(t.getToolType())
+                            || "dsl_command".equals(t.getToolType()))) {
+                tools = tools.stream().filter(t -> "dsl_query".equals(t.getToolType())).toList();
+            }
 
             log.info("Agent {} tools: selected={}, d1={}, provider={}, model={}",
                     agentCode, tools.size(),
@@ -774,6 +834,10 @@ public class AgentRunService {
             int startStep = 0;
 
             if (resumeFromRunPid != null) {
+                if (resumedPlan == null || resumedPlan.isEmpty() || resumedPlan.stream()
+                        .anyMatch(step -> step.getStatus() == AgentPlanStep.StepStatus.FAILED)) {
+                    throw new IllegalStateException("Cannot continue an absent or failed plan. Review prior actions first.");
+                }
                 plan = resumedPlan;
                 startStep = planService.findFirstPendingStep(plan);
                 boolean resumedAwaitingApproval = startStep < plan.size()
@@ -783,7 +847,9 @@ public class AgentRunService {
                     log.info("Skipping approval gate for resumed step {} on run {}", startStep, runPid);
                 }
             } else {
-                plan = planService.generatePlan(provider, config, model, systemPrompt, userMessage, tools);
+                AgentPlanStep direct = PlanningPolicy.direct(bif, qualityIssue, tools, userMessage);
+                plan = direct == null ? planService.generatePlan(provider, config, model, systemPrompt, userMessage, tools)
+                        : new ArrayList<>(List.of(direct));
                 log.info("Generated execution plan with {} steps", plan.size());
                 // Validate plan: check tool codes, enforce risk-based approval
                 planService.validatePlan(plan, tools, runPid);
@@ -810,7 +876,7 @@ public class AgentRunService {
                 Map<String, Map<String, Object>> skillByCode = loadSkillsForPlan(tenantId, plan);
                 result = stepLoopService.executePlanSteps(plan, startStep, tenantId, runPid, taskPid, agentCode,
                         systemPrompt, userMessage, tools, agentDef, skillByCode, provider, config, traceCtx,
-                        skipApprovalForResumedStep);
+                        skipApprovalForResumedStep, catalog);
 
                 // Persist final plan state
                 planService.persistPlan(runPid, plan, plan.size());
@@ -850,6 +916,10 @@ public class AgentRunService {
             try { aiTraceService.endTrace(traceCtx, null, "skipped"); }
             catch (RuntimeException traceError) { log.debug("Failed to end duplicate admission trace", traceError); }
             throw admitted;
+        } catch (StepLoopService.UserPause pause) {
+            try { aiTraceService.endTrace(traceCtx, null, "pending"); }
+            catch (Exception traceEx) { log.debug("Failed to end paused trace", traceEx); }
+            return new RunOutcome.WaitingUser(runPid, "WAITING_USER");
         } catch (AgentApprovalPendingException e) {
             log.info("Run {} paused for approval (approvalPid={}): {}",
                     runPid, e.getApprovalPid(), e.getMessage());
@@ -857,7 +927,9 @@ public class AgentRunService {
             runUpdate.put("run_status", "pending");
             runUpdate.put("error_message", e.getMessage());
             runUpdate.put("updated_at", LocalDateTime.now());
-            dynamicDataMapper.update("ab_agent_run", runUpdate, Map.of("pid", runPid));
+            int paused = dynamicDataMapper.update("ab_agent_run", runUpdate,
+                    Map.of("tenant_id", tenantId, "pid", runPid, "run_status", "running"));
+            if (paused == 0) return runLifecycleService.readTerminalOutcome(tenantId, runPid, taskPid);
             // End trace as pending
             try { aiTraceService.endTrace(traceCtx, null, "pending"); }
             catch (Exception traceEx) { log.debug("Failed to end trace for run {}: {}", runPid, traceEx.getMessage()); }
@@ -865,6 +937,11 @@ public class AgentRunService {
             return new RunOutcome.PendingApproval(runPid, e.getApprovalPid(), e.getMessage(), e.getReview(),
                     traceCtx != null ? traceCtx.getTraceId() : null);
         } catch (Exception e) {
+            if (claim != null && !runCreated) {
+                // A duplicate delivery may share the PID of a running winner. Never fail its row.
+                log.warn("Resume was not admitted for task {} from {}", taskPid, resumeFromRunPid, e);
+                return new RunOutcome.Skipped("Resume not admitted");
+            }
             log.error("Agent execution failed: task={}, agent={}, error={}", taskPid, agentCode, e.getMessage(), e);
             runLifecycleService.failRun(tenantId, runPid, taskPid, startedAt, e.getMessage());
             RunOutcome terminalOutcome = runLifecycleService.readTerminalOutcome(tenantId, runPid, taskPid);
@@ -1543,19 +1620,120 @@ public class AgentRunService {
     // Tool conversion
     // =========================================================================
 
+    RunToolWindow.Catalog runCatalog(ToolDiscoveryContext initial, Map<String, Object> agentDef,
+                                     com.auraboot.framework.agent.dto.BusinessIntentFrame frame,
+                                     List<String> declared, int budget) {
+        Long tenant = initial.getTenantId();
+        Long actor = initial.getUserId();
+        if (actor == null || actor <= 0 || tenant == null || tenant <= 0) return null;
+        var envelope = ContextEnvelopeContext.current().orElse(null);
+        if (envelope != null && (tenant != envelope.tenantId()
+                || !Objects.equals(actor, envelope.principal().actorUserId())
+                || !Objects.equals(initial.getAgentCode(), envelope.agentCode()))) return null;
+        String profile = envelope == null ? (frame == null ? null : frame.getProfileId()) : envelope.profileId();
+        String channel = envelope == null ? (frame == null ? null : frame.getChannel()) : envelope.channel();
+        Set<String> readCeiling = envelope == null || envelope.allowedReadOnlyTools() == null
+                ? Set.of() : envelope.allowedReadOnlyTools();
+        boolean readOnly = !readCeiling.isEmpty() || (frame != null && ("read_only".equals(frame.getActionability())
+                || "query".equals(frame.getIntent()) || "analyze".equals(frame.getIntent())));
+        boolean bounded = frame != null && ("fixed".equals(frame.getCandidateSkillsMode())
+                || "bounded".equals(frame.getCandidateSkillsMode()));
+        List<String> skills = skillService.parseToolCodes(agentDef.get("skills")).stream()
+                .filter(code -> !bounded || frame.getCandidateSkills() != null && frame.getCandidateSkills().contains(code))
+                .distinct().toList();
+        if (bounded && skills.isEmpty()) return null;
+        var scope = agentToolScopePolicy.scopeOf(agentDef);
+        var context = ToolDiscoveryContext.builder().tenantId(tenant).userId(actor)
+                .agentCode(initial.getAgentCode()).channel(channel).intentHint(initial.getIntentHint())
+                .maxResults(Integer.MAX_VALUE).build();
+        java.util.function.Function<List<AgentToolDefinition>, List<AgentToolDefinition>> authorize = candidates -> {
+            if (candidates.isEmpty()) return List.of();
+            var acl = toolLoopService.discoveryFilter(tenant, profile, channel);
+            return agentToolScopePolicy.filterAgentTools(scope, candidates, initial.getAgentCode()).stream()
+                        .filter(t -> !readOnly || "dsl_query".equals(t.getToolType()))
+                        .filter(t -> readCeiling.isEmpty() || readCeiling.contains(t.getName()))
+                        .filter(t -> scope == null || scope.allowedModels() == null || !"dsl_query".equals(t.getToolType())
+                                || t.getModelCode() != null && scope.allowedModels().contains(t.getModelCode()))
+                        .filter(t -> acl.test(t.getName())).toList();
+        };
+        return new RunToolWindow.Catalog(term -> {
+            if (bounded || !MetaContext.exists() || !actor.equals(MetaContext.getCurrentUserId())
+                    || !tenant.equals(MetaContext.getCurrentTenantId())) return List.of();
+            var matches = toolProviderRegistry.search(context, term).stream()
+                    // Keyword discovery has no invoking record. Page-only commands cannot be
+                    // grounded here. Explicit parameter contracts still work normally.
+                    .filter(t -> !requiresSourcePage(t))
+                    .filter(t -> declared.isEmpty() || declared.contains(t.getToolCode())).toList();
+            if (!readOnly && declared.stream().anyMatch(code -> code.startsWith(AgentWorkbookExport.PREFIX))) {
+                var expanded = new ArrayList<>(matches);
+                expanded.addAll(declaredAgentToolResolver.searchDeclaredReports(tenant, actor, declared, term));
+                return authorize.apply(toAgentToolDefinitions(expanded));
+            }
+            return authorize.apply(toAgentToolDefinitions(matches));
+        }, skills, code -> {
+            if (!skills.contains(code) || !MetaContext.exists()
+                    || !actor.equals(MetaContext.getCurrentUserId()) || !tenant.equals(MetaContext.getCurrentTenantId())) {
+                return List.of();
+            }
+            return authorize.apply(skillService.resolveSkillTools(tenant, code));
+        }, budget);
+    }
+
+    static boolean requiresSourcePage(ToolDefinition tool) {
+        if (!"dsl_command".equals(tool.getToolType())) return false;
+        if (tool.getParameterSchema() != null && tool.getParameterSchema().get("properties") instanceof Map<?, ?> fields
+                && fields.containsKey("sourceRecordPid")) return false;
+        return tool.getPreconditions() instanceof List<?> rules && rules.stream().anyMatch(rule ->
+                rule instanceof Map<?, ?> condition && "sourceRecordPid".equals(condition.get("field"))
+                        && "NOT_NULL".equals(condition.get("operator")));
+    }
+
+    // Context requirements are not writable arguments. Do not expose raw expressions,
+    // internal permission names, or approval payloads in tool descriptions.
+    private static String modelDescription(ToolDefinition tool) {
+        String base = tool.getDescription();
+        if ("dsl_command".equals(tool.getToolType()) && (base == null || base.isBlank())) {
+            base = tool.getToolName();
+            if (base != null && !base.isBlank() && tool.getModelCode() != null && tool.getOperationKind() != null) {
+                base += " (" + tool.getOperationKind() + " " + tool.getModelCode() + ")";
+            }
+        }
+        StringBuilder notes = new StringBuilder();
+        if ("dsl_command".equals(tool.getToolType()) && "create".equals(tool.getOperationKind())
+                && tool.getParameterSchema() != null && tool.getParameterSchema().get("properties") instanceof Map<?, ?> fields) {
+            for (Object key : fields.keySet()) {
+                if (key instanceof String model && model.endsWith("_related_model") && model.matches("[a-zA-Z0-9_]+")) {
+                    String pid = model.substring(0, model.length() - "model".length()) + "id";
+                    if (fields.containsKey(pid)) {
+                        notes.append("Supports a direct link on creation. Set ").append(model)
+                                .append(" to the full related model code and ").append(pid).append(" to its record PID. ");
+                        break;
+                    }
+                }
+            }
+        }
+        if (requiresSourcePage(tool)) {
+            notes.append("Requires a source record supplied by the invoking page. Unavailable without that context. ");
+        }
+        if (tool.isRequiresApproval()) notes.append("Requires human approval. ");
+        else if (tool.isRequiresConfirmation()) notes.append("Requires user confirmation. ");
+        return notes.isEmpty() ? base : notes.append(base == null ? "" : base).toString().strip();
+    }
+
     /**
      * Convert ToolDefinition (from ToolProviderRegistry) to AgentToolDefinition (used downstream).
      */
-    private List<AgentToolDefinition> toAgentToolDefinitions(List<ToolDefinition> toolDefs) {
+    static List<AgentToolDefinition> toAgentToolDefinitions(List<ToolDefinition> toolDefs) {
         return toolDefs.stream()
                 .map(td -> AgentToolDefinition.builder()
                         .name(td.getToolCode())
-                        .description(td.getDescription())
+                        .description(modelDescription(td))
                         .inputSchema(td.getParameterSchema())
                         .toolType(td.getToolType())
                         .sourceCode(td.getSourceCode())
                         .modelCode(td.getModelCode())
                         .operationKind(td.getOperationKind())
+                        .requiredPermissions(td.getRequiredPermissions())
                         .requiresApproval(td.isRequiresApproval())
                         .requiresConfirmation(td.isRequiresConfirmation())
                         .riskLevel(td.getRiskLevel())
@@ -1601,6 +1779,7 @@ public class AgentRunService {
 
     static class AgentLoopResult {
         boolean success;
+        String failureReason;
         int totalInputTokens;
         int totalOutputTokens;
         double totalCost;

@@ -57,6 +57,11 @@ class AgentChatToolDiscoveryAdapter {
                                   String channel,
                                   String userMessage,
                                   Map<String, Object> agentDef) {
+        return discover(tenantId, userId, agentCode, channel, userMessage, agentDef, null);
+    }
+
+    List<ToolDefinition> discover(Long tenantId, Long userId, String agentCode, String channel,
+                                  String userMessage, Map<String, Object> agentDef, AgentWorkbookExport workbooks) {
         try {
             BusinessIntentFrame bif = groundingService.ground(
                     tenantId, userMessage,
@@ -90,6 +95,22 @@ class AgentChatToolDiscoveryAdapter {
                     .maxResults(20)
                     .build();
 
+            // A focused colleague may opt out of inferred tools. Preserve channel-mandated
+            // tools, skill bindings and all permission filters, even for an empty selection.
+            if (declaredCatalog(objectMapper, agentDef)) {
+                var policy = toolScopePolicy();
+                var scope = policy.scopeOf(agentDef);
+                if (workbooks != null && scope.allowedModels() == null && scope.allowedOperations() != null
+                        && scope.allowedOperations().contains("export")) {
+                    for (String code : combinedAgentToolCodes(tenantId, agentDef)) {
+                        if (!code.startsWith(AgentWorkbookExport.PREFIX)) continue;
+                        var definition = workbooks.resolve(tenantId, userId, code);
+                        if (definition != null) explicitDefs.add(definition);
+                    }
+                }
+                return policy.filterDefinitions(policy.scopeOf(agentDef),
+                        mergeTools(alwaysOnDefs, explicitDefs, List.of()), agentCode);
+            }
             List<ToolDefinition> defs = toolProviderRegistry.discoverAll(ctx);
             // An analysis recommendation targets the analytics model rather than the
             // source business model. Preserve normal provider authorization and the
@@ -114,6 +135,13 @@ class AgentChatToolDiscoveryAdapter {
             log.error("Tool discovery failed for agent {}: {}", agentCode, error, e);
             throw new IllegalStateException("Tool discovery failed for agent " + agentCode + ": " + error, e);
         }
+    }
+
+    static boolean declaredCatalog(ObjectMapper objectMapper, Map<String, Object> agentDef) throws java.io.IOException {
+        Object raw = agentDef == null ? null : agentDef.get("guardrails");
+        if (raw == null || raw.toString().isBlank()) return false;
+        if (raw instanceof Map<?, ?> policy) return "declared".equals(policy.get("toolCatalog"));
+        return "declared".equals(objectMapper.readTree(raw.toString()).path("toolCatalog").asText());
     }
 
     private List<ToolDefinition> discoverExplicitAgentTools(Long tenantId, Long userId, String agentCode,
@@ -163,7 +191,7 @@ class AgentChatToolDiscoveryAdapter {
         }
 
         for (String code : explicitCodes) {
-            if (!byCode.containsKey(code)) {
+            if (!byCode.containsKey(code) && !code.startsWith(AgentWorkbookExport.PREFIX)) {
                 ToolDefinition direct = loadDirectExplicitTool(tenantId, code);
                 if (direct != null) {
                     byCode.putIfAbsent(code, direct);
@@ -186,7 +214,6 @@ class AgentChatToolDiscoveryAdapter {
                     "WHERE tenant_id = #{params.tenantId} " +
                     "AND code = #{params.queryCode} " +
                     "AND status = 'published' " +
-                    "AND (deleted_flag = FALSE OR deleted_flag IS NULL) " +
                     "LIMIT 1";
             List<Map<String, Object>> rows = dynamicDataMapper.selectByQuery(sql,
                     Map.of("tenantId", tenantId, "queryCode", queryCode));
@@ -204,6 +231,7 @@ class AgentChatToolDiscoveryAdapter {
                     .providerCode("dsl")
                     .toolType("dsl_query")
                     .sourceCode(queryCode)
+                    .requiredPermissions(Set.of(com.auraboot.framework.permission.constants.MetaPermission.QUERY_READ))
                     .riskLevel("L0")
                     .confirmationPolicy("none")
                     .requiresApproval(false)
