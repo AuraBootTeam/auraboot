@@ -101,6 +101,7 @@ public class ToolMetadataRegistry {
         if ("dsl_query".equals(type)) return ToolEffectType.INTERNAL_READ;
         if ("platform".equals(type)) {
             if ("platform_execute_sql".equals(name) || "platform.execute_sql".equals(name)
+                    || "platform_related_records".equals(name) || "platform.related_records".equals(name)
                     || "platform_resolve_reference".equals(name) || "platform.resolve_reference".equals(name)) {
                 return ToolEffectType.INTERNAL_READ;
             }

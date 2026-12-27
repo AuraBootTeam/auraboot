@@ -356,3 +356,20 @@ it('projects canonical DSL lists as business tables without storage identities o
   expect(screen.queryByText('private-pid')).not.toBeInTheDocument();
   expect(screen.queryByText('private-date')).not.toBeInTheDocument();
 });
+
+describe('related record evidence', () => {
+  it('keeps scope and partial coverage visible while collapsing business facts', () => {
+    const receipt = { ...baseContract, skillCode: 'platform.related_records',
+      data: { outcome: 'visible_records', route: ['设备', '工单'], partial: true, rows: [{ 主题: '泵维修' }] } };
+    const view = render(<ResultContractView contract={receipt} />);
+    const card = screen.getByTestId('related-evidence');
+    expect(card).toHaveTextContent('设备 → 工单');
+    expect(card).toHaveTextContent(/部分结果|Partial results/);
+    expect(screen.getByText('泵维修')).not.toBeVisible();
+    fireEvent.click(card.querySelector('summary')!);
+    expect(screen.getByText('泵维修')).toBeVisible();
+    view.rerender(<ResultContractView contract={{ ...receipt, data: { outcome: 'unavailable' } }} />);
+    expect(screen.queryByTestId('related-evidence')).toBeNull();
+    expect(screen.getByTestId('related-unavailable')).toBeVisible();
+  });
+});

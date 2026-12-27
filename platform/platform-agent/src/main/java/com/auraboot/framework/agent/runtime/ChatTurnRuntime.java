@@ -755,6 +755,18 @@ public class ChatTurnRuntime {
                     runtimeState = reduceRuntimeState(callbacks, runtimeState, AgentRuntimeEvent.toolResultRecorded(
                             round, toolId, toolName, result));
                     lastRuntimeState = runtimeState;
+                    // Never widen an unavailable relationship to a whole-model list.
+                    if ("platform_related_records".equals(toolName)
+                            && (!success || !"visible_records".equals(result.get("outcome")))) {
+                        String note = "当前无法核实这条关联，请检查业务定义和读取权限。不能据此认定没有记录。";
+                        if ("clarify".equals(result.get("outcome")) && result.get("choices") instanceof List<?> choices) {
+                            note = "存在多条关联路径，请选择要查询的关联字段。" +
+                                    String.join("、", choices.stream().map(String::valueOf).toList());
+                        }
+                        spec.sink().onTextChunk(note);
+                        spec.sink().onDone(note, spec.traceId());
+                        return new TurnOutcome.Interrupted(note, "relationship_unverified");
+                    }
                     // A failed exact reference must never turn into a write with a guessed or omitted link.
                     if (!success && "platform_resolve_reference".equals(toolName)) {
                         String note = "未能唯一核实关联记录。请确认名称和访问权限，或选择具体记录后再继续。";

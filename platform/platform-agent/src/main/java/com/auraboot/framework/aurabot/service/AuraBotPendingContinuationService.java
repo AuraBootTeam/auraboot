@@ -436,7 +436,7 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
                 String safeError = safeExceptionMessage(error);
                 log.error("Resume LLM call failed: errorType={}, message={}",
                         error != null ? error.getClass().getSimpleName() : "ProviderError", safeError);
-                return "LLM request failed: " + safeError;
+                return "助手暂时无法继续回复。请查看本次操作的执行回执，核实结果后再决定是否重试。";
             }
 
             @Override

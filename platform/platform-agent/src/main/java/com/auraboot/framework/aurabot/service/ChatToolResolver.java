@@ -98,8 +98,13 @@ public class ChatToolResolver {
             List<LlmChatRequest.Tool> tools,
             String intent,
             String object,
-            boolean isReadOnly
-    ) {}
+            boolean isReadOnly,
+            String pagePid
+    ) {
+        public ResolvedTools(List<LlmChatRequest.Tool> tools, String intent, String object, boolean isReadOnly) {
+            this(tools, intent, object, isReadOnly, null);
+        }
+    }
 
     /**
      * Resolve tools for a given user message and model context.
@@ -189,6 +194,11 @@ public class ChatToolResolver {
 
             // Ensure safe platform tools are available (grounding may filter them out)
             ensurePlatformTools(llmTools);
+            if ("web".equals(channel) && modelCode != null && recordPid != null && !recordPid.isBlank()) {
+                llmTools.removeIf(t -> PLATFORM_EXECUTE_SQL_TOOL.getName().equals(t.getName()));
+                llmTools.add(RELATED);
+                cacheSyntheticPlatformTool(RELATED, "platform.related_records", true, "L0");
+            }
             // A list page has no editable form. Never treat staging a form as a saved record.
             if ("web".equals(channel) && modelCode != null && modelCode.equals(grounding.object())
                     && Set.of("create", "update", "delete").contains(String.valueOf(grounding.intent()))) {
@@ -196,7 +206,7 @@ public class ChatToolResolver {
             }
 
             log.info("AuraBot D1: resolved {} tools via ToolDiscoveryPort", llmTools.size());
-            return new ResolvedTools(llmTools, grounding.intent(), grounding.object(), grounding.readOnly());
+            return new ResolvedTools(llmTools, grounding.intent(), grounding.object(), grounding.readOnly(), recordPid);
         } catch (Exception e) {
             String error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             log.error("AuraBot tool resolution failed: {}", error, e);
@@ -333,6 +343,19 @@ public class ChatToolResolver {
      * tools remain the primary path and SQL cannot bypass their safer contracts.
      * chat-bi is always present (universal data-query primitive, never removed).
      */
+    private static final Map<String, Object> PATH_SCHEMA = Map.of("type", "array",
+            "items", Map.of("type", "string"), "minItems", 1, "maxItems", 3);
+    private static final Map<String, Object> BOUND_SCHEMA = Map.of("type", "object", "properties",
+            Map.of("path", PATH_SCHEMA, "page", Map.of("type", "string"), "anchor", Map.of("type", "string")),
+            "required", List.of("path", "page", "anchor"), "additionalProperties", false);
+    private static final LlmChatRequest.Tool RELATED = LlmChatRequest.Tool.builder()
+            .name("platform_related_records")
+            .description("Read actual related rows starting at the current detail record. Use for multi-hop questions. "
+                    + "path lists 1-3 destination object business labels in order, excluding the current object. "
+                    + "Use the page timeline label for published activity timelines. No IDs, SQL or guessed joins.")
+            .inputSchema(Map.of("type", "object", "properties", Map.of("path", PATH_SCHEMA),
+                    "required", List.of("path"), "additionalProperties", false)).build();
+
     private static final LlmChatRequest.Tool PLATFORM_REFERENCE_TOOL = LlmChatRequest.Tool.builder()
             .name("platform_resolve_reference")
             .description("Resolve a customer or other business reference label to its exact stored value using its DSL reference field. "
@@ -436,7 +459,7 @@ public class ChatToolResolver {
         discoveredAgentToolByName.put(key, AgentToolDefinition.builder()
                 .name(providerToolCode)
                 .description(tool.getDescription())
-                .inputSchema(tool.getInputSchema())
+                .inputSchema(tool == RELATED ? BOUND_SCHEMA : tool.getInputSchema())
                 .toolType("platform")
                 .sourceCode(providerToolCode)
                 .riskLevel(riskLevel)

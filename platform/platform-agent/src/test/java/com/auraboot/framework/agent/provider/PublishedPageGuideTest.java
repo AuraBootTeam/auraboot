@@ -25,7 +25,7 @@ class PublishedPageGuideTest {
     private final DynamicDataService data = mock(DynamicDataService.class);
     private final ObjectMapper json = new ObjectMapper();
     private final DslToolProvider dsl = new DslToolProvider(null, data, null, mapper, json, permissions);
-    private final PublishedPageGuide guide = new PublishedPageGuide(mapper, data, dsl, fields, permissions, json);
+    private final PublishedPageGuide guide = new PublishedPageGuide(mapper, data, dsl, fields, permissions, json, mock(PageTimelineSource.class));
 
     @AfterEach void clean() { MetaContext.clear(); }
 
