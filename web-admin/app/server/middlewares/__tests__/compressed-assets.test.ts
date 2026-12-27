@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { unlinkSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -40,6 +40,13 @@ it('negotiates JS representations and retains static fallback and conditional GE
     expect(await (await fetch(base + 'plain.css')).text()).toBe('.x{}');
     const conditional = await read('br', { 'if-none-match': '*', 'cache-control': 'max-age=0' });
     expect(conditional.status).toBe(304);
+    const head = await fetch(base + 'module-A.js', { method: 'HEAD', headers: { 'accept-encoding': 'br' } });
+    expect(head.headers.get('content-encoding')).toBe('br');
+    expect(await head.text()).toBe('');
+    unlinkSync(file + '.br');
+    const fallback = await read('br');
+    expect(fallback.headers.get('content-encoding')).toBeNull();
+    expect(await fallback.text()).toBe(code);
   } finally {
     server.close();
     rmSync(root, { recursive: true, force: true });
