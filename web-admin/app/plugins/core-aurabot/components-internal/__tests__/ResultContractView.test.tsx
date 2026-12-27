@@ -388,3 +388,18 @@ it('shows the full population and the business conditions without exposing disco
   expect(screen.queryByTestId('related-unavailable')).toBeNull();
   expect(screen.queryByTestId('set-evidence')).toBeNull();
 });
+
+it('shows business values and keeps full paths in calculation details', () => {
+  const receipt = { ...baseContract, skillCode: 'platform.filter_set',
+    data: { outcome: 'aggregate_result', dimension: '设备', conditions: '按设备分组',
+      columns: ['工单（设备） → 耗材（工单） · 数量合计'],
+      rows: [{group:'设备甲',values:['12']},{group:'设备乙',values:['—']}] } };
+  render(<ResultContractView contract={receipt} />);
+  const card = screen.getByTestId('aggregate-evidence');
+  expect(card).toHaveTextContent('设备甲');
+  expect(card).toHaveTextContent('12');
+  expect(card).toHaveTextContent('—');
+  fireEvent.click(card.querySelector('summary')!);
+  expect(screen.getByText('按设备分组')).toBeVisible();
+  expect(screen.getByText(receipt.data.columns[0])).toBeVisible();
+});

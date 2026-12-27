@@ -179,7 +179,7 @@ class AuraBotChatToolRuntimeAdapter {
                 Map<String, Object> input = call.input() != null ? call.input() : Map.of();
                 if ("platform_filter_set".equals(call.toolName())) {
                     if (modelCode == null || listScope == null || input.size() != 1
-                            || !(input.containsKey("inspect") || input.containsKey("rules"))) {
+                            || !(input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
                         return unavailableToolResult(call.toolName());
                     }
                     input = new java.util.LinkedHashMap<>(input);
@@ -189,7 +189,9 @@ class AuraBotChatToolRuntimeAdapter {
                         // A request for several definitions starts at the common root. No data is read.
                         input.put("inspect", paths.size() == 1 && paths.getFirst() instanceof List<?> path ? path : List.of());
                     }
-                    var correction = coverage.correction(input.get("rules"));
+                    var correction = input.get("aggregate") instanceof Map<?, ?> plan
+                            ? coverage.aggregateCorrection(plan, sourceText)
+                            : coverage.correction(input.get("rules"));
                     if (correction != null) return correction;
                     input.put("page", modelCode);
                     input.put("scope", listScope);

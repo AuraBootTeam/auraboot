@@ -329,7 +329,7 @@ public class ChatToolResolver {
             LlmChatRequest.Tool.builder()
                     .name("aurabot_chat-bi")
                     .description("Create a real analysis result card with a refreshable aggregate data source in AuraBot. "
-                            + "Use this tool for grouped metrics, charts, or requests to save/export a refreshable report. "
+                            + "Use this for charts, governed metrics or refreshable reports. For related metrics per current list record use platform_filter_set aggregate instead. "
                             + "Domain list/get tools only return records: they do not create analysis cards or report-save actions. "
                             + "Only a successful query produces the analysis card; it does not save a report. "
                             + "Never claim a saved report or exported file until a separate save/export action returns its real result. "
@@ -348,7 +348,7 @@ public class ChatToolResolver {
      * tools remain the primary path and SQL cannot bypass their safer contracts.
      * chat-bi is always present (universal data-query primitive, never removed).
      */
-    private static Map<String, Object> setSchema(boolean bound) {
+    private static Map<String, Object> setSchema(boolean bound, boolean allowAggregation) {
         var string = Map.of("type", "string");
         var path = Map.of("type", "array", "items", string, "maxItems", 3);
         var filter = Map.of("type", "object", "properties", Map.of(
@@ -360,6 +360,26 @@ public class ChatToolResolver {
                 "filters", Map.of("type", "array", "items", filter, "maxItems", 6)),
                 "required", List.of("path", "match", "filters"), "additionalProperties", false);
         var props = new LinkedHashMap<String, Object>();
+        if (allowAggregation) {
+            var metric = Map.of("type", "integer", "minimum", 1, "maximum", 8);
+            var measure = Map.of("type", "object", "properties", Map.of("path", path,
+                    "alias", Map.of("type", "string", "maxLength", 64, "description", "Leave out. Ignored for execution and display."),
+                    "op", Map.of("type", "string", "enum", List.of("count", "sum", "avg", "min", "max")),
+                    "field", string, "filters", Map.of("type", "array", "items", filter, "maxItems", 6)),
+                    "required", List.of("path", "op"), "additionalProperties", false);
+            props.put("aggregate", Map.of("type", "object", "properties", Map.of(
+                    "groupBy", string,
+                    "metrics", Map.of("type", "array", "items", measure, "minItems", 1, "maxItems", 8),
+                    "having", Map.of("type", "object", "properties", Map.of("metric", metric,
+                            "op", Map.of("type", "string", "enum", List.of("eq", "gt", "ge", "lt", "le")),
+                            "value", Map.of("type", "number")), "required", List.of("metric", "op", "value"),
+                            "additionalProperties", false),
+                    "orderBy", Map.of("type", "object", "properties", Map.of("metric", metric,
+                            "direction", Map.of("type", "string", "enum", List.of("asc", "desc"))),
+                            "required", List.of("metric", "direction"), "additionalProperties", false),
+                    "limit", Map.of("type", "integer", "minimum", 1, "maximum", 50)),
+                    "required", List.of("groupBy", "metrics"), "additionalProperties", false));
+        }
         props.put("inspect", path);
         props.put("rules", Map.of("type", "array", "items", rule, "maxItems", 5));
         if (bound) {
@@ -369,23 +389,34 @@ public class ChatToolResolver {
         return Map.of("type", "object", "properties", props, "additionalProperties", false);
     }
 
-    private static final LlmChatRequest.Tool FILTER_SET = LlmChatRequest.Tool.builder()
-            .name("platform_filter_set").inputSchema(setSchema(false))
-            .description("Filter the current authorized list/selection by related records, including exclusions. "
+    private static final LlmChatRequest.Tool FILTER_SET = listTool(true);
+    private static final LlmChatRequest.Tool MEMBERSHIP_SET = listTool(false);
+
+    private static LlmChatRequest.Tool listTool(boolean aggregate) {
+        return LlmChatRequest.Tool.builder()
+                .name("platform_filter_set").inputSchema(setSchema(false, aggregate))
+                .description("Filter the current authorized list/selection by related records, including exclusions. "
                     + "ALWAYS start with inspect:[] to discover exact paths, then inspect ONE branch at a time. "
                     + "Each inspect is a single ordered path, NEVER a list of independent relations. "
                     + "Each branch has a single witness. All conditions on a shared prefix bind the SAME row. "
-                    + "Then send rules only. Each rule matches any or none of the paths satisfying ALL filters together. "
+                    + (aggregate ? "For grouped statistics send aggregate ONLY, never rules. groupBy=each for each current record, "
+                    + "all for one total, or a root scalar field label. One metric per statistic, in user order. "
+                    + "Each metric has its own child path and optional terminal filters (repeat shared filters for EVERY metric). "
+                    + "count counts distinct rows without field, others require a numeric field label. "
+                    + "Always include requested post-group thresholds (having), ranking (orderBy) and top N (limit) in the SAME aggregate. having.metric and orderBy.metric are ONE-based positions. Use limit only for explicit top N. "
+                    + "For membership instead send rules only. " : "Send rules only. ")
+                    + "Each rule matches any or none of the paths satisfying ALL filters together. "
                     + "path excludes root; level 0=root, 1=first hop, 2=second, 3=third. Use exact business labels. "
                     + "For existence of any related row set filters:[]; for no related row match=none and filters:[]. "
                     + "Never use a placeholder or blank value. in uses comma separated labels, days is rolling past N days. "
                     + "For no recent event use match=none with BOTH event type and date filters on the timeline. "
                     + "Return ONE final query covering ALL criteria, not one call per condition. No SQL, IDs or codes.").build();
+    }
 
-    ResolvedTools bindList(ResolvedTools resolved, Map<String, Object> scope) {
+    ResolvedTools bindList(ResolvedTools resolved, Map<String, Object> scope, String question) {
         var tools = new ArrayList<>(resolved.tools());
         tools.removeIf(tool -> PLATFORM_EXECUTE_SQL_TOOL.getName().equals(tool.getName()));
-        tools.add(FILTER_SET);
+        tools.add(SetPlanCoverage.membershipOnly(question) ? MEMBERSHIP_SET : FILTER_SET);
         cacheSyntheticPlatformTool(FILTER_SET, "platform.filter_set", true, "L0");
         return new ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly(), null, scope);
     }
@@ -506,7 +537,7 @@ public class ChatToolResolver {
         discoveredAgentToolByName.put(key, AgentToolDefinition.builder()
                 .name(providerToolCode)
                 .description(tool.getDescription())
-                .inputSchema(tool == RELATED ? BOUND_SCHEMA : tool == FILTER_SET ? setSchema(true) : tool.getInputSchema())
+                .inputSchema(tool == RELATED ? BOUND_SCHEMA : tool == FILTER_SET ? setSchema(true, true) : tool.getInputSchema())
                 .toolType("platform")
                 .sourceCode(providerToolCode)
                 .riskLevel(riskLevel)

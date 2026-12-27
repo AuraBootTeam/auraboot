@@ -541,7 +541,7 @@ public class AuraBotChatService {
         if ("web".equals(ctx.channel()) && pageCtx != null && "list".equals(pageCtx.getKind())
                 && pageCtx.getListScope() != null && recordPid == null && modelCode != null
                 && !tools.isEmpty() && !"export".equals(resolved.intent()) && formSkill == null) {
-            effectiveResolved = chatToolResolver.bindList(effectiveResolved, pageCtx.getListScope());
+            effectiveResolved = chatToolResolver.bindList(effectiveResolved, pageCtx.getListScope(), request.getMessage());
             tools = effectiveResolved.tools();
         }
         String effectiveModelCode = firstNonBlank(modelCode, effectiveResolved.object());
@@ -580,7 +580,9 @@ public class AuraBotChatService {
             systemPrompt += pageGuide.prompt(modelCode, recordPid);
             if (effectiveResolved.listScope() != null) {
                 systemPrompt += """
-                        For cross-object list membership (which rows have or lack related records), use ONLY platform_filter_set.
+                        For cross-object list membership or per-record related statistics use ONLY platform_filter_set.
+                        For totals, counts, grouping or ranking of related records inspect the relevant paths then submit
+                        ONE aggregate with all metrics. Do not invent missing prices, units or metrics or compute on a preview.
                         Start with inspect:[] then inspect each independent path separately to discover exact field labels and dictionary choices before filtering. Use one rule
                         per independent relationship; put conditions on the SAME record in the SAME rule, including child paths.
                         For timelines use the exact published timeline caption. Never substitute a list, BI or SQL for a missing

@@ -211,4 +211,12 @@ class DefaultPreGroundingTriageTest {
         assertThat(triage.triage(req("web", null, "如何导出 Excel", true, false)).bucket())
                 .isEqualTo(TriageBucket.CONTEXTUAL_ANSWER);
     }
+
+    @Test void populationDoesNotPromotePageStatisticsToAWorkflow() {
+        assertThat(triage.triage(req("web", null, "统计全部关联数据", true, false)).bucket())
+                .isEqualTo(TriageBucket.CONTEXTUAL_ANSWER);
+        for (String message : List.of("统计全部并删除", "统计全部并导出", "批量修改全部统计")) {
+            assertThat(triage.triage(req("web", null, message, true, false)).bucket()).isEqualTo(TriageBucket.ACP_RUN);
+        }
+    }
 }
