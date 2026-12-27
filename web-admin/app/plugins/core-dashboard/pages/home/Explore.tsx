@@ -1,6 +1,6 @@
 import { DraftShelf, Reconcile, PersonalDraft, type Item, type Mode } from './ReportDrafts';
 import { RecordActions } from './AnalysisActions';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '~/contexts/AuthContext';
 import { userPreferenceService as prefs } from '~/shared/services/userPreferenceService';
@@ -37,6 +37,7 @@ export default function Explore({
   assistant = false,
   quick = false,
 }: { catalog?: boolean; assistant?: boolean; quick?: boolean } = {}) {
+  const memory = useRef<import('./CatalogPager').Navigation | undefined>(undefined);
   const l = useLabel();
   const { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
@@ -115,6 +116,7 @@ export default function Explore({
           {quick && manage && <DraftShelf reviewing open={() => {}} />}
           {directory && (
             <BusinessCatalog
+              remember={memory}
               quick={quick}
               manage={manage}
               open={(next, fast) => {
@@ -134,14 +136,15 @@ export default function Explore({
                 {l('选择业务模型', 'Choose business model')}
               </button>
             )}
-            <SharedPicker
-              exploreOnly={!manage}
-              append
-              actionLabel={
-                assistant ? l('开始问数', 'Ask about data') : l('开始分析', 'Start analysis')
-              }
-              choose={(entry, r) => open(start(entry.title, shared(entry, r)))}
-            />
+            {manage && (
+              <SharedPicker
+                append
+                actionLabel={
+                  assistant ? l('开始问数', 'Ask about data') : l('开始分析', 'Start analysis')
+                }
+                choose={(entry, r) => open(start(entry.title, shared(entry, r)))}
+              />
+            )}
             <label className={btn + ' cursor-pointer'}>
               {l('导入方案', 'Import plan')}
               <input

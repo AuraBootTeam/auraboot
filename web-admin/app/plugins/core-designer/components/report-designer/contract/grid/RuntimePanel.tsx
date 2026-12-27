@@ -1,3 +1,6 @@
+import { ReaderFile, available } from './DownloadDiagnostics';
+export { verifyExport } from './DownloadDiagnostics';
+import { Expiry, remaining } from '../Expiry';
 import { ReadingMode } from '../ReaderTools';
 import { awaitSeal } from '../awaitSeal';
 import { AccessFallback, useSealedAccess } from '../ReaderAccess';
@@ -47,93 +50,6 @@ type Task = {
   deliveredAt?: string;
   error?: string;
 };
-export async function verifyExport(bytes: ArrayBuffer, expected: string) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const actual = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(
-    '',
-  );
-  return actual === expected;
-}
-
-function ReaderFile({ job }: { job: Task }) {
-  const t = useLabel();
-  const [message, notify] = useState('');
-  const [busy, wait] = useState(false);
-  const active = useRef<AbortController | undefined>(undefined);
-  useEffect(() => () => active.current?.abort(), []);
-  const url = '/api/report-artifacts/' + encodeURIComponent(job.jobId) + '/content';
-  const label = t('下载 ', 'Download ') + job.format.toUpperCase();
-  // Preserve native streaming for large files and clients without Web Crypto.
-  if (!job.bytes || job.bytes > 32 * 1024 * 1024 || !job.checksum || !globalThis.crypto?.subtle)
-    return (
-      <a download href={url} data-testid="reader-download" className="underline">
-        {label}
-      </a>
-    );
-  const checksum = job.checksum;
-  async function save() {
-    if (active.current) return;
-    const controller = new AbortController();
-    active.current = controller;
-    wait(true);
-    notify(t('正在核验文件…', 'Verifying file…'));
-    try {
-      const start = performance.now();
-      const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
-      if (!response.ok) throw Error();
-      const bytes = await response.arrayBuffer();
-      const downloaded = performance.now();
-      if (
-        bytes.byteLength !== job.bytes ||
-        !(await verifyExport(bytes, checksum)) ||
-        !available(job)
-      )
-        throw Error();
-      if (controller.signal.aborted) return;
-      const verified = performance.now();
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(
-        new Blob([bytes], {
-          type: response.headers.get('Content-Type') ?? 'application/octet-stream',
-        }),
-      );
-      link.download = 'report-v' + job.revision + '.' + job.format;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-      notify(
-        t('下载 ', 'Transfer ') +
-          Math.round(downloaded - start) +
-          ' ms · ' +
-          t('核验 ', 'Verified in ') +
-          Math.ceil(verified - downloaded) +
-          ' ms',
-      );
-    } catch {
-      if (!controller.signal.aborted)
-        notify(
-          t('文件不可用或核验失败，请重新导出。', 'Unavailable or invalid file. Export again.'),
-        );
-    } finally {
-      active.current = undefined;
-      wait(false);
-    }
-  }
-  return (
-    <>
-      <button
-        type="button"
-        className="underline"
-        disabled={busy}
-        data-testid="reader-download"
-        onClick={() => void save()}
-      >
-        {label}
-      </button>
-      <span data-testid="reader-verification">{message}</span>
-    </>
-  );
-}
-
 type Delivery = {
   available: boolean;
   departments: string[];
@@ -163,7 +79,6 @@ const post = <T,>(url: string, body?: unknown) =>
     body: JSON.stringify(body),
   });
 const pending = (j: Task) => ['RUNNING', 'QUEUED', 'WAIT_RETRY'].includes(j.state);
-const available = (j: Task) => !j.revoked && Date.parse(j.expiresAt) > Date.now();
 const stamp = (v: string) => new Date(v).toLocaleString();
 
 const live = async () => true;
@@ -220,6 +135,22 @@ function RuntimeContent({
   }>();
   const shown = !primary || result?.criteria === signature ? result : undefined;
   const [queued, setQueued] = useState<Task>();
+  useEffect(() => {
+    if (!result) return;
+    let timer: number;
+    const check = () => {
+      const ms = remaining(result.job.expiresAt);
+      if (ms > 0) {
+        timer = window.setTimeout(check, Math.min(ms, 2147483647));
+        return;
+      }
+      show(undefined);
+      setQueued(undefined);
+      setError(t('结果已过期，请重新查询。', 'Results expired. Run the query again.'));
+    };
+    check();
+    return () => window.clearTimeout(timer);
+  }, [result, t]);
   useEffect(() => {
     if (
       open ||
@@ -459,19 +390,19 @@ function RuntimeContent({
         </p>
       )}
       {primary && !open && exportable && queued && queued.runId === shown?.job.runId && (
-        <p role="status">
+        <div role="status">
           {available(queued) && timings(queued, t)}
           {queued.state === 'SUCCEEDED' && available(queued) ? (
             <ReaderFile job={queued} key={queued.jobId} />
           ) : pending(queued) ? (
-            t('正在导出… ', 'Exporting… ')
+            labels[queued.state]
           ) : (
             t('请到任务中查看导出状态。', 'Check export status in tasks. ')
           )}
           <a href="/home?workspace=analysis&task=exports#tasks" className="text-blue-700 underline">
             {t('查看我的任务', 'View tasks')}
           </a>
-        </p>
+        </div>
       )}
       {primary && result && !shown && (
         <p role="status">
@@ -525,6 +456,7 @@ function RuntimeContent({
                 {stamp(shown.job.sealedAt || shown.job.createdAt)}
               </span>
             )}
+            <Expiry value={shown.job.expiresAt} />
             <OutputCheck charts={shown.plan.outputCharts} />
             {outputs(shown.job)}
             {fileAccess &&
@@ -585,7 +517,9 @@ function RuntimeContent({
                 ? t('请从关联业务记录打开此报表。', 'Open this report from its linked record.')
                 : blocked
                   ? t('请补全或修正查询条件。', 'Complete or correct the filters.')
-                  : t('查询结果保留 24 小时。', 'Results are kept for 24 hours.')}
+                  : shown
+                    ? null
+                    : t('查询后可查看结果到期时间。', 'Expiry is shown after running the query.')}
             </span>
           </div>
           {!open && (
@@ -631,8 +565,8 @@ function RuntimeContent({
               {!primary && (
                 <span className="text-slate-600">
                   {t(
-                    '使用已保存的版本、当前试算参数和分页设置。结果保留 24 小时。',
-                    'Uses the saved revision, trial parameters and paper settings. Results expire in 24 hours.',
+                    '使用已保存的版本、当前试算参数和分页设置。到期时间以本次结果为准。',
+                    'Uses the saved revision, trial parameters and paper settings. Each result shows its expiry.',
                   )}
                 </span>
               )}
@@ -946,7 +880,7 @@ function RuntimeContent({
                     <time className="ml-3 text-slate-600">{stamp(j.createdAt)}</time>
                     <div className="mt-1 text-xs text-slate-600">
                       {!available(j)
-                        ? j.revoked
+                        ? j.revoked && remaining(j.expiresAt) > 0
                           ? t('已撤销', 'Revoked')
                           : t('已过期', 'Expired')
                         : j.deliveredAt
@@ -973,7 +907,7 @@ function RuntimeContent({
                         data-testid="attempts"
                       >
                         <div>
-                          {t('有效期至', 'Expires')} {stamp(j.expiresAt)}
+                          <Expiry value={j.expiresAt} />
                         </div>
                         {j.digest && (
                           <div>
@@ -1035,15 +969,7 @@ function RuntimeContent({
                             {t('查看封存', 'View snapshot')}
                           </button>
                         )}
-                        {j.bytes && exportable && (
-                          <a
-                            className={buttonClass}
-                            href={'/api/report-artifacts/' + j.jobId + '/content'}
-                            download
-                          >
-                            {t('下载文件', 'Download file')}
-                          </a>
-                        )}
+                        {j.bytes && exportable && <ReaderFile key={j.jobId} job={j} history />}
                         {j.runId === j.jobId && (
                           <button
                             className={buttonClass}

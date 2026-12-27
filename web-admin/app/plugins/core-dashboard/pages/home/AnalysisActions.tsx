@@ -1,3 +1,5 @@
+import { Link, useLocation } from 'react-router';
+import { CatalogPager, type Navigation, useCatalogPage } from './CatalogPager';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
 import { UpgradeBinding } from '~/plugins/core-designer/components/report-designer/contract/UpgradeBinding';
@@ -394,41 +396,65 @@ type Asset = {
   impact?: string;
   seen?: string;
 };
-export function MyResponsibilities() {
+const savedResponsibility = new Map<string, Navigation>();
+export function MyResponsibilities({ scope }: { scope: string }) {
+  const { key } = useLocation();
+  const id = scope + '|' + key;
+  const remember = useRef<Navigation | undefined>(savedResponsibility.get(id));
   const t = useLabel();
   type Item = { pid: string; title: string; revision: number; changed: boolean };
-  const [items, set] = useState<Item[]>(),
-    [error, fail] = useState(false);
-  useEffect(() => {
-    const c = new AbortController();
-    request<Item[]>('/api/report-portal/stewards/mine', { signal: c.signal }).then(
-      (r) => {
-        if (!c.signal.aborted) set(r);
-      },
-      () => {
-        if (!c.signal.aborted) fail(true);
-      },
-    );
-    return () => c.abort();
-  }, []);
+  const {
+    data,
+    nav,
+    search,
+    pager,
+    refresh,
+    failed: error,
+  } = useCatalogPage<Item>('/api/report-portal/stewards/mine', 24, remember);
+  const items = data?.items;
   return (
     <section className="space-y-3 rounded border bg-white p-4" data-testid="my-responsibilities">
       <h2 className="font-semibold">{t('我负责的报表', 'My reports')}</h2>
+      <div className="flex flex-wrap gap-2">
+        <input
+          className={input + ' min-w-0 flex-1'}
+          type="search"
+          maxLength={512}
+          aria-label={t('搜索责任报表', 'Search my reports')}
+          placeholder={t('搜索责任报表', 'Search my reports')}
+          value={nav.query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <button className={btn} type="button" onClick={refresh}>
+          {t('刷新', 'Refresh')}
+        </button>
+      </div>
       {error ? (
         <p role="alert">{t('请刷新并检查访问权限', 'Refresh and check access')}</p>
       ) : !items ? (
         <p>{t('加载中…', 'Loading…')}</p>
       ) : !items.length ? (
-        <p>{t('暂无可访问的已发布报表', 'No accessible publications')}</p>
+        <p>
+          {nav.query
+            ? t('没有匹配的责任报表', 'No matching reports')
+            : data?.assigned
+              ? t('暂无可访问的已发布报表', 'No accessible publications')
+              : t('暂无负责的报表', 'No reports assigned')}
+        </p>
       ) : (
         items.map((r) => (
           <p key={r.pid}>
-            <a
+            <Link
+              onClick={() => {
+                if (savedResponsibility.size >= 32)
+                  savedResponsibility.delete(savedResponsibility.keys().next().value!);
+                savedResponsibility.set(id, nav);
+              }}
               className="text-blue-700 underline"
-              href={'/reports/view/' + encodeURIComponent(r.pid)}
+              to={'/reports/view/' + encodeURIComponent(r.pid)}
             >
               {r.title} · v{r.revision}
-            </a>{' '}
+            </Link>{' '}
             ·{' '}
             {r.changed
               ? t('依赖已变化，请联系设计者复核', 'Dependency changed. Contact the designer.')
@@ -436,6 +462,7 @@ export function MyResponsibilities() {
           </p>
         ))
       )}
+      <CatalogPager {...pager} />
     </section>
   );
 }

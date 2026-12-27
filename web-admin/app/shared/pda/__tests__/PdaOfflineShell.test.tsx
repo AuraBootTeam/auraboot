@@ -16,6 +16,9 @@ vi.mock('../offlineReplay', async (original) => ({
   replayNow: lifecycle.replay,
 }));
 
+const allowed = vi.hoisted(() => vi.fn((code: string) => code === 'inv.warehouse.manage'));
+vi.mock('~/contexts/AuthContext', () => ({ useAuth: () => ({ hasPermission: allowed }) }));
+
 beforeEach(() => {
   vi.clearAllMocks();
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
@@ -80,4 +83,19 @@ describe('authenticated PDA route lifecycle', () => {
     expect(lifecycle.start).toHaveBeenCalledWith('12:operator-one');
     expect(lifecycle.replay).toHaveBeenCalledWith('route-entry');
   });
+});
+
+it('does not read the offline queue for a blind-only counter', () => {
+  allowed.mockReturnValue(false);
+  try {
+    render(
+      <MemoryRouter initialEntries={['/inventory/pda-stockcheck']}>
+        <PdaOfflineShell user={{ pid: 'counter', tenantId: 12 }} />
+      </MemoryRouter>,
+    );
+    expect(lifecycle.start).not.toHaveBeenCalled();
+    expect(lifecycle.replay).not.toHaveBeenCalled();
+  } finally {
+    allowed.mockImplementation(code => code === 'inv.warehouse.manage');
+  }
 });

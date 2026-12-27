@@ -99,13 +99,20 @@ describe('resolveCommandErrorMessage concurrency guidance', () => {
     expect(body).toEqual(original);
   });
 
+  it('distinguishes a rolled-back transaction from a stale version or an uncertain network outcome', () => {
+    const body = { code: '40900', message: 'Record changed concurrently. Reload the current record before retrying.',
+      context: { errorCode: 'SERIALIZATION_ROLLBACK' } };
+    expect(resolveCommandErrorMessage(body, 'task:submit', key => key, 'zh-CN')).toContain('本次提交未生效');
+    expect(resolveCommandErrorMessage(body, 'task:submit', key => key, 'en-US')).toContain('rolled back');
+  });
+
   it('keeps specific conflict classification and unrelated failure reasons intact', () => {
     expect(resolveCommandErrorMessage({code:'40900', context:{errorCode:'REQUEST_INTENT_CONFLICT'}},
       'task:confirm_purchase', key => key, 'zh-CN')).toContain('原请求内容不一致');
     expect(resolveCommandErrorMessage({code:'403', message:'Access forbidden'},
       'task:confirm_purchase', key => key, 'zh-CN')).toBe('Access forbidden');
   });
-  it.each(['CAS_VERSION_CONFLICT', 'REQUEST_INTENT_CONFLICT', 'CAS_VERSION_REQUIRED'])(
+  it.each(['SERIALIZATION_ROLLBACK', 'CAS_VERSION_CONFLICT', 'REQUEST_INTENT_CONFLICT', 'CAS_VERSION_REQUIRED'])(
     'uses Chinese guidance without leaking technical details for %s', (errorCode) => {
       const message = resolveCommandErrorMessage({ context: { errorCode, detail: 'SECRET-PID in internal_model' } },
         'task:update', key => key, 'zh-CN');

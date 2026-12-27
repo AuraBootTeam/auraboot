@@ -1,0 +1,1166 @@
+{
+  "oss": {
+    "chromium": [
+      "RT05 running cancellation, stale fences, retention and metadata invalidation",
+      "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+      "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+      "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+      "G02 bounded reader search rechecks live publication and favorite visibility",
+      "D01 D02 block from catalog to results, export and return",
+      "D01 D02 cellGrid from catalog to results, export and return",
+      "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+      "D12 transfer without grants and reject a stale decision",
+      "D12 detect idle reports and shared version drift without rebinding",
+      "F04 fiscal period and mobile amount block",
+      "F04 fiscal period and mobile amount cellGrid",
+      "F04 choose the date field before starting a multi-period report",
+      "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+      "H01 business and exploration pages reauthorize tied titles, filters and stale cursors",
+      "H02 owner handover changes a bounded responsibility window and invalidates the old cursor",
+      "H02 deep catalog returns to page twenty without replaying previous pages",
+      "H00 deadline matches the sealed result in designer and reader block zh-CN",
+      "H00 deadline matches the sealed result in designer and reader block en-US",
+      "H00 deadline matches the sealed result in designer and reader cellGrid zh-CN",
+      "H00 deadline matches the sealed result in designer and reader cellGrid en-US",
+      "H02 dynamic library rejects a shifted favorite, title or publication boundary"
+    ],
+    "load": [
+      {
+        "path": "/api/report-datasets/business",
+        "n": 10,
+        "peak": 2396,
+        "timings": [
+          [
+            16
+          ],
+          [
+            21
+          ],
+          [
+            18,
+            17,
+            20
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-datasets/explore/published",
+        "n": 10,
+        "peak": 2396,
+        "timings": [
+          [
+            23
+          ],
+          [
+            17
+          ],
+          [
+            25,
+            29,
+            28
+          ]
+        ]
+      },
+      {
+        "n": 10,
+        "ui": 1119
+      },
+      {
+        "path": "/api/report-datasets/business",
+        "n": 500,
+        "peak": 2396,
+        "timings": [
+          [
+            18
+          ],
+          [
+            17
+          ],
+          [
+            25,
+            21,
+            33
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-datasets/explore/published",
+        "n": 500,
+        "peak": 2396,
+        "timings": [
+          [
+            21
+          ],
+          [
+            22
+          ],
+          [
+            26,
+            23,
+            30
+          ]
+        ]
+      },
+      {
+        "n": 500,
+        "ui": 1148
+      },
+      {
+        "path": "/api/report-datasets/business",
+        "n": 2000,
+        "peak": 2396,
+        "timings": [
+          [
+            148
+          ],
+          [
+            107
+          ],
+          [
+            97,
+            93,
+            91
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-datasets/explore/published",
+        "n": 2000,
+        "peak": 2396,
+        "timings": [
+          [
+            37
+          ],
+          [
+            81
+          ],
+          [
+            143,
+            89,
+            78
+          ]
+        ]
+      },
+      {
+        "n": 2000,
+        "ui": 1152
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 0,
+        "peak": 117,
+        "timings": [
+          [
+            25
+          ],
+          [
+            23
+          ],
+          [
+            34,
+            41,
+            54
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 0,
+        "peak": 78,
+        "timings": [
+          [
+            46
+          ],
+          [
+            25
+          ],
+          [
+            20,
+            29,
+            42
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 1,
+        "peak": 201,
+        "timings": [
+          [
+            115
+          ],
+          [
+            129
+          ],
+          [
+            262,
+            428,
+            872
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 1,
+        "peak": 242,
+        "timings": [
+          [
+            148
+          ],
+          [
+            205
+          ],
+          [
+            245,
+            22,
+            59
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 50,
+        "peak": 2340,
+        "timings": [
+          [
+            115
+          ],
+          [
+            66
+          ],
+          [
+            275,
+            218,
+            98
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 50,
+        "peak": 8327,
+        "timings": [
+          [
+            62
+          ],
+          [
+            64
+          ],
+          [
+            46,
+            43,
+            39
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 51,
+        "peak": 2340,
+        "timings": [
+          [
+            23
+          ],
+          [
+            58
+          ],
+          [
+            45,
+            103,
+            17
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 51,
+        "peak": 8363,
+        "timings": [
+          [
+            10
+          ],
+          [
+            58
+          ],
+          [
+            39,
+            33,
+            14
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 500,
+        "peak": 2340,
+        "timings": [
+          [
+            33
+          ],
+          [
+            20
+          ],
+          [
+            23,
+            46,
+            31
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 500,
+        "peak": 8391,
+        "timings": [
+          [
+            12
+          ],
+          [
+            21
+          ],
+          [
+            21,
+            28,
+            23
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 2000,
+        "peak": 2340,
+        "timings": [
+          [
+            17
+          ],
+          [
+            20
+          ],
+          [
+            20,
+            36,
+            86
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 2000,
+        "peak": 8391,
+        "timings": [
+          [
+            14
+          ],
+          [
+            14
+          ],
+          [
+            18,
+            22,
+            20
+          ]
+        ]
+      }
+    ],
+    "ownerRepeat": [
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 0,
+        "peak": 117,
+        "timings": [
+          [
+            28
+          ],
+          [
+            101
+          ],
+          [
+            60,
+            69,
+            174
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 0,
+        "peak": 78,
+        "timings": [
+          [
+            11
+          ],
+          [
+            22
+          ],
+          [
+            29,
+            33,
+            17
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 1,
+        "peak": 201,
+        "timings": [
+          [
+            16
+          ],
+          [
+            16
+          ],
+          [
+            39,
+            42,
+            19
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 1,
+        "peak": 242,
+        "timings": [
+          [
+            20
+          ],
+          [
+            33
+          ],
+          [
+            27,
+            76,
+            42
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 50,
+        "peak": 2340,
+        "timings": [
+          [
+            32
+          ],
+          [
+            71
+          ],
+          [
+            27,
+            23,
+            18
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 50,
+        "peak": 8327,
+        "timings": [
+          [
+            14
+          ],
+          [
+            13
+          ],
+          [
+            74,
+            41,
+            21
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 51,
+        "peak": 2340,
+        "timings": [
+          [
+            44
+          ],
+          [
+            48
+          ],
+          [
+            44,
+            53,
+            81
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 51,
+        "peak": 8363,
+        "timings": [
+          [
+            105
+          ],
+          [
+            14
+          ],
+          [
+            35,
+            68,
+            46
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 500,
+        "peak": 2340,
+        "timings": [
+          [
+            17
+          ],
+          [
+            64
+          ],
+          [
+            76,
+            45,
+            143
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 500,
+        "peak": 8391,
+        "timings": [
+          [
+            96
+          ],
+          [
+            35
+          ],
+          [
+            42,
+            23,
+            81
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 2000,
+        "peak": 2340,
+        "timings": [
+          [
+            85
+          ],
+          [
+            50
+          ],
+          [
+            24,
+            88,
+            65
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 2000,
+        "peak": 8391,
+        "timings": [
+          [
+            19
+          ],
+          [
+            98
+          ],
+          [
+            60,
+            59,
+            61
+          ]
+        ]
+      }
+    ]
+  },
+  "enterprise": {
+    "chromium": [
+      "RT05 running cancellation, stale fences, retention and metadata invalidation",
+      "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+      "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+      "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+      "G02 bounded reader search rechecks live publication and favorite visibility",
+      "D01 D02 block from catalog to results, export and return",
+      "D01 D02 cellGrid from catalog to results, export and return",
+      "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+      "D12 transfer without grants and reject a stale decision",
+      "D12 detect idle reports and shared version drift without rebinding",
+      "F04 fiscal period and mobile amount block",
+      "F04 fiscal period and mobile amount cellGrid",
+      "F04 choose the date field before starting a multi-period report",
+      "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+      "H01 business and exploration pages reauthorize tied titles, filters and stale cursors",
+      "H02 owner handover changes a bounded responsibility window and invalidates the old cursor",
+      "H02 deep catalog returns to page twenty without replaying previous pages",
+      "H00 deadline matches the sealed result in designer and reader block zh-CN",
+      "H00 deadline matches the sealed result in designer and reader block en-US",
+      "H00 deadline matches the sealed result in designer and reader cellGrid zh-CN",
+      "H00 deadline matches the sealed result in designer and reader cellGrid en-US",
+      "H02 dynamic library rejects a shifted favorite, title or publication boundary"
+    ],
+    "load": [
+      {
+        "path": "/api/report-datasets/business",
+        "n": 10,
+        "peak": 2396,
+        "timings": [
+          [
+            18
+          ],
+          [
+            20
+          ],
+          [
+            20,
+            25,
+            13
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-datasets/explore/published",
+        "n": 10,
+        "peak": 2396,
+        "timings": [
+          [
+            22
+          ],
+          [
+            17
+          ],
+          [
+            18,
+            20,
+            79
+          ]
+        ]
+      },
+      {
+        "n": 10,
+        "ui": 2273
+      },
+      {
+        "path": "/api/report-datasets/business",
+        "n": 500,
+        "peak": 2396,
+        "timings": [
+          [
+            49
+          ],
+          [
+            32
+          ],
+          [
+            69,
+            128,
+            75
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-datasets/explore/published",
+        "n": 500,
+        "peak": 2396,
+        "timings": [
+          [
+            27
+          ],
+          [
+            29
+          ],
+          [
+            57,
+            37,
+            72
+          ]
+        ]
+      },
+      {
+        "n": 500,
+        "ui": 1581
+      },
+      {
+        "path": "/api/report-datasets/business",
+        "n": 2000,
+        "peak": 2396,
+        "timings": [
+          [
+            120
+          ],
+          [
+            38
+          ],
+          [
+            75,
+            113,
+            143
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-datasets/explore/published",
+        "n": 2000,
+        "peak": 2396,
+        "timings": [
+          [
+            58
+          ],
+          [
+            67
+          ],
+          [
+            125,
+            144,
+            100
+          ]
+        ]
+      },
+      {
+        "n": 2000,
+        "ui": 1280
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 0,
+        "peak": 117,
+        "timings": [
+          [
+            27
+          ],
+          [
+            21
+          ],
+          [
+            24,
+            23,
+            46
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 0,
+        "peak": 78,
+        "timings": [
+          [
+            23
+          ],
+          [
+            17
+          ],
+          [
+            23,
+            24,
+            23
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 1,
+        "peak": 201,
+        "timings": [
+          [
+            38
+          ],
+          [
+            18
+          ],
+          [
+            63,
+            26,
+            21
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 1,
+        "peak": 242,
+        "timings": [
+          [
+            22
+          ],
+          [
+            21
+          ],
+          [
+            15,
+            16,
+            29
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 50,
+        "peak": 2340,
+        "timings": [
+          [
+            25
+          ],
+          [
+            35
+          ],
+          [
+            73,
+            44,
+            70
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 50,
+        "peak": 8327,
+        "timings": [
+          [
+            19
+          ],
+          [
+            35
+          ],
+          [
+            22,
+            34,
+            18
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 51,
+        "peak": 2340,
+        "timings": [
+          [
+            53
+          ],
+          [
+            47
+          ],
+          [
+            64,
+            62,
+            87
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 51,
+        "peak": 8363,
+        "timings": [
+          [
+            14
+          ],
+          [
+            13
+          ],
+          [
+            22,
+            60,
+            46
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 500,
+        "peak": 2340,
+        "timings": [
+          [
+            16
+          ],
+          [
+            17
+          ],
+          [
+            40,
+            53,
+            51
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 500,
+        "peak": 8391,
+        "timings": [
+          [
+            13
+          ],
+          [
+            13
+          ],
+          [
+            27,
+            27,
+            39
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 2000,
+        "peak": 2340,
+        "timings": [
+          [
+            17
+          ],
+          [
+            17
+          ],
+          [
+            58,
+            56,
+            53
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 2000,
+        "peak": 8391,
+        "timings": [
+          [
+            13
+          ],
+          [
+            13
+          ],
+          [
+            19,
+            49,
+            43
+          ]
+        ]
+      }
+    ],
+    "ownerRepeat": [
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 0,
+        "peak": 117,
+        "timings": [
+          [
+            46
+          ],
+          [
+            75
+          ],
+          [
+            33,
+            70,
+            45
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 0,
+        "peak": 78,
+        "timings": [
+          [
+            17
+          ],
+          [
+            24
+          ],
+          [
+            24,
+            73,
+            68
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 1,
+        "peak": 201,
+        "timings": [
+          [
+            68
+          ],
+          [
+            26
+          ],
+          [
+            83,
+            54,
+            81
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 1,
+        "peak": 242,
+        "timings": [
+          [
+            32
+          ],
+          [
+            39
+          ],
+          [
+            18,
+            33,
+            37
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 50,
+        "peak": 2340,
+        "timings": [
+          [
+            16
+          ],
+          [
+            74
+          ],
+          [
+            80,
+            36,
+            50
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 50,
+        "peak": 8327,
+        "timings": [
+          [
+            81
+          ],
+          [
+            38
+          ],
+          [
+            41,
+            22,
+            59
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 51,
+        "peak": 2340,
+        "timings": [
+          [
+            58
+          ],
+          [
+            35
+          ],
+          [
+            91,
+            102,
+            62
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 51,
+        "peak": 8363,
+        "timings": [
+          [
+            54
+          ],
+          [
+            84
+          ],
+          [
+            24,
+            63,
+            56
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 500,
+        "peak": 2340,
+        "timings": [
+          [
+            74
+          ],
+          [
+            47
+          ],
+          [
+            134,
+            43,
+            85
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 500,
+        "peak": 8391,
+        "timings": [
+          [
+            16
+          ],
+          [
+            19
+          ],
+          [
+            34,
+            47,
+            21
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards/mine",
+        "n": 2000,
+        "peak": 2340,
+        "timings": [
+          [
+            72
+          ],
+          [
+            22
+          ],
+          [
+            51,
+            28,
+            34
+          ]
+        ]
+      },
+      {
+        "path": "/api/report-portal/stewards",
+        "n": 2000,
+        "peak": 8391,
+        "timings": [
+          [
+            13
+          ],
+          [
+            22
+          ],
+          [
+            26,
+            28,
+            55
+          ]
+        ]
+      }
+    ]
+  }
+}

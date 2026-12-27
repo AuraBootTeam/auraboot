@@ -59,9 +59,9 @@ async function run(edition) {
       assert.equal(response.status(), 200, url + " " + response.status());
       const json = JSON.parse(body);
       assert.equal(String(json.code), "0", url);
-      if (url.startsWith(library))
+      if (url.startsWith(library)||url===paths.business)
         assert(body.length <= 65536 && json.data.items.length <= 50);
-      return { rows: json.data, bytes: body.length };
+      return { rows: url===paths.business ? json.data.items : json.data, bytes: body.length };
     } finally {
       await response.dispose();
     }

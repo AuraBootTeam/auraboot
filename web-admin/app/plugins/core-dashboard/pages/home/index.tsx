@@ -7,7 +7,10 @@ import { useHydrated } from '~/hooks/useHydrated';
 import { useAuth } from '~/contexts/AuthContext';
 import { ReportShelf } from './ReportShelf';
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link, useSearchParams, useLoaderData, type LoaderFunctionArgs } from 'react-router';
+import { getUserInfo, hasPermission } from '~/shared/services/userService';
+import { getUserMenus } from '~/shared/services/menu';
+import { roleLandingOptions } from '~/shared/services/roleLanding';
+import { redirect, Link, useSearchParams, useLoaderData, type LoaderFunctionArgs } from 'react-router';
 import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
 import type { Dashboard } from '~/plugins/core-dashboard/types';
 import { fetchResult, get } from '~/shared/services/http-client';
@@ -22,9 +25,23 @@ import { fetchRecentVisits } from '~/plugins/core-dashboard/widgets/workbench/us
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
 import { useSmartText } from '~/utils/i18n';
 
-export async function loader({ request }: LoaderFunctionArgs) {
+export async function loader({ request, context }: LoaderFunctionArgs) {
   if (new URL(request.url).searchParams.get('workspace') === 'analysis')
     return { dashboard: null, loadError: null, accessDenied: false };
+  const { permissions } = await getUserInfo(request, context);
+  const mobileLogin = new URL(request.url).searchParams.get('mobileLogin') === '1';
+  if (!hasPermission(permissions ?? undefined, 'dashboard.read')) {
+    if (permissions) {
+      const choices = roleLandingOptions(await getUserMenus(request), permissions.roles.map(role => role.code),
+        code => hasPermission(permissions, code));
+      if (choices.length === 1) throw redirect(choices[0].path);
+      if (choices.length > 1 && choices.every(choice => choice.name?.trim())) {
+        return { dashboard: null, loadError: null, accessDenied: false, choices };
+      }
+    }
+    if (!mobileLogin) return { dashboard: null, loadError: null, accessDenied: true };
+  }
+  if (mobileLogin) throw redirect('/h5-scan');
   const result = await fetchResult<Dashboard>('/api/dashboards/workbench', {}, request);
   return result.code === '0' && result.data
     ? { dashboard: normalizeDashboard(result.data), loadError: null, accessDenied: false }
@@ -40,7 +57,28 @@ export default function WorkbenchPage() {
   const [params] = useSearchParams();
   const hydrated = useHydrated();
   const { user, impersonation, hasPermission } = useAuth();
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
+  const data = useLoaderData<typeof loader>();
+  if (data && 'choices' in data && data.choices) {
+    const heading = locale.startsWith('zh') ? '选择作业入口' : 'Choose a workspace';
+    return (
+      <section className="mx-auto w-full max-w-3xl px-4 py-8">
+        <h1 className="mb-5 text-xl font-semibold">{heading}</h1>
+        <nav aria-label={heading} className="grid gap-3 sm:grid-cols-2">
+          {data.choices.map(({ path, name, nameKey }) => (
+            <Link
+              key={path}
+              to={path}
+              className="flex min-h-16 items-center justify-between gap-3 rounded-xl border border-gray-200 p-4 font-medium hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-gray-700"
+            >
+              {nameKey ? t(nameKey, undefined, name) : name}
+              <span aria-hidden="true">→</span>
+            </Link>
+          ))}
+        </nav>
+      </section>
+    );
+  }
   if (params.get('workspace') === 'analysis')
     return !hydrated ? (
       <div role="status">…</div>

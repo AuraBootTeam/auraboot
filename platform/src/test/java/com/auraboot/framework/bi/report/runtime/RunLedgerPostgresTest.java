@@ -96,6 +96,89 @@ class RunLedgerPostgresTest {
     }
 
     @Test
+    void downloadTimesAreNumericAndLocaleIndependent() {
+        var timing = DownloadTiming.measure(0, 1200000, 1201000, 1203000, 1206000, 1210000);
+        assertEquals(
+                "authorize;dur=1.200, connection;dur=0.001, query;dur=0.002, verify;dur=0.003,"
+                    + " recheck;dur=0.004",
+                timing.header());
+    }
+
+    @Test
+    void downloadRechecksScopeWithoutReopeningTheEnvelope() {
+        var security = org.mockito.Mockito.mock(RunSecurity.class);
+        var ledger = new RunLedger(db, security);
+        var actor =
+                new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        var command = new Command("test", 1, Map.of(), null, null);
+        var input = new Envelope(actor, command, "pdf", Map.of(), "stamp");
+        var bytes = "synthetic artifact".getBytes(StandardCharsets.UTF_8);
+        db.update(
+                "update ab_report_job set"
+                    + " state='SUCCEEDED',artifact='encrypted',checksum=?,byte_count=?,finished_at=now()",
+                hash(bytes),
+                bytes.length);
+        org.mockito.Mockito.when(security.open(1L, id, "input", "e")).thenReturn("body");
+        org.mockito.Mockito.when(security.parse("body", Envelope.class)).thenReturn(input);
+        org.mockito.Mockito.when(security.sourceStamp(1L, input.codes())).thenReturn("stamp");
+        org.mockito.Mockito.when(security.scope(command, true, false))
+                .thenReturn("s", "s", "s", "changed");
+        org.mockito.Mockito.when(security.open(1L, id, "pdf", "encrypted"))
+                .thenReturn(Base64.getEncoder().encodeToString(bytes));
+        MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    var file = ledger.download(id);
+                    assertArrayEquals(bytes, file.bytes());
+                    assertTrue(file.timing().query() >= 0);
+                    org.mockito.Mockito.verify(security).open(1L, id, "input", "e");
+                    assertEquals(
+                            403, assertThrows(Problem.class, () -> ledger.download(id)).status);
+                    org.mockito.Mockito.verify(security, org.mockito.Mockito.times(4))
+                            .scope(command, true, false);
+                });
+    }
+
+    @Test
+    void corruptionAndMidReadRevocationNeverReturnBytes() {
+        var security = org.mockito.Mockito.mock(RunSecurity.class);
+        var ledger = new RunLedger(db, security);
+        var actor =
+                new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        var command = new Command("test", 1, Map.of(), null, null);
+        var input = new Envelope(actor, command, "pdf", Map.of(), "stamp");
+        db.update(
+                "update ab_report_job set"
+                    + " state='SUCCEEDED',artifact='encrypted',checksum=?,byte_count=1,finished_at=now()",
+                hash(new byte[] {1}));
+        org.mockito.Mockito.when(security.open(1L, id, "input", "e")).thenReturn("body");
+        org.mockito.Mockito.when(security.parse("body", Envelope.class)).thenReturn(input);
+        org.mockito.Mockito.when(security.sourceStamp(1L, input.codes())).thenReturn("stamp");
+        org.mockito.Mockito.when(security.scope(command, true, false)).thenReturn("s");
+        org.mockito.Mockito.when(security.open(1L, id, "pdf", "encrypted"))
+                .thenReturn("Ag==")
+                .thenAnswer(
+                        invocation -> {
+                            db.update("update ab_report_run set revoked=true");
+                            return "AQ==";
+                        });
+        MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    assertEquals(
+                            "INTEGRITY",
+                            assertThrows(Problem.class, () -> ledger.download(id)).getMessage());
+                    assertEquals(
+                            "EXPIRED",
+                            assertThrows(Problem.class, () -> ledger.download(id)).getMessage());
+                    assertEquals(
+                            410, assertThrows(Problem.class, () -> ledger.download(id)).status);
+                    org.mockito.Mockito.verify(security, org.mockito.Mockito.times(2))
+                            .open(1L, id, "pdf", "encrypted");
+                });
+    }
+
+    @Test
     void retentionIsScopedBoundedAndReentrant() {
         db.execute("create table ab_report_publication(tenant_id bigint,env_id bigint)");
         db.execute("create table ab_report_dataset_revision(tenant_id bigint,env_id bigint)");
@@ -282,24 +365,119 @@ class RunLedgerPostgresTest {
                 "/db/migration/core/V20261225110000__report_dataset_certification.sql")) {
             db.execute(new String(sql.readAllBytes(), StandardCharsets.UTF_8));
         }
-        var security = new RunSecurity(db, null, null, new com.fasterxml.jackson.databind.ObjectMapper());
+        var security =
+                new RunSecurity(
+                        db,
+                        null,
+                        null,
+                        new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());
         var catalog = new SharedDatasets(db, security, null, null);
-        var named = org.mockito.Mockito.mock(com.auraboot.framework.meta.service.NamedQueryService.class);
-        var mapper = org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.NamedQueryMapper.class);
-        var grants = org.mockito.Mockito.mock(com.auraboot.framework.permission.engine.PermissionEvaluator.class);
-        var controller = new com.auraboot.framework.bi.controller.SharedDatasetController(
-                catalog, null, named, mapper, grants, null, null, null, null, null);
-        org.mockito.Mockito.when(grants.canAction(1L, "orders", "read")).thenReturn(true, true, false);
-        var actor = new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
-        MetaContext.runWithSnapshot(actor, () -> {
-            var initial = controller.businessSources().getData();
-            assertEquals(10, initial.size());
-            db.update("insert into ab_named_query select 'unused'||i from generate_series(1,800) i");
-            assertEquals(initial, controller.explorationSources().getData());
-            assertTrue(controller.businessSources().getData().isEmpty());
-            org.mockito.Mockito.verifyNoInteractions(named, mapper);
-            org.mockito.Mockito.verify(grants, org.mockito.Mockito.times(3)).canAction(1L, "orders", "read");
-        });
+        var named =
+                org.mockito.Mockito.mock(
+                        com.auraboot.framework.meta.service.NamedQueryService.class);
+        var mapper =
+                org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.NamedQueryMapper.class);
+        var grants =
+                org.mockito.Mockito.mock(
+                        com.auraboot.framework.permission.engine.PermissionEvaluator.class);
+        var controller =
+                new com.auraboot.framework.bi.controller.SharedDatasetController(
+                        catalog, null, named, mapper, grants, null, null, null, null, null);
+        org.mockito.Mockito.when(grants.canAction(1L, "orders", "read"))
+                .thenReturn(true, true, false);
+        var actor =
+                new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    var initial =
+                            controller.businessSources("", "all", "", "", 12).getData().items();
+                    assertEquals(10, initial.size());
+                    db.update(
+                            "insert into ab_named_query select 'unused'||i from"
+                                + " generate_series(1,800) i");
+                    assertEquals(
+                            initial,
+                            controller.explorationSources("", "all", "", "", 12).getData().items());
+                    assertTrue(
+                            controller
+                                    .businessSources("", "all", "", "", 12)
+                                    .getData()
+                                    .items()
+                                    .isEmpty());
+                    org.mockito.Mockito.verifyNoInteractions(named, mapper);
+                    org.mockito.Mockito.verify(grants, org.mockito.Mockito.times(3))
+                            .canAction(1L, "orders", "read");
+                    org.mockito.Mockito.when(grants.canAction(1L, "orders", "read"))
+                            .thenReturn(true);
+                    db.update("update ab_report_dataset_revision set title='Same'");
+                    var first = controller.businessSources("same", "UNKNOWN", "", "", 3).getData();
+                    assertEquals(3, first.items().size());
+                    var second =
+                            controller
+                                    .explorationSources("same", "UNKNOWN", "", first.next(), 3)
+                                    .getData();
+                    assertEquals(3, second.items().size());
+                    assertTrue(java.util.Collections.disjoint(first.items(), second.items()));
+                    var hit = second.items().get(1);
+                    assertEquals(
+                            List.of(hit),
+                            controller
+                                    .businessSources("", "all", hit.code(), "", 1)
+                                    .getData()
+                                    .items());
+                    assertTrue(
+                            controller
+                                    .businessSources("", "certified", "", "", 8)
+                                    .getData()
+                                    .items()
+                                    .isEmpty());
+                    assertThrows(
+                            RunProtocol.Problem.class,
+                            () -> controller.businessSources("", "all", "", "", 51));
+                    assertThrows(
+                            RunProtocol.Problem.class,
+                            () -> controller.businessSources("same", "UNKNOWN", "", "bad", 1));
+                    db.update(
+                            "insert into ab_report_dataset_revision select"
+                                + " tenant_id,env_id,code,2,'WITHDRAW',title,definition,now() from"
+                                + " ab_report_dataset_revision where code=?",
+                            hit.code());
+                    var conflict =
+                            assertThrows(
+                                    RunProtocol.Problem.class,
+                                    () ->
+                                            controller.businessSources(
+                                                    "same", "UNKNOWN", "", first.next(), 3));
+                    assertEquals(409, conflict.status);
+                    assertTrue(
+                            controller
+                                    .businessSources("", "all", hit.code(), "", 1)
+                                    .getData()
+                                    .items()
+                                    .isEmpty());
+                    db.update(
+                            "update ab_report_dataset_revision set"
+                                + " title='ＡＢＣ',definition=jsonb_set(definition,'{document,datasets,0,source,modelCode}',to_jsonb('denied'::text))");
+                    db.update(
+                            "insert into ab_report_dataset_revision select"
+                                + " 1,0,'xx'||i,1,'PUBLISH','ＡＢＣ',definition,now() from (select"
+                                + " definition from ab_report_dataset_revision limit 1) d cross"
+                                + " join generate_series(1,64) i");
+                    db.update(
+                            "update ab_report_dataset_revision set"
+                                + " definition=jsonb_set(definition,'{document,datasets,0,source,modelCode}',to_jsonb('orders'::text))"
+                                + " where code='xx9'");
+                    org.mockito.Mockito.clearInvocations(grants);
+                    var sparse = controller.businessSources("abc", "all", "", "", 2).getData();
+                    assertEquals(
+                            List.of("xx9"),
+                            sparse.items().stream()
+                                    .map(SharedDatasets.ExplorationSource::code)
+                                    .toList());
+                    assertNull(sparse.next());
+                    org.mockito.Mockito.verify(grants).canAction(1L, "denied", "read");
+                });
     }
 
     @AfterEach

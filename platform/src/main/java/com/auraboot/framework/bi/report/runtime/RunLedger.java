@@ -24,16 +24,21 @@ public class RunLedger {
     private final JdbcTemplate db;
     private final RunSecurity security;
 
-    private static final String VIEW =
+    private static final String COLUMNS =
             """
 select r.id,j.id,r.report_pid,r.revision,j.state,j.stage,j.format,j.fence,j.failure,j.created_at,
 r.sealed_at,r.expires_at,r.digest,r.pages,j.byte_count,j.checksum,j.subscription_id,j.scheduled_at,j.delivered_at,r.revoked,
 cast(extract(epoch from (a.started_at-j.created_at))*1000 as bigint),
 cast(extract(epoch from (j.finished_at-a.started_at))*1000 as bigint)
+""";
+    private static final String FROM = """
 from ab_report_run r join ab_report_job j on j.tenant_id=r.tenant_id and j.run_id=r.id
 left join ab_report_attempt a on a.tenant_id=j.tenant_id and a.job_id=j.id and a.fence=1
 where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
 """;
+
+    private static final String VIEW = COLUMNS + FROM;
+    private static final String DOWNLOAD = COLUMNS + ", r.scope_hash, r.request_body " + FROM + " and j.id=?";
 
     static Instant time(Timestamp t) {
         return t == null ? null : t.toInstant();
@@ -45,8 +50,12 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
         Collections.addAll(values, args);
         return db.query(
                 VIEW + " " + filter,
-                (r, i) ->
-                        new View(
+                (r, i) -> view(r),
+                values.toArray());
+    }
+
+    private static View view(java.sql.ResultSet r) throws java.sql.SQLException {
+        return new View(
                                 r.getObject(1, UUID.class),
                                 r.getObject(2, UUID.class),
                                 r.getString(3),
@@ -66,8 +75,7 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
                                 r.getObject(17, UUID.class),
                                 time(r.getTimestamp(18)),
                                 time(r.getTimestamp(19)),
-                                r.getBoolean(20), r.getObject(21, Long.class), r.getObject(22, Long.class)),
-                values.toArray());
+                                r.getBoolean(20), r.getObject(21, Long.class), r.getObject(22, Long.class));
     }
 
     public List<View> history(String pid) {
@@ -297,12 +305,22 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
                                 + " id=?",
                         a.tenantId(),
                         v.runId());
-        var saved = row.get("scope_hash");
+        return validate(v, export, row.get("scope_hash"), (String) row.get("request_body"));
+    }
+
+    private Envelope validate(View v, boolean export, Object saved, String body) {
+        var a = actor();
         var input =
                 security.parse(
                         security.open(
-                                a.tenantId(), v.runId(), "input", (String) row.get("request_body")),
+                                a.tenantId(), v.runId(), "input", body),
                         Envelope.class);
+        authorize(v, export, saved, input);
+        return input;
+    }
+
+    private void authorize(View v, boolean export, Object saved, Envelope input) {
+        var a = actor();
         require(
                 security.sourceStamp(a.tenantId(), input.codes()).equals(input.sourceStamp()),
                 403,
@@ -311,7 +329,6 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
                 security.scope(input.input(), export, v.subscriptionId() != null).equals(saved),
                 403,
                 "SCOPE_CHANGED");
-        return input;
     }
 
     Seal read(long t, UUID run) {
@@ -424,22 +441,59 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
         return status(id);
     }
 
-    public File download(UUID id) {
-        var v = status(id);
-        access(v, true);
-        require("SUCCEEDED".equals(v.state()) && v.checksum() != null, 409, "NOT_READY");
-        long t = actor().tenantId();
-        var body =
-                db.queryForObject(
-                        "select artifact from ab_report_job where tenant_id=? and id=?",
-                        String.class,
-                        t,
-                        id);
-        var bytes = Base64.getDecoder().decode(security.open(t, id, v.format(), body));
-        require(hash(bytes).equals(v.checksum()), 410, "INTEGRITY");
-        access(status(id), true);
-        return new File(v.format(), bytes);
+    private record Snapshot(View job, String scope, String body) {}
+
+    // Fetch only the job and its seal here. The large column is read after the live check.
+    private Snapshot snapshot(UUID id) {
+        var a = actor();
+        var rows = db.query(DOWNLOAD, (r, i) ->
+                new Snapshot(view(r), r.getString("scope_hash"), r.getString("request_body")),
+                a.tenantId(), a.memberId(), a.userId(), env(a), id);
+        require(rows.size() == 1, 404, "NOT_FOUND");
+        var snapshot = rows.getFirst();
+        var job = snapshot.job();
+        require(!job.revoked() && job.expiresAt().isAfter(Instant.now()), 410, "EXPIRED");
+        require("SUCCEEDED".equals(job.state()) && job.checksum() != null, 409, "NOT_READY");
+        return snapshot;
     }
+
+    public File download(UUID id) {
+        long start = System.nanoTime();
+        var before = snapshot(id);
+        var v = before.job();
+        var input = validate(v, true, before.scope(), before.body());
+        long tenant = actor().tenantId();
+        long checked = System.nanoTime();
+        var artifact = db.execute((org.springframework.jdbc.core.ConnectionCallback<Artifact>) connection -> {
+            long acquired = System.nanoTime();
+            try (var statement = connection.prepareStatement(
+                    "select artifact from ab_report_job where tenant_id=? and id=? and state='SUCCEEDED' and checksum=?")) {
+                statement.setLong(1, tenant);
+                statement.setObject(2, id);
+                statement.setString(3, v.checksum());
+                try (var result = statement.executeQuery()) {
+                    require(result.next(), 410, "UNAVAILABLE");
+                    return new Artifact(acquired, result.getString(1));
+                }
+            }
+        });
+        long read = System.nanoTime();
+        var bytes = Base64.getDecoder().decode(security.open(tenant, id, v.format(), artifact.encrypted()));
+        require(v.bytes()!=null && bytes.length==v.bytes() && hash(bytes).equals(v.checksum()), 410, "INTEGRITY");
+        long verified = System.nanoTime();
+        // Reuse only this request's decoded envelope. Re-read ownership, expiry and live grants.
+        var after = snapshot(id);
+        require(before.equals(after), 409, "RESULT_CHANGED");
+        authorize(after.job(), true, after.scope(), input);
+        require(v.expiresAt().isAfter(Instant.now()), 410, "EXPIRED");
+        var diagnostic = DownloadTiming.measure(start, checked, artifact.acquired(), read, verified, System.nanoTime());
+        LOG.info("report.download job={} env={} revision={} bytes={} queueMs={} processingMs={} stages={}",
+                id, env(actor()), v.revision(), bytes.length, v.queueMs(), v.processingMs(), diagnostic.header());
+        return new File(v.format(), bytes, diagnostic);
+    }
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(RunLedger.class);
+    private record Artifact(long acquired, String encrypted) {}
 
     @Transactional
     public View cancel(UUID id, int fence) {

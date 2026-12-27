@@ -11,6 +11,10 @@ import com.auraboot.framework.permission.engine.model.EvaluationStep;
 import com.auraboot.framework.permission.engine.model.EvaluationVerdict;
 import com.auraboot.framework.permission.engine.model.PermissionResult;
 import com.auraboot.framework.permission.service.PermissionFacade;
+import com.auraboot.framework.permission.mapper.HumanActorMapper;
+import com.auraboot.framework.permission.service.HumanActorContext;
+import com.auraboot.framework.rbac.mapper.RoleMapper;
+import com.auraboot.framework.event.context.ThreadContextScopes;
 import com.auraboot.framework.permission.service.RecordShareService;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.Configuration;
@@ -269,6 +273,38 @@ class CommandRecordActionScopeAccessorFactoryTest {
         assertFalse(bridge.permits("parent","parent-1","read"));
         assertTrue(factory.forCommand(context).permits("parent","parent-1","read"));
     }
+    @Test void assigneeReadRequiresBothCurrentMembershipsAndRestoresCaller() {
+        var people = mock(HumanActorMapper.class);
+        var roles = mock(RoleMapper.class);
+        var actors = new HumanActorContext(people, roles, new ThreadContextScopes(List.of()));
+        when(beans.getBean(HumanActorContext.class)).thenReturn(actors);
+        when(people.findActive(7L, null, "recipient")).thenReturn(List.of(Map.of(
+                "user_id", 21L, "user_pid", "recipient", "member_id", 31L)));
+        when(permissions.canOperate(31L, "parent", "read", row)).thenReturn(PermissionResult.allow(List.of()));
+        when(rowPermissions.canAccessRecord(7L, "parent", 21L, row)).thenAnswer(call -> {
+            assertEquals(31L, MetaContext.getCurrentMemberId());
+            assertEquals("recipient", MetaContext.getCurrentUserPid());
+            return true;
+        }).thenReturn(false);
+        try (var scope = factory.forInvocation(context)) {
+            assertFalse(scope.accessor().canAssignReader("parent", "parent-1", "recipient", 31L));
+        }
+        physicalTransaction();
+        var bridge = factory.forCommand(context);
+        var caller = MetaContext.snapshot();
+        assertFalse(bridge.canAssignReader("parent", "parent-1", "recipient", 99L));
+        assertTrue(bridge.canAssignReader("parent", "parent-1", "recipient", 31L));
+        assertEquals(caller, MetaContext.snapshot());
+        assertFalse(bridge.canAssignReader("parent", "parent-1", "recipient", 31L));
+        assertEquals(caller, MetaContext.snapshot());
+        clearInvocations(people);
+        when(rowPermissions.canAccessRecord(7L, "parent", 20L, row)).thenReturn(false);
+        assertFalse(bridge.canAssignReader("parent", "parent-1", "recipient", 31L));
+        TransactionSynchronizationManager.clearSynchronization();
+        assertFalse(bridge.canAssignReader("parent", "parent-1", "recipient", 31L));
+        verifyNoInteractions(people);
+    }
+
     @Test void malformedModelPidOrActionsNeverReachHostData() {
         try(var scope=factory.forInvocation(context)) {
             for(String bad:new String[]{"", " padded", "bad\n", "a\u200bb", "x".repeat(129)})
