@@ -185,9 +185,10 @@ class AuraBotChatToolRuntimeAdapter {
                 if ("platform_filter_set".equals(call.toolName())) {
                     input = MetricTurn.normalize(input, sourceText);
                     if (modelCode == null || listScope == null || input.size() != 1
+                            || input.containsKey("follow") != MetricTurn.follow(sourceText)
                             || !MetricTurn.allowed(input, sourceText)
                             || !(input.containsKey("metric") || input.containsKey("report")
-                            || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
+                            || input.containsKey("follow") || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
                         return unavailableToolResult(call.toolName());
                     }
                     input = new java.util.LinkedHashMap<>(input);
@@ -202,12 +203,20 @@ class AuraBotChatToolRuntimeAdapter {
                         input.clear();
                         input.put("metric", "clarify");
                     }
+                    if ("discover".equals(input.get("metric")) && MetricTurn.focused(sourceText)
+                            && !sourceText.matches("(?s).*(指标|发现|报表|口径|可用|能查).*")
+                            && sourceText.matches("(?s).*(合计|平均值|最大值|最小值|笔数|增长率).*")) {
+                        return Map.of("success", true, "outcome", "definitions", "instruction",
+                                "A calculation was explicitly requested. Submit aggregate with all requested values, or clarify. Do not discover again.");
+                    }
                     var correction = input.get("aggregate") instanceof Map<?, ?> plan
                             ? coverage.aggregateCorrection(plan, sourceText)
                             : coverage.correction(input.get("rules"));
                     if (correction != null) return correction;
                     input.put("page", modelCode);
                     input.put("scope", listScope);
+                    if (sessionId != null && (input.containsKey("rules") || input.containsKey("aggregate")
+                            || input.containsKey("follow"))) input.put("conversation", sessionId);
                 }
                 if ("platform_related_records".equals(call.toolName())) {
                     if (pagePid == null || modelCode == null || !(input.get("path") instanceof List<?>) || !input.keySet().equals(java.util.Set.of("path"))) {

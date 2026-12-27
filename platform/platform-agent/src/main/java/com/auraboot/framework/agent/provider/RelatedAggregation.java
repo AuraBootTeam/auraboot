@@ -33,6 +33,9 @@ final class RelatedAggregation {
     private final Map<List<?>, Route> routes = new HashMap<>();
     private final Instant now = Instant.now();
     private String currency;
+    private String sourceCurrency;
+    List<?> allRows;
+    final Set<String> dependencies = new HashSet<>();
 
     RelatedAggregation(RelatedSetQuery lists, AggregateQueryService queries, Long tenant, Node root,
                        List<Map<String, Object>> roots) {
@@ -97,13 +100,30 @@ final class RelatedAggregation {
     }
 
     Map<String, Object> execute(Map<?, ?> plan, Map<?, ?> scope) {
-        if (!Set.of("groupBy", "metrics", "formulas", "currency", "rateDate", "missing", "having", "orderBy", "limit").containsAll(plan.keySet())
+        if (!Set.of("groupBy", "metrics", "formulas", "currency", "rateDate", "sourceCurrency", "targetUnit", "missing", "having", "orderBy", "limit").containsAll(plan.keySet())
                 || !(plan.get("groupBy") instanceof String by) || !(plan.get("metrics") instanceof List<?> raw)
                 || raw.isEmpty() || raw.size() > 8) {
             throw unavailable();
         }
+        if (plan.containsKey("sourceCurrency")) {
+            if (plan.containsKey("currency")) throw unavailable();
+            sourceCurrency = currencyCode(title(plan.get("sourceCurrency")));
+        }
         var measures = raw.stream().map(this::resolve).toList();
+        measures.forEach(m -> m.route().nodes().forEach(n -> dependencies.add(n.model())));
         var formulas = MetricFormula.parse(plan, measures);
+        String targetUnit = plan.containsKey("targetUnit") ? title(plan.get("targetUnit")) : null;
+        var units = new ArrayList<MetricUnits>();
+        if (targetUnit != null) {
+            if (plan.containsKey("currency") || !formulas.isEmpty() || plan.containsKey("missing")) throw unavailable();
+            for (var m : measures) {
+                if (m.unitField()!=null || "count".equals(m.op())) throw unavailable();
+                var leaf=m.route().nodes().getLast();
+                var declared=MetricUnits.from(leaf.fields().get(m.field()).label());
+                declared.convert(null,targetUnit);
+                units.add(declared);
+            }
+        }
         var titles = new LinkedHashMap<String, String>();
         var groups = new LinkedHashMap<String, String>();
         boolean each = "each".equals(by) || root.label().equals(by);
@@ -138,13 +158,16 @@ final class RelatedAggregation {
         for (var entry : titles.entrySet()) {
             var cells = new ArrayList<Cell>();
             for (int i = 0; i < columns.size(); i++) {
-                cells.add(columns.get(i).getOrDefault(entry.getKey(), new Total()).finish(measures.get(i).op()));
+                var value = columns.get(i).getOrDefault(entry.getKey(), new Total()).finish(measures.get(i).op());
+                cells.add(targetUnit == null ? value : units.get(i).convert(value, targetUnit));
             }
             formulas.forEach(formula -> cells.add(formula.evaluate(cells)));
             rows.add(new Group(entry.getValue(), cells));
         }
         String dimension = each ? root.label() : all ? "全部" : root.fields().get(field).label();
         var answer = result(rows, split ? "币种" : dimension, measures, formulas, plan, scope);
+        var diagnosis = MetricDiagnosis.explain(rows, measures, formulas, plan);
+        if (!diagnosis.isEmpty()) answer.put("diagnosis", diagnosis);
         answer.put("conditions", answer.get("conditions") + reader.evidence());
         return answer;
     }
@@ -156,7 +179,7 @@ final class RelatedAggregation {
         return text;
     }
 
-    private static String dimension(Node node, String code, Map<String, Object> row) {
+    static String dimension(Node node, String code, Map<String, Object> row) {
         var info = node.fields().get(code);
         String raw = title(row.get(code));
         return info.choices().isEmpty() ? raw : title(info.choices().get(raw));
@@ -224,6 +247,11 @@ final class RelatedAggregation {
         List<FilterConfig> filters = new ArrayList<>();
         String caption = (path.isEmpty() ? root.label() : String.join(" → ", path.stream().map(String::valueOf).toList()))
                 + " · " + name + OPS.get(op);
+        if (sourceCurrency != null) {
+            if (unit == null) throw unavailable();
+            filters.add(filter(unit, "eq", sourceCurrency));
+            caption += "，" + leaf.fields().get(unit).label() + " = " + sourceCurrency;
+        }
         if (spec.containsKey("period")) {
             var period = MetricPeriod.resolve(spec.get("period"), now);
             var date = field(leaf, period.field());
@@ -237,11 +265,21 @@ final class RelatedAggregation {
                 throw unavailable();
             }
             for (var item : items) {
+                // The currency was independently bound to the published currency field from the user's text.
+                if (sourceCurrency != null && item instanceof Map<?, ?> f && f.size() == 4
+                        && Integer.valueOf(path.size()).equals(f.get("level")) && name.equals(f.get("field"))
+                        && "eq".equals(f.get("op")) && sourceCurrency.equals(f.get("value"))) continue;
                 var test = SetCriterion.parse(route.nodes(), item, now);
                 if (test.level() != path.size()) {
                     throw unavailable();
                 }
-                filters.add(predicate(leaf, (Map<?, ?>) item));
+                var condition = (Map<?, ?>) item;
+                if (sourceCurrency != null && unit.equals(field(leaf, (String) condition.get("field")))) {
+                    if (!"eq".equals(condition.get("op"))
+                            || !sourceCurrency.equals(currencyCode(title(condition.get("value"))))) throw unavailable();
+                    continue;
+                }
+                filters.add(predicate(leaf, condition));
                 caption += "，" + test.caption();
             }
         }
@@ -333,6 +371,7 @@ final class RelatedAggregation {
                                        List<MetricFormula> formulas, Map<?, ?> plan, Map<?, ?> scope) {
         var columns = new ArrayList<>(measures.stream().map(m -> m.caption()
                 + (m.unitField() != null && currency != null ? "（" + currency + "）" : "")).toList());
+        if (plan.containsKey("targetUnit")) columns.replaceAll(label -> label + "，换算为" + plan.get("targetUnit"));
         formulas.forEach(formula -> columns.add(formula.caption()));
         if (new HashSet<>(columns).size() != columns.size()) {
             throw unavailable();
@@ -375,8 +414,10 @@ final class RelatedAggregation {
         if (limit < 1 || limit > 50 || plan.containsKey("limit") && !plan.containsKey("orderBy")) {
             throw unavailable();
         }
-        var preview = rows.stream().limit(limit).map(r -> Map.of("group", r.title(),
+        var complete = rows.stream().map(r -> Map.of("group", r.title(),
                 "values", r.cells().stream().map(c -> c == null ? "—" : c.display()).toList())).toList();
+        var preview = complete.stream().limit(limit).toList();
+        allRows = plan.containsKey("limit") ? preview : complete;
         String range = (scope.get("selected") instanceof List<?> ids && !ids.isEmpty() ? "当前选中" : "当前列表范围")
                 + " · " + root.label();
         String summary = range + "，核对 " + roots.size() + " 条，符合条件 " + rows.size() + " 组。"

@@ -15,12 +15,74 @@
  * @since 1.0.0
  */
 
+import { useState } from 'react';
+import { AnalysisActionPanel } from './AnalysisActionPanel';
 import { ChatBiResultCard, type ChatBiResult } from './ChatBiResultCard';
 import { toolQueryPresentation } from './toolQueryPresentation';
 import { useSmartText } from '~/utils/i18n';
 import { formatParamName } from './ConfirmCard';
 import { CheckCircle, AlertCircle, XCircle, Clock } from 'lucide-react';
 import type { ResultContract, ResultContractStatus } from '../types/ResultContract';
+
+function ChangeEvidence({ value }: { value: unknown }) {
+  const text = useSmartText();
+  const diagnosis = value as { summary?: string; note?: string; details?: { group: string; prior: string; current: string; delta: string; outlier: boolean }[] } | undefined;
+  if (!diagnosis?.summary || !Array.isArray(diagnosis.details)) return null;
+  return (
+    <div className="space-y-1 rounded-lg bg-surface-secondary p-2 text-xs" data-testid="change-evidence">
+      <strong>{text({ 'zh-CN': '变化分析', 'en-US': 'Change analysis' })}</strong>
+      <p>{diagnosis.summary}</p>
+      {diagnosis.details.map(row => (
+        <p key={row.group} className="break-words tabular-nums">
+          {row.outlier && <strong>{text({ 'zh-CN': '异常 · ', 'en-US': 'Outlier · ' })}</strong>}
+          {row.group} · {row.prior} → {row.current} ({row.delta})
+        </p>
+      ))}
+      <p className="text-text-secondary">{diagnosis.note}</p>
+    </div>
+  );
+}
+
+function AnalysisActions({ data }: { data: Record<string, unknown> }) {
+  const text = useSmartText();
+  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
+  if (typeof data.analysisId !== 'string' || !/^[0-9a-f]{32}$/.test(data.analysisId)) return null;
+  async function download() {
+    setState('busy');
+    try {
+      const response = await fetch(`/api/ai/aurabot/analysis/${data.analysisId}/download`, { cache: 'no-store' });
+      if (!response.ok || !response.headers.get('content-type')?.includes('spreadsheetml')) throw new Error();
+      const href = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = 'analysis.xlsx';
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(href), 30000);
+      setState('idle');
+    } catch {
+      setState('failed');
+    }
+  }
+  return (
+    <div className="space-y-1 text-xs text-text-secondary" data-testid="analysis-actions">
+      {typeof data.sequence === 'number' && (
+        <span>{text({ 'zh-CN': `第${data.sequence}次分析 · `, 'en-US': `Analysis ${data.sequence} · ` })}</span>
+      )}
+      <span>{text({ 'zh-CN': '30 分钟内可引用', 'en-US': 'Reference for 30 minutes' })}</span>
+      {data.downloadable === true && (
+        <button type="button" className="ml-2 underline" onClick={download}
+          disabled={state === 'busy'} data-testid="analysis-download">
+          {text({ 'zh-CN': '下载结果 Excel', 'en-US': 'Download results' })}
+        </button>
+      )}
+      {data.outcome === 'set_result' && !data.partial && Number(data.count) > 0 && <AnalysisActionPanel key={data.analysisId} id={data.analysisId} />}
+      {state === 'failed' && <p role="alert">{text({
+        'zh-CN': '结果已过期、数据或权限有变，请重新查询。',
+        'en-US': 'Result expired, data or access changed. Query again.',
+      })}</p>}
+    </div>
+  );
+}
 
 // ============================================================================
 // Helpers
@@ -237,6 +299,7 @@ export function ResultContractView({
               {columns.map((column, i) => <li key={i}>{column}</li>)}
             </ol>
           </details>
+          <ChangeEvidence value={data.diagnosis} />
           <div className="max-h-80 space-y-2 overflow-y-auto">
             {data.rows.map((row, i) => (
               <div key={i} className="rounded-lg border border-border-subtle p-2" data-testid="aggregate-group">
@@ -254,6 +317,7 @@ export function ResultContractView({
               </div>
             ))}
           </div>
+          <AnalysisActions data={data} />
         </section>
       );
     }
@@ -266,6 +330,7 @@ export function ResultContractView({
             <p>{String(data.coverage)}</p>
             {(data.rows as string[]).map((label, index) => <div key={index}>{label}</div>)}
           </div>
+          <AnalysisActions data={data} />
         </details>
       );
     }

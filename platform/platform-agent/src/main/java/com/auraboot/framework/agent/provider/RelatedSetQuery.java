@@ -32,6 +32,7 @@ public class RelatedSetQuery {
     private final RelatedRecordQuery records;
     private final MetricDiscovery discovery;
     private final MetricExchange exchange;
+    private final AnalysisHistory history;
 
     MetricExchange.Quote quote(String source, String target, java.time.LocalDate asOf) {
         return exchange.quote(source, target, asOf);
@@ -53,7 +54,7 @@ public class RelatedSetQuery {
         if (tenant == null || !tenant.equals(MetaContext.getCurrentTenantId())
                 || MetaContext.getCurrentUserId() == null || MetaContext.getCurrentMemberId() == null
                 || !(input.get("page") instanceof String model) || !model.matches("[a-z][a-z0-9_]{0,127}")
-                || !(input.get("scope") instanceof Map<?, ?> scope) || input.size() != 3) throw unavailable();
+                || !(input.get("scope") instanceof Map<?, ?> scope) || input.size() != (input.containsKey("conversation") ? 4 : 3)) throw unavailable();
         Node root = records.node(tenant, model);
         if (input.get("metric") instanceof String action) return discovery.catalog(root, action);
         if (input.get("report") instanceof String title) return discovery.report(root, scope, title);
@@ -81,13 +82,96 @@ public class RelatedSetQuery {
                             : RelatedRecordQuery.options(node.model(), view.links(), visited),
                     "timelines", path.isEmpty() ? timelines.captions(tenant, model) : List.of());
         }
-        if (input.get("aggregate") instanceof Map<?, ?> plan) {
-            var roots = read(model, scopeConditions(root, scope), keyword(scope));
-            return new RelatedAggregation(this, aggregates, tenant, root, roots).execute(plan, scope);
+        String session = input.get("conversation") instanceof String id ? id : "";
+        var plan = new LinkedHashMap<>(input);
+        plan.remove("conversation");
+        String parent = null;
+        if (input.get("follow") instanceof Map<?, ?> change) {
+            if (session.isBlank()) throw unavailable();
+            var source = history.load((String) change.get("reference"), session, model);
+            if (!source.plan().get("scope").equals(scope)) throw unavailable();
+            var edit = new LinkedHashMap<>(change);
+            edit.remove("reference");
+            parent = source.id();
+            if (edit.size() == 1 && "undo".equals(edit.get("op"))) {
+                if (source.parent() == null) throw unavailable();
+                source = history.load(source.parent(), session, model);
+                parent = source.parent();
+                plan = new LinkedHashMap<>(source.plan());
+            } else if (edit.size() == 1 && Set.of("history", "refresh").contains(edit.get("op"))) {
+                if ("history".equals(edit.get("op"))) {
+                    if (!matchesCurrent(source)) return MetricDiscovery.notice("原结果与当前可见数据已不一致。请对刚才的结果重新核算。");
+                    var old = new LinkedHashMap<>(source.receipt());
+                    old.put("analysisId", source.id());
+                    old.put("downloadable", history.downloadable(source.versions().keySet()));
+                    var captured = java.time.Instant.parse(old.get("asOf").toString())
+                            .truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+                    var time = java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
+                            .withZone(java.time.ZoneOffset.UTC).format(captured);
+                    var summary = old.get("summary").toString().replaceFirst("^重新核算 · ", "");
+                    old.put("summary", "历史结果 · " + time + " UTC · " + summary);
+                    return old;
+                }
+                plan = new LinkedHashMap<>(source.plan());
+            } else {
+                if (!matchesCurrent(source)) return MetricDiscovery.notice("原结果与当前可见数据已不一致。请对刚才的结果重新核算。");
+                if ("drill".equals(edit.get("op")) && source.rows().stream().noneMatch(row ->
+                        row instanceof Map<?, ?> r && edit.get("group").equals(r.get("group")))) throw unavailable();
+                plan = new LinkedHashMap<>(AnalysisRevision.revise(source.plan(), edit));
+            }
         }
+        var result = evaluate(tenant, root, scope, plan);
+        var receipt = new LinkedHashMap<>(result.receipt());
+        if (parent != null) receipt.put("summary", "重新核算 · " + receipt.get("summary"));
+        if (!session.isBlank()) history.save(session, parent, plan, result.codes(), receipt, result.rows(), result.ids());
+        return receipt;
+    }
+
+    record Evaluation(Map<String, Object> receipt, List<?> rows, List<String> ids, Set<String> codes) {}
+
+    AnalysisHistory.Snapshot forAction(String id) {
+        var source = history.forAction(id);
+        if (!"set_result".equals(source.receipt().get("outcome")) || source.ids().isEmpty()
+                || source.ids().size() > 20 || Boolean.TRUE.equals(source.receipt().get("partial"))) throw unavailable();
+        return source;
+    }
+
+    Set<String> eligible(AnalysisHistory.Snapshot source) {
+        var tenant = MetaContext.getCurrentTenantId();
+        var root = records.node(tenant, (String) source.plan().get("page"));
+        var result = evaluate(tenant, root, (Map<?, ?>) source.plan().get("scope"), source.plan());
+        if (!source.versions().keySet().equals(result.codes())) throw unavailable();
+        return new HashSet<>(result.ids());
+    }
+
+    private boolean matchesCurrent(AnalysisHistory.Snapshot source) {
+        var tenant = MetaContext.getCurrentTenantId();
+        var root = records.node(tenant, (String) source.plan().get("page"));
+        var current = evaluate(tenant, root, (Map<?, ?>) source.plan().get("scope"), source.plan());
+        if (!source.versions().keySet().equals(current.codes()) || !current.ids().equals(source.ids())
+                || !current.rows().equals(source.rows())) return false;
+        for (String key : List.of("columns", "conditions", "dimension", "scope", "count", "scanned")) {
+            if (!java.util.Objects.equals(source.receipt().get(key), current.receipt().get(key))) return false;
+        }
+        return true;
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 20)
+    public Map<String, Object> export(String id) {
+        var source = history.load(id, null, null);
+        if (!matchesCurrent(source)) throw unavailable();
+        var result = new LinkedHashMap<>(source.receipt());
+        result.put("rows", source.rows());
+        return result;
+    }
+
+    private Evaluation evaluate(Long tenant, Node root, Map<?, ?> scope, Map<String, Object> input) {
+        var model = root.model();
+        var codes = new HashSet<String>();
+        codes.add(model);
         var now = java.time.Instant.now();
         var rules = new ArrayList<Rule>();
-        for (Object raw : list(input.get("rules"), 5)) {
+        for (Object raw : list(input.getOrDefault("rules", List.of()), 5)) {
             if (!(raw instanceof Map<?, ?> item) || !item.keySet().equals(Set.of("path", "match", "filters"))
                     || !Set.of("any", "none").contains(item.get("match"))) throw unavailable();
             var path = list(item.get("path"), 3);
@@ -101,7 +185,8 @@ public class RelatedSetQuery {
                     + " " + String.join("、", filters.stream().map(SetCriterion::caption).toList());
             rules.add(new Rule(route, exclude, filters, caption.strip()));
         }
-        if (rules.isEmpty() || rules.stream().filter(r -> r.route().timeline() != null).count() > 1) throw unavailable();
+        if (rules.isEmpty() && !input.containsKey("aggregate") || rules.stream().filter(r -> r.route().timeline() != null).count() > 1) throw unavailable();
+        rules.forEach(rule -> rule.route().nodes().forEach(n -> codes.add(n.model())));
         bindSharedPaths(rules);
         var base = scopeConditions(root, scope);
         if (!(scope.get("keyword") instanceof String keyword) || keyword.length() > 128) throw unavailable();
@@ -140,11 +225,28 @@ public class RelatedSetQuery {
             var ids = matches(rule, levels, membership);
             candidates.removeIf(row -> rule.exclude() == ids.contains(row.get("pid")));
         }
+        String drill = "";
+        if (input.get("drill") instanceof Map<?, ?> target) {
+            String field = RelatedAggregation.groupField(root, (String) target.get("field"));
+            candidates.removeIf(row -> !target.get("label").equals(RelatedAggregation.dimension(root, field, row)));
+            drill = target.get("field") + " · " + target.get("label") + "；";
+        }
+        var ids = candidates.stream().map(r -> (String) r.get("pid")).sorted().toList();
+        if (input.get("aggregate") instanceof Map<?, ?> aggregate) {
+            var engine = new RelatedAggregation(this, aggregates, tenant, root, candidates);
+            var receipt = engine.execute(aggregate, scope);
+            codes.addAll(engine.dependencies);
+            receipt.put("conditions", drill + receipt.get("conditions"));
+            if (!rules.isEmpty()) receipt.put("conditions", String.join("；", rules.stream().map(Rule::caption).toList())
+                    + "；" + receipt.get("conditions"));
+            return new Evaluation(receipt, engine.allRows, ids, codes);
+        }
         if (root.title() == null || !root.visible().contains(root.title())) throw unavailable();
-        var preview = candidates.stream().limit(20).map(row -> {
+        var complete = candidates.stream().map(row -> {
             if (!(row.get(root.title()) instanceof String title) || title.isBlank() || title.length() > 200) throw unavailable();
             return title;
         }).toList();
+        var preview = complete.stream().limit(20).toList();
         String range = (!list(scope.get("selected"), 500).isEmpty() ? "当前选中" :
                 !base.isEmpty() || !keyword.isEmpty() ? "当前筛选" : "当前列表") + " · " + root.label();
         String conditions = String.join("；", rules.stream().map(Rule::caption).toList());
@@ -152,9 +254,9 @@ public class RelatedSetQuery {
         String summary = range + "共核对 " + scanned + " 条，符合条件 " + candidates.size() + " 条。"
                 + conditions + "。" + coverage + (preview.isEmpty() ? "" :
                 (candidates.size() > preview.size() ? "仅展示前 20 条：" : "匹配记录：") + String.join("、", preview));
-        return Map.of("outcome", "set_result", "count", candidates.size(), "scanned", scanned,
+        return new Evaluation(Map.of("outcome", "set_result", "count", candidates.size(), "scanned", scanned,
                 "scope", range, "conditions", conditions, "coverage", coverage, "rows", preview,
-                "partial", candidates.size() > preview.size(), "summary", summary, "asOf", now.toString());
+                "partial", candidates.size() > preview.size(), "summary", summary, "asOf", now.toString()), complete, ids, codes);
     }
 
     // Positive conditions sharing a branch describe one witness. Never intersect

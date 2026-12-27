@@ -131,3 +131,14 @@ node web-admin/tests/e2e/agent-control-plane/showcases/live.mjs .local/run.json 
 `official` 使用语义模型校验与发布接口，给合成销售角色授予使用权，检查发布权限制的指标不泄漏。`fx` 用管理员在合成库创建当日 USD 至 CNY 测试汇率，销售创建混合币种商机，核对分币种合计、普通账号换算拒绝以及管理员按指定日期折算的结果。不得在真实经营租户执行。
 
 `benchmark` 从 `business-benchmark.json` 按 `benchmarkCase`（0 至 9）选择冻结题。首次不设置 `benchmarkPrefix`，由管理员通过建模页生成独立应用。原题回归可使用输出的 `app.txt` 作为 `benchmarkPrefix`。每题同时核对独立预期、SQL 和业务页返回的每一组，不把预期或查询语句传入会话。分别记录生成、发布、授权、首问、补救与重跑。
+
+## 从复杂指标到批量办理
+
+沿用上文的 live.mjs 启动方式，每个场景使用独立输出目录。需要真实 PostgreSQL、Redis、CRM、销售和采购成员，以及可调用的租户模型。禁止在生产或共享租户运行，尤其是会发布应用、写业务数据、改变授权、修改模型或批量造数的场景。
+
+1. 先执行 repairGuide、repairMetric 留存缺字段的 V1 证据。将首次发布的 repair.json 路径填入 repairSpec，使用相同的 insightPrefix 执行 repairV2。再次运行时比较发布前后的旧工单，不为历史数据填零。随后跑 repairPeriod、units、diagnosis、inspections。fx 会写测试汇率。official、multiReport、withdrawMetric 分别检查正式指标、双指标报表和撤回。reportMetric 使用 publishMetric 生成的 report.json。
+2. history 在同一销售会话执行分组、下钻、回退、筛选、引用、改变业务事实和重算。核对页面、工作簿和独立 SQL，拒绝其他用户下载及过期结果。actions、batch、changedBatch 在 CRM 创建独立客户、商机和活动，核实每个回执和最终记录。recoverAction 仅用于已有失败行，AURA_FAILED_ANALYSIS 指向同一成员仍有效的分析，不能用成功行替代失败样本。
+3. 先记录 business-benchmark.json 的 SHA-256，再将 benchmarkCase 从 0 到 9 逐一传入 benchmark，每次不填 benchmarkPrefix，保留首次运行，包括失败。按题号收集 oracle 的 prefix 和同回合 scope.keyword，写成私有 JSON 数组，每项形如 {"prefix":"bench_abcdef","keyword":"验算1234567"}。AURA_BENCHMARK_APPS 指向此文件。独占租户运行 compareModels，先切换到 Pro，再恢复原 Flash，分别用三个采购窗口复测同一批数据。异常中断后先检查租户默认模型。用 node benchmark-report.mjs 加复测目录和按题号排列的十个首测目录复核，不接受用复测覆盖首测。
+4. scale 要求 isolatedSyntheticData 为 true，直接通过 PostgreSQL 在首个应用添加不同规模的合成明细。独立 SQL 的 EXPLAIN 时间只表示对照查询。业务处理耗时应从浏览器和模型记录单列，避免把不同测量范围混为一谈。
+
+原始输出可能含本机合成租户标识、业务值和截图，仅保存在私有目录。不要提交账号文件、密钥、备份或会话。

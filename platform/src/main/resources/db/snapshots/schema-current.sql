@@ -1944,6 +1944,24 @@ ALTER SEQUENCE public.ab_agent_action_id_seq OWNED BY public.ab_agent_action.id;
 
 
 --
+-- Name: ab_agent_analysis_action; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_agent_analysis_action (
+    pid character varying(32) NOT NULL,
+    tenant_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    member_id bigint NOT NULL,
+    analysis_id character varying(32) NOT NULL,
+    revision integer DEFAULT 0 NOT NULL,
+    state character varying(20) NOT NULL,
+    detail jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
 -- Name: ab_agent_approval; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -21022,6 +21040,22 @@ ALTER TABLE ONLY public.ab_agent_action
 
 ALTER TABLE ONLY public.ab_agent_action
     ADD CONSTRAINT ab_agent_action_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ab_agent_analysis_action ab_agent_analysis_action_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_agent_analysis_action
+    ADD CONSTRAINT ab_agent_analysis_action_pkey PRIMARY KEY (pid);
+
+
+--
+-- Name: ab_agent_analysis_action ab_agent_analysis_action_tenant_id_user_id_member_id_analys_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_agent_analysis_action
+    ADD CONSTRAINT ab_agent_analysis_action_tenant_id_user_id_member_id_analys_key UNIQUE (tenant_id, user_id, member_id, analysis_id);
 
 
 --

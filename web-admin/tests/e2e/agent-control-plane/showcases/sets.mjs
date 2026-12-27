@@ -1,3 +1,5 @@
+import { replayBenchmark } from './benchmark.mjs';
+import { revisions } from './history.mjs';
 import { metrics } from './metrics.mjs';
 import { expect } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
@@ -5,8 +7,8 @@ import assert from 'node:assert/strict';
 
 // The real list and its selection are part of the test. No context injection or tool mocks.
 export function sets({ config, tenant, output, login, read, capture, requestTurn, originHeaders }) {
-  async function list(role, model, keyword) {
-    const page = await login(role);
+  async function list(role, model, keyword, existing) {
+    const page = existing ?? (await login(role));
     await page.goto('/p/' + model);
     const search = page.getByTestId('list-search-input');
     await expect(search).toBeVisible({ timeout: 30000 });
@@ -23,6 +25,11 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
   async function ask(page, id, message, check) {
     if (!(await page.getByTestId('aurabot-input').isVisible()))
       await page.getByTestId('ai-panel-toggle').click();
+    if (/^(?:pro-|flash-|size-)/.test(id)) {
+      await page.getByTestId('aurabot-history-trigger').click();
+      await page.getByTestId('aurabot-new-session').click();
+      await expect(page.getByTestId('aurabot-input')).toHaveValue('');
+    }
     const { events, request, decision } = await requestTurn(page, message);
     assert.ok(!decision);
     const { content: answer, traceId: trace } = events.at(-1);
@@ -70,8 +77,10 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
         await expect(groups.nth(index)).toContainText(row.group);
         assert.deepEqual(await groups.nth(index).locator('dd').allTextContents(), row.values);
       }
+      await card.evaluate((element) => element.scrollIntoView({ block: 'nearest' }));
       await capture(page, id + '-basis');
       await card.locator('summary').click();
+      await card.evaluate((element) => element.scrollIntoView({ block: 'nearest' }));
     }
     if (hit?.outcome === 'set_result') {
       const evidence = page.getByTestId('set-evidence').last();
@@ -423,6 +432,8 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
   }
   return {
     ...metrics({ config, tenant, output, login, read, capture, list, ask, originHeaders }),
+    compareModels: replayBenchmark({ login, list, ask, read, output, tenant, originHeaders }),
+    history: revisions({ login, list, ask, tenant, originHeaders, read, oracle, output }),
     salesSet,
     repairSet,
     salesAggregate: () => salesSet(true),

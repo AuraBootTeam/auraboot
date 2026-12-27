@@ -31,7 +31,7 @@ export function advanced({
       ['job', 'fault', '故障分类', 'string'],
       ['job', 'labor', '人工费', 'money'],
       ['job', 'currency_code', '结算币种', 'string'],
-      ['job', 'hours', '维修时长', 'decimal'],
+      ['job', 'hours', '维修时长（小时）', 'decimal'],
       ['usage', 'unit_price', '实际单价', 'money'],
       ['usage', 'currency_code', '结算币种', 'string'],
       ['usage', 'line_cost', '耗材费用', 'money'],
@@ -77,16 +77,16 @@ export function advanced({
       'displayName:zh-CN': '标记修复完成',
       'displayName:en': 'Mark repaired',
     });
-    const historic = read(`select count(*) from mt_${p}_job where tenant_id=${tenant}`);
-    assert.ok(Number(historic) > 0);
+    // Read through row JSON so the same oracle covers both V1 (no columns) and a repeat publication.
+    const sql = `select json_agg(json_build_array(pid, to_jsonb(j)->'${p}_labor', to_jsonb(j)->'${p}_occurred', to_jsonb(j)->'${p}_hours') order by pid) from mt_${p}_job j where tenant_id=${tenant}`;
+    const historic = JSON.parse(read(sql));
+    assert.ok(
+      historic.length && historic.some(([, labor, date]) => labor === null && date === null),
+    );
     writeFileSync(output + '/repair-v2.json', JSON.stringify({ pluginCode, resources }));
     await post(admin, 'agent/nl-modeling/apply', { pluginCode, resources });
-    assert.equal(
-      read(
-        `select count(*) from mt_${p}_job where tenant_id=${tenant} and ${p}_labor is null and ${p}_occurred is null`,
-      ),
-      historic,
-    );
+    assert.deepEqual(JSON.parse(read(sql)), historic);
+    writeFileSync(output + '/historic-oracle.json', JSON.stringify({ sql, historic }));
     const page = await list('buyer', p + '_job');
     await capture(page, 'V2-jobs');
   }
@@ -144,6 +144,10 @@ export function advanced({
         assert.deepEqual(hit?.rows, expected);
         assert.ok(hit.columns[0].includes('故障日期') && hit.columns[1].includes('故障日期'));
         assert.ok(hit.columns[2].includes('%'));
+        if (id === 'S10-growth') {
+          assert.match(hit.diagnosis.summary, /1 个可比组从 80 变为 100，净变化 20/);
+          assert.match(hit.diagnosis.summary, /缺少任一期的 2 组/);
+        }
       });
     }
     await verify(
@@ -168,6 +172,78 @@ export function advanced({
         ['—', '40', '—'],
       ],
     );
+  }
+  async function units() {
+    const p = prefix();
+    const buyer = await login('buyer');
+    const mark = '耗时' + Date.now().toString().slice(-7);
+    const asset = await insert(buyer, p, 'asset', { asset_name: mark });
+    for (const [i, hours] of [1.25, 0.75].entries())
+      await insert(buyer, p, 'job', { subject: mark + i, asset_id: asset, stage: 'fixed', hours });
+    const page = await list('buyer', p + '_asset', mark);
+    const sql = `select trim_scale(sum(${p}_hours)*60) from mt_${p}_job where tenant_id=${tenant} and ${p}_asset_id='${asset}'`;
+    const minutes = read(sql);
+    assert.equal(minutes, '120');
+    writeFileSync(output + '/units-oracle.json', JSON.stringify({ sql, minutes }));
+    await ask(
+      page,
+      'units',
+      '按当前列表每台设备统计维修工单的维修时长（小时）合计，换算为分钟。',
+      (hit) => {
+        assert.deepEqual(hit?.rows, [{ group: mark, values: [minutes] }]);
+        assert.match(hit.columns[0], /小时.*分钟/);
+      },
+    );
+    await ask(
+      page,
+      'units-denied',
+      '按当前列表每台设备统计维修工单的维修时长（小时）合计，换算为千克。',
+      (hit, answer) => {
+        assert.ok(!hit && !answer.includes('120'));
+      },
+    );
+  }
+  async function diagnosis() {
+    const p = prefix(),
+      mark = '诊断' + Date.now().toString().slice(-7);
+    const buyer = await login('buyer');
+    const quarter = read("select date_trunc('quarter',current_date)::date");
+    const previous = read("select (date_trunc('quarter',current_date)-interval '1 day')::date");
+    for (let i = 0; i < 6; i++) {
+      const asset = await insert(buyer, p, 'asset', { asset_name: mark + i });
+      for (const [j, occurred] of [previous, quarter].entries()) {
+        await insert(buyer, p, 'job', {
+          subject: mark + i + j,
+          asset_id: asset,
+          stage: 'working',
+          occurred,
+          labor: j === 0 ? 100 : [100, 102, 99, 100, 101, 190][i],
+          job_currency_code: 'CNY',
+        });
+      }
+    }
+    const sql = `select a.${p}_asset_name label,sum(j.${p}_labor) filter(where j.${p}_occurred='${quarter}') x,sum(j.${p}_labor) filter(where j.${p}_occurred='${previous}') y from mt_${p}_job j join mt_${p}_asset a on a.tenant_id=j.tenant_id and a.pid=j.${p}_asset_id where a.tenant_id=${tenant} and a.${p}_asset_name like '${mark}%' group by 1 order by 1`;
+    const rows = JSON.parse(read('select json_agg(fact) from (' + sql + ') fact'));
+    writeFileSync(output + '/D2-oracle.json', JSON.stringify({ sql, rows }));
+    const page = await list('buyer', p + '_asset', mark);
+    await ask(
+      page,
+      'D2',
+      '按当前列表每台设备统计维修工单，按故障日期，依次列出本季度人工费合计、上季度人工费合计、环比增长率。比较各设备的变化贡献并指出异常。',
+      (hit) => {
+        assert.deepEqual(
+          hit.rows.toSorted((a, b) => a.group.localeCompare(b.group)),
+          rows.map((r) => ({ group: r.label, values: [r.x, r.y, r.x - r.y].map(String) })),
+        );
+        assert.match(hit.diagnosis.summary, /从 600 变为 692，净变化 92/);
+        assert.deepEqual(
+          hit.diagnosis.details.filter((d) => d.outlier).map((d) => d.group),
+          [mark + 5],
+        );
+        assert.equal(hit.diagnosis.details[0].delta, '90');
+      },
+    );
+    assert.match(await page.getByTestId('change-evidence').last().innerText(), /异常 · .*190/);
   }
   async function official() {
     const admin = await login('admin');
@@ -263,5 +339,5 @@ metrics:
       assert.ok(hit.conditions.includes(date) && hit.conditions.includes(rate));
     });
   }
-  return { repairV2, repairPeriod, official, fx };
+  return { units, diagnosis, repairV2, repairPeriod, official, fx };
 }

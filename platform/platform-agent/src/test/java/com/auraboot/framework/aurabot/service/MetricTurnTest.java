@@ -67,4 +67,14 @@ class MetricTurnTest {
         assertFalse(MetricTurn.focused("哪些客户有未关闭商机"));
         assertTrue(MetricTurn.focused("分别统计每个客户的订单合计"));
     }
+
+    @Test void conversionKeepsTheRequestedDimensionAndRejectsConflictingUnits() {
+        for (String unit : List.of("minute", "min", "分钟", "kg")) {
+            var input = Map.<String, Object>of("aggregate", Map.of("metrics",
+                    List.of(Map.of("op", "sum", "targetUnit", unit))));
+            var expected = Map.of("aggregate", Map.of("metrics", List.of(Map.of("op", "sum")), "targetUnit", "分钟"));
+            assertEquals(unit.equals("kg") ? Map.of("metric", "unavailable") : expected,
+                    MetricTurn.normalize(input, "维修时长合计，换算为分钟。"));
+        }
+    }
 }

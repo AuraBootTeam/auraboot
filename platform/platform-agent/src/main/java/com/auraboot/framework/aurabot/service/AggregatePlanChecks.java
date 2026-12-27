@@ -50,12 +50,17 @@ final class AggregatePlanChecks {
         if (question.matches("(?s).*(原币种|按币种分别|分币种).*") && !"split".equals(plan.get("currency"))) {
             missing.add("Use currency=split with groupBy=all, no conversion.");
         }
-        if (question.matches("(?s).*(折算为|换算为|折算成|换算成).*") && !plan.containsKey("rateDate")) {
+        if (question.matches("(?s).*(折算为|换算为|折算成|换算成).*") && !plan.containsKey("rateDate") && !plan.containsKey("targetUnit")) {
             missing.add("Missing target currency or user-specified rate date. Clarify if unknown.");
         }
         if (plan.containsKey("currency") && list.stream().anyMatch(item ->
                 item instanceof Map<?, ?> metric && "count".equals(metric.get("op")))) {
             missing.add("Currency plans use only requested money measures. Do not append a record count.");
+        }
+        if (question.matches("(?s).*(同比|环比).*") && question.contains("合计")
+                && !question.matches("(?s).*(数量|次数|笔数|个数|单数|几笔|多少条).*")
+                && list.stream().anyMatch(item -> item instanceof Map<?, ?> m && "count".equals(m.get("op")))) {
+            missing.add("Only sum the requested values in the specified order. No extra record count. Update formula indices.");
         }
         if (question.matches("(?s).*(同比|环比).*") && !comparablePeriods(plan, list, question)) {
             missing.add("Growth needs current numerator and prior denominator of the same period unit, field and scope.");

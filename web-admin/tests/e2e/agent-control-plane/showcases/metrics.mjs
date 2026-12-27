@@ -1,3 +1,5 @@
+import { scaleBenchmark } from './scale.mjs';
+import { operations } from './actions.mjs';
 import { advanced } from './advanced.mjs';
 import { expect } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -38,7 +40,7 @@ export function metrics({
     for (const id of add) assert.match(id, /^[0-9A-Z]{26}$/);
     if (add.length) await post(admin, url, [...ids, ...add]);
   }
-  async function publishMetric() {
+  async function publishMetric(multiple = false) {
     const admin = await login('admin');
     await grant(admin, 'crm_sales', ['report.definition.view']);
     const page = await login('sales');
@@ -112,6 +114,16 @@ export function metrics({
           : { kind: 'dimension', field: dimension, expand: 'down', order: 'asc' },
       })),
     };
+    if (multiple) {
+      dsl.measures.push({ ...dsl.measures[0], id: 'largest', op: 'max', label: '最大单笔预测' });
+      dsl.layout.columns.push({ id: 'colmaximum', widthMm: 50 });
+      dsl.layout.cells.push({
+        ...dsl.layout.cells[1],
+        id: 'maximum',
+        column: 'colmaximum',
+        content: { kind: 'measure', measure: 'largest' },
+      });
+    }
     const { pid } = await post(admin, 'report-definitions', { code, title, dsl });
     await post(admin, 'report-publications/' + pid, {
       action: 'PUBLISH',
@@ -130,6 +142,18 @@ export function metrics({
     await capture(page, 'S7-report');
     await page.context().close();
     return { admin, pid, title, name, amount };
+  }
+  async function multiReport() {
+    const { title, name, amount } = await publishMetric(true);
+    const sql = `select trim_scale(sum(crm_opp_expected_amount)),trim_scale(max(crm_opp_expected_amount)) from mt_crm_opportunity_common where tenant_id=${tenant} and crm_opp_name='${name}' and crm_opp_currency_code='CNY'`;
+    const values = read(sql).split('|');
+    assert.deepEqual(values, [String(amount), String(amount)]);
+    writeFileSync(output + '/multi-oracle.json', JSON.stringify({ sql, values }));
+    const page = await list('sales', 'crm_opportunity_common');
+    await ask(page, 'S7-multi', '查看《' + title + '》原报表指标', (hit, answer) => {
+      assert.deepEqual(hit?.rows[0].values, values);
+      assert.ok(answer.includes('预测金额合计') && answer.includes('最大单笔预测'));
+    });
   }
   async function withdrawMetric() {
     // Only revoke the throwaway report created in this invocation.
@@ -371,9 +395,12 @@ export function metrics({
     );
   }
   return {
+    scale: scaleBenchmark({ config, tenant, output, login, list, ask, read, insert }),
+    ...operations({ config, tenant, output, login, list, ask, read, capture, post, insert }),
     ...advanced({ config, tenant, output, login, read, capture, list, ask, post, insert, grant }),
     benchmark,
     publishMetric,
+    multiReport,
     withdrawMetric,
     training: () => blindApp(0),
     quality: () => blindApp(1),
