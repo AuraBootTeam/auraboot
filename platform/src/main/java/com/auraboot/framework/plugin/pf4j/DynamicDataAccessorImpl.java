@@ -54,6 +54,17 @@ public class DynamicDataAccessorImpl implements DataAccessor {
     }
 
     @Override
+    public Optional<Map<String, Map<String, Object>>> getByPidsForProcessing(
+            String modelCode, List<String> pids) {
+        if (pids == null || pids.size() > 100 || pids.stream().anyMatch(id -> id == null || id.isBlank())) {
+            throw new IllegalArgumentException("Expected at most 100 nonblank PIDs");
+        }
+        if (pids.isEmpty()) return Optional.of(Map.of());
+        var keys = List.copyOf(new LinkedHashSet<>(pids));
+        return withCommandAuthority(() -> dynamicDataService.getByPidsForProcessing(modelCode, keys));
+    }
+
+    @Override
     public Map<String,Object> getByIdForProcessing(String modelCode, String recordId) {
         return withReadCommandAuthority(modelCode,recordId,false);
     }
