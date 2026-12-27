@@ -180,26 +180,70 @@ React Router remains the default web runtime. The server checks page access befo
 
 The frontend workflow runs the production gate after the build. It measures unique static JS in the React Router manifest including parents, not total wire bytes. The home limits are 120 files and 500,000 Brotli bytes. The list limits are 175 files and 720,000 bytes. Both variants must decode to the original bytes for emitted assets above the threshold, excluding the separately generated router manifest. The gate also rejects eager feature chunks.
 
-Run the following separate browser gate on a dedicated local production stack with pg_stat_statements, psql access and a private authenticated Playwright state file. Use an empty-inbox Chinese demo administrator and 100,000 showcase rows, including 1,000 PERF baseline records. The initial unfiltered page should contain other records. The existing exact-count CRUD journey requires its own 1,000-row fixture. Never point either workload at a shared database.
+Run the following separate browser gate on a dedicated local production stack with pg_stat_statements, psql access and a private authenticated Playwright state file. Use an empty-inbox Chinese demo administrator and 100,000 showcase rows, including 1,000 PERF baseline records. The initial unfiltered page should contain other records. The exact-count CRUD journey defaults to 1,000 rows. Set `PERF_FIXTURE_SIZE=100000` for the large fixture with 通用物料1 on page one. A bulk fixture must advance the ID sequence before CRUD runs. Never point either workload at a shared database.
 
 ```bash
 node --test scripts/performance/*.test.mjs
 node scripts/performance/check-home-budget.mjs
-PERF_WEB_BASE="$LOCAL_BFF" PERF_STORAGE_STATE="$PRIVATE_ADMIN_STATE" \
+# Start the isolated production BFF with --import "$REPO/scripts/performance/wire-meter.mjs"
+# and the same absolute PERF_WIRE_LOG as the runner. Use a new path on each BFF start.
+PERF_WIRE_LOG="$EVIDENCE_DIR/wire.jsonl" PERF_WEB_BASE="$LOCAL_BFF" PERF_STORAGE_STATE="$PRIVATE_ADMIN_STATE" \
   PERF_SQL_DATABASE="$ISOLATED_DATABASE" PERF_OUTPUT="$EVIDENCE_DIR/list.json" \
   PERF_SAMPLES=22 node scripts/performance/measure-list-interactions.mjs
 ```
 
-A warm server serves a fresh Chromium context per page. Discard one warmup. Require at least 20 complete serial samples. Home uses the workbench marks. List readiness requires 20 rendered rows. Search runs from input through Enter to matching text. The 100-row operation verifies the API page size and waits for visible virtual rows 0 and 12. The DOM durations exclude the extra observation windows used for duplicate request and commit detection. They do not measure INP.
+A warm server serves a fresh Chromium context per page. Discard one warmup. Require at least 20 complete serial samples. Home uses the workbench marks. List readiness requires 20 rendered rows. Search runs from the Enter keydown to matching text. Page two must have distinct identities and returning to page one must restore them. The 100-row operation verifies the API page size and waits for visible virtual rows 0 and 12. The DOM durations exclude the extra observation windows used for duplicate request and commit detection. They do not measure INP.
 
 | Scenario | DOM P95 ceiling (ms) | Requests per sample | Foreground reads P95 | React commits per sample |
 | --- | ---: | ---: | ---: | ---: |
-| Home | 250 | ≤135 | ≤10 | — |
+| Home | 250 | ≤135 | ≤8 | — |
 | List | 300 | ≤190 | ≤15 | — |
-| Search | 100 | 1 | ≤8 | ≤5 |
-| Switch to 100 | 100 | 1 | ≤8 | ≤4 |
+| Search, next, previous (each) | 100 | 1 | ≤4 | ≤5 |
+| Switch to 100 | 100 | 1 | ≤4 | ≤4 |
+| First create form | 150 | ≤20 | ≤5 | — |
 
 The list target remains 250 ms. The dedicated regression ceiling allows for host variance. Each list operation requires one model read without COUNT. Missing instrumentation, HTTP errors and missing samples fail the run. Keep runtime results separate from the CI bundle gate. Review foreground SQL alongside raw reads and background polls in the sample file.
+
+The per-sample downstream ceilings are 760,000 B for home, 1,050,000 B for list and 60,000 B for create. Require a single successful form initialization API, editable name, quantity, price and submit controls, and no foreground writes. Keep the 850 ms follow-up window for late work. Keep the raw cancellation count. An aborted create-route fetch requires exactly one successful server response, one matching browser request with HTTP 200, a nonempty decoder chunk, observed end of stream and an editable form. Any other cancellation fails. The probe wraps the existing reader without cloning or consuming a second copy. A router implementation change may require updating the probe. The runner observes commits through the React development hook and total task duration through CDP. These measurements include test instrumentation.
+
+The isolated HTTP/1 meter counts bytes written by the BFF socket including HTTP framing and compressed bodies. It separates Chromium responses (including icons and worker traffic) from Node loopbacks. This excludes TLS, TCP and open streams. Playwright counts initiated requests, including a notification stream. Totals need not agree. Never preload this probe on a shared service. Its exclusive log contains timing and category only. PostgreSQL counters cover top-level statements on a dedicated database. They retain raw reads, DML calls, named worker estimates and query IDs. WITH statements are grouped with reads, including writable CTEs. The foreground estimate cannot prove the absence of writes by itself. Check the command path, persisted records, application traces and the SQL fingerprints together. A statistics reset or eviction invalidates the window.
+
+### Shell, metadata and form boundaries
+
+React Router remains the default renderer and owns document hydration and navigation. The Node BFF owns cookies, proxy policy and SSR composition. Spring owns session validity, identity, tenant resolution, menu decisions, field masks and data scopes. Direct data requests must pass their own access checks. A cached field definition never grants access. The root loader may retain its shell on a filter change or a same-model list-to-create transition. A custom path, detail, edit, submission, or identity change must preserve the route-specific checks. Keep router data streams out of service-worker cache lookup.
+
+Home and dynamic pages use the authenticated shell. Dashboard readers get the requested workbench widgets. A missing dashboard grant still permits authorized menu navigation. For list and create, page-initial returns the authorized definition with only the relevant settings or form metadata. A new unsaved record has no live row to refresh. The sync listener must still handle a reloadable model registered later. Recents must never record an unsaved create path. The application dialog host is deferred and page-local embeddings share the same listener contract.
+
+The server checks a locale hint against the current tenant's resolved immutable dictionary on every shell request. Replacement, eviction or a different instance causes a full response. Node retains at most eight candidates, with no user, role, page decision or dashboard cached in them. Compact document encoding requires a matching client build. A missing or invalid browser dictionary must recover from the full response.
+
+Keep business rows, exact totals, search results and random pagination anchors outside the metadata cache. Default list reads use the next-row probe. Request an exact total explicitly when needed. PostgreSQL remains the default search path. Evaluate Elasticsearch separately for relevance and complex discovery with explicit authorization, indexing lag and deletion semantics. No search service is required by this deployment.
+
+### Create and shell verification on a 100,000-row PostgreSQL fixture
+
+The historical M0 rerun and the merged P0-95 run used client hints to count bytes. The newer socket meter also includes browser requests without those hints. Use the request and SQL columns across runs. Compare wire bytes only with the same meter. SQL columns below are median estimated foreground reads. A list visit also writes one recent visit. New forms have no foreground writes.
+
+| Scenario | M0 requests / reads | P0-95 requests / reads | Candidate requests / reads | Candidate HTTP bytes P95 |
+| --- | ---: | ---: | ---: | ---: |
+| Cold home | 228 / 139 | 129 / 6 | 106 / 6 | 721,882 |
+| Cold list | 311 / 216 | 182 / 12 | 149 / 12 | 937,190 |
+| Search | 3 / 84 | 1 / 3 | 1 / 3 | 1,757 |
+| Next page | 3 / 84 | 1 / 3 | 1 / 3 | 1,764 |
+| Switch to 100 rows | 3 / 84 | 1 / 3 | 1 / 3 | 3,790 |
+| First create | 49 / 159 | 30 / 32 | 18 / 4 | 56,390 |
+
+The 22 measured cold contexts per route on 28133f2d6 followed one warmup. DOM P95 was 466 ms for home and 485 ms for the list. Both exceeded the dedicated limits on the shared host. Search, next, previous, switch to 100 and create measured 76, 79.3, 45.2, 52.2 and 111.7 ms respectively. One create request reported a browser abort with decoder EOF and successful initialization. Keep the latency failure visible when reviewing structural savings. A separate 50-pair direct Spring control reduced the repeated list shell from 293,775 to 43,194 decoded bytes with a valid dictionary hint. The fixed HTML control excludes SSR, authentication and upstream calls. Independent P95 values cannot be subtracted to derive component cost.
+
+A subsequent lower-load 22-sample run on the same artifacts passed the unchanged gate with home/list/create P95 of 193.4/185.5/85.5 ms, 7/12/4 estimated reads at P95 and no canceled fetches. The earlier window included concurrent diagnostic reads. In 24 interleaved pairs against e20649bb2 on separate clones, median create traffic fell from 197,663.5 to 56,389.5 bytes and route data from 86,221.5 to 653 bytes. Create DOM P95 fell from 228.8 to 112.9 ms. Home and list P95 changed from 271.2 to 245.4 ms and from 482.7 to 358.1 ms. Keep the paired comparison separate from the dedicated gate. Twenty warm navigations measured median home/list response sizes of 23,554/91,633 bytes. Reload interrupts the prior document's event stream and, on the list, a collection request.
+
+Two independent Spring processes shared the test database. Revoking one session preserved the other. Removing the current tenant role reduced permission codes from 443 to 5 on both instances and both rejected menu access with 403. Restoring the role restored access. Changing the role in a different tenant left the current tenant unchanged.
+
+The production entry graph contains 90 home files (444,050 compressed bytes) and 134 list files (631,807 compressed bytes). These graph budgets exclude document, icons, API traffic and late imports. Keep CSS and locale variants in the deployed artifact checks. Shared input components and shell fragments are grouped by lifetime. Defer dialog hosts, heavy controls and optional panels until needed.
+
+The form resolver owns a weak map per mounted form and input set. Changing the model, fields, translator or locale replaces it. Visibility, permissions and errors are evaluated live. Synthetic coverage exercises 100 and 300 field descriptors, 50 and 100 column lists, and hidden detail blocks. It does not establish browser P95 for those sizes. In 30 list/create/back cycles, listeners stabilized at 534 and retained heap moved from about 14 to 15 MB after collection. Repeat the loop for suspected retention.
+
+On the isolated clone, disabling an already authenticated account rejected shell, menu and identity reads. Restoring the account permitted access. Session revocation invalidated the prior token. Menu order changes and restoration appeared on the following reads. A foreign dictionary hint returned a complete dictionary. Keep transactional, generation and tenant tests alongside these checks.
+
+The report preparation poll performs one nonlocking existence check when capacity is available. The original claim transaction enforces concurrency limits and lease ownership. In a 30-second idle window the report and advisory-lock query group fell from 360 calls to 57. Other workers retain independent retry and scheduling rules. Never suppress those tasks to improve foreground measurements.
 
 ### Historical paired experiment
 

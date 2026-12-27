@@ -14,6 +14,8 @@ import java.util.function.Supplier;
 /** Tenant and account generations are committed with their source rows. Sessions stay live. */
 @Component
 public final class LoginGeneration {
+    public enum Scope { IDENTITY, NAVIGATION, PAGE }
+
     public record Stamp(long tenant, long reset, long account, long membership, long access, long globalAccess) {}
     public record HomeClock(long ready, long bootstrap, long layout, long spaces, long memberships, Long user) {}
     public record Shell(long navigation, long revision, long global, String databaseDay, String tenantName,
@@ -32,23 +34,27 @@ public final class LoginGeneration {
     }
 
     Verified read(String pid, Long tenant, String sid, Supplier<LoginRow> loader) {
-        return read(pid, tenant, sid, loader, false);
+        return read(pid, tenant, sid, loader, Scope.IDENTITY);
     }
 
-    Verified read(String pid, Long tenant, String sid, Supplier<LoginRow> loader, boolean shell) {
+    Verified read(String pid, Long tenant, String sid, Supplier<LoginRow> loader, Scope scope) {
         if (tenant == null || sid == null || sid.isBlank() || TransactionSynchronizationManager.isActualTransactionActive()) {
             return new Verified(loader.get(), null, null);
         }
         // Shell metadata must come from this live verification, never the cached profile.
+        boolean shell = scope != Scope.IDENTITY;
+        boolean page = scope == Scope.PAGE;
         String extra = shell ? """
                 , ab_runtime_generation(base.tenant,'navigation'),
                   ab_runtime_generation(base.tenant,'runtime:shell'),
-                  ab_runtime_generation(0,'runtime:shell'), CURRENT_DATE::text,
-                  (SELECT name FROM ab_tenant WHERE id=base.tenant AND deleted_flag IS NOT TRUE),
+                  ab_runtime_generation(0,'runtime:shell'), CURRENT_DATE::text
+                """ : "";
+        if (page) extra += """
+                , (SELECT name FROM ab_tenant WHERE id=base.tenant AND deleted_flag IS NOT TRUE),
                   ab_runtime_generation(0,'home:ready'), ab_runtime_generation(0,'home:bootstrap'),
                   ab_runtime_generation(base.tenant,'home:layout'), ab_runtime_generation(0,'home:spaces'),
                   ab_runtime_generation(0,'home:member:' || s.user_id), s.user_id
-                """ : "";
+                """;
         var proof = jdbc.queryForObject("""
             SELECT ab_runtime_generation(0,'runtime:reset'),
                    ab_runtime_generation(0,'runtime:user:' || ?),
@@ -63,9 +69,9 @@ public final class LoginGeneration {
             return new Proof(new Stamp(tenant, rs.getLong(1), rs.getLong(2), rs.getLong(3),
                     rs.getLong(4), rs.getLong(5)), rs.getObject(6, Long.class), rs.getObject(7, Boolean.class),
                     expiry == null ? null : expiry.toInstant(), shell
-                            ? new Shell(rs.getLong(9), rs.getLong(10), rs.getLong(11), rs.getString(12), rs.getString(13),
-                                new HomeClock(rs.getLong(14), rs.getLong(15), rs.getLong(16),
-                                        rs.getLong(17), rs.getLong(18), rs.getObject(19, Long.class)))
+                            ? new Shell(rs.getLong(9), rs.getLong(10), rs.getLong(11), rs.getString(12), page ? rs.getString(13) : null,
+                                page ? new HomeClock(rs.getLong(14), rs.getLong(15), rs.getLong(16),
+                                        rs.getLong(17), rs.getLong(18), rs.getObject(19, Long.class)) : null)
                             : null);
         }, pid, tenant, tenant, tenant, sid);
         var key = new Identity(pid, tenant);

@@ -149,3 +149,65 @@ export function mergeFieldValidationRules(
 
   return existingRules;
 }
+
+// Owned by one mounted form. Resolve immutable schema inputs lazily, so a
+// keystroke never rebuilds validation and component props for every field.
+// Visibility, errors and external permissions stay in the live render path.
+export function createFormFieldResolver(
+  modelFields: Record<string, FieldMetaInfo>,
+  modelCode: string,
+  t: (key: string) => string,
+  locale: string,
+) {
+  const resolved = new WeakMap<object, any>();
+  return (rawField: any) => {
+    const existing = resolved.get(rawField);
+    if (existing) return existing;
+    const meta = modelFields[rawField.field];
+    const mergedValidationRules = mergeFieldValidationRules(rawField, meta, t, locale);
+    const maxLength = Number(meta?.feature?.validation?.maxLength);
+    // Use pre-computed extensionProps (stable reference from modelFields)
+    const extensionProps = meta?.extensionProps;
+    const field = meta
+      ? {
+          ...rawField,
+          modelCode,
+          label: rawField.label || meta.displayName || rawField.label,
+          dataType: rawField.dataType || meta.dataType,
+          component:
+            rawField.component ||
+            meta.component ||
+            resolveComponentByFieldMeta(meta.dataType),
+          dictCode: rawField.dictCode || meta.dictCode || extensionProps?.dictCode,
+          refTarget: mergeRefTarget(rawField.refTarget, meta.refTarget),
+          referenceModelCode: rawField.referenceModelCode || meta.referenceModelCode,
+          // A read-only field is never user-required (it is
+          // auto-generated / system-managed and cannot be typed
+          // into), so the `*` marker must match the submit gate,
+          // which excludes read-only fields from required
+          // validation (mergeFieldValidationRules: `!rawField.readOnly`).
+          // Without this guard an auto-numbered read-only field
+          // (e.g. sc_code) shows a misleading required `*`.
+          required: rawField.readOnly ? false : (rawField.required ?? meta.required),
+          readOnly:
+            rawField.readOnly ??
+            meta.extension?.readOnly ??
+            (meta.extension as any)?.extension?.readOnly ??
+            (extensionProps?.computed === true ? true : undefined),
+          validation: mergedValidationRules,
+          props: {
+            ...(extensionProps || {}),
+            ...(rawField.props || {}),
+            ...(Number.isFinite(maxLength) && maxLength > 0 && !rawField.props?.maxLength
+              ? { maxLength }
+              : {}),
+          },
+        }
+      : {
+          ...rawField,
+          modelCode,
+        };
+    resolved.set(rawField, field);
+    return field;
+  };
+}

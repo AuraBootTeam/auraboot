@@ -11,7 +11,7 @@ import { useState, useEffect } from 'react';
 import type { components } from '~/generated/internal-api/schema';
 import { internalRequest } from '~/shared/services/http-client/internal-api';
 
-export type InitialListPage = components['schemas']['PageListInitialization'];
+export type InitialPage = components['schemas']['PageListInitialization'];
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
 import type { UnifiedSchema } from '~/framework/meta/schemas/types';
@@ -77,7 +77,7 @@ function isTransientFetchError(error: Error): boolean {
 }
 
 export interface UseSchemaLoaderOptions {
-  listScope?: string;
+  pageScope?: string;
   /**
    * 页面唯一标识
    * 可以直接传入 pageKey（如 "device_list", "dashboard_main"）
@@ -105,7 +105,7 @@ export interface UseSchemaLoaderOptions {
 }
 
 export interface UseSchemaLoaderResult {
-  initialList?: InitialListPage;
+  initialPage?: InitialPage;
   schema: UnifiedSchema | null;
   loading: boolean;
   error: Error | null;
@@ -121,11 +121,11 @@ export interface UseSchemaLoaderResult {
  *    将自动生成 pageKey = 'device_list'
  */
 export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoaderResult {
-  const [loadedList, setLoadedList] = useState<{
+  const [loadedPage, setLoadedPage] = useState<{
     scope: string;
     key: string;
     token?: string;
-    data?: InitialListPage;
+    data?: InitialPage;
   }>();
   const [schema, setSchema] = useState<UnifiedSchema | null>(null);
   const [loading, setLoading] = useState(true);
@@ -163,11 +163,11 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       // navigation. The immutable payload itself is cached by the server-owned release key.
       setLoading(true);
 
-      let initial: InitialListPage | undefined;
+      let initial: InitialPage | undefined;
       let pageSchemaDTO: PageSchemaDTO | undefined;
-      if (options.listScope) {
+      if (options.pageScope) {
         const result = await internalRequest('get', '/api/dynamic/{pageKey}/page-initial', {
-          ...(typeof window !== 'undefined' && window.innerWidth >= 1024 && !window.location.search
+          ...(options.type !== 'form' && typeof window !== 'undefined' && window.innerWidth >= 1024 && !window.location.search
             ? { query: { firstPage: true } }
             : {}),
           path: { pageKey },
@@ -202,7 +202,7 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       }
 
       const cacheKey = runtimeCacheKey(pageSchemaDTO);
-      const cached = options.listScope ? null : getCachedSchema(cacheKey);
+      const cached = options.pageScope ? null : getCachedSchema(cacheKey);
       const merged = cached ?? canonicalizePageSchemaDto(pageSchemaDTO);
 
       // Dev-mode DSL validation
@@ -220,13 +220,13 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       }
 
       // Store in cache
-      if (!cached && !options.listScope) {
+      if (!cached && !options.pageScope) {
         setCachedSchema(cacheKey, merged);
       }
-      setLoadedList(
-        options.listScope
+      setLoadedPage(
+        options.pageScope
           ? {
-              scope: options.listScope,
+              scope: options.pageScope,
               token: options.token,
               key: pageKey,
               data: initial,
@@ -259,15 +259,15 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       cancelled = true;
       controller?.abort();
     };
-  }, [options.pageKey, options.tableName, options.type, options.listScope, options.token]);
+  }, [options.pageKey, options.tableName, options.type, options.pageScope, options.token]);
 
   const current =
-    !options.listScope ||
-    (loadedList?.scope === options.listScope &&
-      loadedList.token === options.token &&
-      loadedList.key === computePageKey());
+    !options.pageScope ||
+    (loadedPage?.scope === options.pageScope &&
+      loadedPage.token === options.token &&
+      loadedPage.key === computePageKey());
   return {
-    initialList: current && options.listScope ? loadedList?.data : undefined,
+    initialPage: current && options.pageScope ? loadedPage?.data : undefined,
     schema: current ? schema : null,
     loading: loading || (!current && !error && computePageKey() !== '__disabled__'),
     error,

@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 49dab8509ee47973e08a2fd839bc832a38bf7c2c8f53b9bf6c3b77c975b20d35
+ * Contract SHA-256: 400d8520f54787cf3929294ea637ee1e4076d1ab522d232005a017522f16e169
  */
 export interface paths {
     "/api/activities": {
@@ -9557,7 +9557,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a published page and authorized list settings in one snapshot */
+        /** Read a published page and authorized list or form metadata in one snapshot */
         get: operations["initializePageList"];
         put?: never;
         post?: never;
@@ -40695,6 +40695,7 @@ export interface components {
             messages?: {
                 [key: string]: unknown;
             };
+            messageTag?: string;
             navigation?: components["schemas"]["CurrentNavigation"];
             pagePath?: string;
             /** Format: int32 */
@@ -67627,6 +67628,7 @@ export interface operations {
         parameters: {
             query: {
                 locale: string;
+                messageTag?: string;
                 pagePath?: string;
             };
             header?: never;

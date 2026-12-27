@@ -103,6 +103,7 @@ export function useFormPageRuntime({
 
   // Use unified page runtime hook (replaces useDynamicPageSetup)
   const { runtime, dataSourceManager, t, locale, navigate } = usePageRuntime(schema, {
+    waitForSyncSource: !isEditMode,
     token: token || undefined,
     additionalContext: {
       mode,

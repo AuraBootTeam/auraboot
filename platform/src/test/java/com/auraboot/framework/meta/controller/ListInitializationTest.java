@@ -61,4 +61,34 @@ class ListInitializationTest {
         }
         verify(permissions).hasPermission(42L, MetaPermission.VIEW_READ);
     }
+
+    @Test
+    void formOnlyIncludesAuthorizedModelMetadataAndNeverLoadsViewsOrRows() {
+        var controller = spy(new DynamicController());
+        var permissions = mock(UserPermissionService.class);
+        var pages = mock(com.auraboot.framework.meta.cache.RuntimePageDefinitions.class);
+        var page = new com.auraboot.framework.meta.dto.PageSchemaDTO();
+        page.setPageKey("custom_form");
+        page.setKind("form");
+        page.setModelCode("orders");
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setParameter("firstPage", "true");
+        when(pages.project("custom_form", request)).thenReturn(page);
+        ReflectionTestUtils.setField(controller, "userPermissionService", permissions);
+        ReflectionTestUtils.setField(controller, "runtimePages", pages);
+        MetaContext.setContext(8L, 42L, "user", "test");
+        var response = new MockHttpServletResponse();
+        assertThat(controller.initializePageList("custom_form", request, response).getData().settings()).isNull();
+        verify(controller, never()).getListMetadata(anyString());
+        var metadata = new DynamicController.ListMetadata(java.util.List.of(),
+                com.fasterxml.jackson.databind.node.TextNode.valueOf("DISABLED"));
+        doReturn(com.auraboot.framework.common.dto.ApiResponse.success(metadata)).when(controller).getListMetadata("orders");
+        when(permissions.hasPermission(42L, "model.orders.read")).thenReturn(true);
+        var result = controller.initializePageList("custom_form", request, response).getData();
+        assertThat(result.settings().metadata()).isSameAs(metadata);
+        assertThat(result.settings().views()).isNull();
+        assertThat(result.initialRows()).isNull();
+        assertThat(response.getHeader("Cache-Control")).contains("no-store");
+        verify(permissions, never()).hasPermission(42L, MetaPermission.VIEW_READ);
+    }
 }

@@ -1,6 +1,7 @@
 package com.auraboot.framework.meta.service.impl;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.permission.service.impl.RecordSharePresenceCache;
 import com.auraboot.framework.file.service.FileService;
 import com.auraboot.framework.meta.ddl.TableMetadataService;
 import com.auraboot.framework.meta.dto.FieldDefinition;
@@ -607,7 +608,10 @@ class DynamicDataServiceImplGetByIdFailSecureTest {
         when(fieldPermissionService.getFieldPermissions(any(), eq(MODEL_CODE)))
                 .thenReturn(new com.auraboot.framework.permission.engine.model.FieldPermissionSet(
                         java.util.Set.of(), java.util.Set.of(), java.util.Set.of()));
+        var presence = org.mockito.Mockito.mock(RecordSharePresenceCache.class);
+        when(applicationContext.getBean(RecordSharePresenceCache.class)).thenReturn(presence);
         var rows = service.getByPidsForProcessing(MODEL_CODE, ids).orElseThrow();
+        verify(presence).prefetch(TENANT_ID, MODEL_CODE, java.util.Set.of("hidden", "visible"));
         org.assertj.core.api.Assertions.assertThat(rows).containsOnlyKeys("visible");
         org.assertj.core.api.Assertions.assertThat(rows.get("visible")).containsEntry("name", "***");
         verify(dynamicDataMapper).selectByQuery(anyString(), anyMap());
@@ -627,6 +631,8 @@ class DynamicDataServiceImplGetByIdFailSecureTest {
         when(dataPermissionEngine.canAccessRecord(eq(TENANT_ID), eq(MODEL_CODE), eq(USER_ID), anyMap())).thenReturn(true);
         when(fieldMaskService.applyMaskingForDetails(eq(MODEL_CODE), anyList(), eq(USER_ID)))
                 .thenThrow(new IllegalStateException("mask failure"));
+        when(applicationContext.getBean(RecordSharePresenceCache.class))
+                .thenReturn(org.mockito.Mockito.mock(RecordSharePresenceCache.class));
         assertThatThrownBy(() -> service.getByPidsForProcessing(MODEL_CODE, List.of("a", "b")))
                 .isInstanceOf(MetaServiceException.class).hasMessageContaining("Detail-view field masking");
     }

@@ -10,7 +10,7 @@
 import type { ColumnConfig, FieldConfig } from '~/framework/meta/schemas/types';
 import type { ExpressionContext } from '~/framework/meta/runtime/expression/context';
 import type { ImportConfiguration } from '~/framework/smart/components/data-tools/ImportModal';
-import FormDialog from '~/framework/meta/runtime/actions/FormDialog';
+import { StandaloneFormDialog } from '~/framework/meta/runtime/actions/FormDialogProvider';
 import type {
   ColumnSettingsDefinition,
   ColumnSettingsSavePayload,
@@ -278,7 +278,7 @@ export function ListModals({
         onImportComplete={onImportComplete}
       />
 
-      <FormDialog />
+      <StandaloneFormDialog />
 
       <ViewManagePanel
         open={viewManageOpen}

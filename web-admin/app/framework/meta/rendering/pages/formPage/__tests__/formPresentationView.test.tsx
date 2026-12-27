@@ -61,6 +61,21 @@ describe('form presentation host boundaries', () => {
     expect(screen.getByRole('heading', { name: 'Guidance' })).toBeVisible();
     expect(screen.getByTestId('form-action-footer')).toHaveClass('fixed');
   });
+  it('loads the receipt on demand without replacing the form footer', async () => {
+    const input = args(false);
+    const { rerender } = render(renderFormPageView(input));
+    const footer = screen.getByTestId('form-action-footer');
+    expect(screen.queryByTestId('form-ai-fill-receipt')).toBeNull();
+    rerender(renderFormPageView({
+      ...input,
+      aiFill: {
+        ...input.aiFill,
+        receipt: { values: {}, applied: {}, conflicts: [], suggestions: {}, rejected: [] },
+      },
+    }));
+    expect(await screen.findByTestId('form-ai-fill-receipt')).toBeVisible();
+    expect(screen.getByTestId('form-action-footer')).toBe(footer);
+  });
   it('lets an embedded host own its heading and contains its actions', () => {
     render(renderFormPageView(args(true)));
     expect(screen.queryByRole('heading', { name: 'Customer' })).toBeNull();

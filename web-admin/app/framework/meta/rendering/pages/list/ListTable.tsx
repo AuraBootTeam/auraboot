@@ -540,8 +540,9 @@ export const ListTable = React.memo(function ListTable({
 
   function renderCellContent(record: Record<string, any>, column: ColumnConfig, index: number) {
     const content = renderBaseCellContent(record, column, index);
+    if (!rowExpansion || column.field !== orderedDataColumns[0]?.field) return content;
     const id = getPublicRecordKey(record);
-    if (!rowExpansion || !id || column.field !== orderedDataColumns[0]?.field) return content;
+    if (!id) return content;
     const expanded = expandedDetails.has(id);
     const label = rowExpansionLabel(rowExpansion, record, expanded, locale, t);
     return (
@@ -572,8 +573,9 @@ export const ListTable = React.memo(function ListTable({
     );
   }
   const renderExpandedDetails = (record: Record<string, any>) => {
+    if (!rowExpansion) return null;
     const id = getPublicRecordKey(record);
-    return rowExpansion && id && expandedDetails.has(id) ? (
+    return id && expandedDetails.has(id) ? (
       <tr data-testid={`expanded-row-${id}`}>
         <td className="p-0" colSpan={(columns.length || 1) + (enableSelection ? 1 : 0)}>
           <div
