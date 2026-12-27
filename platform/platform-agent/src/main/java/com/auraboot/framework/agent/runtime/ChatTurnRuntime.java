@@ -755,6 +755,13 @@ public class ChatTurnRuntime {
                     runtimeState = reduceRuntimeState(callbacks, runtimeState, AgentRuntimeEvent.toolResultRecorded(
                             round, toolId, toolName, result));
                     lastRuntimeState = runtimeState;
+                    // A failed exact reference must never turn into a write with a guessed or omitted link.
+                    if (!success && "platform_resolve_reference".equals(toolName)) {
+                        String note = "未能唯一核实关联记录。请确认名称和访问权限，或选择具体记录后再继续。";
+                        spec.sink().onTextChunk(note);
+                        spec.sink().onDone(note, spec.traceId());
+                        return new TurnOutcome.Interrupted(note, "reference_unverified");
+                    }
                     ToolResultDisposition resultDisposition = callbacks.classifyToolResult(toolCall, result);
                     if (resultDisposition == ToolResultDisposition.REQUIRE_USER_CONFIRMATION) {
                         runtimeState = reduceRuntimeState(callbacks, runtimeState, AgentRuntimeEvent.confirmationRequired(

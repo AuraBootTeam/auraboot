@@ -2,6 +2,7 @@ import { chromium, expect } from '@playwright/test';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { awareness } from './awareness.mjs';
 
 const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const { baseURL, database, accounts, lead, account, opportunity } = config;
@@ -1579,6 +1580,21 @@ async function sufficient() {
 }
 
 const scenarios = {
+  ...awareness({
+    config,
+    tenant,
+    baseURL,
+    output,
+    lead,
+    login,
+    read,
+    capture,
+    openDefault,
+    requestTurn,
+    decide,
+    openReceipt,
+    originHeaders,
+  }),
   sufficient,
   restartReview: govern,
   resume,

@@ -119,8 +119,8 @@ public class DslToolProvider implements ToolProvider {
             boolean prioritizeOperation = preferredType != null
                     && Set.of("create", "update", "delete").contains(preferredType);
             String sql = "SELECT code, display_name, description, agent_hint, input_schema, execution_config, cmd_risk_level, model_code " +
-                    "FROM ab_command_definition " +
-                    "WHERE tenant_id = #{params.tenantId} " +
+                    "FROM ab_command_definition WHERE status='published' " +
+                    "AND tenant_id = #{params.tenantId} " +
                     (modelScopedHint ? "AND model_code = #{params.modelCode} " : "") +
                     "AND (deleted_flag = FALSE OR deleted_flag IS NULL) " +
                     "AND (is_current = TRUE OR is_current IS NULL) " +
@@ -464,7 +464,7 @@ public class DslToolProvider implements ToolProvider {
     }
 
     // Generated CRUD commands inherit model permissions even without a custom permission list.
-    private List<String> commandPermissions(String model, Map<String, Object> config) {
+    List<String> commandPermissions(String model, Map<String, Object> config) {
         var explicit = extractPermissions(config.get("permissions"));
         String op = String.valueOf(config.get("type")).toLowerCase(Locale.ROOT);
         if (!explicit.isEmpty() || model == null || model.isBlank()
@@ -472,7 +472,7 @@ public class DslToolProvider implements ToolProvider {
         return List.of("model." + model + "." + op);
     }
 
-    private boolean hasAnyDeclaredPermission(Long userId, Object rawPermissions) {
+    boolean hasAnyDeclaredPermission(Long userId, Object rawPermissions) {
         if (userId == null) {
             return true;
         }
@@ -511,7 +511,7 @@ public class DslToolProvider implements ToolProvider {
         return permissions;
     }
 
-    private Map<String, FieldSchemaInfo> loadModelFieldInfo(Long tenantId, String modelCode) {
+    Map<String, FieldSchemaInfo> loadModelFieldInfo(Long tenantId, String modelCode) {
         try {
             // Only complete, bounded single-select dictionaries can constrain an input.
             // Never publish a subset as the set of valid choices.
@@ -597,7 +597,7 @@ public class DslToolProvider implements ToolProvider {
         return schema;
     }
 
-    private record FieldSchemaInfo(String dataType, boolean required, boolean editable,
+    record FieldSchemaInfo(String dataType, boolean required, boolean editable,
                                    Map<String, Object> choices, String target, String label) {}
 
     @Override
@@ -715,8 +715,8 @@ public class DslToolProvider implements ToolProvider {
 
     private Map<String, Object> loadCommandMetadata(Long tenantId, String commandCode) {
         String sql = "SELECT model_code, execution_config, cmd_risk_level " +
-                "FROM ab_command_definition " +
-                "WHERE tenant_id = #{params.tenantId} " +
+                "FROM ab_command_definition WHERE status='published' " +
+                "AND tenant_id = #{params.tenantId} " +
                 "AND code = #{params.code} " +
                 "AND (deleted_flag = FALSE OR deleted_flag IS NULL) " +
                 "AND (is_current = TRUE OR is_current IS NULL) " +
@@ -726,7 +726,7 @@ public class DslToolProvider implements ToolProvider {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    private Map<String, Object> parseExecutionConfig(Object raw) {
+    Map<String, Object> parseExecutionConfig(Object raw) {
         if (raw == null) return Map.of();
         if (raw instanceof Map<?, ?> map) {
             Map<String, Object> result = new LinkedHashMap<>();
