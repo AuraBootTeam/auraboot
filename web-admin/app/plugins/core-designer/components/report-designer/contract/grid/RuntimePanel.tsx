@@ -165,8 +165,10 @@ function RuntimeContent({
     setPlans(saved);
     depend((old) => old.filter((id) => saved.some((s) => s.id === id && s.nextAt)));
     details(notices);
+    // History is filtered and capped. A missing row must not unregister the live
+    // access probe before it can shield the reader on a model permission change.
     show((old) =>
-      old && list.some((j) => j.jobId === old.job.jobId && available(j)) ? old : undefined,
+      old && list.some((j) => j.jobId === old.job.jobId && !available(j)) ? undefined : old,
     );
   }, [suffix, subscribe, input.publication, depend]);
   useEffect(() => {
