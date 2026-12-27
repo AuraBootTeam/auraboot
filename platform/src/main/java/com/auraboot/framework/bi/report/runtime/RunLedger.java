@@ -38,18 +38,34 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
 """;
 
     private static final String VIEW = COLUMNS + FROM;
-    private static final String DOWNLOAD = COLUMNS + ", r.scope_hash, r.request_body " + FROM + " and j.id=?";
+    // Keep point lookups job-driven even when a generic plan underestimates owner fan-out.
+    // OFFSET 0 prevents flattening the correlated primary-key lookup into an owner-first join.
+    private static final String POINT = """
+from ab_report_job j
+cross join lateral (
+ select id,report_pid,revision,sealed_at,expires_at,digest,pages,revoked,scope_hash,request_body,
+        member_id,user_id,env_id
+ from ab_report_run where tenant_id=j.tenant_id and id=j.run_id offset 0
+) r
+left join ab_report_attempt a on a.tenant_id=j.tenant_id and a.job_id=j.id and a.fence=1
+where j.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
+""";
+    static final String DOWNLOAD = COLUMNS + ", r.scope_hash, r.request_body " + POINT + " and j.id=?";
 
     static Instant time(Timestamp t) {
         return t == null ? null : t.toInstant();
     }
 
     private List<View> views(String filter, Object... args) {
+        return lookup(VIEW, filter, args);
+    }
+
+    private List<View> lookup(String query, String filter, Object... args) {
         var a = actor();
         var values = new ArrayList<Object>(List.of(a.tenantId(), a.memberId(), a.userId(), env(a)));
         Collections.addAll(values, args);
         return db.query(
-                VIEW + " " + filter,
+                query + " " + filter,
                 (r, i) -> view(r),
                 values.toArray());
     }
@@ -83,7 +99,7 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
     }
 
     public View status(UUID job) {
-        var matches = views("and j.id=?", job);
+        var matches = lookup(COLUMNS + POINT, "and j.id=?", job);
         require(matches.size() == 1, 404, "NOT_FOUND");
         return matches.getFirst();
     }
@@ -413,19 +429,23 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
     @Transactional
     public View export(UUID run, String output, String token) {
         long t = actor().tenantId();
-        lock(t);
-        var v = status(run);
+        // Do not serialize policy reads or checkpoint decryption with worker claims.
+        var before = owned(run);
+        var v = before.job();
         require(v.runId().equals(run), 404, "NOT_FOUND");
-        access(v, true);
+        validate(v, true, before.scope(), before.body());
         require(v.state().equals("SUCCEEDED") && v.digest() != null, 409, "NOT_SEALED");
         String k = "e_" + key(token);
-        var found = views("and r.id=? and j.request_key=?", run, k);
+        var formats = read(t, run).formats();
+        lock(t);
+        require(before.equals(owned(run)), 409, "RESULT_CHANGED");
+        var found = lookup(COLUMNS + POINT, "and j.run_id=? and j.request_key=?", run, k);
         if (!found.isEmpty()) {
             require(found.getFirst().format().equals(output), 409, "IDEMPOTENCY_CONFLICT");
             return found.getFirst();
         }
         require(
-                read(t, run).formats().contains("json".equals(output) ? output : format(output)),
+                formats.contains("json".equals(output) ? output : format(output)),
                 403,
                 "FORMAT_DISABLED");
         quota(t);
@@ -444,7 +464,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
     private record Snapshot(View job, String scope, String body) {}
 
     // Fetch only the job and its seal here. The large column is read after the live check.
-    private Snapshot snapshot(UUID id) {
+    private Snapshot owned(UUID id) {
         var a = actor();
         var rows = db.query(DOWNLOAD, (r, i) ->
                 new Snapshot(view(r), r.getString("scope_hash"), r.getString("request_body")),
@@ -453,6 +473,12 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
         var snapshot = rows.getFirst();
         var job = snapshot.job();
         require(!job.revoked() && job.expiresAt().isAfter(Instant.now()), 410, "EXPIRED");
+        return snapshot;
+    }
+
+    private Snapshot snapshot(UUID id) {
+        var snapshot = owned(id);
+        var job = snapshot.job();
         require("SUCCEEDED".equals(job.state()) && job.checksum() != null, 409, "NOT_READY");
         return snapshot;
     }

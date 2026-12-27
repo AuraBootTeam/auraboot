@@ -15,15 +15,20 @@ const read = (f) => JSON.parse(fs.readFileSync(out + "/" + f + ".json"));
 const manifest = Object.fromEntries(
   ["oss", "ossC", "enterprise", "enterpriseC"].map((k) => [k, read(k)]),
 );
-const alerts = compare(
-  fs
-    .readFileSync(out + "/batches.jsonl", "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse),
-  manifest,
-).filter((x) => x.pairs.length > 1);
-const raw = out + "/matched.jsonl";
+const mode = process.argv[4] ?? "matched";
+assert(/^(matched|historical|window[1-5])$/.test(mode));
+const historical = mode !== "matched";
+const alerts = historical
+  ? require("./isolation.cjs").priorAlerts()
+  : compare(
+      fs
+        .readFileSync(out + "/batches.jsonl", "utf8")
+        .trim()
+        .split("\n")
+        .map(JSON.parse),
+      manifest,
+    ).filter((x) => x.pairs.length > 1);
+const raw = out + "/" + mode + ".jsonl";
 assert(!fs.existsSync(raw));
 async function revisit(ed) {
   const slots = [ed, ed + "C"],

@@ -247,6 +247,8 @@ function matched(data, manifests, comparisons) {
   assert.equal(data.length, pos, "unrequested matched batch");
 }
 function gate(dir) {
+  const starts = [],
+    ends = [];
   const root = dir + "/ladder/",
     done = json(root + "completed.json"),
     manifests = {},
@@ -267,6 +269,8 @@ function gate(dir) {
     assert.equal(new Set([...m.small, ...m.large]).size, 130);
     const rows = lines(dir + "/soak/" + slot + ".jsonl");
     summary.soak[slot] = soak(rows, identity);
+    starts.push(rows[0].start);
+    ends.push(rows[0].start + rows.at(-1).elapsed);
     const b = json(root + slot + "-burst.json");
     tag(b.tag, slot, identity);
     valid(b.drainedMs);
@@ -349,11 +353,81 @@ function gate(dir) {
       "fault/enterprise.json",
     ].map((k) => [k, digest(dir + "/" + k)]),
   );
-  summary.capacity = summary.comparisons.some((x) =>
-    x.pairs.some((p) => p.relative || p.absolute),
-  )
-    ? "REVIEW"
-    : "PASS";
+  if (process.env.H03_EXCLUSIVE || fs.existsSync(dir + "/baseline.json")) {
+    const { priorAlerts, verifyRun } = require("./isolation.cjs");
+    const baseline = json(dir + "/baseline.json");
+    verifyRun(baseline, summary.soak, db, starts, ends);
+    summary.baseline = baseline;
+    summary.database.busyP95 = p95(db.slice(1).map((r) => r.busy));
+    summary.database.foreignSessions = Math.max(...db.map((r) => r.foreign));
+    const original = priorAlerts();
+    const history = lines(root + "historical.jsonl");
+    matched(history, manifests, original);
+    summary.evidence["windows.jsonl"] = digest(dir + "/windows.jsonl");
+    const windows = lines(dir + "/windows.jsonl");
+    assert.equal(windows.length, 5);
+    summary.windows = windows.map((w, i) => {
+      assert.equal(w.label, "window" + (i + 1));
+      assert.equal(w.target, starts[0] + (10 + i * 9) * 60000);
+      assert(
+        w.begin >= w.target - 10 &&
+          w.begin < w.target + 180000 &&
+          w.end > w.begin &&
+          w.end < Math.min(...ends),
+      );
+      assert.equal(w.preflight.length, 3);
+      const path = "ladder/" + w.label + ".jsonl";
+      const input = lines(dir + "/" + path);
+      assert(input.every((s) => s.at >= w.begin && s.at <= w.end));
+      summary.evidence[path] = digest(dir + "/" + path);
+      const items = priorAlerts();
+      matched(input, manifests, items);
+      const busy = db
+        .filter((r) => r.at >= w.begin && r.at <= w.end)
+        .map((r) => r.busy);
+      assert(busy.length);
+      return {
+        ...w,
+        busyP95: p95(busy),
+        quietStart: w.preflight.every((v) => v < 0.55),
+        items: items.map((x) => [x.matched.growth.ms, x.matched.control.ms]),
+      };
+    });
+    for (const [i, group] of original.entries()) {
+      const values = summary.windows.map((w) => w.items[i]);
+      const ratios = values.map(([g, c]) => g / c).sort((a, b) => a - b);
+      group.trend = {
+        medianRatio: ratios[2],
+        alerts: ratios.filter((x) => x > 1.2).length,
+        peak: Math.max(...values.flat()),
+      };
+    }
+    summary.historical = original;
+    summary.historicalSamples = history.reduce(
+      (n, r) => n + r.samples.length,
+      0,
+    );
+    summary.evidence["ladder/historical.jsonl"] = digest(
+      root + "historical.jsonl",
+    );
+    summary.evidence["baseline.json"] = digest(dir + "/baseline.json");
+  }
+  summary.capacity =
+    summary.historical?.some(
+      (x) =>
+        x.matched.absolute ||
+        x.matched.relative ||
+        x.trend.alerts > 0 ||
+        x.trend.peak > x.budget,
+    ) ||
+    Object.values(summary.soak).some(
+      (x) => x.readP95 > 1000 || x.exportP95 > 5000,
+    ) ||
+    summary.comparisons.some((x) =>
+      x.pairs.some((p) => p.relative || p.absolute),
+    )
+      ? "REVIEW"
+      : "PASS";
   return summary;
 }
 module.exports = { tag, soak, block, compare, matched, gate };

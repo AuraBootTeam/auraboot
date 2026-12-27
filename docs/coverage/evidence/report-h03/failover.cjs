@@ -16,7 +16,12 @@ const env = process.env,
   ed = env.REPORT_QUALITY_EDITION;
 assert(["oss", "enterprise"].includes(ed));
 assert.equal(env.PG_DB, "rpt_h03_fault_" + ed);
-assert.equal(env.DATABASE_URL, "jdbc:postgresql://localhost:5432/" + env.PG_DB);
+const port = Number(env.PG_PORT ?? 5432);
+assert(Number.isInteger(port) && port > 0 && port < 65536);
+assert.equal(
+  env.DATABASE_URL,
+  "jdbc:postgresql://localhost:" + port + "/" + env.PG_DB,
+);
 assert.equal(env.SERVER_ADDRESS, "127.0.0.1");
 assert.equal(
   env.REPORT_DELIVERY_URL,
@@ -30,6 +35,7 @@ const digest = () =>
 const summary = { ed, build: digest(), exits: [], keys: [], ledger: 0 };
 const db = new Client({
   host: "localhost",
+  port,
   database: env.PG_DB,
   user: env.PG_USER,
 });

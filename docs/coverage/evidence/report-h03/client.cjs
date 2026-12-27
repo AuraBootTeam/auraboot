@@ -20,6 +20,7 @@ async function connect(profile, slot) {
   const db = new Client({
     host: p.PG_HOST,
     database: p.PG_DB,
+    port: Number(p.PG_PORT ?? 5432),
     user: p.PG_USER,
   });
   await db.connect();

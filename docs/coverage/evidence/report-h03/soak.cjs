@@ -18,13 +18,31 @@ async function run(slot) {
       file = out + "/" + slot + ".jsonl";
     assert(!fs.existsSync(file));
     const write = (r) => fs.appendFileSync(file, JSON.stringify(r) + "\n");
-    const sealed = await c.seal(await c.samplePid()),
-      run = sealed.runId;
-    const sample = (await generate(c, run)).job;
+    const prepared = process.env.H03_EXCLUSIVE
+      ? JSON.parse(fs.readFileSync(dir + "/ladder/" + slot + ".json"))
+      : null;
+    if (prepared) assert.deepEqual(prepared.tag, tag);
+    const run = prepared
+      ? prepared.run
+      : (await c.seal(await c.samplePid())).runId;
+    const sample = prepared
+      ? await c.call("jobs/" + prepared.small[0])
+      : (await generate(c, run)).job;
     assert(sample.bytes > 5000 && sample.bytes < 10000);
     const history = [sample],
       start = performance.now();
     write({ tag, start: Date.now(), run, first: await monitor(c, tag.pid) });
+    if (prepared) {
+      const until = Date.now() + 60000;
+      while (
+        !["oss", "ossC", "enterprise", "enterpriseC"].every((k) =>
+          fs.existsSync(out + "/" + k + ".jsonl"),
+        )
+      ) {
+        assert(Date.now() < until);
+        await sleep(100);
+      }
+    }
     let i = 0;
     while (true) {
       const offset = Math.round(performance.now() - start);

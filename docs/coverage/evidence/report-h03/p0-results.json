@@ -1,0 +1,4983 @@
+{
+  "editions": {
+    "oss": "14d479d5b453ed2a287bc332b785e2bf927ba61439b9cdf9b0861a1513d97210",
+    "enterprise": "313d47dfd675b5af764962da31d756486c043a090cb44244caf8954617116243"
+  },
+  "soak": {
+    "oss": {
+      "seconds": 3600,
+      "ticks": 301,
+      "gcSeconds": 1.175,
+      "maxIntervalMs": 12011,
+      "connections": [
+        6,
+        14
+      ],
+      "heapKiB": [
+        191396.1,
+        1103241.7
+      ],
+      "pending": [
+        0,
+        0
+      ],
+      "jobs": [
+        5227,
+        7161
+      ],
+      "physicalBytes": [
+        323660947,
+        349457555
+      ],
+      "exportP95": 208.81741699995473,
+      "readP95": 50.27608300000429,
+      "slowArtifactQueries": 0
+    },
+    "ossC": {
+      "seconds": 3601,
+      "ticks": 301,
+      "gcSeconds": 1.049,
+      "maxIntervalMs": 12758,
+      "connections": [
+        6,
+        11
+      ],
+      "heapKiB": [
+        197247.2,
+        837580.7
+      ],
+      "pending": [
+        0,
+        0
+      ],
+      "jobs": [
+        5227,
+        5227
+      ],
+      "physicalBytes": [
+        323579027,
+        328952979
+      ],
+      "exportP95": 212.17725000006612,
+      "readP95": 52.242542000021785,
+      "slowArtifactQueries": 0
+    },
+    "enterprise": {
+      "seconds": 3601,
+      "ticks": 301,
+      "gcSeconds": 0.9499999999999997,
+      "maxIntervalMs": 12446,
+      "connections": [
+        6,
+        13
+      ],
+      "heapKiB": [
+        232302.8,
+        792707.1
+      ],
+      "pending": [
+        0,
+        1
+      ],
+      "jobs": [
+        5158,
+        6960
+      ],
+      "physicalBytes": [
+        314117267,
+        338414739
+      ],
+      "exportP95": 293.3424589999486,
+      "readP95": 100.26758399995742,
+      "slowArtifactQueries": 0
+    },
+    "enterpriseC": {
+      "seconds": 3601,
+      "ticks": 301,
+      "gcSeconds": 0.9799999999999998,
+      "maxIntervalMs": 12438,
+      "connections": [
+        6,
+        15
+      ],
+      "heapKiB": [
+        232144.30000000002,
+        729630
+      ],
+      "pending": [
+        0,
+        0
+      ],
+      "jobs": [
+        5158,
+        5158
+      ],
+      "physicalBytes": [
+        314166419,
+        317566099
+      ],
+      "exportP95": 581.9202499999665,
+      "readP95": 72.28812499996275,
+      "slowArtifactQueries": 0
+    }
+  },
+  "bursts": {
+    "oss": {
+      "peak": 10,
+      "ms": 313.723875
+    },
+    "ossC": {
+      "peak": 12,
+      "ms": 235.06091700000002
+    },
+    "enterprise": {
+      "peak": 12,
+      "ms": 468.7027499999999
+    },
+    "enterpriseC": {
+      "peak": 12,
+      "ms": 386.39987500000007
+    }
+  },
+  "recovery": {
+    "oss": {
+      "ms": 33988,
+      "attempts": [
+        "LEASE_LOST",
+        "SUCCEEDED"
+      ],
+      "stale": 409,
+      "exits": 2,
+      "callbacks": 2,
+      "accepted": 1
+    },
+    "enterprise": {
+      "ms": 36779,
+      "attempts": [
+        "LEASE_LOST",
+        "SUCCEEDED"
+      ],
+      "stale": 409,
+      "exits": 2,
+      "callbacks": 2,
+      "accepted": 1
+    }
+  },
+  "comparisons": [
+    {
+      "ed": "oss",
+      "kind": "small-fixed",
+      "level": 1,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 22.080290999998397,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.054124999998748535,
+            "authorize": 5.768,
+            "connection": 0.089,
+            "query": 0.462,
+            "verify": 0.293,
+            "recheck": 3.951
+          },
+          "control": {
+            "ms": 28.63224999999875,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.0662080000001879,
+            "authorize": 7.111,
+            "connection": 0.17,
+            "query": 0.706,
+            "verify": 0.283,
+            "recheck": 6.035
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-fixed",
+      "level": 1,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 23.57245900000271,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.0524580000055721,
+            "authorize": 5.531,
+            "connection": 0.085,
+            "query": 0.249,
+            "verify": 0.073,
+            "recheck": 5.062
+          },
+          "control": {
+            "ms": 18.67254200000025,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.02941600000485778,
+            "authorize": 3.987,
+            "connection": 0.042,
+            "query": 0.209,
+            "verify": 0.092,
+            "recheck": 3.482
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 22.007084000011673,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.04745900000852998,
+            "authorize": 4.577,
+            "connection": 0.082,
+            "query": 0.277,
+            "verify": 0.097,
+            "recheck": 6.379
+          },
+          "control": {
+            "ms": 32.9048749999929,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.041207999995094724,
+            "authorize": 6.284,
+            "connection": 0.099,
+            "query": 0.499,
+            "verify": 0.109,
+            "recheck": 7.091
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 27.37879200000043,
+          "queue": 32,
+          "execution": 851,
+          "client": 0.0440840000001117,
+          "authorize": 5.987,
+          "connection": 0.048,
+          "query": 0.534,
+          "verify": 0.08,
+          "recheck": 5.616
+        },
+        "control": {
+          "ms": 27.131124999999884,
+          "queue": 37,
+          "execution": 947,
+          "client": 0.0681670000003578,
+          "authorize": 5.817,
+          "connection": 0.099,
+          "query": 0.404,
+          "verify": 0.075,
+          "recheck": 6.874
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "small-fixed",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 17.086000000010245,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.036957999982405454,
+            "authorize": 3.497,
+            "connection": 0.057,
+            "query": 0.175,
+            "verify": 0.061,
+            "recheck": 3.454
+          },
+          "control": {
+            "ms": 24.78870800000732,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.03766699999687262,
+            "authorize": 5.032,
+            "connection": 0.082,
+            "query": 0.405,
+            "verify": 0.054,
+            "recheck": 4.779
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-fixed",
+      "level": 2,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 20.392500000001746,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.02783400000043912,
+            "authorize": 4.472,
+            "connection": 0.038,
+            "query": 0.243,
+            "verify": 0.112,
+            "recheck": 4.1
+          },
+          "control": {
+            "ms": 21.712124999998196,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.02766700000211131,
+            "authorize": 4.174,
+            "connection": 0.048,
+            "query": 0.219,
+            "verify": 0.07,
+            "recheck": 3.451
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-fixed",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 29.271999999997206,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.0342499999969732,
+            "authorize": 7.185,
+            "connection": 0.083,
+            "query": 0.714,
+            "verify": 0.104,
+            "recheck": 6.347
+          },
+          "control": {
+            "ms": 32.54091700000572,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.03800000000046566,
+            "authorize": 6.181,
+            "connection": 0.088,
+            "query": 1.11,
+            "verify": 0.127,
+            "recheck": 6.543
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-fixed",
+      "level": 2,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 33.90787500003353,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.03562500001862645,
+            "authorize": 6.542,
+            "connection": 0.089,
+            "query": 0.486,
+            "verify": 0.083,
+            "recheck": 8.593
+          },
+          "control": {
+            "ms": 25.47329200000968,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.028584000014234334,
+            "authorize": 5.507,
+            "connection": 0.067,
+            "query": 0.299,
+            "verify": 0.053,
+            "recheck": 5.387
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 31.539083000039682,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.036499999987427145,
+            "authorize": 6.186,
+            "connection": 0.086,
+            "query": 0.319,
+            "verify": 0.083,
+            "recheck": 9.568
+          },
+          "control": {
+            "ms": 28.838374999992084,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.04091600002720952,
+            "authorize": 6.551,
+            "connection": 0.085,
+            "query": 0.361,
+            "verify": 0.092,
+            "recheck": 5.621
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 25.23425000000043,
+          "queue": 32,
+          "execution": 851,
+          "client": 0.026582999999845924,
+          "authorize": 5.618,
+          "connection": 0.06,
+          "query": 0.487,
+          "verify": 0.094,
+          "recheck": 5.085
+        },
+        "control": {
+          "ms": 36.17229199999929,
+          "queue": 37,
+          "execution": 947,
+          "client": 0.0351249999994252,
+          "authorize": 6.415,
+          "connection": 0.077,
+          "query": 0.604,
+          "verify": 0.071,
+          "recheck": 6.468
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "small-fixed",
+      "level": 4,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 19.632375000001048,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.023957999990670942,
+            "authorize": 3.851,
+            "connection": 0.085,
+            "query": 0.222,
+            "verify": 0.078,
+            "recheck": 3.966
+          },
+          "control": {
+            "ms": 24.644291999997222,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.03612500001327135,
+            "authorize": 6.008,
+            "connection": 0.083,
+            "query": 0.274,
+            "verify": 0.072,
+            "recheck": 4.733
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-fixed",
+      "level": 4,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 32.97250000000349,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.02237500000046566,
+            "authorize": 12.578,
+            "connection": 0.08,
+            "query": 0.751,
+            "verify": 0.074,
+            "recheck": 5.685
+          },
+          "control": {
+            "ms": 30.891499999997905,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.033666999981505796,
+            "authorize": 6.331,
+            "connection": 0.059,
+            "query": 0.664,
+            "verify": 0.081,
+            "recheck": 6.036
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-fixed",
+      "level": 4,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 40.269166000012774,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.02787499997066334,
+            "authorize": 6.746,
+            "connection": 0.084,
+            "query": 0.83,
+            "verify": 0.116,
+            "recheck": 7.095
+          },
+          "control": {
+            "ms": 24.725250000017695,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.027583999966736883,
+            "authorize": 4.764,
+            "connection": 0.067,
+            "query": 0.241,
+            "verify": 0.061,
+            "recheck": 4.727
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 25.48529199999757,
+            "queue": 32,
+            "execution": 851,
+            "client": 0.028042000019922853,
+            "authorize": 5.126,
+            "connection": 0.08,
+            "query": 0.404,
+            "verify": 0.071,
+            "recheck": 5.539
+          },
+          "control": {
+            "ms": 23.104374999995343,
+            "queue": 37,
+            "execution": 947,
+            "client": 0.027667000016663224,
+            "authorize": 6.462,
+            "connection": 0.081,
+            "query": 0.291,
+            "verify": 0.073,
+            "recheck": 4.843
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 48.29774999999972,
+          "queue": 32,
+          "execution": 851,
+          "client": 0.05012499999975262,
+          "authorize": 10.043,
+          "connection": 0.076,
+          "query": 1.918,
+          "verify": 0.13,
+          "recheck": 8.674
+        },
+        "control": {
+          "ms": 43.93395799999962,
+          "queue": 37,
+          "execution": 947,
+          "client": 0.03241699999944103,
+          "authorize": 8.575,
+          "connection": 0.091,
+          "query": 1.307,
+          "verify": 0.076,
+          "recheck": 8.655
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "small-random",
+      "level": 1,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 17.122457999998005,
+            "queue": 30,
+            "execution": 62,
+            "client": 0.02654199999960838,
+            "authorize": 3.157,
+            "connection": 0.044,
+            "query": 0.174,
+            "verify": 0.156,
+            "recheck": 2.791
+          },
+          "control": {
+            "ms": 19.038457999999082,
+            "queue": 25,
+            "execution": 40,
+            "client": 0.03104200000234414,
+            "authorize": 4.799,
+            "connection": 0.062,
+            "query": 0.196,
+            "verify": 0.246,
+            "recheck": 3.721
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-random",
+      "level": 1,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 26.536458000002312,
+            "queue": 25,
+            "execution": 38,
+            "client": 0.05516699999861885,
+            "authorize": 7.633,
+            "connection": 0.089,
+            "query": 0.225,
+            "verify": 0.075,
+            "recheck": 3.112
+          },
+          "control": {
+            "ms": 43.98070800000278,
+            "queue": 27,
+            "execution": 47,
+            "client": 0.07887500000651926,
+            "authorize": 9.272,
+            "connection": 0.062,
+            "query": 0.166,
+            "verify": 0.056,
+            "recheck": 5.228
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-random",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 13.838749999995343,
+            "queue": 30,
+            "execution": 62,
+            "client": 0.017583000008016825,
+            "authorize": 2.973,
+            "connection": 0.036,
+            "query": 0.11,
+            "verify": 0.04,
+            "recheck": 2.893
+          },
+          "control": {
+            "ms": 14.491582999995444,
+            "queue": 27,
+            "execution": 47,
+            "client": 0.03116700000828132,
+            "authorize": 3.055,
+            "connection": 0.063,
+            "query": 0.184,
+            "verify": 0.045,
+            "recheck": 3.076
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-random",
+      "level": 2,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 17.84058399999776,
+            "queue": 27,
+            "execution": 50,
+            "client": 0.033833000001322944,
+            "authorize": 5.047,
+            "connection": 0.093,
+            "query": 0.426,
+            "verify": 0.208,
+            "recheck": 4.51
+          },
+          "control": {
+            "ms": 18.763958000003186,
+            "queue": 25,
+            "execution": 51,
+            "client": 0.03224999999656575,
+            "authorize": 4.682,
+            "connection": 0.055,
+            "query": 0.438,
+            "verify": 0.071,
+            "recheck": 4.036
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-random",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 37.667167000006884,
+            "queue": 25,
+            "execution": 53,
+            "client": 0.03950000001350418,
+            "authorize": 8.062,
+            "connection": 0.082,
+            "query": 0.832,
+            "verify": 0.141,
+            "recheck": 11.392
+          },
+          "control": {
+            "ms": 26.444458000012673,
+            "queue": 31,
+            "execution": 55,
+            "client": 0.02504199999384582,
+            "authorize": 6.5,
+            "connection": 0.079,
+            "query": 0.736,
+            "verify": 0.08,
+            "recheck": 5.235
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 27.543917000002693,
+            "queue": 27,
+            "execution": 50,
+            "client": 0.04570800001965836,
+            "authorize": 9.019,
+            "connection": 0.088,
+            "query": 0.544,
+            "verify": 0.099,
+            "recheck": 5.307
+          },
+          "control": {
+            "ms": 39.275499999988824,
+            "queue": 31,
+            "execution": 55,
+            "client": 0.029917000007117167,
+            "authorize": 8.168,
+            "connection": 0.044,
+            "query": 0.425,
+            "verify": 0.092,
+            "recheck": 7.079
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 25.641083000000435,
+          "queue": 28,
+          "execution": 58,
+          "client": 0.023042000000714324,
+          "authorize": 4.452,
+          "connection": 0.072,
+          "query": 0.547,
+          "verify": 0.097,
+          "recheck": 4.33
+        },
+        "control": {
+          "ms": 26.748500000001513,
+          "queue": 27,
+          "execution": 55,
+          "client": 0.02637499999946158,
+          "authorize": 4.707,
+          "connection": 0.084,
+          "query": 0.362,
+          "verify": 0.082,
+          "recheck": 5.192
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "small-random",
+      "level": 2,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 27.261416999972425,
+            "queue": 28,
+            "execution": 53,
+            "client": 0.031458000012207776,
+            "authorize": 5.716,
+            "connection": 0.101,
+            "query": 0.892,
+            "verify": 0.086,
+            "recheck": 5.286
+          },
+          "control": {
+            "ms": 29.50845899997512,
+            "queue": 31,
+            "execution": 55,
+            "client": 0.043541999999433756,
+            "authorize": 5.714,
+            "connection": 0.089,
+            "query": 0.262,
+            "verify": 0.063,
+            "recheck": 5.037
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-random",
+      "level": 4,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 18.383041999986744,
+            "queue": 28,
+            "execution": 50,
+            "client": 0.027290999991237186,
+            "authorize": 4.016,
+            "connection": 0.05,
+            "query": 0.215,
+            "verify": 0.073,
+            "recheck": 4.368
+          },
+          "control": {
+            "ms": 21.76858400000492,
+            "queue": 31,
+            "execution": 55,
+            "client": 0.020999999993364327,
+            "authorize": 4.755,
+            "connection": 0.051,
+            "query": 0.236,
+            "verify": 0.061,
+            "recheck": 4.071
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "small-random",
+      "level": 4,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 46.418582999991486,
+            "queue": 28,
+            "execution": 53,
+            "client": 0.04558299999916926,
+            "authorize": 10.884,
+            "connection": 0.06,
+            "query": 1.293,
+            "verify": 0.111,
+            "recheck": 15.412
+          },
+          "control": {
+            "ms": 27.16258299999754,
+            "queue": 27,
+            "execution": 55,
+            "client": 0.026249999995343387,
+            "authorize": 5.224,
+            "connection": 0.056,
+            "query": 0.443,
+            "verify": 0.065,
+            "recheck": 4.955
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 28.46287499999744,
+            "queue": 30,
+            "execution": 58,
+            "client": 0.029417000012472272,
+            "authorize": 8.573,
+            "connection": 0.078,
+            "query": 0.394,
+            "verify": 0.066,
+            "recheck": 6.945
+          },
+          "control": {
+            "ms": 21.095832999999402,
+            "queue": 31,
+            "execution": 51,
+            "client": 0.025916999991750345,
+            "authorize": 4.29,
+            "connection": 0.055,
+            "query": 0.523,
+            "verify": 0.054,
+            "recheck": 4.17
+          },
+          "absolute": false,
+          "relative": true
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 24.462750000000597,
+          "queue": 28,
+          "execution": 53,
+          "client": 0.02108299999963492,
+          "authorize": 5.118,
+          "connection": 0.062,
+          "query": 0.353,
+          "verify": 0.065,
+          "recheck": 5.496
+        },
+        "control": {
+          "ms": 31.640583000000333,
+          "queue": 31,
+          "execution": 51,
+          "client": 0.02695800000037707,
+          "authorize": 7.538,
+          "connection": 0.074,
+          "query": 0.56,
+          "verify": 0.07,
+          "recheck": 7.672
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "small-random",
+      "level": 4,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 22.816125000012107,
+            "queue": 28,
+            "execution": 53,
+            "client": 0.02412500005448237,
+            "authorize": 4.143,
+            "connection": 0.08,
+            "query": 0.297,
+            "verify": 0.062,
+            "recheck": 4.47
+          },
+          "control": {
+            "ms": 39.35883299994748,
+            "queue": 31,
+            "execution": 55,
+            "client": 0.04220899997744709,
+            "authorize": 6.302,
+            "connection": 0.111,
+            "query": 0.637,
+            "verify": 0.105,
+            "recheck": 9.351
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-fixed",
+      "level": 1,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 21.578708000000915,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.10299999999915599,
+            "authorize": 4.099,
+            "connection": 0.054,
+            "query": 0.329,
+            "verify": 2.015,
+            "recheck": 4.651
+          },
+          "control": {
+            "ms": 16.962166999997862,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.09229100000084145,
+            "authorize": 3.114,
+            "connection": 0.043,
+            "query": 0.201,
+            "verify": 1.191,
+            "recheck": 3.24
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 21.928250000000844,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.08791700000074343,
+            "authorize": 3.836,
+            "connection": 0.091,
+            "query": 0.344,
+            "verify": 1.523,
+            "recheck": 3.164
+          },
+          "control": {
+            "ms": 23.909208999997645,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.08170800000152667,
+            "authorize": 4,
+            "connection": 0.135,
+            "query": 0.364,
+            "verify": 2.088,
+            "recheck": 5.775
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 32.66704199999913,
+          "queue": 49,
+          "execution": 657,
+          "client": 0.08775000000059663,
+          "authorize": 7.273,
+          "connection": 0.075,
+          "query": 1.254,
+          "verify": 0.456,
+          "recheck": 5.396
+        },
+        "control": {
+          "ms": 32.874917000001005,
+          "queue": 46,
+          "execution": 661,
+          "client": 0.11933300000055169,
+          "authorize": 7.459,
+          "connection": 0.13,
+          "query": 1.006,
+          "verify": 0.734,
+          "recheck": 6.14
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "large-fixed",
+      "level": 1,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 23.209332999991602,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.12670900000375696,
+            "authorize": 5.796,
+            "connection": 0.1,
+            "query": 0.729,
+            "verify": 0.594,
+            "recheck": 4.524
+          },
+          "control": {
+            "ms": 37.06975000000966,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.1582499999931315,
+            "authorize": 11.138,
+            "connection": 0.077,
+            "query": 0.775,
+            "verify": 0.51,
+            "recheck": 7.973
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-fixed",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 16.418207999988226,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.07595800000126474,
+            "authorize": 4.924,
+            "connection": 0.037,
+            "query": 0.358,
+            "verify": 0.333,
+            "recheck": 3.459
+          },
+          "control": {
+            "ms": 18.35687499999767,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.08866599999601021,
+            "authorize": 3.929,
+            "connection": 0.075,
+            "query": 0.315,
+            "verify": 0.235,
+            "recheck": 3.935
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 26.1820000000007,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.0738340000025346,
+            "authorize": 4.386,
+            "connection": 0.047,
+            "query": 0.413,
+            "verify": 1.374,
+            "recheck": 4.102
+          },
+          "control": {
+            "ms": 20.819916000000376,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.09308299999975134,
+            "authorize": 4.409,
+            "connection": 0.093,
+            "query": 0.436,
+            "verify": 0.686,
+            "recheck": 4.621
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 20.132792000003974,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.0708329999979469,
+            "authorize": 2.968,
+            "connection": 0.045,
+            "query": 0.307,
+            "verify": 0.382,
+            "recheck": 3.118
+          },
+          "control": {
+            "ms": 21.334332999998878,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.06587500000023283,
+            "authorize": 5.668,
+            "connection": 0.082,
+            "query": 0.525,
+            "verify": 0.351,
+            "recheck": 4.15
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 24.47925000000032,
+          "queue": 49,
+          "execution": 657,
+          "client": 0.08358299999963492,
+          "authorize": 5.539,
+          "connection": 0.084,
+          "query": 0.831,
+          "verify": 0.38,
+          "recheck": 6.402
+        },
+        "control": {
+          "ms": 22.872459000000163,
+          "queue": 46,
+          "execution": 661,
+          "client": 0.07658300000002782,
+          "authorize": 4.985,
+          "connection": 0.081,
+          "query": 1.096,
+          "verify": 0.418,
+          "recheck": 11.2
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 18.091749999992317,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.057874999998603016,
+            "authorize": 4.87,
+            "connection": 0.036,
+            "query": 0.296,
+            "verify": 0.243,
+            "recheck": 3.513
+          },
+          "control": {
+            "ms": 21.724542000010842,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.07125000000814907,
+            "authorize": 3.485,
+            "connection": 0.081,
+            "query": 0.359,
+            "verify": 0.37,
+            "recheck": 4.262
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 30.695500000030734,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.09683299995958805,
+            "authorize": 6.955,
+            "connection": 0.085,
+            "query": 0.925,
+            "verify": 0.568,
+            "recheck": 6.432
+          },
+          "control": {
+            "ms": 33.03962500003399,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.10037499997997656,
+            "authorize": 6.268,
+            "connection": 0.1,
+            "query": 0.557,
+            "verify": 0.439,
+            "recheck": 5.538
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-fixed",
+      "level": 4,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 24.82583300000988,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.08675000000221189,
+            "authorize": 5.952,
+            "connection": 0.083,
+            "query": 0.518,
+            "verify": 0.303,
+            "recheck": 5.549
+          },
+          "control": {
+            "ms": 21.614583000002312,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.07474999999976717,
+            "authorize": 5.079,
+            "connection": 0.082,
+            "query": 0.689,
+            "verify": 0.3,
+            "recheck": 4.418
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-fixed",
+      "level": 4,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 58.617582999984734,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.12000000002444722,
+            "authorize": 11.4,
+            "connection": 0.066,
+            "query": 2.391,
+            "verify": 0.392,
+            "recheck": 7.852
+          },
+          "control": {
+            "ms": 25.914334000000963,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.06474999999045394,
+            "authorize": 4.945,
+            "connection": 0.06,
+            "query": 1.144,
+            "verify": 0.586,
+            "recheck": 5.05
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 33.54383300000336,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.09670799999730662,
+            "authorize": 7.016,
+            "connection": 0.079,
+            "query": 0.505,
+            "verify": 0.272,
+            "recheck": 6.243
+          },
+          "control": {
+            "ms": 20.448833000002196,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.06420900000375696,
+            "authorize": 3.911,
+            "connection": 0.083,
+            "query": 0.357,
+            "verify": 0.271,
+            "recheck": 4.573
+          },
+          "absolute": false,
+          "relative": true
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 34.410249999998996,
+          "queue": 49,
+          "execution": 657,
+          "client": 0.09804199999962293,
+          "authorize": 9.81,
+          "connection": 0.058,
+          "query": 0.684,
+          "verify": 0.287,
+          "recheck": 7.89
+        },
+        "control": {
+          "ms": 35.083833000000595,
+          "queue": 46,
+          "execution": 661,
+          "client": 0.08016700000007404,
+          "authorize": 5.139,
+          "connection": 0.069,
+          "query": 0.556,
+          "verify": 0.325,
+          "recheck": 6.531
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "large-fixed",
+      "level": 4,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 33.82941700000083,
+            "queue": 49,
+            "execution": 657,
+            "client": 0.0794589999713935,
+            "authorize": 7.22,
+            "connection": 0.07,
+            "query": 0.951,
+            "verify": 0.678,
+            "recheck": 6.878
+          },
+          "control": {
+            "ms": 28.790208999998868,
+            "queue": 46,
+            "execution": 661,
+            "client": 0.09475000004749745,
+            "authorize": 6.046,
+            "connection": 0.081,
+            "query": 0.63,
+            "verify": 0.562,
+            "recheck": 6.594
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 1,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 18.858416999999463,
+            "queue": 39,
+            "execution": 169,
+            "client": 0.0637910000004922,
+            "authorize": 3.081,
+            "connection": 0.073,
+            "query": 0.263,
+            "verify": 1.217,
+            "recheck": 2.877
+          },
+          "control": {
+            "ms": 23.04899999999907,
+            "queue": 45,
+            "execution": 235,
+            "client": 0.0817090000018652,
+            "authorize": 3.525,
+            "connection": 0.05,
+            "query": 0.29,
+            "verify": 1.244,
+            "recheck": 3.055
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 1,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 56.11624999999185,
+            "queue": 39,
+            "execution": 166,
+            "client": 0.19987499999115244,
+            "authorize": 11.705,
+            "connection": 0.095,
+            "query": 1.674,
+            "verify": 1.089,
+            "recheck": 8.639
+          },
+          "control": {
+            "ms": 25.93233300000429,
+            "queue": 54,
+            "execution": 235,
+            "client": 0.11266600000089966,
+            "authorize": 5.591,
+            "connection": 0.11,
+            "query": 0.763,
+            "verify": 0.602,
+            "recheck": 6.035
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 46.062166000003344,
+            "queue": 79,
+            "execution": 316,
+            "client": 0.12104199999885168,
+            "authorize": 10.324,
+            "connection": 0.106,
+            "query": 2.373,
+            "verify": 0.421,
+            "recheck": 7.398
+          },
+          "control": {
+            "ms": 31.49795799999265,
+            "queue": 54,
+            "execution": 247,
+            "client": 0.11058399999456014,
+            "authorize": 7.216,
+            "connection": 0.083,
+            "query": 1.84,
+            "verify": 1.052,
+            "recheck": 7.244
+          },
+          "absolute": false,
+          "relative": true
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 26.542582999998558,
+          "queue": 79,
+          "execution": 285,
+          "client": 0.15841600000021572,
+          "authorize": 5.88,
+          "connection": 0.081,
+          "query": 0.502,
+          "verify": 0.256,
+          "recheck": 6.22
+        },
+        "control": {
+          "ms": 30.958833000000595,
+          "queue": 54,
+          "execution": 235,
+          "client": 0.13779100000101607,
+          "authorize": 8.244,
+          "connection": 0.087,
+          "query": 0.718,
+          "verify": 0.312,
+          "recheck": 7.048
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 18.72529200001736,
+            "queue": 39,
+            "execution": 220,
+            "client": 0.09479200001806021,
+            "authorize": 3.872,
+            "connection": 0.043,
+            "query": 0.362,
+            "verify": 0.382,
+            "recheck": 3.772
+          },
+          "control": {
+            "ms": 20.425583000003826,
+            "queue": 41,
+            "execution": 176,
+            "client": 0.08424999998533167,
+            "authorize": 3.536,
+            "connection": 0.064,
+            "query": 0.368,
+            "verify": 0.251,
+            "recheck": 3.373
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 2,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 16.927208999994036,
+            "queue": 38,
+            "execution": 236,
+            "client": 0.06716700000106357,
+            "authorize": 2.822,
+            "connection": 0.031,
+            "query": 0.25,
+            "verify": 0.284,
+            "recheck": 2.607
+          },
+          "control": {
+            "ms": 17.97462500000256,
+            "queue": 45,
+            "execution": 235,
+            "client": 0.0544579999987036,
+            "authorize": 4.152,
+            "connection": 0.037,
+            "query": 0.321,
+            "verify": 0.34,
+            "recheck": 3.576
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 23.206291000009514,
+            "queue": 39,
+            "execution": 236,
+            "client": 0.07758299997658469,
+            "authorize": 5.187,
+            "connection": 0.038,
+            "query": 0.472,
+            "verify": 0.52,
+            "recheck": 4.277
+          },
+          "control": {
+            "ms": 27.409083999984432,
+            "queue": 45,
+            "execution": 235,
+            "client": 0.07099999999627471,
+            "authorize": 5.387,
+            "connection": 0.053,
+            "query": 0.857,
+            "verify": 0.584,
+            "recheck": 5.552
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 2,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 28.107166000001598,
+            "queue": 39,
+            "execution": 169,
+            "client": 0.08441700000548735,
+            "authorize": 6.356,
+            "connection": 0.097,
+            "query": 0.902,
+            "verify": 0.58,
+            "recheck": 5.147
+          },
+          "control": {
+            "ms": 36.4733750000014,
+            "queue": 45,
+            "execution": 195,
+            "client": 0.09712500002933666,
+            "authorize": 10.974,
+            "connection": 0.101,
+            "query": 1.081,
+            "verify": 0.564,
+            "recheck": 5.885
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 4,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 34.97791699999652,
+            "queue": 39,
+            "execution": 236,
+            "client": 0.07958400000643451,
+            "authorize": 9.733,
+            "connection": 0.09,
+            "query": 0.762,
+            "verify": 0.298,
+            "recheck": 7.211
+          },
+          "control": {
+            "ms": 32.70841599999403,
+            "queue": 45,
+            "execution": 235,
+            "client": 0.10029199998825788,
+            "authorize": 8.119,
+            "connection": 0.08,
+            "query": 0.603,
+            "verify": 0.318,
+            "recheck": 6.221
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 4,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 34.47170799999731,
+            "queue": 39,
+            "execution": 236,
+            "client": 0.09733299998333678,
+            "authorize": 6.456,
+            "connection": 0.076,
+            "query": 0.624,
+            "verify": 0.265,
+            "recheck": 5.758
+          },
+          "control": {
+            "ms": 22.946082999987993,
+            "queue": 45,
+            "execution": 235,
+            "client": 0.0623749999795109,
+            "authorize": 3.357,
+            "connection": 0.052,
+            "query": 0.322,
+            "verify": 0.22,
+            "recheck": 3.15
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 25.947209000005387,
+            "queue": 39,
+            "execution": 220,
+            "client": 0.07016699999803677,
+            "authorize": 5.67,
+            "connection": 0.075,
+            "query": 0.769,
+            "verify": 0.267,
+            "recheck": 5.203
+          },
+          "control": {
+            "ms": 25.184708000015235,
+            "queue": 45,
+            "execution": 235,
+            "client": 0.07729200000176206,
+            "authorize": 5.689,
+            "connection": 0.052,
+            "query": 0.375,
+            "verify": 0.258,
+            "recheck": 4.928
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 27.513790999997582,
+          "queue": 39,
+          "execution": 236,
+          "client": 0.07891600000039034,
+          "authorize": 5.162,
+          "connection": 0.058,
+          "query": 0.694,
+          "verify": 0.238,
+          "recheck": 5.102
+        },
+        "control": {
+          "ms": 34.31737500000054,
+          "queue": 45,
+          "execution": 235,
+          "client": 0.09695800000008603,
+          "authorize": 6.471,
+          "connection": 0.055,
+          "query": 0.875,
+          "verify": 0.268,
+          "recheck": 8.146
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 4,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 34.24229099997319,
+            "queue": 39,
+            "execution": 236,
+            "client": 0.15224999998463318,
+            "authorize": 9.66,
+            "connection": 0.074,
+            "query": 0.858,
+            "verify": 0.271,
+            "recheck": 8.295
+          },
+          "control": {
+            "ms": 26.57400000002235,
+            "queue": 45,
+            "execution": 235,
+            "client": 0.08387500001117587,
+            "authorize": 6.341,
+            "connection": 0.078,
+            "query": 0.861,
+            "verify": 0.277,
+            "recheck": 6.826
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 101.79729200003203,
+            "queue": 39,
+            "execution": 236,
+            "client": 0.12779200001386926,
+            "authorize": 7.863,
+            "connection": 0.088,
+            "query": 0.995,
+            "verify": 0.305,
+            "recheck": 24.082
+          },
+          "control": {
+            "ms": 35.87391700001899,
+            "queue": 45,
+            "execution": 235,
+            "client": 0.07420799997635186,
+            "authorize": 7.869,
+            "connection": 0.079,
+            "query": 0.947,
+            "verify": 0.25,
+            "recheck": 6.952
+          },
+          "absolute": false,
+          "relative": true
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 28.756124999999884,
+          "queue": 39,
+          "execution": 236,
+          "client": 0.10316600000078324,
+          "authorize": 6.237,
+          "connection": 0.074,
+          "query": 0.612,
+          "verify": 0.267,
+          "recheck": 5.427
+        },
+        "control": {
+          "ms": 34.63245800000004,
+          "queue": 45,
+          "execution": 235,
+          "client": 0.09804200000144192,
+          "authorize": 5.885,
+          "connection": 0.07,
+          "query": 0.564,
+          "verify": 0.25,
+          "recheck": 5.224
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 1,
+      "round": 1,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 149.01291700000002,
+            "queue": 9,
+            "execution": 20
+          },
+          "control": {
+            "ms": 151.6440419999999,
+            "queue": 10,
+            "execution": 17
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 1,
+      "round": 2,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 182.08345800000825,
+            "queue": 18,
+            "execution": 33
+          },
+          "control": {
+            "ms": 163.44437499999185,
+            "queue": 11,
+            "execution": 22
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 1,
+      "round": 3,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 208.97683299999335,
+            "queue": 20,
+            "execution": 24
+          },
+          "control": {
+            "ms": 174.7216250000056,
+            "queue": 15,
+            "execution": 20
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 2,
+      "round": 1,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 161.70062499999767,
+            "queue": 20,
+            "execution": 20
+          },
+          "control": {
+            "ms": 150.3388330000016,
+            "queue": 8,
+            "execution": 16
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 2,
+      "round": 2,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 250.9524579999852,
+            "queue": 21,
+            "execution": 42
+          },
+          "control": {
+            "ms": 166.01524999999674,
+            "queue": 10,
+            "execution": 20
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 181.14641600000323,
+            "queue": 19,
+            "execution": 33
+          },
+          "control": {
+            "ms": 183.77316599999904,
+            "queue": 14,
+            "execution": 30
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 168.56062499999825,
+          "queue": 17,
+          "execution": 19
+        },
+        "control": {
+          "ms": 166.48266699999658,
+          "queue": 12,
+          "execution": 18
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 2,
+      "round": 3,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 183.16795799997635,
+            "queue": 20,
+            "execution": 29
+          },
+          "control": {
+            "ms": 172.68270900001517,
+            "queue": 19,
+            "execution": 23
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 4,
+      "round": 1,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 146.58795899999677,
+            "queue": 20,
+            "execution": 14
+          },
+          "control": {
+            "ms": 154.65325000000303,
+            "queue": 24,
+            "execution": 17
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 4,
+      "round": 2,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 164.63058399999863,
+            "queue": 29,
+            "execution": 17
+          },
+          "control": {
+            "ms": 173.77162499999395,
+            "queue": 30,
+            "execution": 24
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 4,
+      "round": 3,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 186.48120899999049,
+            "queue": 36,
+            "execution": 25
+          },
+          "control": {
+            "ms": 180.89050000003772,
+            "queue": 31,
+            "execution": 26
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-fixed",
+      "level": 1,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 21.74895800000013,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.027416999997512903,
+            "authorize": 3.63,
+            "connection": 0.04,
+            "query": 0.263,
+            "verify": 0.148,
+            "recheck": 3.81
+          },
+          "control": {
+            "ms": 20.662333000000217,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.031125000001338776,
+            "authorize": 4.524,
+            "connection": 0.047,
+            "query": 0.342,
+            "verify": 0.151,
+            "recheck": 3.732
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-fixed",
+      "level": 1,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 26.971624999991036,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.03358400000433903,
+            "authorize": 6.245,
+            "connection": 0.096,
+            "query": 0.458,
+            "verify": 0.067,
+            "recheck": 6.436
+          },
+          "control": {
+            "ms": 17.909834000005503,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.03729100000055041,
+            "authorize": 4.628,
+            "connection": 0.042,
+            "query": 0.274,
+            "verify": 0.054,
+            "recheck": 4.229
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 22.46433300001081,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.03350000000500586,
+            "authorize": 6.107,
+            "connection": 0.05,
+            "query": 0.234,
+            "verify": 0.077,
+            "recheck": 4.857
+          },
+          "control": {
+            "ms": 23.093249999990803,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.030000000013387762,
+            "authorize": 5.204,
+            "connection": 0.048,
+            "query": 0.413,
+            "verify": 0.086,
+            "recheck": 5.717
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 37.05749999999898,
+          "queue": 33,
+          "execution": 843,
+          "client": 0.054207999994105194,
+          "authorize": 10.042,
+          "connection": 0.048,
+          "query": 0.361,
+          "verify": 0.085,
+          "recheck": 5.936
+        },
+        "control": {
+          "ms": 49.02533300000141,
+          "queue": 34,
+          "execution": 748,
+          "client": 0.034916999997221865,
+          "authorize": 12.301,
+          "connection": 0.052,
+          "query": 0.607,
+          "verify": 0.134,
+          "recheck": 8.073
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-fixed",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 14.28162500000326,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.03145899999071844,
+            "authorize": 3.313,
+            "connection": 0.036,
+            "query": 0.181,
+            "verify": 0.032,
+            "recheck": 3.181
+          },
+          "control": {
+            "ms": 16.263667000021087,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.029333999991649762,
+            "authorize": 3.528,
+            "connection": 0.045,
+            "query": 0.231,
+            "verify": 0.048,
+            "recheck": 4.392
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-fixed",
+      "level": 2,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 29.04649999999674,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.023999999997613486,
+            "authorize": 5.651,
+            "connection": 0.054,
+            "query": 0.176,
+            "verify": 0.198,
+            "recheck": 4.624
+          },
+          "control": {
+            "ms": 26.050750000002154,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.030375000002095476,
+            "authorize": 6.384,
+            "connection": 0.05,
+            "query": 0.222,
+            "verify": 0.101,
+            "recheck": 6.344
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-fixed",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 35.13291699998081,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.06145800001104362,
+            "authorize": 9.184,
+            "connection": 0.07,
+            "query": 0.603,
+            "verify": 0.093,
+            "recheck": 7.634
+          },
+          "control": {
+            "ms": 41.39999999999418,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.040250000020023435,
+            "authorize": 6.776,
+            "connection": 0.058,
+            "query": 0.522,
+            "verify": 0.063,
+            "recheck": 6.62
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-fixed",
+      "level": 2,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 30.17666699999245,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.03475000004982576,
+            "authorize": 6.648,
+            "connection": 0.1,
+            "query": 0.6,
+            "verify": 0.084,
+            "recheck": 6.943
+          },
+          "control": {
+            "ms": 49.307417000003625,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.036791999998968095,
+            "authorize": 11.857,
+            "connection": 0.1,
+            "query": 0.799,
+            "verify": 0.075,
+            "recheck": 11.747
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-fixed",
+      "level": 4,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 25.74474999999802,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.02970899999490939,
+            "authorize": 5.959,
+            "connection": 0.081,
+            "query": 0.313,
+            "verify": 0.063,
+            "recheck": 5.971
+          },
+          "control": {
+            "ms": 18.869999999995343,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.02354199999535922,
+            "authorize": 4.82,
+            "connection": 0.064,
+            "query": 0.241,
+            "verify": 0.06,
+            "recheck": 4.88
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 22.31633299999521,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.018166000008932315,
+            "authorize": 5.174,
+            "connection": 0.024,
+            "query": 0.225,
+            "verify": 0.068,
+            "recheck": 4.777
+          },
+          "control": {
+            "ms": 18.04229199999827,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.02074999999604188,
+            "authorize": 4.252,
+            "connection": 0.06,
+            "query": 0.172,
+            "verify": 0.054,
+            "recheck": 4.138
+          },
+          "absolute": false,
+          "relative": true
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 58.783708999995724,
+          "queue": 33,
+          "execution": 843,
+          "client": 0.03291700000409037,
+          "authorize": 9.708,
+          "connection": 0.076,
+          "query": 0.664,
+          "verify": 0.073,
+          "recheck": 9.867
+        },
+        "control": {
+          "ms": 59.02212499999587,
+          "queue": 34,
+          "execution": 748,
+          "client": 0.03008399999816902,
+          "authorize": 11.181,
+          "connection": 0.102,
+          "query": 2.009,
+          "verify": 0.117,
+          "recheck": 10.867
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-fixed",
+      "level": 4,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 57.480208000022685,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.033749999973224476,
+            "authorize": 12.257,
+            "connection": 0.065,
+            "query": 1.066,
+            "verify": 0.073,
+            "recheck": 10.901
+          },
+          "control": {
+            "ms": 26.7350420000148,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.024708000011742115,
+            "authorize": 5.488,
+            "connection": 0.045,
+            "query": 0.272,
+            "verify": 0.092,
+            "recheck": 6.011
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 54.31387499999255,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.02841699999407865,
+            "authorize": 8.454,
+            "connection": 0.075,
+            "query": 0.84,
+            "verify": 0.08,
+            "recheck": 10.111
+          },
+          "control": {
+            "ms": 45.61312500000349,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.030375000002095476,
+            "authorize": 11.464,
+            "connection": 0.07,
+            "query": 0.941,
+            "verify": 0.073,
+            "recheck": 10.229
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 42.47991700000421,
+          "queue": 33,
+          "execution": 843,
+          "client": 0.042083000000275206,
+          "authorize": 8.347,
+          "connection": 0.078,
+          "query": 1.154,
+          "verify": 0.077,
+          "recheck": 11.082
+        },
+        "control": {
+          "ms": 52.144540999994206,
+          "queue": 34,
+          "execution": 748,
+          "client": 0.03295800000341842,
+          "authorize": 9.746,
+          "connection": 0.077,
+          "query": 1.314,
+          "verify": 0.081,
+          "recheck": 10.552
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-fixed",
+      "level": 4,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 41.50904099998297,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.030749999976251274,
+            "authorize": 8.221,
+            "connection": 0.084,
+            "query": 0.379,
+            "verify": 0.16,
+            "recheck": 7.268
+          },
+          "control": {
+            "ms": 33.6550419999985,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.03366700001060963,
+            "authorize": 6.938,
+            "connection": 0.079,
+            "query": 0.46,
+            "verify": 0.075,
+            "recheck": 7.512
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 47.36162500001956,
+            "queue": 33,
+            "execution": 843,
+            "client": 0.05970899999374524,
+            "authorize": 10.773,
+            "connection": 0.079,
+            "query": 0.741,
+            "verify": 0.077,
+            "recheck": 12.497
+          },
+          "control": {
+            "ms": 28.897415999963414,
+            "queue": 34,
+            "execution": 748,
+            "client": 0.0327079999842681,
+            "authorize": 6.78,
+            "connection": 0.09,
+            "query": 0.37,
+            "verify": 0.095,
+            "recheck": 6.457
+          },
+          "absolute": false,
+          "relative": true
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 36.13616700000421,
+          "queue": 33,
+          "execution": 843,
+          "client": 0.03529100000014296,
+          "authorize": 8.812,
+          "connection": 0.078,
+          "query": 0.514,
+          "verify": 0.073,
+          "recheck": 6.221
+        },
+        "control": {
+          "ms": 30.69658299999719,
+          "queue": 34,
+          "execution": 748,
+          "client": 0.022916000001714565,
+          "authorize": 6.064,
+          "connection": 0.042,
+          "query": 0.583,
+          "verify": 0.089,
+          "recheck": 7.873
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-random",
+      "level": 1,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 26.4118750000016,
+            "queue": 32,
+            "execution": 77,
+            "client": 0.04120900000270922,
+            "authorize": 5.05,
+            "connection": 0.081,
+            "query": 0.292,
+            "verify": 0.248,
+            "recheck": 5.423
+          },
+          "control": {
+            "ms": 19.695082999998704,
+            "queue": 52,
+            "execution": 63,
+            "client": 0.021708000000216998,
+            "authorize": 4.212,
+            "connection": 0.05,
+            "query": 0.158,
+            "verify": 0.174,
+            "recheck": 3.952
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 23.44354200000089,
+            "queue": 32,
+            "execution": 83,
+            "client": 0.03833400000075926,
+            "authorize": 4.309,
+            "connection": 0.057,
+            "query": 0.186,
+            "verify": 0.161,
+            "recheck": 4.706
+          },
+          "control": {
+            "ms": 19.22062499999811,
+            "queue": 21,
+            "execution": 63,
+            "client": 0.03275000000212458,
+            "authorize": 3.534,
+            "connection": 0.06,
+            "query": 0.174,
+            "verify": 0.161,
+            "recheck": 4.196
+          },
+          "absolute": false,
+          "relative": true
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 40.1663750000007,
+          "queue": 26,
+          "execution": 77,
+          "client": 0.0459160000027623,
+          "authorize": 8.698,
+          "connection": 0.102,
+          "query": 1.017,
+          "verify": 0.108,
+          "recheck": 9.579
+        },
+        "control": {
+          "ms": 65.4252090000009,
+          "queue": 26,
+          "execution": 54,
+          "client": 0.054333000000042375,
+          "authorize": 14.427,
+          "connection": 0.201,
+          "query": 1.037,
+          "verify": 0.094,
+          "recheck": 13.754
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-random",
+      "level": 1,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 32.92979200000991,
+            "queue": 35,
+            "execution": 77,
+            "client": 0.02616600001056213,
+            "authorize": 9.478,
+            "connection": 0.115,
+            "query": 1.009,
+            "verify": 0.09,
+            "recheck": 9.436
+          },
+          "control": {
+            "ms": 37.34670799999731,
+            "queue": 26,
+            "execution": 60,
+            "client": 0.03541599999880418,
+            "authorize": 10.043,
+            "connection": 0.094,
+            "query": 0.504,
+            "verify": 0.092,
+            "recheck": 6.356
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-random",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 19.791540999984136,
+            "queue": 35,
+            "execution": 62,
+            "client": 0.028667000005953014,
+            "authorize": 5.8,
+            "connection": 0.08,
+            "query": 0.263,
+            "verify": 0.069,
+            "recheck": 4.891
+          },
+          "control": {
+            "ms": 15.485416999988956,
+            "queue": 21,
+            "execution": 63,
+            "client": 0.026084000011906028,
+            "authorize": 3.27,
+            "connection": 0.036,
+            "query": 0.116,
+            "verify": 0.039,
+            "recheck": 3.237
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 21.43337500002235,
+            "queue": 26,
+            "execution": 62,
+            "client": 0.03108399998745881,
+            "authorize": 5.873,
+            "connection": 0.09,
+            "query": 0.208,
+            "verify": 0.044,
+            "recheck": 4.106
+          },
+          "control": {
+            "ms": 16.03275000001304,
+            "queue": 34,
+            "execution": 47,
+            "client": 0.021666000015102327,
+            "authorize": 3.687,
+            "connection": 0.053,
+            "query": 0.098,
+            "verify": 0.036,
+            "recheck": 3.533
+          },
+          "absolute": false,
+          "relative": true
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 23.35658400000102,
+          "queue": 26,
+          "execution": 67,
+          "client": 0.03279199999815319,
+          "authorize": 5.977,
+          "connection": 0.109,
+          "query": 0.258,
+          "verify": 0.07,
+          "recheck": 6.072
+        },
+        "control": {
+          "ms": 22.11187500000233,
+          "queue": 34,
+          "execution": 63,
+          "client": 0.033290999999735504,
+          "authorize": 5.11,
+          "connection": 0.078,
+          "query": 0.422,
+          "verify": 0.072,
+          "recheck": 5.396
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-random",
+      "level": 2,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 21.986791999996058,
+            "queue": 26,
+            "execution": 62,
+            "client": 0.02616600000328617,
+            "authorize": 4.537,
+            "connection": 0.091,
+            "query": 0.194,
+            "verify": 0.208,
+            "recheck": 4.328
+          },
+          "control": {
+            "ms": 21.17683400000533,
+            "queue": 26,
+            "execution": 60,
+            "client": 0.026917000002868008,
+            "authorize": 5.783,
+            "connection": 0.062,
+            "query": 0.508,
+            "verify": 0.089,
+            "recheck": 4.296
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-random",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 25.407959000003757,
+            "queue": 26,
+            "execution": 67,
+            "client": 0.026332999987062067,
+            "authorize": 5.682,
+            "connection": 0.04,
+            "query": 0.31,
+            "verify": 0.063,
+            "recheck": 6.092
+          },
+          "control": {
+            "ms": 27.123540999979014,
+            "queue": 21,
+            "execution": 60,
+            "client": 0.02533400000538677,
+            "authorize": 6.587,
+            "connection": 0.055,
+            "query": 0.619,
+            "verify": 0.061,
+            "recheck": 6.384
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-random",
+      "level": 2,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 27.493375000020023,
+            "queue": 31,
+            "execution": 67,
+            "client": 0.035333999956492335,
+            "authorize": 5.899,
+            "connection": 0.084,
+            "query": 0.367,
+            "verify": 0.064,
+            "recheck": 5.855
+          },
+          "control": {
+            "ms": 36.53308299998753,
+            "queue": 34,
+            "execution": 60,
+            "client": 0.03258300002198666,
+            "authorize": 7.495,
+            "connection": 0.076,
+            "query": 0.259,
+            "verify": 0.066,
+            "recheck": 8.07
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-random",
+      "level": 4,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 22.253165999994962,
+            "queue": 31,
+            "execution": 67,
+            "client": 0.019541999994544312,
+            "authorize": 5.012,
+            "connection": 0.058,
+            "query": 0.221,
+            "verify": 0.058,
+            "recheck": 5.036
+          },
+          "control": {
+            "ms": 27.91016600000148,
+            "queue": 34,
+            "execution": 60,
+            "client": 0.037916999994195066,
+            "authorize": 5.847,
+            "connection": 0.074,
+            "query": 0.32,
+            "verify": 0.068,
+            "recheck": 5.807
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-random",
+      "level": 4,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 34.72045799999614,
+            "queue": 26,
+            "execution": 62,
+            "client": 0.01570799999171868,
+            "authorize": 4.351,
+            "connection": 0.074,
+            "query": 0.308,
+            "verify": 0.134,
+            "recheck": 5.207
+          },
+          "control": {
+            "ms": 50.35604099999182,
+            "queue": 30,
+            "execution": 60,
+            "client": 0.02412499999627471,
+            "authorize": 9.638,
+            "connection": 0.065,
+            "query": 0.717,
+            "verify": 0.105,
+            "recheck": 8.206
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "small-random",
+      "level": 4,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 25.271500000031665,
+            "queue": 31,
+            "execution": 67,
+            "client": 0.02441700000781566,
+            "authorize": 5.451,
+            "connection": 0.062,
+            "query": 0.272,
+            "verify": 0.065,
+            "recheck": 4.621
+          },
+          "control": {
+            "ms": 55.75995800003875,
+            "queue": 30,
+            "execution": 54,
+            "client": 0.033417000027839094,
+            "authorize": 13.363,
+            "connection": 0.082,
+            "query": 1.423,
+            "verify": 0.124,
+            "recheck": 9.001
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 1,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 24.877207999998063,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.0825829999994312,
+            "authorize": 5.638,
+            "connection": 0.095,
+            "query": 0.35,
+            "verify": 1.679,
+            "recheck": 5.021
+          },
+          "control": {
+            "ms": 26.43250000000262,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.08525000000008731,
+            "authorize": 4.944,
+            "connection": 0.125,
+            "query": 0.408,
+            "verify": 2.221,
+            "recheck": 5.38
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 1,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 35.2166670000006,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.09016599999449681,
+            "authorize": 8.015,
+            "connection": 0.084,
+            "query": 0.543,
+            "verify": 0.336,
+            "recheck": 8.181
+          },
+          "control": {
+            "ms": 91.53424999999697,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.14095800000359304,
+            "authorize": 25.274,
+            "connection": 0.185,
+            "query": 2.788,
+            "verify": 3.059,
+            "recheck": 21.913
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 20.161791000020457,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.10799999997834675,
+            "authorize": 5.057,
+            "connection": 0.059,
+            "query": 0.547,
+            "verify": 0.411,
+            "recheck": 4.494
+          },
+          "control": {
+            "ms": 15.740167000010842,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.08845899999141693,
+            "authorize": 3.398,
+            "connection": 0.055,
+            "query": 0.162,
+            "verify": 0.143,
+            "recheck": 3.559
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 15.286707999999635,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.07437499999650754,
+            "authorize": 3.48,
+            "connection": 0.054,
+            "query": 0.205,
+            "verify": 0.179,
+            "recheck": 3.636
+          },
+          "control": {
+            "ms": 14.427958000014769,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.08404099999461323,
+            "authorize": 3.803,
+            "connection": 0.034,
+            "query": 0.203,
+            "verify": 0.168,
+            "recheck": 3.144
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 33.72479200000089,
+          "queue": 55,
+          "execution": 520,
+          "client": 0.07041700000263518,
+          "authorize": 8.516,
+          "connection": 0.078,
+          "query": 0.932,
+          "verify": 0.992,
+          "recheck": 5.377
+        },
+        "control": {
+          "ms": 34.59625000000233,
+          "queue": 57,
+          "execution": 513,
+          "client": 0.11570799999753945,
+          "authorize": 6.662,
+          "connection": 0.087,
+          "query": 0.456,
+          "verify": 0.43,
+          "recheck": 7.038
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 24.56554199999664,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.07375000000320142,
+            "authorize": 5.526,
+            "connection": 0.067,
+            "query": 0.713,
+            "verify": 1.254,
+            "recheck": 5.431
+          },
+          "control": {
+            "ms": 19.726541999996698,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.07854100000258768,
+            "authorize": 4.321,
+            "connection": 0.035,
+            "query": 0.316,
+            "verify": 0.739,
+            "recheck": 3.635
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 20.817000000002736,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.07195800000044983,
+            "authorize": 4.576,
+            "connection": 0.034,
+            "query": 0.588,
+            "verify": 1.068,
+            "recheck": 4.235
+          },
+          "control": {
+            "ms": 22.082667000002402,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.07529200000135461,
+            "authorize": 5.413,
+            "connection": 0.039,
+            "query": 0.412,
+            "verify": 0.191,
+            "recheck": 4.332
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 48.56304200000159,
+          "queue": 55,
+          "execution": 520,
+          "client": 0.1260420000035083,
+          "authorize": 12.333,
+          "connection": 0.069,
+          "query": 0.854,
+          "verify": 0.553,
+          "recheck": 9.613
+        },
+        "control": {
+          "ms": 32.82037499999569,
+          "queue": 57,
+          "execution": 513,
+          "client": 0.12283300000126474,
+          "authorize": 7.47,
+          "connection": 0.093,
+          "query": 0.674,
+          "verify": 0.625,
+          "recheck": 6.009
+        },
+        "relative": true,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 44.127209000027506,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.08954200000152923,
+            "authorize": 6.103,
+            "connection": 0.082,
+            "query": 1.226,
+            "verify": 1.367,
+            "recheck": 12.157
+          },
+          "control": {
+            "ms": 26.279999999998836,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.097208999999566,
+            "authorize": 7.338,
+            "connection": 0.041,
+            "query": 0.423,
+            "verify": 0.437,
+            "recheck": 5.995
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 36.920584000006784,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.07949999999254942,
+            "authorize": 7.811,
+            "connection": 0.089,
+            "query": 1.125,
+            "verify": 0.56,
+            "recheck": 5.973
+          },
+          "control": {
+            "ms": 32.47895800002152,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.07833300001220778,
+            "authorize": 6.987,
+            "connection": 0.058,
+            "query": 0.645,
+            "verify": 0.43,
+            "recheck": 5.052
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 22.112667000001238,
+          "queue": 55,
+          "execution": 520,
+          "client": 0.07062500000029104,
+          "authorize": 5.514,
+          "connection": 0.049,
+          "query": 0.419,
+          "verify": 0.389,
+          "recheck": 3.655
+        },
+        "control": {
+          "ms": 24.995791999994253,
+          "queue": 57,
+          "execution": 513,
+          "client": 0.07549999999901047,
+          "authorize": 4.504,
+          "connection": 0.073,
+          "query": 0.437,
+          "verify": 0.428,
+          "recheck": 4.674
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 26.827791999967303,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.08191699994495139,
+            "authorize": 6.616,
+            "connection": 0.083,
+            "query": 0.512,
+            "verify": 0.582,
+            "recheck": 6.059
+          },
+          "control": {
+            "ms": 26.601792000001296,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.0972499999916181,
+            "authorize": 5.492,
+            "connection": 0.084,
+            "query": 0.534,
+            "verify": 0.576,
+            "recheck": 5.034
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 4,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 36.47104200000467,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.09995899999921676,
+            "authorize": 7.07,
+            "connection": 0.071,
+            "query": 0.546,
+            "verify": 0.288,
+            "recheck": 9.087
+          },
+          "control": {
+            "ms": 24.134332999994513,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.07779199999640696,
+            "authorize": 5.59,
+            "connection": 0.075,
+            "query": 0.449,
+            "verify": 0.308,
+            "recheck": 5.896
+          },
+          "absolute": false,
+          "relative": true
+        },
+        {
+          "growth": {
+            "ms": 26.895707999996375,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.10570899999584071,
+            "authorize": 5.69,
+            "connection": 0.093,
+            "query": 0.427,
+            "verify": 0.296,
+            "recheck": 6.41
+          },
+          "control": {
+            "ms": 28.539166000002297,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.09012500000244472,
+            "authorize": 5.931,
+            "connection": 0.068,
+            "query": 0.548,
+            "verify": 0.271,
+            "recheck": 5.997
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ],
+      "matched": {
+        "growth": {
+          "ms": 24.10204199999862,
+          "queue": 55,
+          "execution": 520,
+          "client": 0.08804200000304263,
+          "authorize": 4.835,
+          "connection": 0.058,
+          "query": 0.328,
+          "verify": 0.405,
+          "recheck": 4.104
+        },
+        "control": {
+          "ms": 28.014290999999503,
+          "queue": 57,
+          "execution": 513,
+          "client": 0.09799999999813735,
+          "authorize": 6.318,
+          "connection": 0.069,
+          "query": 0.659,
+          "verify": 0.637,
+          "recheck": 6.076
+        },
+        "relative": false,
+        "absolute": false
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 4,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 26.58625000002212,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.07479099999181926,
+            "authorize": 5.983,
+            "connection": 0.091,
+            "query": 0.402,
+            "verify": 0.617,
+            "recheck": 6.508
+          },
+          "control": {
+            "ms": 51.2233750000014,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.11158399999840185,
+            "authorize": 9.862,
+            "connection": 0.088,
+            "query": 1.062,
+            "verify": 1.032,
+            "recheck": 10.05
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 4,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 29.32954200002132,
+            "queue": 55,
+            "execution": 520,
+            "client": 0.07724999997299165,
+            "authorize": 4.552,
+            "connection": 0.06,
+            "query": 0.387,
+            "verify": 0.348,
+            "recheck": 4.534
+          },
+          "control": {
+            "ms": 45.01541699998779,
+            "queue": 57,
+            "execution": 513,
+            "client": 0.10058299999218434,
+            "authorize": 10.414,
+            "connection": 0.082,
+            "query": 0.877,
+            "verify": 0.671,
+            "recheck": 9.33
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 1,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 22.739582999995037,
+            "queue": 53,
+            "execution": 178,
+            "client": 0.08275000000139698,
+            "authorize": 3.983,
+            "connection": 0.081,
+            "query": 0.406,
+            "verify": 1.552,
+            "recheck": 4.371
+          },
+          "control": {
+            "ms": 23.84837499999412,
+            "queue": 73,
+            "execution": 201,
+            "client": 0.07541700000001583,
+            "authorize": 3.833,
+            "connection": 0.047,
+            "query": 0.472,
+            "verify": 1.264,
+            "recheck": 3.599
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 1,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 37.08162499999162,
+            "queue": 51,
+            "execution": 181,
+            "client": 0.1068340000056196,
+            "authorize": 7.758,
+            "connection": 0.083,
+            "query": 0.579,
+            "verify": 0.414,
+            "recheck": 8.125
+          },
+          "control": {
+            "ms": 49.21050000000105,
+            "queue": 57,
+            "execution": 237,
+            "client": 0.09291700000176206,
+            "authorize": 10.568,
+            "connection": 0.082,
+            "query": 2.583,
+            "verify": 1.707,
+            "recheck": 12.283
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 17.813583000010112,
+            "queue": 51,
+            "execution": 181,
+            "client": 0.09474999998928979,
+            "authorize": 3.978,
+            "connection": 0.044,
+            "query": 0.385,
+            "verify": 0.221,
+            "recheck": 4.307
+          },
+          "control": {
+            "ms": 22.554791999980807,
+            "queue": 73,
+            "execution": 237,
+            "client": 0.10016699999687262,
+            "authorize": 5.463,
+            "connection": 0.084,
+            "query": 0.449,
+            "verify": 0.263,
+            "recheck": 5.658
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 2,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 20.70716700000048,
+            "queue": 51,
+            "execution": 221,
+            "client": 0.08020899999974063,
+            "authorize": 4.081,
+            "connection": 0.037,
+            "query": 0.276,
+            "verify": 0.215,
+            "recheck": 5.626
+          },
+          "control": {
+            "ms": 23.184790999999677,
+            "queue": 57,
+            "execution": 204,
+            "client": 0.07287499999802094,
+            "authorize": 4.178,
+            "connection": 0.03,
+            "query": 0.299,
+            "verify": 0.2,
+            "recheck": 5
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 25.70274999999674,
+            "queue": 53,
+            "execution": 221,
+            "client": 0.06841700000222772,
+            "authorize": 8.997,
+            "connection": 0.063,
+            "query": 0.415,
+            "verify": 0.448,
+            "recheck": 6.517
+          },
+          "control": {
+            "ms": 41.73475000000326,
+            "queue": 57,
+            "execution": 204,
+            "client": 0.1089159999974072,
+            "authorize": 6.962,
+            "connection": 0.046,
+            "query": 0.752,
+            "verify": 0.335,
+            "recheck": 7.93
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 2,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 32.704916000016965,
+            "queue": 53,
+            "execution": 221,
+            "client": 0.08633299998473376,
+            "authorize": 7.393,
+            "connection": 0.088,
+            "query": 0.919,
+            "verify": 0.514,
+            "recheck": 7.686
+          },
+          "control": {
+            "ms": 29.222583000024315,
+            "queue": 57,
+            "execution": 201,
+            "client": 0.09433299995725974,
+            "authorize": 5.943,
+            "connection": 0.073,
+            "query": 0.746,
+            "verify": 0.59,
+            "recheck": 6.453
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 4,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 26.52745799999684,
+            "queue": 67,
+            "execution": 221,
+            "client": 0.07745799999975134,
+            "authorize": 5.088,
+            "connection": 0.087,
+            "query": 0.384,
+            "verify": 0.284,
+            "recheck": 5.353
+          },
+          "control": {
+            "ms": 29.612542000002577,
+            "queue": 57,
+            "execution": 204,
+            "client": 0.10691699999733828,
+            "authorize": 6.69,
+            "connection": 0.056,
+            "query": 0.605,
+            "verify": 0.285,
+            "recheck": 5.901
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 4,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 35.010041000001365,
+            "queue": 53,
+            "execution": 221,
+            "client": 0.055875000020023435,
+            "authorize": 7.598,
+            "connection": 0.061,
+            "query": 1.948,
+            "verify": 0.468,
+            "recheck": 5.157
+          },
+          "control": {
+            "ms": 58.49754199999734,
+            "queue": 57,
+            "execution": 204,
+            "client": 0.10954099998343736,
+            "authorize": 8.235,
+            "connection": 0.084,
+            "query": 0.921,
+            "verify": 0.459,
+            "recheck": 13.319
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 4,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 27.005917000002228,
+            "queue": 53,
+            "execution": 221,
+            "client": 0.07412500004284084,
+            "authorize": 6.073,
+            "connection": 0.063,
+            "query": 0.604,
+            "verify": 0.263,
+            "recheck": 4.863
+          },
+          "control": {
+            "ms": 46.7144580000313,
+            "queue": 71,
+            "execution": 204,
+            "client": 0.12716699996963143,
+            "authorize": 8.659,
+            "connection": 0.087,
+            "query": 1.305,
+            "verify": 0.348,
+            "recheck": 8.325
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 1,
+      "round": 1,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 153.48975000000064,
+            "queue": 12,
+            "execution": 17
+          },
+          "control": {
+            "ms": 160.48833300000115,
+            "queue": 13,
+            "execution": 18
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 1,
+      "round": 2,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 163.7949999999837,
+            "queue": 11,
+            "execution": 31
+          },
+          "control": {
+            "ms": 343.96066599999904,
+            "queue": 29,
+            "execution": 41
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 1,
+      "round": 3,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 162.48387499997625,
+            "queue": 13,
+            "execution": 29
+          },
+          "control": {
+            "ms": 161.27624999999534,
+            "queue": 15,
+            "execution": 27
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 2,
+      "round": 1,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 151.93979199999012,
+            "queue": 9,
+            "execution": 15
+          },
+          "control": {
+            "ms": 161.43387500000244,
+            "queue": 12,
+            "execution": 22
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 2,
+      "round": 2,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 184.53070799997658,
+            "queue": 25,
+            "execution": 30
+          },
+          "control": {
+            "ms": 180.47816699999385,
+            "queue": 22,
+            "execution": 33
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 2,
+      "round": 3,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 170.6363329999731,
+            "queue": 12,
+            "execution": 22
+          },
+          "control": {
+            "ms": 221.297957999981,
+            "queue": 29,
+            "execution": 75
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 4,
+      "round": 1,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 170.91591700000572,
+            "queue": 39,
+            "execution": 26
+          },
+          "control": {
+            "ms": 171.89433300000383,
+            "queue": 27,
+            "execution": 17
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 4,
+      "round": 2,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 207.6865000000107,
+            "queue": 48,
+            "execution": 38
+          },
+          "control": {
+            "ms": 177.24491699997452,
+            "queue": 35,
+            "execution": 21
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 4,
+      "round": 3,
+      "budget": 5000,
+      "pairs": [
+        {
+          "growth": {
+            "ms": 191.13716699997894,
+            "queue": 56,
+            "execution": 36
+          },
+          "control": {
+            "ms": 199.04179200000362,
+            "queue": 53,
+            "execution": 26
+          },
+          "absolute": false,
+          "relative": false
+        }
+      ]
+    }
+  ],
+  "matchedDigest": "9e574f3f1895391d212ebe0e431fdcf9fdba716053f6ffc78604bb279e916693",
+  "additionalSamples": 3630,
+  "attempts": 17490,
+  "rawDigest": "5cc06098ea264a3af2246b96eb0cafe50e7dc2d96d0d05413adbe7091796b4ae",
+  "database": {
+    "from": 1798332786205,
+    "to": 1798336415133,
+    "samples": 726,
+    "maxSlow": 0,
+    "maxLockWaits": 1,
+    "loadP95": 40.71875,
+    "cores": 12,
+    "statements": [
+      {
+        "phase": "artifact",
+        "calls": 5960,
+        "ms": 445.05664199999893,
+        "peak": 2.540209,
+        "reads": 0,
+        "hits": 115489,
+        "slot": "enterpriseC"
+      },
+      {
+        "phase": "metadata",
+        "calls": 26397,
+        "ms": 661.8600570000012,
+        "peak": 2.193876,
+        "reads": 5,
+        "hits": 230053,
+        "slot": "enterpriseC"
+      },
+      {
+        "phase": "policy",
+        "calls": 17718,
+        "ms": 41058.77009799998,
+        "peak": 17.812082999999998,
+        "reads": 0,
+        "hits": 1293414,
+        "slot": "enterpriseC"
+      },
+      {
+        "phase": "sources",
+        "calls": 17718,
+        "ms": 661.4433530000014,
+        "peak": 3.490542,
+        "reads": 0,
+        "hits": 248058,
+        "slot": "enterpriseC"
+      },
+      {
+        "phase": "artifact",
+        "calls": 5894,
+        "ms": 480.70905700000037,
+        "peak": 1.851958,
+        "reads": 0,
+        "hits": 114505,
+        "slot": "ossC"
+      },
+      {
+        "phase": "metadata",
+        "calls": 27193,
+        "ms": 671.029117999997,
+        "peak": 2.78675,
+        "reads": 4,
+        "hits": 236552,
+        "slot": "ossC"
+      },
+      {
+        "phase": "policy",
+        "calls": 17982,
+        "ms": 41538.73353400004,
+        "peak": 14.571000000000002,
+        "reads": 0,
+        "hits": 1384614,
+        "slot": "ossC"
+      },
+      {
+        "phase": "sources",
+        "calls": 17982,
+        "ms": 701.8592819999967,
+        "peak": 1.349375,
+        "reads": 0,
+        "hits": 251763,
+        "slot": "ossC"
+      },
+      {
+        "phase": "artifact",
+        "calls": 5960,
+        "ms": 456.6553940000016,
+        "peak": 4.140790999999999,
+        "reads": 0,
+        "hits": 114899,
+        "slot": "enterprise"
+      },
+      {
+        "phase": "metadata",
+        "calls": 26403,
+        "ms": 673.2149920000002,
+        "peak": 6.5266660000000005,
+        "reads": 5,
+        "hits": 230676,
+        "slot": "enterprise"
+      },
+      {
+        "phase": "policy",
+        "calls": 17718,
+        "ms": 40504.22098200011,
+        "peak": 69.745624,
+        "reads": 0,
+        "hits": 1293414,
+        "slot": "enterprise"
+      },
+      {
+        "phase": "sources",
+        "calls": 17718,
+        "ms": 658.1996649999974,
+        "peak": 1.602833,
+        "reads": 0,
+        "hits": 248052,
+        "slot": "enterprise"
+      },
+      {
+        "phase": "artifact",
+        "calls": 5894,
+        "ms": 535.359523,
+        "peak": 5.577042,
+        "reads": 0,
+        "hits": 114295,
+        "slot": "oss"
+      },
+      {
+        "phase": "metadata",
+        "calls": 27190,
+        "ms": 733.3227710000012,
+        "peak": 6.020083,
+        "reads": 4,
+        "hits": 236984,
+        "slot": "oss"
+      },
+      {
+        "phase": "policy",
+        "calls": 17982,
+        "ms": 42410.834307000245,
+        "peak": 30.645625,
+        "reads": 0,
+        "hits": 1384617,
+        "slot": "oss"
+      },
+      {
+        "phase": "sources",
+        "calls": 17982,
+        "ms": 704.955936,
+        "peak": 4.861583,
+        "reads": 0,
+        "hits": 251778,
+        "slot": "oss"
+      }
+    ],
+    "busyP95": 0.9863264965816242,
+    "foreignSessions": 0
+  },
+  "evidence": {
+    "soak/oss.jsonl": "ffea0638d03a1ffbafeacd48117248a636e02157569bb9e18d75db02fb9f5770",
+    "ladder/oss.json": "087f05bc7a4413b2ff15388fbc9801094598ba46f3a7415e2d0120123509b79c",
+    "ladder/oss-burst.json": "8292586c88ce0f08272da1778ca322099c2f6678458fdf9effe9910dbddb170b",
+    "soak/ossC.jsonl": "f42645ebaf898a9bc7717cb4240cb74fc01568bc21d060e9045e44dc823b2585",
+    "ladder/ossC.json": "a90cdfac83cc15cdddbdc5adc04f8cde4a1809f614d2675b04c79e77f951221e",
+    "ladder/ossC-burst.json": "6e9aae7cee9510475e9f136d2e28e1cc6087c2f05f9b51e6bceb96adc85ad2c2",
+    "soak/enterprise.jsonl": "b0e566548928bcbbfd8d7f7b6ec0fc8056a205ea44d4d9aad709f348b4391499",
+    "ladder/enterprise.json": "c26a380dcdf963e3ea835c38dcbe5e5c81d743e5c9708332dab06e69edadf413",
+    "ladder/enterprise-burst.json": "c4b8b67e2aa8d13f244896a569b0998553b766192849fa5a4ae5a630c1e62600",
+    "soak/enterpriseC.jsonl": "042860516eb7c8551fe53c9e033bd1d0719fc42245530b1021685c4ada95facd",
+    "ladder/enterpriseC.json": "df7fc28b350119b31bc3967ca243e7cfe14ca2617a1f149b98e4b9678d7486fb",
+    "ladder/enterpriseC-burst.json": "58601ce2f2fca262899cb3ce01f873900f5d7b9baed5ec96577faf4344c1e58d",
+    "ladder/completed.json": "1bd0b6d69c66bd28d3dcde2e590f8a963fbc33ccf9ed9583b6e97076c5cfb8a8",
+    "database.jsonl": "0032831a05fe0acb2f62fd7121964f798de8934f59db650b8c4f5d5f30cc9fbf",
+    "fault/oss.json": "6b864522a4c78e27f3652eca666872b32fefcb804cc3edfdef81e6e1cf373e31",
+    "fault/enterprise.json": "2bef90ab9c5dbfcd3498021749df44d9419ba343089f18396a25385818004a41",
+    "windows.jsonl": "62e59c73b6d8095ab24595337aba6053ca94d651844e097bb8232ff765043110",
+    "ladder/window1.jsonl": "51665fa1084759fab33569944e4ec168124ac8fd54a59e40d0f41fa572a4bbe2",
+    "ladder/window2.jsonl": "71df951b7c53c748839b801e79ff7d45dabd2029e6331d1ed0b8eee44af4c682",
+    "ladder/window3.jsonl": "36fe570c8f885a64762ca5a25638dabea5cb809dd21abb8f91597b01f1da9f44",
+    "ladder/window4.jsonl": "439e3875ec755ea1732b0cb92a1a4bbb030a2ce969e38b1cfb8d0989920d0462",
+    "ladder/window5.jsonl": "6c84f6699511a625bbaa09653481a77d663b3ef777c5a7b4c2f488180474719b",
+    "ladder/historical.jsonl": "a01b2ade4a40b503005b3819c3192837bfff3f7311fbf519b98dea462c073f05",
+    "baseline.json": "9a78dbcb4e63c9218b018b268a52ad89a773b0be23ef8877593c856b07768017"
+  },
+  "baseline": {
+    "initial": {
+      "oss": {
+        "jobs": 5095,
+        "pending": 0,
+        "pdf": 816,
+        "xlsx": 1764,
+        "runs": 2685,
+        "attempts": 5116,
+        "grants": 4179,
+        "reports": 5505,
+        "bytes": 39606675
+      },
+      "ossC": {
+        "jobs": 5095,
+        "pending": 0,
+        "pdf": 816,
+        "xlsx": 1764,
+        "runs": 2685,
+        "attempts": 5116,
+        "grants": 4179,
+        "reports": 5505,
+        "bytes": 39606675
+      },
+      "enterprise": {
+        "jobs": 5026,
+        "pending": 0,
+        "pdf": 823,
+        "xlsx": 1772,
+        "runs": 2579,
+        "attempts": 5043,
+        "grants": 3847,
+        "reports": 5413,
+        "bytes": 38927470
+      },
+      "enterpriseC": {
+        "jobs": 5026,
+        "pending": 0,
+        "pdf": 823,
+        "xlsx": 1772,
+        "runs": 2579,
+        "attempts": 5043,
+        "grants": 3847,
+        "reports": 5413,
+        "bytes": 38927470
+      }
+    },
+    "fingerprints": {
+      "oss": "ab_report_job 1db52b23226f3cc7d226f6fa621ff8c28e5a21853487c4185ccbded8671b009b\nab_report_run bfe5e10f68aca3a3d9bb21d6137b4643209b906fdc6b78725e15703040df189a\nab_report_attempt 2c08bb375998f78584fecd2390b86dd6e07caa30784125e42fab833e250a4657\nab_report b1102c8b23f44b8c242b61a99b9d66694f681e1f8f517228d4b63a97f0300bc4\nab_role_permission 2fc8846db7e4bd74e51f0c904ccca18db9a2f85e7101face6bc326d9b4be131c\n",
+      "enterprise": "ab_report_job fbb68e0b1e472b0513745c5c4f7445f159b61ae2e2388ba9149ed6d35eddab90\nab_report_run 71d743e5ee8b5849634f1c22b1d2f3ac2a2620555e2bcf96316571d4f5384cb5\nab_report_attempt 327edda16e54abee0115054a891f5be3d0487a97968a37dfcb62a81f9bb25fdc\nab_report b19835d2ec3ded67aa8719d87e08f4b9918411c7f7401b0ca8e78be63a427cca\nab_role_permission 0b43a924632bbc9d9594b32397e4832089600c348cabe34d3adcc5611098076c\n"
+    },
+    "guard": {
+      "locked": true,
+      "port": "17453",
+      "cluster": "7723778916226348839"
+    },
+    "cores": 12,
+    "ready": {
+      "oss": {
+        "jobs": 5227,
+        "pending": 0,
+        "pdf": 881,
+        "xlsx": 1829,
+        "runs": 2687,
+        "attempts": 5248,
+        "grants": 4179,
+        "reports": 5506,
+        "bytes": 46521440
+      },
+      "ossC": {
+        "jobs": 5227,
+        "pending": 0,
+        "pdf": 881,
+        "xlsx": 1829,
+        "runs": 2687,
+        "attempts": 5248,
+        "grants": 4179,
+        "reports": 5506,
+        "bytes": 46521440
+      },
+      "enterprise": {
+        "jobs": 5158,
+        "pending": 0,
+        "pdf": 888,
+        "xlsx": 1837,
+        "runs": 2581,
+        "attempts": 5175,
+        "grants": 3847,
+        "reports": 5414,
+        "bytes": 45842235
+      },
+      "enterpriseC": {
+        "jobs": 5158,
+        "pending": 0,
+        "pdf": 888,
+        "xlsx": 1837,
+        "runs": 2581,
+        "attempts": 5175,
+        "grants": 3847,
+        "reports": 5414,
+        "bytes": 45842235
+      }
+    }
+  },
+  "windows": [
+    {
+      "label": "window1",
+      "target": 1798333409520,
+      "begin": 1798333529571,
+      "end": 1798333567720,
+      "preflight": [
+        0.9156244789061198,
+        0.7467652495378928,
+        0.8769668563776364
+      ],
+      "busyP95": 0.9349023535302954,
+      "quietStart": false,
+      "items": [
+        [
+          38.183083999999326,
+          49.15291699999989
+        ],
+        [
+          24.484292000000096,
+          22.764875000000757
+        ],
+        [
+          221.2612079999999,
+          263.50483299999996
+        ],
+        [
+          36.597208999999566,
+          39.4824170000029
+        ],
+        [
+          36.63004199999705,
+          34.51774999999907
+        ],
+        [
+          31.85570799999914,
+          33.73120899999776
+        ],
+        [
+          189.6130830000002,
+          188.28858399999808
+        ]
+      ]
+    },
+    {
+      "label": "window2",
+      "target": 1798333949520,
+      "begin": 1798333949527,
+      "end": 1798333977689,
+      "preflight": [
+        0.36935727471052193,
+        0.337129459052085,
+        0.2976907630522089
+      ],
+      "busyP95": 0.582815908709515,
+      "quietStart": true,
+      "items": [
+        [
+          13.107082999999875,
+          14.971250000000055
+        ],
+        [
+          14.59454199999982,
+          13.800459000000046
+        ],
+        [
+          174.0304589999996,
+          162.45958299999984
+        ],
+        [
+          16.503082999999606,
+          16.04608400000143
+        ],
+        [
+          19.458999999998923,
+          16.35399999999936
+        ],
+        [
+          14.765375000002678,
+          14.506124999999884
+        ],
+        [
+          144.4004169999971,
+          146.24433300000237
+        ]
+      ]
+    },
+    {
+      "label": "window3",
+      "target": 1798334489520,
+      "begin": 1798334609566,
+      "end": 1798334650698,
+      "preflight": [
+        0.8215122114419539,
+        0.6391129032258065,
+        0.660738255033557
+      ],
+      "busyP95": 0.9733199933299983,
+      "quietStart": false,
+      "items": [
+        [
+          44.386875000000146,
+          25.604957999999897
+        ],
+        [
+          29.210375000000568,
+          32.40583400000014
+        ],
+        [
+          207.86625000000095,
+          214.24220799999966
+        ],
+        [
+          84.71541699999943,
+          64.00145800000246
+        ],
+        [
+          66.00087500000154,
+          62.21937500000058
+        ],
+        [
+          55.24500000000262,
+          48.20104100000026
+        ],
+        [
+          190.2450830000016,
+          179.05408400000306
+        ]
+      ]
+    },
+    {
+      "label": "window4",
+      "target": 1798335029520,
+      "begin": 1798335094537,
+      "end": 1798335124808,
+      "preflight": [
+        0.4169179229480737,
+        0.44767636242059516,
+        0.4629784389102457
+      ],
+      "busyP95": 0.9073642119293569,
+      "quietStart": true,
+      "items": [
+        [
+          28.452084000000013,
+          27.090915999999652
+        ],
+        [
+          41.11308399999962,
+          49.07720900000004
+        ],
+        [
+          179.80995799999982,
+          176.06325000000106
+        ],
+        [
+          21.503458999999566,
+          20.659625000000233
+        ],
+        [
+          15.903458000000683,
+          17.122959000000264
+        ],
+        [
+          19.07887500000288,
+          16.376250000001164
+        ],
+        [
+          154.31033299999763,
+          145.19454100000075
+        ]
+      ]
+    },
+    {
+      "label": "window5",
+      "target": 1798335569520,
+      "begin": 1798335689572,
+      "end": 1798335728242,
+      "preflight": [
+        0.8205171255876427,
+        0.7534915026081104,
+        0.8348685312342992
+      ],
+      "busyP95": 0.9941637485409371,
+      "quietStart": false,
+      "items": [
+        [
+          62.63300000000072,
+          86.62424999999985
+        ],
+        [
+          47.24591700000019,
+          46.45091700000012
+        ],
+        [
+          199.55712499999936,
+          203.0032080000019
+        ],
+        [
+          22.28624999999738,
+          19.846541999999317
+        ],
+        [
+          26.12316699999792,
+          33.80408299999908
+        ],
+        [
+          28.886125000000902,
+          26.6159579999985
+        ],
+        [
+          172.71762500000477,
+          168.44716699999844
+        ]
+      ]
+    }
+  ],
+  "historical": [
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [],
+      "matched": {
+        "growth": {
+          "ms": 33.672000000000025,
+          "queue": 39,
+          "execution": 169,
+          "client": 0.10629100000005565,
+          "authorize": 6.073,
+          "connection": 0.115,
+          "query": 0.842,
+          "verify": 0.717,
+          "recheck": 7.44
+        },
+        "control": {
+          "ms": 34.04579100000001,
+          "queue": 45,
+          "execution": 185,
+          "client": 0.2233339999997952,
+          "authorize": 7.78,
+          "connection": 0.056,
+          "query": 1.161,
+          "verify": 1.268,
+          "recheck": 6.055
+        },
+        "relative": false,
+        "absolute": false
+      },
+      "trend": {
+        "medianRatio": 0.8754835434582835,
+        "alerts": 1,
+        "peak": 86.62424999999985
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [],
+      "matched": {
+        "growth": {
+          "ms": 22.29658399999971,
+          "queue": 39,
+          "execution": 285,
+          "client": 0.07204100000035396,
+          "authorize": 4.353,
+          "connection": 0.042,
+          "query": 0.56,
+          "verify": 0.991,
+          "recheck": 4.835
+        },
+        "control": {
+          "ms": 22.28991700000006,
+          "queue": 42,
+          "execution": 247,
+          "client": 0.08645799999976589,
+          "authorize": 5.603,
+          "connection": 0.046,
+          "query": 0.578,
+          "verify": 0.396,
+          "recheck": 5.811
+        },
+        "relative": false,
+        "absolute": false
+      },
+      "trend": {
+        "medianRatio": 1.0171148397350276,
+        "alerts": 0,
+        "peak": 49.07720900000004
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 4,
+      "round": 1,
+      "budget": 5000,
+      "pairs": [],
+      "matched": {
+        "growth": {
+          "ms": 147.0818330000002,
+          "queue": 17,
+          "execution": 11
+        },
+        "control": {
+          "ms": 150.04150000000027,
+          "queue": 20,
+          "execution": 12
+        },
+        "relative": false,
+        "absolute": false
+      },
+      "trend": {
+        "medianRatio": 0.9830244899380973,
+        "alerts": 0,
+        "peak": 263.50483299999996
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 1,
+      "budget": 1000,
+      "pairs": [],
+      "matched": {
+        "growth": {
+          "ms": 28.916999999997643,
+          "queue": 55,
+          "execution": 520,
+          "client": 0.08008300000074087,
+          "authorize": 8.428,
+          "connection": 0.073,
+          "query": 0.558,
+          "verify": 1.669,
+          "recheck": 7.013
+        },
+        "control": {
+          "ms": 25.939416000001074,
+          "queue": 57,
+          "execution": 513,
+          "client": 0.0865830000002461,
+          "authorize": 4.296,
+          "connection": 0.062,
+          "query": 0.567,
+          "verify": 1.072,
+          "recheck": 8.611
+        },
+        "relative": false,
+        "absolute": false
+      },
+      "trend": {
+        "medianRatio": 1.0408445942266291,
+        "alerts": 1,
+        "peak": 84.71541699999943
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 2,
+      "budget": 1000,
+      "pairs": [],
+      "matched": {
+        "growth": {
+          "ms": 23.03533299999981,
+          "queue": 55,
+          "execution": 520,
+          "client": 0.05366700000013225,
+          "authorize": 3.385,
+          "connection": 0.028,
+          "query": 0.294,
+          "verify": 0.376,
+          "recheck": 3.187
+        },
+        "control": {
+          "ms": 16.54175000000032,
+          "queue": 57,
+          "execution": 513,
+          "client": 0.05325000000084401,
+          "authorize": 3.516,
+          "connection": 0.038,
+          "query": 0.22,
+          "verify": 0.383,
+          "recheck": 3.345
+        },
+        "relative": true,
+        "absolute": false
+      },
+      "trend": {
+        "medianRatio": 1.0607768882281592,
+        "alerts": 0,
+        "peak": 66.00087500000154
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 1,
+      "round": 3,
+      "budget": 1000,
+      "pairs": [],
+      "matched": {
+        "growth": {
+          "ms": 26.38433299999815,
+          "queue": 67,
+          "execution": 334,
+          "client": 0.07916600000316976,
+          "authorize": 5.053,
+          "connection": 0.054,
+          "query": 0.859,
+          "verify": 0.526,
+          "recheck": 6.622
+        },
+        "control": {
+          "ms": 20.238541999999143,
+          "queue": 73,
+          "execution": 305,
+          "client": 0.05708299999969313,
+          "authorize": 4.525,
+          "connection": 0.076,
+          "query": 0.318,
+          "verify": 0.388,
+          "recheck": 5.491
+        },
+        "relative": true,
+        "absolute": false
+      },
+      "trend": {
+        "medianRatio": 1.0852934544006467,
+        "alerts": 0,
+        "peak": 55.24500000000262
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 4,
+      "round": 3,
+      "budget": 5000,
+      "pairs": [],
+      "matched": {
+        "growth": {
+          "ms": 146.70266700000138,
+          "queue": 19,
+          "execution": 11
+        },
+        "control": {
+          "ms": 150.62466700000004,
+          "queue": 19,
+          "execution": 11
+        },
+        "relative": false,
+        "absolute": false
+      },
+      "trend": {
+        "medianRatio": 1.025351913457864,
+        "alerts": 0,
+        "peak": 190.2450830000016
+      }
+    }
+  ],
+  "historicalSamples": 1056,
+  "capacity": "REVIEW"
+}
