@@ -269,7 +269,7 @@ public class DeclaredAgentToolResolver {
                     + "WHERE tenant_id = #{params.tenantId} "
                     + "AND code = #{params.queryCode} "
                     + "AND status = 'published' "
-                    + "AND (deleted_flag = FALSE OR deleted_flag IS NULL) LIMIT 1";
+                    + "LIMIT 1";
             List<Map<String, Object>> rows = dynamicDataMapper.selectByQuery(sql,
                     Map.of("tenantId", tenantId, "queryCode", queryCode));
             if (rows == null || rows.isEmpty()) {
@@ -285,6 +285,7 @@ public class DeclaredAgentToolResolver {
                     .providerCode("dsl")
                     .toolType("dsl_query")
                     .sourceCode(queryCode)
+                    .requiredPermissions(Set.of(com.auraboot.framework.permission.constants.MetaPermission.QUERY_READ))
                     .riskLevel("L0")
                     .confirmationPolicy("none")
                     .requiresApproval(false)

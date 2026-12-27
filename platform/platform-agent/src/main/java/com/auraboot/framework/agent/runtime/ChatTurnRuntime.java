@@ -898,7 +898,7 @@ public class ChatTurnRuntime {
                 pendingPolicyReason(policyDecision),
                 null,
                 pendingPreview(policyDecision),
-                spec.toolDefinitions(),
+                roundContext.toolDefinitions(),
                 callbacks.contextBlocks(roundContext),
                 spec.messages(),
                 spec.providerCode(),

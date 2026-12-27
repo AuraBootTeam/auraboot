@@ -363,7 +363,7 @@ public class ToolLoopService {
                     String replayed = replayDurableToolExecution(claim.record());
                     if (workbook && isToolResultSuccess(replayed)) {
                         String pid = objectMapper.readTree(replayed).path("exportTaskPid").asText();
-                        replayed = toJsonResult(workbooks.verify(toolDef.getName(), pid));
+                        replayed = toJsonResult(workbooks.verify(toolDef.getSourceCode(), pid));
                     }
                     log.info("Durable tool execution replay: tenant={} run={} tool={} key={}",
                             tenantId, runPid, LogSanitizer.safe(toolName), LogSanitizer.safe(durableExecutionKey));
@@ -383,7 +383,7 @@ public class ToolLoopService {
             // with a dead read tool.
             String dslQueryCode = restoreDslToolCode(toolName);
             if (workbook) {
-                var receipt = workbooks.create(toolDef.getName());
+                var receipt = workbooks.create(toolDef.getSourceCode());
                 String action = actionRecorder.recordProviderAction(tenantId, runPid, toolDef.getName(),
                         toolDef, Map.of(), receipt, null, effects);
                 if (action == null || action.isBlank()) throw new IllegalStateException("Missing workbook action receipt");
@@ -1004,10 +1004,22 @@ public class ToolLoopService {
                         queryCode, toolDef, input, records.size(), null);
             }
 
-            return objectMapper.writeValueAsString(Map.of(
-                    "total", result.getTotal(),
-                    "returned", records.size(),
-                    "records", records));
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("total", result.getTotal());
+            response.put("returned", records.size());
+            response.put("records", records);
+            if (toolDef != null && !records.isEmpty()) {
+                Map<String, String> labels = new LinkedHashMap<>();
+                for (var field : namedQueryService.getFields(queryCode)) {
+                    String label = field.getDisplayName();
+                    if (records.getFirst().containsKey(field.getFieldCode()) && label != null
+                            && !label.isBlank() && !label.startsWith("$i18n:")) {
+                        labels.put(field.getFieldCode(), label);
+                    }
+                }
+                if (!labels.isEmpty()) response.put("fieldLabels", labels);
+            }
+            return objectMapper.writeValueAsString(response);
         } catch (Exception e) {
             String safeError = safeExceptionMessage(e);
             if (tenantId != null) {

@@ -66,9 +66,9 @@ final class NlModelingDefaultPages {
                         map("code", "edit", "action", "edit",
                                 "permissionCode", permission(model, "update"),
                                 "label", "$i18n:common.button.edit")));
-        Map<String, Object> section = map("id", "info", "blockType", "form-section",
+        Map<String, Object> section = map("id", "info", "blockType", "detail-section",
                 "area", "main", "readOnly", true,
-                "title", map("zh-CN", "Details", "en-US", "Details"),
+                "title", map("zh-CN", "详情", "en-US", "Details"),
                 "fields", fields(fieldCodes, Set.of()));
         return page(model, "detail", List.of(toolbar, section));
     }

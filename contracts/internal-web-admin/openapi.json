@@ -8366,6 +8366,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListColleague": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Colleague"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListCommandDefinitionDTO": {
         "properties": {
           "code": {
@@ -22577,6 +22602,20 @@
               "string",
               "null"
             ]
+          }
+        },
+        "type": "object"
+      },
+      "Colleague": {
+        "properties": {
+          "agent_code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -68866,6 +68905,26 @@
         },
         "tags": [
           "aura-bot-controller"
+        ]
+      }
+    },
+    "/api/ai/aurabot/colleagues": {
+      "get": {
+        "operationId": "listChatColleagues",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListColleague"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "chat-colleague-controller"
         ]
       }
     },

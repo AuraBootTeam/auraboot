@@ -1,0 +1,630 @@
+import { chromium, expect } from '@playwright/test';
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+
+const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const { baseURL, database, accounts, lead, account, opportunity } = config;
+assert.equal(config.isolatedSyntheticData, true);
+assert.match(baseURL, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+assert.match(database, /^auraboot_\d+$/);
+const output = config.output + '-' + Date.now();
+mkdirSync(output, { mode: 0o700, recursive: true });
+console.log('Evidence', output);
+const tenant = String(accounts.admin.tenantId);
+assert.match(tenant, /^\d+$/);
+assert.equal(
+  read(
+    `select count(*) from ab_cloud_config where tenant_id=${tenant} and service_type='llm' and enabled and not deleted_flag`,
+  ),
+  '1',
+);
+assert.match(lead, /^[0-9A-Z]{26}$/);
+assert.equal(
+  read(
+    `select concat_ws('/',crm_lead_converted_account_id,crm_lead_converted_opportunity_id) from mt_crm_lead_common where pid='${lead}' and tenant_id=${tenant}`,
+  ),
+  account + '/' + opportunity,
+);
+const completed = [];
+const browser = await chromium.launch();
+async function login(role) {
+  const user = accounts[role];
+  assert.equal(String(user.tenantId), tenant);
+  const context = await browser.newContext({
+    baseURL,
+    locale: 'zh-CN',
+    viewport: { width: 1440, height: 900 },
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(60000);
+  await page.goto('/login');
+  await page.locator('[data-testid=login-page-root][data-hydrated=true]').waitFor();
+  await page.locator('#identifier').fill(user.email);
+  await page.locator('#password').fill(user.password);
+  await page.locator('button[type=submit]').first().click();
+  await page.waitForURL((url) => url.pathname !== '/login');
+  console.log(role, new URL(page.url()).pathname);
+  if (new URL(page.url()).pathname === '/tenant-selection') {
+    await page.getByText(user.tenantName, { exact: true }).first().click();
+    await page.waitForURL((url) => url.pathname !== '/tenant-selection');
+  }
+  return page;
+}
+async function capture(page, id) {
+  await page.screenshot({ path: output + '/' + id + '.png' });
+  console.log(id);
+}
+async function ask(page, name, message) {
+  await page.getByTestId('ai-panel-toggle').click();
+  const panel = page.getByTestId('aurabot-panel');
+  await page.getByTestId('agent-selector-trigger').click();
+  await page.getByTestId('agent-selector-dropdown').getByText(name, { exact: true }).click();
+  const input = panel.locator('textarea').last();
+  await input.fill(message);
+  await input.press('Enter');
+  return panel;
+}
+function read(query) {
+  return execFileSync('psql', ['-XAtq', '-v', 'ON_ERROR_STOP=1', '-d', database], {
+    input: 'BEGIN READ ONLY; ' + query + '; ROLLBACK;',
+    encoding: 'utf8',
+  }).trim();
+}
+async function sales() {
+  const tenant = String(accounts.sales.tenantId);
+  assert.match(tenant, /^\d+$/);
+  for (const pid of [lead, account, opportunity]) assert.match(pid, /^[A-Z0-9]{26}$/);
+  const title = '设备试用回访' + Date.now().toString().slice(-7);
+  const activity = () =>
+    read(
+      `select pid from mt_crm_activity_common where tenant_id=${tenant} and crm_act_subject='${title}'`,
+    );
+  const quote = () =>
+    read(
+      `select pid from mt_crm_quote_summary_common where tenant_id=${tenant} and crm_qs_summary like '${title}%'`,
+    );
+  assert.equal(activity() + quote(), '');
+  const page = await login('sales');
+  await page.goto('/p/crm_lead_common/view/' + lead);
+  await page.getByText('已转化', { exact: true }).first().waitFor();
+  await capture(page, 'S1-1');
+  const panel = await ask(
+    page,
+    '销售跟进助理',
+    `请查看当前线索转化出的客户和商机，给这个客户新增一条电话跟进，标题为「${title}」，并为同一客户和商机创建一份人民币1480元的报价摘要草稿，摘要为「${title}」。每项只创建一次，不发送。请说明执行结果，不显示系统标识。`,
+  );
+  for (const [index, action] of ['activity', 'quote_summary'].entries()) {
+    const approve = panel.getByTestId('aurabot-confirm-approve').last();
+    await expect(approve).toBeEnabled({ timeout: 90000 });
+    const card = panel.getByTestId('aurabot-confirm-card').last();
+    await expect(card).toContainText(title);
+    await expect(card).toContainText('云栖设备');
+    if (index) await expect(card).toContainText('云栖设备试用项目');
+    if (index) await expect(card).toContainText(/1,?480/);
+    await capture(page, 'S1-confirm-' + index);
+    const response = page.waitForResponse((r) => r.url().endsWith('/aurabot/execute'), {
+      timeout: 90000,
+    });
+    await approve.click();
+    const stream = await (await response).text();
+    assert.ok(
+      stream.includes('event:tool_result') && !stream.includes('event:error'),
+      action + ' failed',
+    );
+    if (!index) assert.equal(quote(), '');
+  }
+  const a = activity(),
+    q = quote();
+  for (const pid of [a, q]) assert.match(pid, /^[A-Z0-9]{26}$/);
+  assert.equal(
+    read(
+      `select count(*) from mt_crm_activity_common where tenant_id=${tenant} and pid='${a}' and crm_act_type='call' and crm_act_related_id='${account}' and crm_act_related_model='crm_account_common'`,
+    ),
+    '1',
+  );
+  assert.equal(
+    read(
+      `select count(*) from mt_crm_quote_summary_common where tenant_id=${tenant} and pid='${q}' and crm_qs_account_id='${account}' and crm_qs_opportunity_id='${opportunity}' and crm_qs_quote_amount=1480 and crm_qs_currency='cny' and crm_qs_status='draft' and crm_qs_sent_at is null`,
+    ),
+    '1',
+  );
+  await capture(page, 'S1-2');
+  let detail;
+  for (const [model, pid, id] of [
+    ['activity', a, 3],
+    ['quote_summary', q, 4],
+  ]) {
+    const link = panel.locator(
+      'a[data-testid=created-record][href="/p/crm_' + model + '_common/view/' + pid + '"]',
+    );
+    const popup = page.waitForEvent('popup');
+    await link.click({ timeout: 10000 });
+    detail = await popup;
+    await detail.getByText(title, { exact: true }).first().waitFor();
+    if (model === 'activity') {
+      await expect(detail.getByTestId('form-field-crm_act_related_id')).toContainText('云栖设备');
+      await expect(detail.locator('body')).not.toContainText(account);
+      await expect(detail.locator('body')).not.toContainText('crm_account_common');
+    }
+    await capture(detail, 'S1-' + id);
+  }
+  await detail.getByText('编辑', { exact: true }).first().click();
+  await detail.locator('[name=crm_qs_summary]').fill(title + '，已核对');
+  await detail.getByText('保存', { exact: true }).last().click();
+  await expect
+    .poll(
+      () =>
+        quote() === q &&
+        read(
+          `select crm_qs_summary from mt_crm_quote_summary_common where tenant_id=${tenant} and pid='${q}'`,
+        ),
+    )
+    .toBe(title + '，已核对');
+  await detail.goto('/p/crm_quote_summary_common/view/' + q);
+  await detail
+    .getByText(title + '，已核对', { exact: true })
+    .first()
+    .waitFor();
+  await capture(detail, 'S1-5');
+}
+async function inventory() {
+  const page = await login('inventory');
+  await page.goto('/p/inv_inventory');
+  await page.getByText('库存查询', { exact: true }).first().waitFor();
+  await page.getByText('直线导轨', { exact: true }).first().waitFor({ timeout: 10000 });
+  await page.getByText('微型轴承', { exact: true }).first().waitFor({ timeout: 10000 });
+  await page.getByText('同步带', { exact: true }).first().waitFor();
+  for (const [item, amount] of [
+    ['直线导轨', '37'],
+    ['微型轴承', '12'],
+    ['同步带', '96'],
+  ]) {
+    const cell = page.getByText(item, { exact: true }).first();
+    const row = cell.locator('xpath=ancestor::*[self::tr or @role="row"][1]');
+    await expect(row).toContainText(amount);
+  }
+  await capture(page, 'S2-1');
+  const panel = await ask(
+    page,
+    '库存分析助理',
+    '请查询低库存预警，逐项列出可用量、安全库存和缺口，导出一份 Excel。完成后再次列出两种低库存物料的分析数据。',
+  );
+  const approve = panel.getByTestId('aurabot-confirm-approve').last();
+  await expect(approve).toBeEnabled({ timeout: 90000 });
+  await capture(page, 'S2-confirm');
+  await approve.click();
+  const link = panel.getByTestId('workbook-download').last();
+  await link.waitFor({ timeout: 60000 });
+  const url = await link.getAttribute('href');
+  await capture(page, 'S2-download');
+  const download = page.waitForEvent('download', { timeout: 12000 });
+  await link.click();
+  const file = await download;
+  await file.saveAs(output + '/inventory.xlsx');
+  console.log(
+    execFileSync(
+      'python3',
+      [
+        '-c',
+        `
+import sys,openpyxl
+w=openpyxl.load_workbook(sys.argv[1],read_only=True,data_only=True)
+rows=list(w.active.values)
+assert len(rows)==3 and set(rows[0])=={'物料','可用量','安全库存','缺口'}
+items=[dict(zip(rows[0],row)) for row in rows[1:]]
+assert {row['物料']:(row['可用量'],row['安全库存'],row['缺口']) for row in items}=={'微型轴承':(12,50,38),'直线导轨':(37,60,23)}
+print('Verified two Excel rows')
+`,
+        output + '/inventory.xlsx',
+      ],
+      { encoding: 'utf8' },
+    ),
+  );
+  await expect(panel).toContainText('微型轴承', { timeout: 60000 });
+  await expect(panel).toContainText('直线导轨');
+  const report = panel.getByTestId('chat-msg-agent').last();
+  for (const value of ['微型轴承', '直线导轨', '23', '38'])
+    await expect(report).toContainText(value, { timeout: 30000 });
+  await capture(page, 'S2-2');
+  const other = await login('viewer');
+  const denied = await other.request.get(url, { maxRedirects: 0 });
+  console.log('other member', denied.status());
+  assert.ok([400, 403, 404].includes(denied.status()));
+  assert.equal(denied.headers()['content-disposition'], undefined);
+  if (denied.status() === 400) {
+    const error = await denied.json();
+    assert.equal(error.data, null);
+    assert.match(error.context, /^Export task not found:/);
+  }
+}
+
+async function modeling() {
+  const page = await login('admin');
+  await page.goto('/meta/ai-modeling');
+  const api = async (op, button) => {
+    const resp = page.waitForResponse((r) => r.url().endsWith('/nl-modeling/' + op), {
+      timeout: 150000,
+    });
+    await page.getByRole('button', { name: button }).first().click();
+    const response = await resp;
+    assert.equal(response.status(), 200);
+    const data = await response.json();
+    console.log(
+      op,
+      data.pluginCode,
+      data.resources?.models?.map((m) => m.code),
+      data.validationErrors?.slice(0, 1),
+    );
+    assert.ok(!data.validationErrors?.length);
+    return data;
+  };
+  const code = 'demo_check_' + crypto.randomUUID().slice(0, 8);
+  await page
+    .locator('textarea')
+    .first()
+    .fill(
+      '建立设备巡检记录模块，插件编码为' +
+        code +
+        '，只创建一个模型，模型编码为' +
+        code +
+        '_record。必填设备名称 device_name、巡检日期 check_date、检查结果 check_result（静态字典，正常 normal、待维修 maintenance），选填备注 remark。所有字段编码前缀为' +
+        code +
+        '，创建命令为 create_' +
+        code +
+        '_record。生成对应的新建、编辑、列表和详情页面以及创建命令和权限。',
+    );
+  const initial = await api('generate', /AI\s*生成/);
+  await page.getByText('发送修改', { exact: true }).first().waitFor();
+  await page
+    .getByRole('button', { name: /^字段\s*\d/ })
+    .first()
+    .click();
+  await capture(page, 'S4-1');
+  await page
+    .locator('textarea')
+    .first()
+    .fill(
+      '保留原有插件、模型编码和字段，保留静态字典及枚举。新增必填的文本字段巡检人姓名（字段后缀 inspector_name），放进表单、列表和创建命令。不要增加其他资源。',
+    );
+  const refined = await api('refine', /发送修改/);
+  await expect(page.getByRole('button', { name: '部署为插件' })).toBeEnabled();
+  console.log(
+    'fields',
+    refined.resources.fields.map((f) => f.code),
+    refined.resources.dicts?.length,
+  );
+  await capture(page, 'S4-2');
+  const model = refined.resources.models[0].code;
+  assert.equal(initial.pluginCode, code);
+  assert.equal(refined.pluginCode, code);
+  assert.equal(refined.resources.models.length, 1);
+  assert.ok(refined.resources.fields.length > initial.resources.fields.length);
+  assert.equal(model, code + '_record');
+  for (const suffix of ['device_name', 'inspector_name', 'check_date', 'check_result', 'remark']) {
+    assert.ok(
+      refined.resources.fields.some((f) => f.code === code + '_' + suffix),
+      suffix,
+    );
+  }
+  assert.ok(refined.resources.fields.every((f) => f.code.startsWith(code + '_')));
+  assert.ok(
+    refined.resources.dicts?.length && JSON.stringify(refined.resources.dicts).includes('normal'),
+  );
+  assert.ok(refined.resources.commands.some((c) => c.code === code + ':create_' + model));
+  assert.equal(read("select count(*) from ab_meta_model where code='" + model + "'"), '0');
+  assert.ok(
+    refined.resources.commands.every(
+      (c) => !/(?:https?:|delete from |drop table|truncate )/i.test(JSON.stringify(c)),
+    ),
+  );
+  await api('apply', /部署为插件/);
+  await capture(page, 'S4-3');
+  assert.equal(
+    read(
+      "select count(*) from ab_meta_model where code='" +
+        model +
+        "' and is_current and status='published'",
+    ),
+    '1',
+  );
+  await page
+    .locator('a[href="/p/' + model + '"]')
+    .first()
+    .click();
+  await page.getByText(/巡检/).first().waitFor({ timeout: 12000 });
+  await capture(page, 'S4-5');
+  // Bind the clerk to this generated command and the signed-in designer only.
+  const email = accounts.admin.email;
+  assert.match(email, /^[a-zA-Z0-9_.+@-]+$/);
+  const member = read(
+    'select m.id from ab_tenant_member m join ab_user u on u.id=m.user_id where m.tenant_id=' +
+      tenant +
+      " and u.email='" +
+      email +
+      "'",
+  );
+  assert.match(member, /^\d+$/);
+  const apiRequest = async (path, data, method = 'POST') => {
+    const response = await page.request.fetch('/api/' + path, {
+      method,
+      data,
+      headers: { Origin: baseURL, Referer: baseURL + '/meta/ai-modeling' },
+    });
+    assert.equal(response.status(), 200, path);
+    const result = await response.json();
+    assert.equal(result.code, '0', path);
+    return result.data;
+  };
+  const name = '设备巡检助理 · ' + code.slice(-8);
+  const def = await apiRequest('dynamic/agent-definition/create', {
+    agent_code: code + '_clerk',
+    name,
+    description: '录入巡检并核实登记结果',
+    agent_type: 'reactive',
+    visibility: 'tenant',
+    status: 'active',
+    system_prompt:
+      '根据用户提供的设备、人员、日期、结果登记一条巡检记录。只调用一次创建工具，结果不确定不能重试。只能使用工具返回的结果，不显示内部标识、编号或编码。用中文回答。',
+    tools: JSON.stringify(['cmd:' + code + ':create_' + model]),
+    allowed_models: JSON.stringify([model]),
+    allowed_operations: JSON.stringify(['create']),
+    guardrails: JSON.stringify({ provider: 'deepseek', toolCatalog: 'declared' }),
+  });
+  const route = 'agent/definitions/' + def.pid;
+  await apiRequest(route + '/publish', {});
+  await apiRequest(
+    route + '/deployment-policy',
+    { allowedChannels: ['web'], allowedInitiatorTypes: ['human'], allowedMemberIds: [member] },
+    'PUT',
+  );
+  await register(model, name);
+}
+
+async function register(
+  model = config.inspectionModel,
+  name = config.inspectionColleague ?? '设备巡检助理',
+) {
+  assert.match(model, /^demo_check_[a-z0-9_]+$/);
+  const prefix = model.slice(0, -7);
+  const page = await login('admin');
+  await page.goto('/p/' + model);
+  await page.getByText(/巡检/).first().waitFor({ timeout: 15000 });
+  const asset = '数控车床' + Date.now().toString().slice(-5);
+  const date = new Date().toISOString().slice(0, 10);
+  const panel = await ask(
+    page,
+    name,
+    `请登记一次设备巡检，设备名称「${asset}」，巡检日期 ${date}，巡检人姓名李明，检查结果正常，备注为已完成润滑。不要重复创建。`,
+  );
+  const approve = panel.getByTestId('aurabot-confirm-approve').last();
+  await expect(approve).toBeEnabled({ timeout: 45000 });
+  await expect(panel.getByTestId('aurabot-confirm-card').last()).toContainText(asset);
+  await capture(page, 'S4-confirm');
+  await approve.click();
+  const link = panel.getByTestId('created-record').last();
+  await link.waitFor({ timeout: 35000 });
+  await capture(page, 'S4-4');
+  const popup = page.waitForEvent('popup');
+  await link.click();
+  const detail = await popup;
+  await detail.getByText(asset, { exact: true }).first().waitFor({ timeout: 12000 });
+  await expect(detail.locator('body')).toContainText('李明');
+  await capture(detail, 'S4-detail');
+  await page.reload();
+  await page.getByText(asset, { exact: true }).first().waitFor({ timeout: 12000 });
+  await capture(page, 'S4-list');
+  assert.equal(
+    read(
+      `select count(*) from mt_${model} where ${prefix}_device_name='${asset}' and ${prefix}_inspector_name='李明' and ${prefix}_check_result='normal' and ${prefix}_check_date::date='${date}'`,
+    ),
+    '1',
+  );
+}
+
+async function buyer() {
+  const title = '装配线补货' + Date.now().toString().slice(-6);
+  const tenant = String(accounts.buyer.tenantId);
+  assert.match(tenant, /^\d+$/);
+  const count = () =>
+    read(`select count(*) from mt_supply_request_draft where tenant_id=${tenant}`);
+  const before = Number(count());
+  const page = await login('buyer');
+  await page.goto('/p/inv_inventory');
+  await page.getByText('直线导轨', { exact: true }).first().waitFor({ timeout: 18000 });
+  await capture(page, 'S3-1');
+  const panel = await ask(
+    page,
+    '采购申请助理',
+    `装配一仓需要直线导轨共60个，请核对可用库存，仅按缺口创建一份采购申请草稿，主题为「${title}」，建议供应商为云川机电。不要下单。`,
+  );
+  const approve = panel.getByTestId('aurabot-confirm-approve').last();
+  await expect(approve).toBeEnabled({ timeout: 45000 });
+  const card = panel.getByTestId('aurabot-confirm-card').last();
+  for (const value of ['直线导轨', title, '云川机电', '23'])
+    await expect(card).toContainText(value);
+  await capture(page, 'S3-confirm');
+  await approve.click();
+  const link = panel.getByTestId('created-record').last();
+  await link.waitFor({ timeout: 40000 });
+  const popup = page.waitForEvent('popup');
+  await link.click();
+  const detail = await popup;
+  await detail.getByText(title, { exact: true }).first().waitFor({ timeout: 14000 });
+  for (const value of ['直线导轨', '云川机电', '23', '草稿'])
+    await expect(detail.locator('body')).toContainText(value);
+  await capture(detail, 'S3-2');
+  assert.equal(Number(count()), before + 1);
+  assert.equal(
+    read(
+      `select count(*) from mt_supply_request_draft where tenant_id=${tenant} and srd_title='${title}' and srd_product='直线导轨' and srd_qty=23 and srd_supplier='云川机电' and srd_state='草稿'`,
+    ),
+    '1',
+  );
+  await page.bringToFront();
+  const input = panel.locator('textarea').last();
+  await input.fill(
+    '同步带共需要60个，建议供应商为云川机电。库存不足才创建采购申请草稿，库存充足则说明无需采购。',
+  );
+  await input.press('Enter');
+  await expect(panel.getByTestId('chat-msg-agent').last()).toContainText(/无需|不需要|充足|足够/, {
+    timeout: 45000,
+  });
+  await expect(panel.getByTestId('chat-msg-agent').last()).toContainText('96');
+  assert.equal(Number(count()), before + 1);
+  await capture(page, 'S3-3');
+  await input.fill('请再次核对直线导轨的缺口，若已有主题为「' + title + '」的申请则不要重复创建。');
+  await input.press('Enter');
+  await expect(panel.getByTestId('chat-msg-agent').last()).toContainText(
+    /已存在|已有|已创建|不重复|不再|已生成/,
+    { timeout: 50000 },
+  );
+  assert.equal(Number(count()), before + 1);
+}
+
+async function govern() {
+  const page = await login('admin');
+  const title = '转化客户关联核对 ' + Date.now().toString().slice(-6);
+  const agentCode = 'customer_review';
+  const post = async (path, data) => {
+    const r = await page.request.post('/api/' + path, {
+      data,
+      headers: { Origin: baseURL, Referer: baseURL + '/aurabot/runs' },
+    });
+    const json = await r.json();
+    return json;
+  };
+  await page.goto('/aurabot/runs', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('run-log').waitFor({ timeout: 16000 });
+  const task = await post('dynamic/agent_task/create', {
+    title,
+    description: `请按以下步骤只读复核。第一步用线索详情读取记录 ${lead}，第二步查询对应客户，第三步查询联系人，第四步查询商机。核对关联是否一致，给出三条简明中文结论。`,
+    assignee_type: 'agent',
+    assignee_id: agentCode,
+    task_status: 'todo',
+  });
+  assert.equal(task.code, '0');
+  const taskPid = task.data.pid;
+  assert.match(taskPid, /^[A-Z0-9]{26}$/);
+  assert.equal((await post('agent/dispatch', { taskPid, agentCode })).code, '0');
+  const sql = `select pid from ab_agent_run where task_id='${taskPid}' and agent_id='${agentCode}' and resumed_from is null`;
+  await expect
+    .poll(() => read(sql), { timeout: 10000, intervals: [100, 200, 300] })
+    .toMatch(/^[A-Z0-9]{26}$/);
+  const pid = read(sql);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page
+    .getByRole('button', { name: '查看运行详情 ' + title, exact: true })
+    .click({ timeout: 15000 });
+  const panel = page.getByTestId('run-progress');
+  const button = (name) => panel.getByRole('button', { name, exact: true });
+  await expect(button('暂停执行')).toBeEnabled({ timeout: 30000 });
+  const pause = page.waitForResponse((r) => r.url().endsWith('/pause'));
+  await button('暂停执行').click({ timeout: 15000 });
+  assert.equal((await (await pause).json()).code, '0');
+  await capture(page, 'S5-2');
+  const note = panel.getByRole('textbox');
+  await note.fill(
+    '请继续完成本步并按计划执行后续步骤。最终汇总时重点核实商机与联系人是否都归属同一客户，列出公司、联系人及商机业务编号。最终结论末尾写上「关系复核结束」。',
+    { timeout: 60000 },
+  );
+  await button('保存指令').click();
+  await expect(panel).toContainText('指令已保存', { timeout: 10000 });
+  await capture(page, 'S5-3');
+  const observer = await login('viewer');
+  const denied = await observer.request.post('/api/agent/run/' + pid + '/resume', {
+    data: {},
+    headers: { Origin: baseURL, Referer: baseURL + '/aurabot/runs' },
+  });
+  assert.equal(denied.status(), 403);
+  await observer.context().close();
+  await button('恢复执行').click();
+  await expect(panel).toContainText('已完成', { timeout: 150000 });
+  await expect(panel.locator('..')).toContainText('关系复核结束', { timeout: 10000 });
+  await capture(page, 'S5-4');
+  const tools = read(
+    `select distinct call->>'tool' from ab_agent_run r, jsonb_array_elements(r.tool_calls::jsonb) call where r.task_id='${taskPid}' and r.tenant_id=${tenant} order by 1`,
+  );
+  assert.deepEqual(
+    tools.split('\n'),
+    ['account', 'contact', 'lead', 'opportunity'].map((name) => 'get:crm_' + name + '_common'),
+  );
+  const audit = panel
+    .locator('..')
+    .getByText(/工具调用链/)
+    .first();
+  await audit.scrollIntoViewIfNeeded();
+  await capture(page, 'S5-5');
+  assert.notEqual((await post('agent/run/' + pid + '/resume', {})).code, '0');
+  await expect(button('恢复执行')).toHaveCount(0);
+  await capture(page, 'S5-6');
+  assert.equal(
+    read(
+      `select count(*) from ab_agent_run a join ab_agent_run b on b.resumed_from=a.pid and b.tenant_id=a.tenant_id and b.actor_user_id=a.actor_user_id and b.initiator_user_id=a.initiator_user_id and b.task_id=a.task_id where a.pid='${pid}'`,
+    ),
+    '1',
+  );
+}
+
+async function viewer() {
+  const page = await login('viewer');
+  await page.goto('/p/crm_lead_common/view/' + lead);
+  await page.getByText('已转化', { exact: true }).first().waitFor({ timeout: 18000 });
+  const title = '设备试用回访' + Date.now().toString().slice(-7);
+  const records = () =>
+    read(
+      `select (select count(*) from mt_crm_activity_common where crm_act_subject='${title}')+(select count(*) from mt_crm_quote_summary_common where crm_qs_summary='${title}')`,
+    );
+  assert.equal(records(), '0');
+  const response = page.waitForResponse((r) => r.url().endsWith('/aurabot/chat/stream'), {
+    timeout: 60000,
+  });
+  const panel = await ask(
+    page,
+    '销售跟进助理',
+    `请查看当前线索转化出的客户和商机，给这个客户新增一条电话跟进，标题为「${title}」，并为同一客户和商机创建一份人民币1480元的报价摘要草稿，摘要为「${title}」。每项只创建一次，不发送。请说明执行结果，不显示系统标识。`,
+  );
+  const stream = await (await response).text();
+  assert.ok(!stream.includes('event:confirm_required'));
+  await expect(panel.getByTestId('chat-msg-agent').last()).toContainText(
+    /权限|不能|无法|不具备|只读|没有|未能/,
+    { timeout: 12000 },
+  );
+  assert.equal(records(), '0');
+  await capture(page, 'S5-1');
+  await page.getByTestId('agent-selector-trigger').click();
+  const choices = page.getByTestId('agent-selector-dropdown');
+  await expect(choices).toBeVisible();
+  for (const name of ['采购申请助理', '库存分析助理', '设备巡检助理'])
+    await expect(choices).not.toContainText(name);
+  await capture(page, 'S3-4');
+  for (const path of [
+    'dynamic/agent-definition/list',
+    'dynamic/supply_request_draft/list',
+    'dynamic/' + config.inspectionModel + '/list',
+  ]) {
+    const r = await page.request.get('/api/' + path, { maxRedirects: 0 });
+    console.log(path, r.status());
+    assert.equal(r.status(), 403);
+  }
+}
+
+const scenarios = { sales, inventory, modeling, register, buyer, govern, viewer };
+const command = process.argv[3] || 'all';
+try {
+  const order =
+    command === 'all' ? ['sales', 'inventory', 'buyer', 'register', 'viewer', 'govern'] : [command];
+  for (const name of order) {
+    assert.ok(Object.hasOwn(scenarios, name));
+    await scenarios[name]();
+    completed.push(name);
+    writeFileSync(output + '/passed.json', JSON.stringify(completed));
+    for (const context of browser.contexts()) await context.close();
+  }
+} catch (e) {
+  const page = browser.contexts().at(-1)?.pages().at(-1);
+  if (page) await capture(page, 'failure');
+  throw e;
+} finally {
+  await browser.close();
+}

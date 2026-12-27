@@ -62,6 +62,19 @@ class AgentChatToolDiscoveryAdapterTest {
                 Map.of("allowed_models", List.of("e2et_order")))).isEmpty();
     }
 
+    @Test
+    void declaredCatalogExcludesInferredToolsAndRetainsChannelTools() {
+        var registry = mock(ToolProviderRegistry.class);
+        var grounding = mock(GroundingService.class);
+        var required = tool("handoff");
+        var selected = tool("get:customer");
+        when(registry.discoverAlwaysOn(any())).thenReturn(List.of(required));
+        when(registry.discoverAll(any())).thenReturn(List.of(selected, tool("get:unrelated")));
+        var result = adapter(registry, grounding).discover(1L, 2L, "agent", "web", "read",
+                Map.of("guardrails", Map.of("toolCatalog", "declared"), "tools", List.of("get:customer")));
+        assertThat(result).containsExactly(required, selected);
+    }
+
     private ToolDefinition tool(String code) {
         return ToolDefinition.builder().toolCode(code).toolName(code).description("d").build();
     }

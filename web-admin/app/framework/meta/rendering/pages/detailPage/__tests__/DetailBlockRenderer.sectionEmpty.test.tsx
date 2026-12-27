@@ -123,3 +123,16 @@ describe('DetailBlockRenderer — empty detail section', () => {
     expect(screen.getByRole('heading', { name: '数据迁移' })).toBeInTheDocument();
   });
 });
+
+vi.mock('~/shared/services/http-client', () => ({ get: vi.fn() }));
+
+it('resolves a polymorphic pair without exposing the stored keys', async () => {
+  const { get } = await import('~/shared/services/http-client');
+  vi.mocked(get).mockResolvedValueOnce({ code: '0', data: { company_name: '云栖设备' } } as never);
+  const pid = '01M6J9RKY4ZSHS7RJ3ZKSK2JP3';
+  renderSection({ fields: [{ field: 'linked_model' }, { field: 'linked_id' }] },
+    { linked_model: 'company', linked_id: pid });
+  await screen.findByText('云栖设备');
+  expect(screen.queryByText(pid)).toBeNull();
+  expect(screen.queryByText('company')).toBeNull();
+});

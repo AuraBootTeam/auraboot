@@ -1,3 +1,4 @@
+import { useSmartText } from '~/utils/i18n';
 import { agentFetch } from '~/shared/services/application-capabilities';
 /**
  * AI Natural Language Modeling Wizard
@@ -53,6 +54,7 @@ interface Resources {
   menus: any[];
   i18n: any[];
   permissions: any[];
+  dicts?: Record<string, unknown>[];
 }
 
 interface GenerateResponse {
@@ -340,7 +342,7 @@ export default function AiModelingPage() {
         {step === 'deploy' && (
           <DeployStep
             applyResult={applyResult}
-            pluginCode={result?.pluginCode}
+            modelCode={result?.resources?.models?.[0]?.code}
             onReset={handleReset}
             t={t}
           />
@@ -633,7 +635,7 @@ function PreviewStep({
 
           {/* Tab content */}
           <div className="max-h-[600px] overflow-y-auto p-4">
-            <ResourceJsonViewer data={(result.resources as any)?.[activeTab] || []} />
+            <ResourcePreview title={t(RESOURCE_TABS.find(tab => tab.key === activeTab)!.labelKey)} data={(result.resources as any)?.[activeTab] || []} />
           </div>
         </div>
       </div>
@@ -647,12 +649,12 @@ function PreviewStep({
 
 function DeployStep({
   applyResult,
-  pluginCode,
+  modelCode,
   onReset,
   t,
 }: {
   applyResult: any;
-  pluginCode?: string;
+  modelCode?: string;
   onReset: () => void;
   t: (key: string) => string;
 }) {
@@ -671,9 +673,9 @@ function DeployStep({
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
             {t('nlModeling.deploySuccessHint')}
           </p>
-          {pluginCode && (
+          {modelCode && (
             <a
-              href={`/p/${pluginCode}`}
+              href={`/p/${modelCode}`}
               className="mt-4 text-sm text-indigo-600 hover:underline dark:text-indigo-400"
             >
               {t('nlModeling.goToModule')}
@@ -716,44 +718,32 @@ function ResourceBadge({ label, count }: { label: string; count: number }) {
   );
 }
 
-function ResourceJsonViewer({ data }: { data: any[] }) {
-  if (!data || data.length === 0) {
-    return <p className="py-8 text-center text-sm text-gray-400">No resources</p>;
+function ResourcePreview({ data, title }: { data: Record<string, unknown>[]; title: string }) {
+  const text = useSmartText();
+  const { locale } = useI18n();
+  if (!data?.length) {
+    return <p className="py-8 text-center text-sm text-gray-500">{text({ 'zh-CN': '暂无内容', 'en-US': 'No resources' })}</p>;
   }
-
+  const label = (item: Record<string, unknown>) => {
+    const lang = locale.startsWith('zh') ? 'zh-CN' : 'en';
+    for (const key of ['displayName', 'name', 'title', 'label', 'value']) {
+      const field = item[key];
+      const nested = field && typeof field === 'object' ? (field as Record<string, unknown>)[lang] : null;
+      const value = item[`${key}:${lang}`] ?? nested ?? field;
+      if (typeof value === 'string' && value && !value.startsWith('$i18n:') && !value.includes('_')) return value;
+    }
+    return null;
+  };
   return (
-    <div className="space-y-3">
-      {data.map((item: any, idx: number) => (
-        <div
-          key={idx}
-          className="rounded-lg border border-gray-100 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-900/50"
-        >
-          <div className="mb-1 flex items-center gap-2">
-            <span className="font-mono text-xs text-indigo-600 dark:text-indigo-400">
-              {item.code || item.pageKey || item.key || `#${idx + 1}`}
-            </span>
-            {item['displayName:zh-CN'] && (
-              <span className="text-xs text-gray-500">{item['displayName:zh-CN']}</span>
-            )}
-            {item['name:zh-CN'] && (
-              <span className="text-xs text-gray-500">{item['name:zh-CN']}</span>
-            )}
-            {item.dataType && (
-              <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
-                {item.dataType}
-              </span>
-            )}
-            {item.type && typeof item.type === 'string' && (
-              <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
-                {item.type}
-              </span>
-            )}
-          </div>
-          <pre className="max-h-32 overflow-x-auto font-mono text-[11px] whitespace-pre-wrap text-gray-500 dark:text-gray-400">
-            {JSON.stringify(item, null, 2)}
-          </pre>
-        </div>
+    <ol className="divide-y divide-gray-100 text-sm dark:divide-gray-700">
+      {data.map((item, idx) => (
+        <li key={idx} className="flex items-center justify-between gap-3 py-3">
+          <span className="font-medium">{label(item) || `${title} ${idx + 1}`}</span>
+          {item.required === true && (
+            <span className="text-xs text-amber-800">{text({ 'zh-CN': '必填', 'en-US': 'Required' })}</span>
+          )}
+        </li>
       ))}
-    </div>
+    </ol>
   );
 }

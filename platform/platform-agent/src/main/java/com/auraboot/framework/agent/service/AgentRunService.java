@@ -737,7 +737,9 @@ public class AgentRunService {
                 tools = merged;
             }
 
-            RunToolWindow.Catalog catalog = runCatalog(discoveryCtx, agentDef, bif, declaredCodes, toolLimit);
+            boolean declaredOnly = AgentChatToolDiscoveryAdapter.declaredCatalog(objectMapper, agentDef);
+            RunToolWindow.Catalog catalog = declaredOnly ? null :
+                    runCatalog(discoveryCtx, agentDef, bif, declaredCodes, toolLimit);
             // Resume the saved skill, independent of the model-facing discovery budget.
             // Resolve its current definition under the current actor's permissions, then
             // apply the same scope filter below; a checkpoint never grants visibility.
@@ -777,6 +779,9 @@ public class AgentRunService {
                 }
             }
 
+            if (declaredOnly) {
+                tools = tools.stream().filter(tool -> declaredCodes.contains(tool.getName())).toList();
+            }
             // B4: the allowed_models / allowed_operations guardrails restrict what the
             // assembled tool list may contain. The tool list is the enforcement
             // boundary on this engine — ToolLoopService rejects any call not in it —

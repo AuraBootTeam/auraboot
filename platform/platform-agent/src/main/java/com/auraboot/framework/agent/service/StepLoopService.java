@@ -569,7 +569,7 @@ public class StepLoopService {
             if (step.getToolCode() != null) {
                 stepPrompt += "\nSuggested tool: " + step.getToolCode();
             }
-            stepPrompt += "\n\nExecute this step now. Use tools as needed.";
+            stepPrompt += "\n\nExecute only this step. Once you have its evidence, return the step result. Leave later steps to the next turn.";
 
             messages.add(LlmChatRequest.Message.builder().role("user").content(stepPrompt).build());
 
@@ -667,6 +667,9 @@ public class StepLoopService {
                 Map<String, Object> outSummary = new java.util.LinkedHashMap<>();
                 outSummary.put("status", "success");
                 outSummary.put("text", truncate(lastTextResponse, 200));
+                // Keep references independent of the truncated human summary across pauses.
+                var references = recordReferences(toolCallLog.subList(firstCall, toolCallLog.size()), objectMapper);
+                if (!references.isEmpty()) outSummary.put("recordReferences", references);
                 step.setOutput(outSummary);
 
                 persistPlan(tenantId, runPid, plan, i + 1, "step_completed");
@@ -780,6 +783,29 @@ public class StepLoopService {
     // Helper methods
     // =========================================================================
 
+    static Map<String, String> recordReferences(List<Map<String, Object>> calls, ObjectMapper mapper) {
+        Map<String, String> references = new java.util.LinkedHashMap<>();
+        for (var call : calls) {
+            if (!(call.get("tool") instanceof String tool) || !tool.matches("get:[a-zA-Z0-9_]{1,96}")
+                    || !(call.get("output") instanceof String raw) || !ToolResultOutcome.isSuccess(raw, mapper)) continue;
+            try {
+                var record = mapper.readTree(raw).path("record");
+                if (!record.isObject()) continue;
+                record.fields().forEachRemaining(field -> {
+                    String key = field.getKey();
+                    String value = field.getValue().asText("");
+                    if (references.size() < 24 && key.matches("pid|[a-zA-Z0-9_]{1,96}_id")
+                            && value.matches("[0-9A-HJKMNP-TV-Z]{26}")) {
+                        references.put(tool + "." + key, value);
+                    }
+                });
+            } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
+                // Non-JSON tool responses have no structured references.
+            }
+        }
+        return references;
+    }
+
     String buildStepContext(List<AgentPlanStep> plan, int currentIndex) {
         StringBuilder sb = new StringBuilder("## Execution Progress\n");
         for (int i = 0; i < plan.size(); i++) {
@@ -787,6 +813,11 @@ public class StepLoopService {
             String mark = i < currentIndex ? "x" : (i == currentIndex ? ">" : " ");
             sb.append(String.format("[%s] Step %d: %s", mark, i, s.getDescription()));
             if (s.getResult() != null) sb.append(" — ").append(s.getResult());
+            if (i < currentIndex && s.getStatus() == AgentPlanStep.StepStatus.COMPLETED
+                    && s.getOutput() != null && s.getOutput().get("recordReferences") instanceof Map<?, ?> refs) {
+                sb.append("\nUse these recordPid values for tool arguments only. Never display them or use business codes as recordPid: ")
+                        .append(refs);
+            }
             sb.append("\n");
         }
         return sb.toString();

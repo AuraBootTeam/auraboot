@@ -24,7 +24,9 @@ public class AgentRuntimeDataService {
         var visited = new java.util.HashSet<String>();
         while (pid != null && visited.add(pid)) {
             var rows = dynamicDataMapper.selectByQuery("""
-                    SELECT r.pid, r.task_id, r.run_status, r.error_message, r.current_step,
+                    SELECT r.pid, r.task_id,
+                           CASE WHEN r.run_status = 'running' AND (r.context_envelope IS NULL OR r.execution_plan IS NULL)
+                                THEN 'queued' ELSE r.run_status END AS run_status, r.error_message, r.current_step,
                            (r.metadata::jsonb->>'pauseRequested' = 'true') AS pause_requested,
                            child.pid AS successor
                     FROM ab_agent_run r LEFT JOIN ab_agent_run child

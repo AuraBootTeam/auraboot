@@ -45,12 +45,15 @@ class AgentWorkbookExport {
     }
 
     boolean allowed(Long tenant, AgentToolDefinition tool, Map<String, Object> input) {
-        return (input == null || input.isEmpty()) && tool.getName() != null && tool.getName().equals(tool.getSourceCode())
-                && MetaContext.exists() && resolve(tenant, MetaContext.getCurrentUserId(), tool.getName()) != null;
+        String source = tool.getSourceCode();
+        return (input == null || input.isEmpty()) && source != null && NAME.matcher(source).matches()
+                && (source.equals(tool.getName()) || source.replace(':', '_').equals(tool.getName()))
+                && MetaContext.exists() && resolve(tenant, MetaContext.getCurrentUserId(), source) != null;
     }
 
     Map<String, Object> create(String name) throws IOException {
         var request = new NamedQueryDataExportRequest();
+        request.setUseDisplayHeaders(true);
         request.setFormat(DataExportRequest.ExportFormat.EXCEL);
         var result = exports.exportSync(name.substring(PREFIX.length()), request);
         if (result == null || !Boolean.TRUE.equals(result.getSuccess()) || result.getDownloadUrl() == null) {

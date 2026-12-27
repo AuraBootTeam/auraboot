@@ -92,4 +92,17 @@ class StepLoopServiceCheckpointTest {
         config.setMaxTokens(1000);
         return config;
     }
+    @Test
+    void checkpointKeepsOnlyPublicReferencesFromSuccessfulReads() {
+        String pid = "01MAS34NKXV9S81AEKMKXB3T5R";
+        String response = """
+                {"record":{"contact_id":"%s","id":42,"name":"%s","other_id":"LAB123"}}
+                """.formatted(pid, pid);
+        var references = StepLoopService.recordReferences(List.of(
+                Map.of("tool", "get:lead", "output", response),
+                Map.of("tool", "cmd:create", "output", response),
+                Map.of("tool", "get:failed", "output", response.replace("{\"record", "{\"success\":false,\"record"))),
+                new ObjectMapper());
+        org.junit.jupiter.api.Assertions.assertEquals(Map.of("get:lead.contact_id", pid), references);
+    }
 }
