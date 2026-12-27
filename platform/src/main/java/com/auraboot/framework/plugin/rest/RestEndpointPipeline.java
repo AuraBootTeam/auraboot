@@ -87,9 +87,10 @@ public class RestEndpointPipeline {
         final String[] phase = {"init"};
         final TransactionTemplate tx = new TransactionTemplate(txManager);
         tx.setReadOnly(route.readOnlyTx() && !scopedIdempotency);
-        if (tx.isReadOnly()) {
+        if (!scopedIdempotency) {
             // Physical rows and their current field grants must share one MVCC view.
-            // Keep writable/idempotency-claim transactions on their existing isolation.
+            // Native field checks also require this snapshot on writes. Scoped claims
+            // retain their isolation so a concurrent loser can observe the winning row.
             tx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         }
 
