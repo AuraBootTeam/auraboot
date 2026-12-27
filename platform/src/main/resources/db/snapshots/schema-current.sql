@@ -128,6 +128,29 @@ END;
 $$;
 
 
+--
+-- Name: ab_advance_navigation_revision(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_advance_navigation_revision() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    before_tenant bigint;
+    after_tenant bigint;
+BEGIN
+    IF TG_OP <> 'INSERT' THEN before_tenant := OLD.tenant_id; END IF;
+    IF TG_OP <> 'DELETE' THEN after_tenant := NEW.tenant_id; END IF;
+    INSERT INTO ab_metadata_scope_revision (tenant_id, scope_key, revision)
+    SELECT t, 'navigation', nextval('ab_metadata_cache_token')
+    FROM (VALUES (before_tenant), (after_tenant)) AS tenants(t)
+    WHERE t IS NOT NULL GROUP BY t ORDER BY t
+    ON CONFLICT (tenant_id, scope_key) DO UPDATE SET revision = excluded.revision;
+    RETURN NULL;
+END;
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -776,6 +799,42 @@ $$;
 
 
 --
+-- Name: ab_home_generation_changed(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_home_generation_changed() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    before_user bigint;
+    after_user bigint;
+BEGIN
+    IF TG_TABLE_NAME = 'ab_tenant_member' THEN
+        IF TG_OP <> 'INSERT' THEN before_user := OLD.user_id; END IF;
+        IF TG_OP <> 'DELETE' THEN after_user := NEW.user_id; END IF;
+    ELSIF TG_TABLE_NAME = 'ab_user_role' THEN
+        IF TG_OP <> 'INSERT' THEN
+            SELECT user_id INTO before_user FROM ab_tenant_member WHERE id=OLD.member_id;
+        END IF;
+        IF TG_OP <> 'DELETE' THEN
+            SELECT user_id INTO after_user FROM ab_tenant_member WHERE id=NEW.member_id;
+        END IF;
+    END IF;
+
+    INSERT INTO ab_metadata_scope_revision(tenant_id,scope_key,revision)
+    SELECT 0, k, nextval('ab_metadata_cache_token')
+    FROM (VALUES
+        (CASE WHEN TG_OP <> 'INSERT' THEN COALESCE('home:member:' || before_user,TG_ARGV[0]) END),
+        (CASE WHEN TG_OP <> 'DELETE' THEN COALESCE('home:member:' || after_user,TG_ARGV[0]) END)
+    ) AS affected(k)
+    WHERE k IS NOT NULL GROUP BY k ORDER BY k
+    ON CONFLICT (tenant_id,scope_key) DO UPDATE SET revision=excluded.revision;
+    RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: ab_page_schema_apply_ownership_default(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1032,6 +1091,60 @@ CREATE FUNCTION public.ab_role_permission_advance_policy_revision() RETURNS trig
 BEGIN
     NEW.policy_revision := OLD.policy_revision + 1;
     RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: ab_runtime_generation(bigint, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_runtime_generation(t bigint, scope text) RETURNS bigint
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT COALESCE((SELECT revision FROM ab_metadata_scope_revision
+        WHERE tenant_id=t AND scope_key=scope),0);
+$$;
+
+
+--
+-- Name: ab_runtime_generation_changed(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_runtime_generation_changed() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    old_tenant bigint;
+    new_tenant bigint;
+    old_key text;
+    new_key text;
+BEGIN
+    IF TG_OP = 'TRUNCATE' THEN
+        INSERT INTO ab_metadata_scope_revision (tenant_id,scope_key,revision)
+        VALUES (0,'runtime:reset',nextval('ab_metadata_cache_token'))
+        ON CONFLICT (tenant_id,scope_key) DO UPDATE SET revision=excluded.revision;
+        RETURN NULL;
+    END IF;
+
+    IF TG_TABLE_NAME = 'ab_user' THEN
+        old_tenant := 0;
+        new_tenant := 0;
+        IF TG_OP <> 'INSERT' THEN old_key := 'runtime:user:' || OLD.pid; END IF;
+        IF TG_OP <> 'DELETE' THEN new_key := 'runtime:user:' || NEW.pid; END IF;
+    ELSE
+        IF TG_OP <> 'INSERT' THEN old_tenant := COALESCE(OLD.tenant_id,0); END IF;
+        IF TG_OP <> 'DELETE' THEN new_tenant := COALESCE(NEW.tenant_id,0); END IF;
+        old_key := TG_ARGV[0];
+        new_key := TG_ARGV[0];
+    END IF;
+    INSERT INTO ab_metadata_scope_revision (tenant_id,scope_key,revision)
+    SELECT t,k,nextval('ab_metadata_cache_token')
+    FROM (VALUES (old_tenant,old_key),(new_tenant,new_key)) AS changed(t,k)
+    WHERE t IS NOT NULL AND k IS NOT NULL
+    GROUP BY t,k ORDER BY t,k
+    ON CONFLICT (tenant_id,scope_key) DO UPDATE SET revision=excluded.revision;
+    RETURN NULL;
 END;
 $$;
 
@@ -33656,6 +33769,13 @@ CREATE TRIGGER ab_application_release_require_actor BEFORE INSERT ON public.ab_a
 
 
 --
+-- Name: ab_navigation_customization ab_custom_navigation_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ab_custom_navigation_revision AFTER INSERT OR DELETE OR UPDATE ON public.ab_navigation_customization FOR EACH ROW EXECUTE FUNCTION public.ab_advance_navigation_revision();
+
+
+--
 -- Name: ab_domain_export_attempt ab_domain_export_attempt_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -33667,6 +33787,20 @@ CREATE TRIGGER ab_domain_export_attempt_guard BEFORE INSERT OR DELETE OR UPDATE 
 --
 
 CREATE TRIGGER ab_file_business_artifact_provenance BEFORE UPDATE ON public.ab_file FOR EACH ROW EXECUTE FUNCTION public.ab_guard_business_artifact_provenance();
+
+
+--
+-- Name: ab_menu ab_menu_navigation_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ab_menu_navigation_revision AFTER INSERT OR DELETE OR UPDATE ON public.ab_menu FOR EACH ROW EXECUTE FUNCTION public.ab_advance_navigation_revision();
+
+
+--
+-- Name: ab_page_schema ab_page_navigation_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ab_page_navigation_revision AFTER INSERT OR DELETE OR UPDATE ON public.ab_page_schema FOR EACH ROW EXECUTE FUNCTION public.ab_advance_navigation_revision();
 
 
 --
@@ -33751,6 +33885,524 @@ CREATE TRIGGER advance_metadata_scope AFTER INSERT OR DELETE OR UPDATE ON public
 --
 
 CREATE TRIGGER advance_metadata_scope AFTER INSERT OR DELETE OR UPDATE ON public.ab_meta_model_field_binding FOR EACH ROW EXECUTE FUNCTION public.ab_advance_metadata_scope_revision();
+
+
+--
+-- Name: ab_bootstrap home_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_reset AFTER TRUNCATE ON public.ab_bootstrap FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_dashboard home_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_reset AFTER TRUNCATE ON public.ab_dashboard FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_role home_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_reset AFTER TRUNCATE ON public.ab_role FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_tenant home_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_reset AFTER TRUNCATE ON public.ab_tenant FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_tenant_member home_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_reset AFTER TRUNCATE ON public.ab_tenant_member FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_user_role home_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_reset AFTER TRUNCATE ON public.ab_user_role FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_bootstrap home_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_revision AFTER INSERT OR DELETE OR UPDATE ON public.ab_bootstrap FOR EACH STATEMENT EXECUTE FUNCTION public.ab_home_generation_changed('home:bootstrap');
+
+
+--
+-- Name: ab_dashboard home_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_revision AFTER INSERT OR DELETE OR UPDATE ON public.ab_dashboard FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('home:layout');
+
+
+--
+-- Name: ab_role home_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_revision AFTER INSERT OR DELETE OR UPDATE OF id, tenant_id, code, deleted_flag ON public.ab_role FOR EACH STATEMENT EXECUTE FUNCTION public.ab_home_generation_changed('home:spaces');
+
+
+--
+-- Name: ab_tenant home_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_revision AFTER INSERT OR DELETE OR UPDATE OF name, display_name, deleted_flag, id ON public.ab_tenant FOR EACH STATEMENT EXECUTE FUNCTION public.ab_home_generation_changed('home:spaces');
+
+
+--
+-- Name: ab_tenant_member home_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_revision AFTER INSERT OR DELETE OR UPDATE OF id, tenant_id, user_id, status, deleted_flag, created_at ON public.ab_tenant_member FOR EACH ROW EXECUTE FUNCTION public.ab_home_generation_changed('home:spaces');
+
+
+--
+-- Name: ab_user_role home_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER home_revision AFTER INSERT OR DELETE OR UPDATE OF member_id, tenant_id, role_id, deleted_flag ON public.ab_user_role FOR EACH ROW EXECUTE FUNCTION public.ab_home_generation_changed('home:spaces');
+
+
+--
+-- Name: ab_command_definition page_projection_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER page_projection_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_command_definition FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:projection');
+
+
+--
+-- Name: ab_i18n_resource page_projection_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER page_projection_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_i18n_resource FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:projection');
+
+
+--
+-- Name: ab_command_definition page_projection_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER page_projection_reset AFTER TRUNCATE ON public.ab_command_definition FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_i18n_resource page_projection_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER page_projection_reset AFTER TRUNCATE ON public.ab_i18n_resource FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_authoring_release runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_authoring_release FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:page');
+
+
+--
+-- Name: ab_authoring_release_channel runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_authoring_release_channel FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:page');
+
+
+--
+-- Name: ab_authoring_release_item runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_authoring_release_item FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:page');
+
+
+--
+-- Name: ab_data_domain runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_data_domain FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:domains');
+
+
+--
+-- Name: ab_data_permission_policy runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_data_permission_policy FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:policies');
+
+
+--
+-- Name: ab_data_permission_role_binding runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_data_permission_role_binding FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:policies');
+
+
+--
+-- Name: ab_environment runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_environment FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:membership');
+
+
+--
+-- Name: ab_field_mask_config runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_field_mask_config FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:access');
+
+
+--
+-- Name: ab_meta_model runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_meta_model FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:page');
+
+
+--
+-- Name: ab_page_schema runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_page_schema FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:page');
+
+
+--
+-- Name: ab_page_schema_contribution runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_page_schema_contribution FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:page');
+
+
+--
+-- Name: ab_permission runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_permission FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:access');
+
+
+--
+-- Name: ab_plugin runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_plugin FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:page');
+
+
+--
+-- Name: ab_role runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_role FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:access');
+
+
+--
+-- Name: ab_role_data_scope runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_role_data_scope FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:access');
+
+
+--
+-- Name: ab_role_navigation_menu runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_role_navigation_menu FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:shell');
+
+
+--
+-- Name: ab_role_navigation_state runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_role_navigation_state FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:shell');
+
+
+--
+-- Name: ab_role_permission runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_role_permission FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:access');
+
+
+--
+-- Name: ab_saved_view runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_saved_view FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:views');
+
+
+--
+-- Name: ab_saved_view_chip_pin runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_saved_view_chip_pin FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:views');
+
+
+--
+-- Name: ab_subject_permission runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_subject_permission FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:shell');
+
+
+--
+-- Name: ab_team runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_team FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:views');
+
+
+--
+-- Name: ab_team_member runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_team_member FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:views');
+
+
+--
+-- Name: ab_tenant_member runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_tenant_member FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:membership');
+
+
+--
+-- Name: ab_tenant_preference runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_tenant_preference FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:shell');
+
+
+--
+-- Name: ab_user runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_user FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:user');
+
+
+--
+-- Name: ab_user_data_domain runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_user_data_domain FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:domains');
+
+
+--
+-- Name: ab_user_preference runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_user_preference FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:shell');
+
+
+--
+-- Name: ab_user_role runtime_generation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_generation AFTER INSERT OR DELETE OR UPDATE ON public.ab_user_role FOR EACH ROW EXECUTE FUNCTION public.ab_runtime_generation_changed('runtime:membership');
+
+
+--
+-- Name: ab_authoring_release runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_authoring_release FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_authoring_release_channel runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_authoring_release_channel FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_authoring_release_item runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_authoring_release_item FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_data_domain runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_data_domain FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_data_permission_policy runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_data_permission_policy FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_data_permission_role_binding runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_data_permission_role_binding FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_environment runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_environment FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_field_mask_config runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_field_mask_config FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_meta_model runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_meta_model FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_page_schema runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_page_schema FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_page_schema_contribution runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_page_schema_contribution FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_permission runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_permission FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_plugin runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_plugin FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_role runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_role FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_role_data_scope runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_role_data_scope FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_role_navigation_menu runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_role_navigation_menu FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_role_navigation_state runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_role_navigation_state FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_role_permission runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_role_permission FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_saved_view runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_saved_view FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_saved_view_chip_pin runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_saved_view_chip_pin FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_subject_permission runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_subject_permission FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_team runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_team FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_team_member runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_team_member FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_tenant_member runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_tenant_member FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_tenant_preference runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_tenant_preference FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_user runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_user FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_user_data_domain runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_user_data_domain FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_user_preference runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_user_preference FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
+
+
+--
+-- Name: ab_user_role runtime_reset; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER runtime_reset AFTER TRUNCATE ON public.ab_user_role FOR EACH STATEMENT EXECUTE FUNCTION public.ab_runtime_generation_changed();
 
 
 --

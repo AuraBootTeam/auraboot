@@ -512,6 +512,12 @@ public class UserRoleServiceImpl extends ServiceImpl<UserRoleMapper, UserRole> i
                 .map(UserRole::getRoleId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+        return resolveLoginRoleIds(memberId, tenantId, List.copyOf(roleIds));
+    }
+
+    @Override
+    public List<Long> resolveLoginRoleIds(Long memberId, Long tenantId, List<Long> persisted) {
+        LinkedHashSet<Long> roleIds = new LinkedHashSet<>(persisted);
         for (MemberRoleContributor contributor : memberRoleContributors) {
             List<Long> contributed = contributor.findRoleIds(memberId, tenantId);
             if (contributed != null) {

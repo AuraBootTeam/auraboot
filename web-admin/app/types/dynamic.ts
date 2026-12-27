@@ -7,6 +7,15 @@
 /**
  * 分页请求参数
  */
+export interface DynamicListRequest {
+  pageNum: number;
+  pageSize: number;
+  countMode?: 'onDemand' | 'exact' | 'none';
+  keyword?: string;
+  sortField?: string;
+  sortOrder?: 'asc' | 'desc';
+}
+
 export interface PaginationRequest {
   page: number;
   size: number;
@@ -20,10 +29,12 @@ export interface PaginationRequest {
  */
 export interface PaginationResult<T> {
   records: T[];
-  total: number;
+  total: number | null;
   page: number;
   pageSize: number;
-  totalPages: number;
+  totalPages: number | null;
+  hasNext: boolean;
+  hasPrevious: boolean;
 }
 
 /**
@@ -323,7 +334,7 @@ export interface UseDynamicApiReturn {
   // 基础CRUD操作
   findByPage: (
     entityCode: string,
-    request: PaginationRequest,
+    request: DynamicListRequest,
   ) => Promise<PaginationResult<DynamicEntity>>;
   findById: (entityCode: string, id: string) => Promise<DynamicEntity>;
   create: (entityCode: string, data: Record<string, any>) => Promise<DynamicEntity>;

@@ -455,7 +455,7 @@ class DashboardServiceImplBranchTest {
     @Test
     @DisplayName("getOrCreateWorkbench builds with default layoutConfig and widgets when none")
     void workbenchDefaultsApplied() {
-        when(dashboardMapper.findWorkbench(10L, "u-1")).thenReturn(null);
+        when(dashboardMapper.findWorkbenchSources(10L, "u-1")).thenReturn(java.util.List.of());
         DashboardDTO dto = service.getOrCreateWorkbench();
         assertEquals("workbench", dto.getScope());
         assertNotNull(dto.getLayoutConfig());

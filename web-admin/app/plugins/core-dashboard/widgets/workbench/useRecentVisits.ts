@@ -41,8 +41,8 @@ export function getRecentVisits(limit = 10): RecentVisit[] {
  * Fetch recent visits from the backend API and update localStorage cache.
  * Returns the API data mapped to RecentVisit[].
  */
-export async function fetchRecentVisits(limit = 10): Promise<RecentVisit[]> {
-  const visits = dedupeVisits((await listRecentVisits(limit)).map(mapEngagementToVisit));
+export async function fetchRecentVisits(limit = 10, scope?: object): Promise<RecentVisit[]> {
+  const visits = dedupeVisits((await listRecentVisits(limit, scope)).map(mapEngagementToVisit));
 
   // Update localStorage cache with API data
   try {

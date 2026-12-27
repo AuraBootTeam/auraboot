@@ -39,6 +39,31 @@ class UnifiedUserDetailsServiceTest {
     }
 
     @Test
+    void freshVersionAndBindingProofInvalidateRoleReuseWithoutCachingCredentials() {
+        var users = mock(com.auraboot.framework.user.service.impl.UserServiceImpl.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "userService", users);
+        when(users.findLoginRow("subject", 1L, "sid")).thenReturn(
+                loginRow(2, "9,11,9", true), loginRow(2, "9,11,9", true),
+                loginRow(2, "11", true), loginRow(3, null, false));
+        var first = service.loadTenantLogin("subject", 1L, "sid");
+        var same = service.loadTenantLogin("subject", 1L, "sid");
+        assertThat(same.roles()).isSameAs(first.roles()).containsExactly(9L, 11L);
+        assertThat(same.details()).isNotSameAs(first.details());
+        assertThat(same.details().getPassword()).isNull();
+        assertThat(service.loadTenantLogin("subject", 1L, "sid").roles()).containsExactly(11L);
+        var revoked = service.loadTenantLogin("subject", 1L, "sid");
+        assertThat(revoked.roles()).isEmpty();
+        assertThat(revoked.details().getSecurityVersion()).isEqualTo(3);
+        assertThat(revoked.details().isEnabled()).isFalse();
+        verify(users, times(4)).findLoginRow("subject", 1L, "sid");
+    }
+
+    private com.auraboot.framework.user.mapper.UserMapper.LoginRow loginRow(int version, String roles, boolean enabled) {
+        return new com.auraboot.framework.user.mapper.UserMapper.LoginRow(42L, "subject", "Display",
+                null, null, null, enabled, true, true, true, version, 7L, "active", roles, 8L, false, null, 9L);
+    }
+
+    @Test
     void loadUserByUsername_emailIdentifier_resolvesViaEmail() {
         when(userService.findByEmail("foo@bar.com")).thenReturn(user);
 

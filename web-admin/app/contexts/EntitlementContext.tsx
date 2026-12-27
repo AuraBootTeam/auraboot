@@ -62,8 +62,10 @@ const EntitlementContext = createContext<EntitlementContextType>({
   refresh: () => {},
 });
 
-export function EntitlementProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
+export function EntitlementProvider({ children, initiallyDisabled }: { children: React.ReactNode; initiallyDisabled?: boolean }) {
+  const { user, isAuthenticated } = useAuth();
+  const subject = isAuthenticated ? JSON.stringify([user?.id, user?.tenantId]) : null;
+  const [initial] = useState(() => ({ subject, disabled: initiallyDisabled }));
   const [enabled, setEnabled] = useState(false);
   const [entitlements, setEntitlements] = useState<EntitlementSnapshot[]>([]);
   const [loading, setLoading] = useState(false);
@@ -102,8 +104,15 @@ export function EntitlementProvider({ children }: { children: React.ReactNode })
   }, [isAuthenticated]);
 
   useEffect(() => {
-    fetchEntitlements();
-  }, [fetchEntitlements]);
+    if (subject && initial.subject === subject && initial.disabled === true) {
+      setEnabled(false);
+      setEntitlements([]);
+      setLoading(false);
+      setReady(true);
+      return;
+    }
+    void fetchEntitlements();
+  }, [fetchEntitlements, initial, subject]);
 
   const getEntitlement = useCallback(
     (pluginId: string) => entitlements.find((e) => e.pluginId === pluginId),

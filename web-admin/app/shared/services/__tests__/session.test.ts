@@ -41,6 +41,18 @@ describe('session recovery', () => {
     );
   });
 
+  it('shares a token read only for the same request and unchanged cookie', async () => {
+    const { getTokenFromRequest } = await import('../session');
+    getSessionMock.mockImplementation(async (cookie) => ({ get: () => cookie }));
+    const request = new Request('https://example.test', { headers: { cookie: 'one' } });
+    expect(await Promise.all([getTokenFromRequest(request), getTokenFromRequest(request)])).toEqual(['one', 'one']);
+    expect(getSessionMock).toHaveBeenCalledTimes(1);
+    request.headers.set('cookie', 'two');
+    expect(await getTokenFromRequest(request)).toBe('two');
+    await getTokenFromRequest(request.clone());
+    expect(getSessionMock).toHaveBeenCalledTimes(3);
+  });
+
   it('preserves and restores the operator session around impersonation', async () => {
     const expires = Math.floor(Date.now() / 1000) + 3600;
     const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');

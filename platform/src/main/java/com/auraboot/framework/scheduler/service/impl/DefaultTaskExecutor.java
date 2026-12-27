@@ -145,6 +145,14 @@ public class DefaultTaskExecutor implements TaskExecutor {
                     + ". Handler bean names must start with one of: " + ALLOWED_HANDLER_PREFIXES);
         }
 
+        // Only the reserved system job can iterate tenants. An unscoped call
+        // to the normal service must never implicitly expand to all tenants.
+        if ("fieldUsageServiceImpl".equals(beanName) && "refreshAllUsageCache".equals(methodName)
+                && "sys-field-usage-refresh".equals(task.getPid()) && task.getTenantId() == null) {
+            applicationContext.getBean(com.auraboot.framework.meta.service.impl.FieldUsageRefresh.class)
+                    .refreshActiveTenants();
+            return;
+        }
         Object bean = applicationContext.getBean(beanName);
         try {
             Method method = bean.getClass().getMethod(methodName);

@@ -89,7 +89,7 @@ export interface ActionContext {
   pagination?: {
     current: number;
     pageSize: number;
-    total: number;
+    total: number | null;
   };
   setPagination?: (update: (prev: any) => any) => void;
 

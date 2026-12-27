@@ -55,24 +55,7 @@ public class AuthController {
     @ResponseBody
     @Operation(summary = "Get public access policy", description = "Returns non-sensitive registration and workspace-entry policies used by public login surfaces.")
     public ApiResponse<AccessPolicyResponse> getAccessPolicy() {
-        if (systemModeService == null) {
-            return ApiResponse.success(AccessPolicyResponse.builder()
-                    .deploymentMode("single")
-                    .userRegistrationPolicy("closed")
-                    .tenantProvisioningPolicy("disabled")
-                    .partyCreationPolicy("approval_required")
-                    .partyInvitationEnabled(false)
-                    .actorSwitchEnabled(false)
-                    .build());
-        }
-        return ApiResponse.success(AccessPolicyResponse.builder()
-                .deploymentMode(systemModeService.getMode().getCode())
-                .userRegistrationPolicy(systemModeService.getUserRegistrationPolicy().getCode())
-                .tenantProvisioningPolicy(systemModeService.getTenantProvisioningPolicy().getCode())
-                .partyCreationPolicy(systemModeService.getPartyCreationPolicy().getCode())
-                .partyInvitationEnabled(systemModeService.isPartyInvitationEnabled())
-                .actorSwitchEnabled(systemModeService.isActorSwitchEnabled())
-                .build());
+        return ApiResponse.success(com.auraboot.framework.saas.bootstrap.PublicPageSettings.policy(systemModeService));
     }
 
     @PostMapping("/login")

@@ -11,6 +11,30 @@ import java.util.Map;
 
 public interface UserMapper extends BaseMapper<User> {
 
+    record LoginRow(Long userId, String pid, String name, String email, String mobile, String imgId,
+                    Boolean enabled, Boolean accountValid, Boolean unlocked, Boolean credentialsValid,
+                    Integer securityVersion, Long memberId, String memberStatus, String bindings,
+                    Long sessionId, Boolean revoked, java.time.Instant impersonationExpiresAt,
+                    Long defaultEnvironmentId) {}
+
+    // One MVCC snapshot. Multiple matching members deliberately fail selectOne.
+    @Select("""
+            SELECT u.id, u.pid, coalesce(u.nick_name,u.user_name), u.email, u.mobile, u.img_id,
+                   u.is_enabled, u.is_account_non_expired, u.is_account_non_locked,
+                   u.is_credentials_non_expired, u.security_version, m.id AS member_id, m.status,
+                   (SELECT string_agg(CAST(r.role_id AS text), ',' ORDER BY r.id)
+                      FROM ab_user_role r WHERE r.member_id=m.id AND r.tenant_id=m.tenant_id
+                       AND r.status='active' AND r.deleted_flag=FALSE) AS bindings,
+                   s.id AS session_id, s.revoked, s.impersonation_expires_at,
+                   (SELECT e.id FROM ab_environment e WHERE e.tenant_id=#{tenantId}
+                     AND e.code='default' AND e.deleted_flag=FALSE) AS default_environment_id
+              FROM ab_user u LEFT JOIN ab_user_session s ON s.pid=#{sid}
+              LEFT JOIN ab_tenant_member m ON m.user_id=u.id
+               AND m.tenant_id=#{tenantId} AND m.deleted_flag=FALSE
+             WHERE u.pid=#{pid} AND u.deleted_flag=FALSE
+            """)
+    LoginRow findLoginRow(@Param("pid") String pid, @Param("tenantId") Long tenantId, @Param("sid") String sid);
+
     @Select("SELECT * FROM ab_user WHERE LOWER(BTRIM(email)) = #{normalizedEmail} " +
             "AND deleted_flag = FALSE LIMIT 1")
     User findByNormalizedEmail(@Param("normalizedEmail") String normalizedEmail);

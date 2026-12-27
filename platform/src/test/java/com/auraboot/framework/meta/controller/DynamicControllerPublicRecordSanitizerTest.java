@@ -91,7 +91,9 @@ class DynamicControllerPublicRecordSanitizerTest {
                 String.class,
                 String.class,
                 String.class,
-                String.class);
+                String.class,
+                String.class,
+                com.auraboot.framework.meta.dto.DynamicQueryRequest.CountMode.class);
 
         assertThat(listMethod.getParameterTypes()[10]).isEqualTo(String.class);
     }
@@ -108,6 +110,46 @@ class DynamicControllerPublicRecordSanitizerTest {
     }
 
     @Test
+    void updatedWindowUsesLastVisibleMicrosecondAnchorAndHidesLookahead() {
+        var controller = controller();
+        var time = java.time.Instant.parse("2026-01-01T01:02:03.123456Z");
+        var first = new java.util.LinkedHashMap<>(row(1L, "p1"));
+        first.put("updated_at", java.sql.Timestamp.from(time));
+        when(metaModelService.getModelDefinition("order")).thenReturn(Optional.of(model("order")));
+        when(dynamicDataService.list(eq("order"), any()))
+                .thenReturn(PaginationResult.of(List.of(first, row(2L, "p2")), 2L, 1, 2));
+        var window = controller.updatedWindow("order", 1, null, null, null, null, false).getData();
+        assertThat(window.total()).isNull();
+        assertThat(window.hasMore()).isTrue();
+        assertThat(window.afterUpdatedAt()).isEqualTo(time);
+        assertThat(window.afterPid()).isEqualTo("p1");
+        assertThat(window.records()).hasSize(1);
+        assertPublicRecord(window.records().getFirst(), "p1");
+        var query = ArgumentCaptor.forClass(DynamicQueryRequest.class);
+        verify(dynamicDataService).list(eq("order"), query.capture());
+        assertThat(query.getValue().isRecordsOnly()).isTrue();
+        assertThat(query.getValue().getPageSize()).isEqualTo(2);
+    }
+
+    @Test
+    void updatedWindowRejectsMissingPidAndHonorsTotalOnLastPage() {
+        var controller = controller();
+        var time = java.time.Instant.EPOCH;
+        assertThat(controller.updatedWindow("order", 5, null, null, null, time, false).isSuccess()).isFalse();
+        when(metaModelService.getModelDefinition("order")).thenReturn(Optional.of(model("order")));
+        when(dynamicDataService.list(eq("order"), any()))
+                .thenReturn(PaginationResult.of(List.of(row(2L, "p2")), 101L, 1, 6));
+        var window = controller.updatedWindow("order", 5, null, null, "p1", time, true).getData();
+        assertThat(window.total()).isEqualTo(101L);
+        assertThat(window.hasMore()).isFalse();
+        assertThat(window.afterPid()).isNull();
+        var query = ArgumentCaptor.forClass(DynamicQueryRequest.class);
+        verify(dynamicDataService).list(eq("order"), query.capture());
+        assertThat(query.getValue().isRecordsOnly()).isFalse();
+        assertThat(query.getValue().getKeysetContinuation().pid()).isEqualTo("p1");
+    }
+
+    @Test
     void listSanitizesPublicRecords() {
         DynamicController controller = controller();
         when(metaModelService.getModelDefinition("order")).thenReturn(Optional.of(model("order")));
@@ -115,7 +157,7 @@ class DynamicControllerPublicRecordSanitizerTest {
                 .thenReturn(PaginationResult.of(List.of(row(1L, "p1")), 1L, 1, 20));
 
         ApiResponse<PaginationResult<Map<String, Object>>> response = controller.list(
-                "order", 1, 20, null, null, null, null, null, null, null, null);
+                "order", 1, 20, null, null, null, null, null, null, null, null, null, com.auraboot.framework.meta.dto.DynamicQueryRequest.CountMode.onDemand);
 
         assertPublicRecord(response.getData().getRecords().get(0), "p1");
         assertThat(response.getData().getTotal()).isEqualTo(1L);
@@ -132,7 +174,7 @@ class DynamicControllerPublicRecordSanitizerTest {
 
         ApiResponse<PaginationResult<Map<String, Object>>> response = controller.list(
                 "order", 1, 20, null, null, null, null, null, null,
-                "created_by,created_by", null);
+                "created_by,created_by", null, null, com.auraboot.framework.meta.dto.DynamicQueryRequest.CountMode.onDemand);
 
         ArgumentCaptor<DynamicQueryRequest> requestCaptor = ArgumentCaptor.forClass(DynamicQueryRequest.class);
         verify(dynamicDataService).list(eq("order"), requestCaptor.capture());
@@ -157,7 +199,7 @@ class DynamicControllerPublicRecordSanitizerTest {
                 .thenReturn(PaginationResult.of(List.of(row(2L, "p2")), 1L, 1, 20));
 
         ApiResponse<PaginationResult<Map<String, Object>>> response = controller.list(
-                "order", 1, 20, null, null, null, null, null, "order_query", null, null);
+                "order", 1, 20, null, null, null, null, null, "order_query", null, null, null, com.auraboot.framework.meta.dto.DynamicQueryRequest.CountMode.onDemand);
 
         assertPublicRecord(response.getData().getRecords().get(0), "p2");
     }
@@ -184,7 +226,7 @@ class DynamicControllerPublicRecordSanitizerTest {
                 """;
 
         ApiResponse<PaginationResult<Map<String, Object>>> response = controller.list(
-                "child", 1, 20, null, filters, null, null, null, null, null, null);
+                "child", 1, 20, null, filters, null, null, null, null, null, null, null, com.auraboot.framework.meta.dto.DynamicQueryRequest.CountMode.onDemand);
 
         ArgumentCaptor<DynamicQueryRequest> requestCaptor = ArgumentCaptor.forClass(DynamicQueryRequest.class);
         verify(dynamicDataService).list(eq("child"), requestCaptor.capture());
@@ -215,7 +257,7 @@ class DynamicControllerPublicRecordSanitizerTest {
                 """;
 
         controller.list("crm_opportunity_common", 1, 20, null, filters,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null, com.auraboot.framework.meta.dto.DynamicQueryRequest.CountMode.onDemand);
 
         ArgumentCaptor<DynamicQueryRequest> requestCaptor = ArgumentCaptor.forClass(DynamicQueryRequest.class);
         verify(dynamicDataService).list(eq("crm_opportunity_common"), requestCaptor.capture());
@@ -246,7 +288,7 @@ class DynamicControllerPublicRecordSanitizerTest {
                 """;
 
         controller.list("crm_account_common", 1, 20, null, filters,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null, com.auraboot.framework.meta.dto.DynamicQueryRequest.CountMode.onDemand);
 
         ArgumentCaptor<DynamicQueryRequest> requestCaptor = ArgumentCaptor.forClass(DynamicQueryRequest.class);
         verify(dynamicDataService).list(eq("crm_account_common"), requestCaptor.capture());
@@ -275,7 +317,7 @@ class DynamicControllerPublicRecordSanitizerTest {
                 """;
 
         controller.list("crm_account_common", 1, 20, null, filters,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null, com.auraboot.framework.meta.dto.DynamicQueryRequest.CountMode.onDemand);
 
         ArgumentCaptor<DynamicQueryRequest> requestCaptor = ArgumentCaptor.forClass(DynamicQueryRequest.class);
         verify(dynamicDataService).list(eq("crm_account_common"), requestCaptor.capture());

@@ -4452,6 +4452,32 @@
         },
         "type": "object"
       },
+      "ApiResponseCurrentNavigation": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentNavigation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseDDLPreviewResult": {
         "properties": {
           "code": {
@@ -6825,6 +6851,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/HistoryPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseHomeInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeInitialization"
               },
               {
                 "type": "null"
@@ -9765,6 +9817,32 @@
         },
         "type": "object"
       },
+      "ApiResponseListInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListInitialization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListInstallationGrantView": {
         "properties": {
           "code": {
@@ -10308,6 +10386,32 @@
             "type": [
               "array",
               "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListMetadata": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListMetadata"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "message": {
@@ -13923,6 +14027,58 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PageChangeRequestResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponsePageInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageInitialization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponsePageListInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageListInitialization"
               },
               {
                 "type": "null"
@@ -17884,6 +18040,32 @@
         },
         "type": "object"
       },
+      "ApiResponseUpdatedWindow": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdatedWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseUpgradeTenantBindingResponse": {
         "properties": {
           "code": {
@@ -18326,6 +18508,32 @@
         },
         "type": "object"
       },
+      "ApiResponseViewInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewInitialization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseViewModelSummaryDTO": {
         "properties": {
           "code": {
@@ -18459,6 +18667,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/WebhookSubscription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseWorkbenchInitial": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkbenchInitial"
               },
               {
                 "type": "null"
@@ -24490,6 +24724,26 @@
           "menuParentId": {
             "format": "int64",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "CurrentNavigation": {
+        "properties": {
+          "agentInstalled": {
+            "type": "boolean"
+          },
+          "entitlementsDisabled": {
+            "type": "boolean"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/UserInfoResponse"
+          },
+          "menus": {
+            "items": {
+              "$ref": "#/components/schemas/Menu"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -33768,6 +34022,35 @@
         },
         "type": "object"
       },
+      "HomeInitialization": {
+        "properties": {
+          "dashboard": {
+            "$ref": "#/components/schemas/DashboardDTO"
+          },
+          "engagements": {
+            "items": {
+              "$ref": "#/components/schemas/UserEngagementDTO"
+            },
+            "type": "array"
+          },
+          "messageTag": {
+            "type": "string"
+          },
+          "preview": {
+            "items": {
+              "$ref": "#/components/schemas/InboxItemResponse"
+            },
+            "type": "array"
+          },
+          "shell": {
+            "$ref": "#/components/schemas/PageInitialization"
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/WorkbenchStatsDTO"
+          }
+        },
+        "type": "object"
+      },
       "HotloadResult": {
         "properties": {
           "error": {
@@ -35045,6 +35328,26 @@
             "type": "string"
           },
           "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "InitialRows": {
+        "properties": {
+          "fields": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/PaginationResultMapStringObject"
+          },
+          "sortField": {
+            "type": "string"
+          },
+          "sortOrder": {
             "type": "string"
           }
         },
@@ -36374,6 +36677,31 @@
           "deptPid",
           "memberPid"
         ],
+        "type": "object"
+      },
+      "ListInitialization": {
+        "properties": {
+          "metadata": {
+            "$ref": "#/components/schemas/ListMetadata"
+          },
+          "views": {
+            "$ref": "#/components/schemas/ViewInitialization"
+          }
+        },
+        "type": "object"
+      },
+      "ListMetadata": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/MetaFieldDTO"
+            },
+            "type": "array"
+          },
+          "recoveryPolicy": {
+            "$ref": "#/components/schemas/JsonNode"
+          }
+        },
         "type": "object"
       },
       "LiteralOperand": {
@@ -42831,6 +43159,40 @@
         },
         "type": "object"
       },
+      "PageInitialization": {
+        "properties": {
+          "accessPolicy": {
+            "$ref": "#/components/schemas/AccessPolicyResponse"
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "bootstrapStatus": {
+            "$ref": "#/components/schemas/BootstrapStatusResponse"
+          },
+          "messages": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/CurrentNavigation"
+          },
+          "pagePath": {
+            "type": "string"
+          },
+          "pendingCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "spaces": {
+            "items": {
+              "$ref": "#/components/schemas/UserSpaceDTO"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "PageIntrospection": {
         "properties": {
           "kind": {
@@ -42854,6 +43216,26 @@
           },
           "status": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PageListInitialization": {
+        "properties": {
+          "dictionaries": {
+            "items": {
+              "$ref": "#/components/schemas/DictDataResult"
+            },
+            "type": "array"
+          },
+          "initialRows": {
+            "$ref": "#/components/schemas/InitialRows"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageSchemaDTO"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ListInitialization"
           }
         },
         "type": "object"
@@ -43978,6 +44360,12 @@
       },
       "PaginationResultCommandAuditLogDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44000,17 +44388,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultDataChangeLog": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44033,17 +44433,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultEmployeeProvisionOption": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44066,17 +44478,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultMapStringObject": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44100,17 +44524,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultMemberSearchOption": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44133,17 +44569,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultNamedQueryDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44166,17 +44614,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultNotificationDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44199,17 +44659,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultOrgEmployeeDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44232,17 +44704,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultPageSchemaListDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44265,17 +44749,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultReconciliationItemDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44298,17 +44794,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultReconciliationRunDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44331,17 +44839,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultRoleMemberDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44364,17 +44884,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultScheduledTaskLog": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44397,17 +44929,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultSourceChoice": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44430,17 +44974,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultWebClientError": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44463,11 +45019,17 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -47670,6 +48232,9 @@
           },
           "datetimeFormat": {
             "type": "string"
+          },
+          "tenantDisplay": {
+            "$ref": "#/components/schemas/TenantDisplay"
           },
           "timeFormat": {
             "type": "string"
@@ -58394,6 +58959,17 @@
         },
         "type": "object"
       },
+      "TenantDisplay": {
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/JsonNode"
+          }
+        },
+        "type": "object"
+      },
       "TenantLoginChannel": {
         "properties": {
           "channel": {
@@ -59291,6 +59867,32 @@
             "maxLength": 200,
             "minLength": 0,
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdatedWindow": {
+        "properties": {
+          "afterPid": {
+            "type": "string"
+          },
+          "afterUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "records": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -60786,6 +61388,26 @@
         },
         "type": "object"
       },
+      "ViewInitialization": {
+        "properties": {
+          "accessible": {
+            "items": {
+              "$ref": "#/components/schemas/SavedViewDTO"
+            },
+            "type": "array"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/ChipPinDTO"
+            },
+            "type": "array"
+          },
+          "selected": {
+            "$ref": "#/components/schemas/SavedViewDTO"
+          }
+        },
+        "type": "object"
+      },
       "ViewModelSummaryDTO": {
         "properties": {
           "baseEntityCode": {
@@ -61369,6 +61991,20 @@
           "windowStart": {
             "format": "date-time",
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WorkbenchInitial": {
+        "properties": {
+          "engagements": {
+            "items": {
+              "$ref": "#/components/schemas/UserEngagementDTO"
+            },
+            "type": "array"
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/WorkbenchStatsDTO"
           }
         },
         "type": "object"
@@ -82678,6 +83314,29 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Optional comma-separated field hints for ordinary physical lists",
+            "in": "query",
+            "name": "listFields",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "countMode",
+            "required": false,
+            "schema": {
+              "default": "onDemand",
+              "enum": [
+                "onDemand",
+                "exact",
+                "none"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -82693,6 +83352,85 @@
           }
         },
         "summary": "分页查询数据",
+        "tags": [
+          "动态CRUD管理"
+        ]
+      }
+    },
+    "/api/dynamic/{pageKey}/list-initial": {
+      "get": {
+        "operationId": "initializeModelList",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "viewPageKey",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includePins",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Load model display metadata and saved view settings in one snapshot",
+        "tags": [
+          "动态CRUD管理"
+        ]
+      }
+    },
+    "/api/dynamic/{pageKey}/list-metadata": {
+      "get": {
+        "operationId": "getListMetadata",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMetadata"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Load display fields and the current tenant's editor recovery policy",
         "tags": [
           "动态CRUD管理"
         ]
@@ -82759,6 +83497,45 @@
           }
         },
         "summary": "获取页面元数据",
+        "tags": [
+          "动态CRUD管理"
+        ]
+      }
+    },
+    "/api/dynamic/{pageKey}/page-initial": {
+      "get": {
+        "operationId": "initializePageList",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include eligible default desktop rows",
+            "in": "query",
+            "name": "firstPage",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageListInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Read a published page and authorized list settings in one snapshot",
         "tags": [
           "动态CRUD管理"
         ]
@@ -82854,6 +83631,93 @@
           }
         },
         "summary": "获取统计信息",
+        "tags": [
+          "动态CRUD管理"
+        ]
+      }
+    },
+    "/api/dynamic/{pageKey}/updated-window": {
+      "get": {
+        "operationId": "updatedWindow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filters",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "afterPid",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 0,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "afterUpdatedAt",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exactTotal",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUpdatedWindow"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Continue the default updated_at DESC, pid ASC order without an offset",
         "tags": [
           "动态CRUD管理"
         ]
@@ -88063,6 +88927,15 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "includeTotal",
+            "required": false,
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -91025,6 +91898,105 @@
             "description": "OK"
           }
         },
+        "tags": [
+          "Menu"
+        ]
+      }
+    },
+    "/api/menu/session": {
+      "get": {
+        "operationId": "getCurrentNavigation",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCurrentNavigation"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Read current user information and authorized navigation together",
+        "tags": [
+          "Menu"
+        ]
+      }
+    },
+    "/api/menu/session/home": {
+      "get": {
+        "operationId": "initializeHome",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "messageTag",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseHomeInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Read the authenticated home shell and personal workbench",
+        "tags": [
+          "Menu"
+        ]
+      }
+    },
+    "/api/menu/session/initial": {
+      "get": {
+        "operationId": "initializePage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pagePath",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Initialize the authenticated home or list shell in one request",
         "tags": [
           "Menu"
         ]
@@ -120666,6 +121638,27 @@
         ]
       }
     },
+    "/api/user-engagement/workbench": {
+      "get": {
+        "operationId": "workbench",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListUserEngagementDTO"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Load current user's menu favorites and recent page visits",
+        "tags": [
+          "User Engagement"
+        ]
+      }
+    },
     "/api/user-engagement/{id}": {
       "delete": {
         "operationId": "delete_29",
@@ -123364,6 +124357,135 @@
         ]
       }
     },
+    "/api/views/initial": {
+      "get": {
+        "operationId": "initializeListViews",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "modelCode",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageKey",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includePins",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseViewInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Unsupported request media"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Invalid business request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Internal error"
+          }
+        },
+        "summary": "Load the list switcher, effective default and optional quick filters",
+        "tags": [
+          "Saved Views"
+        ]
+      }
+    },
     "/api/views/my-teams": {
       "get": {
         "description": "Get teams the current user belongs to, for team view scope selection",
@@ -125776,6 +126898,27 @@
         },
         "tags": [
           "Webhooks"
+        ]
+      }
+    },
+    "/api/workbench/initial": {
+      "get": {
+        "operationId": "initial",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWorkbenchInitial"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Read inbox statistics and personal workbench shortcuts",
+        "tags": [
+          "Workbench"
         ]
       }
     },

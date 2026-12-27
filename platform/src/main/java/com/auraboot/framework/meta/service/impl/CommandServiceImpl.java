@@ -246,7 +246,7 @@ public class CommandServiceImpl implements CommandService {
             if (type == null) {
                 continue;
             }
-            Boolean crudDefault = extractCrudDefault(cmd.getExecutionConfig());
+            Boolean crudDefault = extractCrudDefault(modelCode, cmd.getCode(), cmd.getExecutionConfig());
             if (Boolean.FALSE.equals(crudDefault)) {
                 continue;
             }
@@ -269,13 +269,17 @@ public class CommandServiceImpl implements CommandService {
         return crud;
     }
 
-    private Boolean extractCrudDefault(String executionConfig) {
+    private Boolean extractCrudDefault(String modelCode, String code, String executionConfig) {
         if (executionConfig == null || executionConfig.isBlank()) {
             return null;
         }
         try {
             Map<String, Object> config = JsonUtil.parse(
                     executionConfig, new TypeReference<Map<String, Object>>() {});
+            if (com.auraboot.framework.meta.synthesized.DynamicWriteCommandHandler
+                    .isGeneratedCommand(modelCode, code, config.get("handler"))) {
+                return false;
+            }
             Object value = config.get("crudDefault");
             return value instanceof Boolean flag ? flag : null;
         } catch (Exception e) {

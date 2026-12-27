@@ -72,7 +72,7 @@ public final class QueryCommandParams {
                 throw invalid("'sortOrder' must be asc or desc");
             }
         }
-        return DynamicQueryRequest.builder()
+        return DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                 .pageNum(pageNum(safe))
                 .pageSize(pageSize(safe))
                 .keyword(keyword(safe))

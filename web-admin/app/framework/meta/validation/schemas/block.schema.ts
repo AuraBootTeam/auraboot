@@ -152,6 +152,7 @@ const selectionConfigSchema = z
   });
 
 const paginationConfigSchema = z.object({
+  countMode: z.enum(['onDemand', 'exact', 'none']).optional(),
   pageSize: z.number().optional(),
   pageSizeOptions: z.array(z.number()).optional(),
   showTotal: z.boolean().optional(),

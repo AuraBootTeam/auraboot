@@ -1,6 +1,9 @@
 package com.auraboot.framework.meta.service.impl;
 
 import com.auraboot.framework.meta.mapper.DynamicDataMapper;
+import com.auraboot.framework.meta.cache.MetaCacheKeyGenerator;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.auraboot.framework.meta.service.QueryBuilderService;
 import com.auraboot.framework.meta.service.base.BaseMetaService;
 import com.auraboot.framework.meta.constant.SystemFieldConstants;
@@ -38,10 +41,12 @@ public class QueryBuilderServiceImpl extends BaseMetaService implements QueryBui
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.auraboot.framework.meta.ddl.TableMetadataService tableMetadataService;
 
-    /** Cache of {@code table.column -> isJsonb} to avoid per-query DB introspection. */
-    private final Map<String, Boolean> jsonbColumnCache = new java.util.concurrent.ConcurrentHashMap<>();
-    /** F12: cache of {@code table.column -> isTextType} for the same reason. */
-    private final Map<String, Boolean> textColumnCache = new java.util.concurrent.ConcurrentHashMap<>();
+    // Only physical type facts are shared. Bound the lifetime across DDL changes.
+    private record ColumnKey(String tenant, String table, String column) {}
+    private final Cache<ColumnKey, Boolean> textColumnCache = Caffeine.newBuilder()
+            .maximumSize(8192)
+            .expireAfterWrite(java.time.Duration.ofMinutes(5))
+            .build();
 
     /** Test seam: inject a (possibly stubbed) TableMetadataService without Spring. */
     void setTableMetadataService(com.auraboot.framework.meta.ddl.TableMetadataService svc) {
@@ -311,7 +316,7 @@ public class QueryBuilderServiceImpl extends BaseMetaService implements QueryBui
     /**
      * 查询构建器实现类
      */
-    private static class QueryBuilderImpl implements QueryBuilder {
+    static final class QueryBuilderImpl implements QueryBuilder {
         private final String tableName;
         private final QueryType queryType;
         private List<String> selectFields = new ArrayList<>();
@@ -321,6 +326,9 @@ public class QueryBuilderServiceImpl extends BaseMetaService implements QueryBui
         private final List<String> joins = new ArrayList<>();
         private Integer limit;
         private Integer offset;
+        private boolean planKeyword;
+        // Keep SQL destined for rewriters in the canonical #{params.key} form.
+        void planKeywordForExecution() { planKeyword = true; }
 
         public QueryBuilderImpl(String tableName, QueryType queryType) {
             this.tableName = tableName;
@@ -426,6 +434,13 @@ public class QueryBuilderServiceImpl extends BaseMetaService implements QueryBui
                 String valueKey = "param" + parameters.size();
                 parameters.add(value);
                 String bound = "#{params." + valueKey + "}";
+                // Bound the descending scan before the mixed-direction tie breaker.
+                // PostgreSQL DESC puts NULLs first, so none follow a non-null anchor.
+                if ("DESC".equals(direction)) {
+                    String startKey = "param" + parameters.size();
+                    parameters.add(value);
+                    conditions.add(field + " <= #{params." + startKey + "}");
+                }
                 String equalityKey = "param" + parameters.size();
                 parameters.add(value);
                 conditions.add("(" + field + ("ASC".equals(direction) ? " > " : " < ") + bound
@@ -566,14 +581,68 @@ public class QueryBuilderServiceImpl extends BaseMetaService implements QueryBui
             List<String> ilikeClauses = new ArrayList<>();
             for (String columnExpr : columnExprs) {
                 String paramName = "param" + parameters.size();
-                ilikeClauses.add(columnExpr + " ILIKE #{params." + paramName + "}");
+                String handler = planKeyword && ilikeClauses.isEmpty()
+                        ? ",typeHandler=" + com.auraboot.framework.meta.typehandler.KeywordPatternHandler.class.getName()
+                        : "";
+                ilikeClauses.add(columnExpr + " ILIKE #{params." + paramName + handler + "}");
                 parameters.add(likeValue);
             }
             conditions.add("(" + String.join(" OR ", ilikeClauses) + ")");
         }
 
         private void buildSelectSql(StringBuilder sql) {
+            buildSelectSql(sql, orderByFields, limit, offset, false);
+        }
+
+        boolean stableOffset(int size, long start) {
+            return queryType == QueryType.SELECT && joins.isEmpty()
+                    && limit != null && limit == size && offset != null && offset == start
+                    && orderByFields.equals(List.of("updated_at DESC", "pid ASC"));
+        }
+
+        String exactCountSql() {
+            StringBuilder sql = new StringBuilder();
+            buildCountSql(sql);
+            return sql.toString();
+        }
+
+        String offsetSql(int size, int skip, boolean reverse) {
+            var ordering = reverse ? List.of("updated_at ASC", "pid DESC") : orderByFields;
+            var sql = new StringBuilder();
+            // On unfiltered physical lists, discard only keys instead of materializing wide
+            // rows. Keep the tenant predicate on BOTH sides of the lookup.
+            if (skip >= PhysicalListPage.DEEP_OFFSET && size <= 100 && tableName.startsWith("mt_")
+                    && conditions.equals(List.of("tenant_id = #{params.param0}"))) {
+                String order = " ORDER BY " + String.join(", ", ordering);
+                String source = " FROM " + tableName + " WHERE " + conditions.getFirst();
+                sql.append("SELECT ").append(selectFields.isEmpty() ? "*" : String.join(", ", selectFields))
+                        .append(source).append(" AND pid IN (SELECT pid").append(source).append(order)
+                        .append(" LIMIT ").append(size).append(" OFFSET ").append(skip).append(")")
+                        .append(order);
+            } else {
+                buildSelectSql(sql, ordering, size, skip, false);
+            }
+            return sql.toString();
+        }
+
+        String searchProbeSql() {
+            StringBuilder sql = new StringBuilder();
+            buildSelectSql(sql, orderByFields, limit, offset, true);
+            return sql.toString();
+        }
+
+        private void buildSelectSql(StringBuilder sql, List<String> ordering, Integer size, Integer skip, boolean probe) {
+            buildSelectSql(sql, ordering, size, skip, probe, "");
+        }
+
+        private void buildSelectSql(StringBuilder sql, List<String> ordering, Integer size, Integer skip,
+                                    boolean probe, String boundary) {
             sql.append("select ");
+            if (probe) {
+                sql.append("COUNT(*) OVER (ORDER BY updated_at DESC, pid ASC ROWS BETWEEN CURRENT ROW AND ")
+                        .append(PhysicalListPage.LOOKAHEAD).append(" FOLLOWING) AS ")
+                        .append(PhysicalListPage.MATCHES).append(", ");
+            }
             if (selectFields.isEmpty()) {
                 sql.append("*");
             } else {
@@ -591,16 +660,17 @@ public class QueryBuilderServiceImpl extends BaseMetaService implements QueryBui
                 sql.append(" where ").append(String.join(" and ", conditions));
             }
             
+            sql.append(boundary);
             // 添加ORDER BY
-            if (!orderByFields.isEmpty()) {
-                sql.append(" ORDER BY ").append(String.join(", ", orderByFields));
+            if (!ordering.isEmpty()) {
+                sql.append(" ORDER BY ").append(String.join(", ", ordering));
             }
             
             // 添加LIMIT和OFFSET
-            if (limit != null) {
-                sql.append(" LIMIT ").append(limit);
-                if (offset != null) {
-                    sql.append(" OFFSET ").append(offset);
+            if (size != null) {
+                sql.append(" LIMIT ").append(size);
+                if (skip != null) {
+                    sql.append(" OFFSET ").append(skip);
                 }
             }
         }
@@ -942,67 +1012,32 @@ public class QueryBuilderServiceImpl extends BaseMetaService implements QueryBui
         }
         String columnName = field.getColumnName();
         boolean declaredText = TEXT_SEARCHABLE_DATA_TYPES.contains(normalizeDataType(field));
-        // A physically-JSONB column cannot take a bare ILIKE even when the model declares
-        // it as text (a global field code reused across models can be jsonb in one table and
-        // text in another). Cast to text so the ILIKE is valid regardless of declaration.
-        if (declaredText && isActualJsonbColumn(tableName, columnName)) {
-            return "CAST(" + columnName + " AS TEXT)";
+        // JSONB and numeric columns can be declared as text. One physical lookup
+        // covers both cases and keeps bare ILIKE for indexable text columns.
+        if (declaredText && isActualTextColumn(tableName, columnName)) {
+            return columnName;
         }
-        // F12 (execution-architecture review, 2026-07-20): the declared dataType is
-        // NOT proof of the physical column type — ab_mission.owner_id is declared
-        // "string" but is physically BIGINT, so a bare ILIKE produced
-        //   ERROR: operator does not exist: bigint ~~* character varying
-        // and every keyword search on such a model returned HTTP 500 (the list
-        // page's search box, the agent's list tool, anything). Same shape as the
-        // JSONB case above; decide by the LIVE column type, not the declaration.
-        if (declaredText && !isActualTextColumn(tableName, columnName)) {
-            return "CAST(" + columnName + " AS TEXT)";
-        }
-        return declaredText ? columnName : "CAST(" + columnName + " AS TEXT)";
+        return "CAST(" + columnName + " AS TEXT)";
     }
 
-    /**
-     * True when the physical column is JSONB per live DB introspection (cached).
-     * Null-safe: returns false when no metadata service is wired or the lookup fails,
-     * preserving declared-dataType behavior for unit tests and unknown tables.
-     */
-    private boolean isActualJsonbColumn(String tableName, String columnName) {
-        if (tableMetadataService == null || tableName == null || columnName == null) {
-            return false;
-        }
-        return jsonbColumnCache.computeIfAbsent(tableName + "." + columnName, k -> {
-            try {
-                String type = tableMetadataService.getColumnTypeDefinition(tableName, columnName);
-                return type != null && type.toUpperCase(Locale.ROOT).contains("JSON");
-            } catch (Exception e) {
-                // Column/table not found or no datasource — fall back to declared dataType.
-                return false;
-            }
-        });
-    }
-
-    /**
-     * F12: true when the physical column really is a text-ish type (so a bare ILIKE
-     * is valid). Unknown / uintrospectable columns return TRUE so behavior stays
-     * exactly as before wherever there is no datasource (unit tests, unknown
-     * tables) — this guard only fires on columns we positively know are non-text.
-     */
     private boolean isActualTextColumn(String tableName, String columnName) {
         if (tableMetadataService == null || tableName == null || columnName == null) {
             return true;
         }
-        return textColumnCache.computeIfAbsent(tableName + "." + columnName, k -> {
+        var key = new ColumnKey(MetaCacheKeyGenerator.getTenantContextSuffix(), tableName, columnName);
+        Boolean text = textColumnCache.get(key, column -> {
             try {
-                String type = tableMetadataService.getColumnTypeDefinition(tableName, columnName);
-                if (type == null || type.isBlank()) {
-                    return true;
-                }
+                String type = tableMetadataService.getColumnTypeDefinition(column.table(), column.column());
+                if (type == null || type.isBlank()) return null;
                 String upper = type.toUpperCase(Locale.ROOT);
-                return upper.contains("CHAR") || upper.contains("TEXT") || upper.contains("ENUM");
+                return !upper.contains("JSON")
+                        && (upper.contains("CHAR") || upper.contains("TEXT") || upper.contains("ENUM"));
             } catch (Exception e) {
-                return true;
+                // Preserve the declared type for this query. Caffeine never stores null.
+                return null;
             }
         });
+        return text == null || text;
     }
 
     private boolean containsSqlInjectionPatterns(String sql) {

@@ -1,7 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useAuraBot } from './AuraBotProvider';
-import { AuraBotChat } from '../components-internal/AuraBotChat';
-import { ContextSuggestions } from '../components-internal/ContextSuggestions';
+import { PanelChat } from './PanelChat';
 import { ActionBar } from '../components-internal/ActionBar';
 import {
   XMarkIcon,
@@ -16,6 +15,14 @@ import { useNavigate } from 'react-router';
 import { useI18n } from '~/contexts/I18nContext';
 import { useSmartText } from '~/utils/i18n';
 import { contextLabel } from './contextLabel';
+
+// The suggestions provider imports the plugin kernel. Keep the dock and
+// header synchronous, without loading that graph for a closed panel.
+const ContextSuggestions = lazy(() =>
+  import('../components-internal/ContextSuggestions').then(module => ({
+    default: module.ContextSuggestions,
+  })),
+);
 
 interface AgentOption {
   agent_code: string;
@@ -334,18 +341,24 @@ export function AuraBotPanel() {
       )}
 
       {/* Suggestions */}
-      <ContextSuggestions
-        pageContext={state.pageContext}
-        onSuggestionClick={handleSuggestionClick}
-      />
+      {state.panelState === 'expanded' && (
+        <Suspense fallback={null}>
+          <ContextSuggestions
+            pageContext={state.pageContext}
+            onSuggestionClick={handleSuggestionClick}
+          />
+        </Suspense>
+      )}
 
       {/* Chat */}
       <div className="flex-1 overflow-hidden">
-        <AuraBotChat />
+        <PanelChat expanded={state.panelState === 'expanded'} />
       </div>
 
       {/* Actions */}
-      <ActionBar pageContext={state.pageContext} onSendPrompt={handleSendPrompt} />
+      {state.panelState === 'expanded' && (
+        <ActionBar pageContext={state.pageContext} onSendPrompt={handleSendPrompt} />
+      )}
     </div>
   );
 }

@@ -27,6 +27,23 @@ public class WorkbenchStatsController {
 
     private final WorkbenchStatsService workbenchStatsService;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.engagement.service.UserEngagementService engagement;
+
+    public record WorkbenchInitial(WorkbenchStatsDTO statistics,
+            List<com.auraboot.framework.engagement.dto.UserEngagementDTO> engagements) {}
+
+    @GetMapping("/initial")
+    @Operation(summary = "Read inbox statistics and personal workbench shortcuts")
+    public ApiResponse<WorkbenchInitial> initial(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        var user = com.auraboot.framework.application.tenant.MetaContext.getCurrentUserId();
+        var tenant = com.auraboot.framework.application.tenant.MetaContext.getCurrentTenantId();
+        return ApiResponse.success(new WorkbenchInitial(
+                workbenchStatsService.getStats(List.of("inbox_pending", "inbox_urgent")),
+                engagement.workbench(user, tenant)));
+    }
+
     @GetMapping("/stats")
     @Operation(summary = "Get workbench statistics",
             description = "Returns aggregated statistics for the workbench dashboard. " +

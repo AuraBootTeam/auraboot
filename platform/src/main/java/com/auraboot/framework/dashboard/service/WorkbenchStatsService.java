@@ -17,4 +17,9 @@ public interface WorkbenchStatsService {
      */
     WorkbenchStatsDTO getStats(List<String> keys);
 
+
+    record HomeCounts(int visiblePending, WorkbenchStatsDTO statistics) {}
+
+    /** Badge visibility differs from the historical pending and urgent totals. */
+    default HomeCounts homeCounts() { return null; }
 }

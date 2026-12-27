@@ -480,6 +480,9 @@ class BusinessCommandRecordAuthorizationTest {
         when(recordShares.evaluate(eq(5L),eq(MODEL),eq("read"),any())).thenReturn(
                 new com.auraboot.framework.permission.engine.model.EvaluationStep("RecordShare",
                         com.auraboot.framework.permission.engine.model.EvaluationVerdict.ALLOW,"shared"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authorization.resolveOrdinaryRead(5L, MODEL,
+                new BusinessCommandRecordAuthorization.PartialRead(record(999, "Shanghai"))))
+                .isInstanceOf(BusinessCommandRecordAuthorization.FullRecordRequired.class);
         var allowed = authorization.resolveOrdinaryRead(5L,MODEL,record(999,"Shanghai"));
         assertThat(allowed.canRead("label")).isTrue(); assertThat(allowed.canRead("cost")).isFalse();
         assertThat(authorization.resolveOrdinaryRead(5L,MODEL,record(999,"Beijing")).result().granted()).isFalse();

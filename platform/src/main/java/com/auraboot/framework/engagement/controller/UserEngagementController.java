@@ -21,6 +21,13 @@ public class UserEngagementController {
 
     private final UserEngagementService engagementService;
 
+    @GetMapping("/workbench")
+    @Operation(summary = "Load current user's menu favorites and recent page visits")
+    public ApiResponse<List<UserEngagementDTO>> workbench(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        return ApiResponse.ok(engagementService.workbench(MetaContext.getCurrentUserId(), MetaContext.getCurrentTenantId()));
+    }
+
     /**
      * List engagement records for the current user.
      *

@@ -71,7 +71,7 @@ interface ListViewPersistenceInput {
     update: ViewFilterConfig[] | ((previous: ViewFilterConfig[]) => ViewFilterConfig[]),
   ) => void;
   loadData: (params?: ListLoadDataParams) => Promise<void>;
-  pagination: { current: number; pageSize: number; total: number };
+  pagination: import('./listPageStateUtils').ListPaginationState;
   filters: Record<string, any>;
   setAnalysisOpen: React.Dispatch<React.SetStateAction<boolean>>;
   currentView: SavedView | null;

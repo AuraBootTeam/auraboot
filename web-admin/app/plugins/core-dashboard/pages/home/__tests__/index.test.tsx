@@ -100,6 +100,20 @@ describe('WorkbenchPage header', () => {
     expect(dashboardService.getWorkbench).not.toHaveBeenCalled();
   });
 
+  it('uses the route-scoped home result without a second dashboard request', async () => {
+    const { fetchResult } = await import('~/shared/services/http-client');
+    const { initialHome } = await import('~/shared/services/pageInitialization');
+    const { RouterContextProvider } = await import('react-router');
+    const context = new RouterContextProvider();
+    const widgets = { engagements: [], preview: [] };
+    context.set(initialHome, Promise.resolve({ dashboard: loaderData.current.dashboard as never, widgets }));
+    const request = new Request('http://localhost/home');
+    vi.mocked(fetchResult).mockClear();
+    const result = await loader({ request, context } as never);
+    expect(result).toMatchObject({ widgets, loadError: null, accessDenied: false });
+    expect(fetchResult).not.toHaveBeenCalled();
+  });
+
   it('loads workbench configuration with the incoming SSR request', async () => {
     const { fetchResult } = await import('~/shared/services/http-client');
     const request = new Request('http://localhost/home');

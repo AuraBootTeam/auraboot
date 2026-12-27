@@ -41,7 +41,7 @@ interface ListColumnsInput {
   tableName: string;
   token: string | null | undefined;
   loadDataRef: React.RefObject<((params?: ListLoadDataParams) => Promise<void>) | null>;
-  pagination: { current: number; pageSize: number; total: number };
+  pagination: import('./listPageStateUtils').ListPaginationState;
   namedQueryCode: any;
   tableBlock: any;
   effectiveViewConfig: ViewConfig | undefined;

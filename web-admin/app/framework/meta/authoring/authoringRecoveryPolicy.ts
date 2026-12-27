@@ -12,7 +12,10 @@ export async function loadAuthoringRecoveryPolicy(): Promise<AuthoringRecoveryPo
   if (!ResultHelper.isSuccess(result)) {
     throw new Error('无法读取企业恢复策略');
   }
-  const value = result.data?.value;
+  return parseRecoveryPolicy(result.data?.value);
+}
+
+export function parseRecoveryPolicy(value: unknown): AuthoringRecoveryPolicy {
   if (value == null) return DEFAULT_AUTHORING_RECOVERY_POLICY;
   if (value === 'PERSISTENT' || value === 'SESSION_ONLY' || value === 'DISABLED') return value;
   throw new Error('企业恢复策略配置无效');

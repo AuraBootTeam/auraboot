@@ -35,7 +35,7 @@ public class AnalyticsSuggestionController {
                 || MetaContext.getCurrentTenantId() == null || MetaContext.getCurrentUserId() == null) {
             throw new BusinessException(ResponseCode.BadParam, "Invalid suggestion page request");
         }
-        var versions = data.list(AnalyticsSuggestionCommandHandler.VERSION, DynamicQueryRequest.builder()
+        var versions = data.list(AnalyticsSuggestionCommandHandler.VERSION, DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                 .pageNum(page).pageSize(pageSize)
                 .conditions(List.of(eq(PREFIX + "analysis_id", analysisId), eq("created_by", MetaContext.getCurrentUserId())))
                 .sortFields(List.of(SortField.builder().fieldName("created_at").direction(SortField.SortDirection.DESC).build(),

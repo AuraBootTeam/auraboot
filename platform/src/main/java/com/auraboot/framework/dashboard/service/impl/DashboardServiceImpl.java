@@ -7,6 +7,7 @@ import com.auraboot.framework.dashboard.dto.*;
 import com.auraboot.framework.dashboard.entity.Dashboard;
 import com.auraboot.framework.dashboard.entity.DashboardModule;
 import com.auraboot.framework.dashboard.mapper.DashboardMapper;
+import com.auraboot.framework.menu.service.ShellReads;
 import com.auraboot.framework.dashboard.mapper.DashboardModuleMapper;
 import com.auraboot.framework.dashboard.service.DashboardService;
 import com.auraboot.framework.exception.ValidationException;
@@ -628,23 +629,61 @@ public class DashboardServiceImpl implements DashboardService {
     private static final String WORKBENCH_CONTRIBUTION_ID_PREFIX = "workbench-contribution-";
 
     @Override
+    public DashboardDTO existingHomeWorkbench() {
+        if (releaseReadsEnabled()) return null;
+        var tenant = MetaContext.getCurrentTenantId();
+        var user = MetaContext.getCurrentUserPid();
+        if (tenant == null || !StringUtils.hasText(user)) return null;
+        // Store the mapper inputs only. Rehydrate private JSON trees before applying
+        // visibility, template upgrades and plugin composition on every request.
+        byte[] bytes = ShellReads.home(tenant, MetaContext.getCurrentUserId(), ShellReads.HomeInput.LAYOUT, () -> {
+            var rows = dashboardMapper.findWorkbenchSources(tenant, user);
+            if (rows.stream().noneMatch(row -> WORKBENCH_SCOPE.equals(row.getScope()))) return null;
+            try {
+                return objectMapper.writeValueAsBytes(rows);
+            } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+                return null;
+            }
+        });
+        if (bytes == null) return null;
+        Dashboard[] sources;
+        try {
+            sources = objectMapper.readValue(bytes, Dashboard[].class);
+        } catch (java.io.IOException ex) {
+            return null;
+        }
+        var existing = java.util.Arrays.stream(sources)
+                .filter(row -> WORKBENCH_SCOPE.equals(row.getScope()) && user.equals(row.getOwnerId()))
+                .findFirst().orElse(null);
+        if (existing == null) return null;
+        return projectWorkbench(existing, java.util.Arrays.stream(sources)
+                .filter(row -> "global".equals(row.getScope())).toList());
+    }
+
+    private DashboardDTO projectWorkbench(Dashboard existing, List<Dashboard> contributions) {
+        DashboardDTO workbench = toDTO(existing);
+        WorkbenchTemplateProvider.upgradeOverlappingDefaultLayout(objectMapper, workbench.getWidgets());
+        return composeWorkbenchContributions(workbench, contributions);
+    }
+
+    @Override
     @Transactional
     public DashboardDTO getOrCreateWorkbench() {
         String currentUserPid = MetaContext.getCurrentUserPid();
         Long tenantId = MetaContext.getCurrentTenantId();
 
-        // Try to find existing workbench
-        Dashboard existing = dashboardMapper.findWorkbench(tenantId, currentUserPid);
-        if (existing != null) {
-            DashboardDTO workbench = toDTO(existing);
-            // Nothing is written here: a workbench that still has the positions of the template
-            // which overlapped itself is shown on the current rows, and its next save keeps them.
-            if (WorkbenchTemplateProvider.upgradeOverlappingDefaultLayout(objectMapper, workbench.getWidgets())) {
-                log.info("Workbench had the overlapping default layout; shown on the current rows: pid={}",
-                        existing.getPid());
-            }
-            return composeWorkbenchContributions(workbench, workbenchContributions(tenantId));
+        Dashboard existing;
+        List<Dashboard> contributions;
+        if (releaseReadsEnabled()) {
+            existing = dashboardMapper.findWorkbench(tenantId, currentUserPid);
+            contributions = workbenchContributions(tenantId);
+        } else {
+            var sources = dashboardMapper.findWorkbenchSources(tenantId, currentUserPid);
+            existing = sources.stream().filter(row -> WORKBENCH_SCOPE.equals(row.getScope()))
+                    .findFirst().orElse(null);
+            contributions = sources.stream().filter(row -> "global".equals(row.getScope())).toList();
         }
+        if (existing != null) return projectWorkbench(existing, contributions);
 
         // Create from template
         log.info("Creating default workbench for user: {}", currentUserPid);
@@ -658,7 +697,6 @@ public class DashboardServiceImpl implements DashboardService {
         workbench.setScope(WORKBENCH_SCOPE);
         workbench.setOwnerId(currentUserPid);
         workbench.setLayoutConfig(WorkbenchTemplateProvider.getDefaultLayoutConfig(objectMapper));
-        List<Dashboard> contributions = workbenchContributions(tenantId);
         boolean hasContributions = contributions != null && !contributions.isEmpty();
         workbench.setWidgets(hasContributions
                 ? objectMapper.createArrayNode()

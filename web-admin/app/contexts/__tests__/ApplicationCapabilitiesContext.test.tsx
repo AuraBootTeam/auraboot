@@ -80,3 +80,17 @@ describe('session scoped application discovery', () => {
     await waitFor(() => expect(screen.getByTestId('snapshot').textContent).toBe('not_installed'));
   });
 });
+
+it('uses the initial verified state once and rechecks on focus and tenant changes', async () => {
+  const fetcher = vi.fn(async () => response('installed'));
+  vi.stubGlobal('fetch', fetcher);
+  const tree = () => <ApplicationCapabilitiesProvider initialInstalled={false}><Probe /></ApplicationCapabilitiesProvider>;
+  const page = render(tree());
+  expect(screen.getByTestId('snapshot')).toHaveTextContent('not_installed');
+  expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.focus(window);
+  await waitFor(() => expect(screen.getByTestId('snapshot')).toHaveTextContent('installed'));
+  auth.user.tenantId = 'tenant-b';
+  page.rerender(tree());
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+});

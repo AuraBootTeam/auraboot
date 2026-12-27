@@ -1,5 +1,6 @@
 package com.auraboot.framework.menu.service;
 
+import com.auraboot.framework.auth.dto.UserInfoResponse;
 import com.auraboot.framework.menu.entity.Menu;
 import com.baomidou.mybatisplus.spring.service.IService;
 
@@ -9,6 +10,16 @@ import java.util.List;
  * 菜单服务接口
  */
 public interface MenuService extends IService<Menu> {
+    record CurrentNavigation(UserInfoResponse identity, List<Menu> menus,
+                             Boolean agentInstalled, boolean entitlementsDisabled) {
+        public CurrentNavigation(UserInfoResponse identity, List<Menu> menus) {
+            this(identity, menus, null, false);
+        }
+    }
+
+    /** Resolve identity and navigation for the same authenticated request. */
+    CurrentNavigation getCurrentNavigation();
+
     
     /**
      * 根据用户ID获取菜单树

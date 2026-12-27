@@ -1,6 +1,6 @@
 import { get, post, put, del } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
-import type { PaginationRequest, PaginationResult, DynamicEntity, CustomQueryRequest, FieldOptionsRequest, RelatedDataRequest, ExportRequest, ImportRequest, EntityStats, UnifiedPageSchema, FieldOption, DynamicBatchResult } from '~/types/dynamic';
+import type { DynamicListRequest, PaginationResult, DynamicEntity, CustomQueryRequest, FieldOptionsRequest, RelatedDataRequest, ExportRequest, ImportRequest, EntityStats, UnifiedPageSchema, FieldOption, DynamicBatchResult } from '~/types/dynamic';
 
 /**
  * Helper function to handle API responses
@@ -27,25 +27,28 @@ export class DynamicService {
    */
   async findByPage(
     entityCode: string,
-    data: PaginationRequest,
+    data: DynamicListRequest,
     request?: Request,
   ): Promise<PaginationResult<DynamicEntity>> {
     const params: Record<string, string> = {
-      page: String(data.page ?? 0),
-      size: String(data.size ?? 20),
+      pageNum: String(data.pageNum),
+      pageSize: String(data.pageSize),
+      countMode: data.countMode ?? 'onDemand',
     };
     if (data.keyword) params.keyword = data.keyword;
-    if (data.sortBy) params.sortBy = data.sortBy;
-    if (data.sortDirection) params.sortDirection = data.sortDirection;
+    if (data.sortField) params.sortField = data.sortField;
+    if (data.sortOrder) params.sortOrder = data.sortOrder;
     const result = await get<any>(`${this.baseUrl}/${entityCode}/list`, params, undefined, request);
     const raw = handleResponse(result, 'Failed to fetch page data');
     // Backend GET /list returns { records, total, page, pageSize, totalPages }
     return {
       records: raw.records ?? [],
-      total: raw.total ?? 0,
-      page: raw.page ?? 0,
-      pageSize: raw.pageSize ?? 20,
-      totalPages: raw.totalPages ?? 0,
+      total: raw.total ?? null,
+      hasNext: raw.hasNext,
+      hasPrevious: raw.hasPrevious,
+      page: raw.page ?? data.pageNum,
+      pageSize: raw.pageSize ?? data.pageSize,
+      totalPages: raw.totalPages ?? null,
     };
   }
 

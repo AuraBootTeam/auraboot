@@ -15,6 +15,10 @@ import { useDetailPresentation } from './detail/DetailPresentationContext';
  */
 
 import React, { Suspense } from 'react';
+import { useUser } from '~/contexts/AuthContext';
+import { useI18n } from '~/contexts/I18nContext';
+import { ListMetadataProvider } from './list/ListMetadataContext';
+import { shouldSkipModelFieldMeta } from './list/listSchemaPolicy';
 import { useSchemaPresentation } from '~/shared/layout/PagePresentationContext';
 import { useSchemaLoader } from '~/framework/meta/hooks/useSchemaLoader';
 import { profileRegistry, ProfileProvider } from '@auraboot/runtime-kernel';
@@ -64,7 +68,12 @@ export function DynamicPageRenderer({
       };
 
   // 2. Load schema
-  const { schema, loading, error } = useSchemaLoader(schemaRequest);
+  const { user } = useUser();
+  const { locale } = useI18n();
+  const { schema, loading, error, initialList } = useSchemaLoader({
+    ...schemaRequest,
+    listScope: pageType === 'list' && user?.pid ? JSON.stringify([user.tenantId, user.pid, locale]) : undefined,
+  });
   useSchemaPresentation(
     schema,
     schema?.kind === 'form'
@@ -89,7 +98,10 @@ export function DynamicPageRenderer({
     profile = profileRegistry.resolve(schema, profileName);
   } catch (error) {
     // Fallback to admin if profile resolution fails
-    console.warn('[DynamicPageRenderer] profile resolution failed; falling back to admin profile', error);
+    console.warn(
+      '[DynamicPageRenderer] profile resolution failed; falling back to admin profile',
+      error,
+    );
     profile = profileRegistry.get('admin');
   }
 
@@ -144,25 +156,35 @@ export function DynamicPageRenderer({
                   token={token}
                 />
               ) : (
-                <ContextualAuthoringSurface
-                  schema={schema}
-                  recordPid={recordPid}
-                  renderRuntime={(runtimeSchema) => (
+                <ListMetadataProvider
+                  initial={initialList}
+                  model={
+                    schema.kind === 'list' && !shouldSkipModelFieldMeta(schema)
+                      ? schema.modelCode || tableName
+                      : undefined
+                  }
+                  token={token}
+                >
+                  <ContextualAuthoringSurface
+                    schema={schema}
+                    recordPid={recordPid}
+                    renderRuntime={(runtimeSchema) => (
+                      <PageContent
+                        schema={runtimeSchema}
+                        tableName={tableName}
+                        recordPid={recordPid}
+                        token={token}
+                      />
+                    )}
+                  >
                     <PageContent
-                      schema={runtimeSchema}
+                      schema={schema}
                       tableName={tableName}
                       recordPid={recordPid}
                       token={token}
                     />
-                  )}
-                >
-                  <PageContent
-                    schema={schema}
-                    tableName={tableName}
-                    recordPid={recordPid}
-                    token={token}
-                  />
-                </ContextualAuthoringSurface>
+                  </ContextualAuthoringSurface>
+                </ListMetadataProvider>
               )}
             </Suspense>
           </div>

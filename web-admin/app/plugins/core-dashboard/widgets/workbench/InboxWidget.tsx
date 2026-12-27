@@ -11,6 +11,9 @@
  * Data source: /api/inbox (shared by web and mobile).
  */
 
+import { useContext } from 'react';
+import { initialInboxPreview } from '~/shared/services/engagementService';
+import { HomeScope } from './HomeScope';
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   listInboxItems,
@@ -63,35 +66,44 @@ export function InboxWidget({
   className = '',
 }: InboxWidgetProps) {
   const { t, locale } = useI18n();
-  const [items, setItems] = useState<InboxItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [, setTotal] = useState(0);
+  const scope = useContext(HomeScope);
+  // Relative dates for nonempty previews still require the browser clock.
+  const empty = !itemTypes && maxItems === 8 && scope?.homeWidgets.preview?.length === 0
+    ? scope.homeWidgets.preview : undefined;
+  const [items, setItems] = useState<InboxItem[]>(empty ?? []);
+  const [loading, setLoading] = useState(!empty);
   const [activeFilter, setActiveFilter] = useState<string | null>(null);
   const [approvingId, setApprovingId] = useState<number | null>(null);
 
   const resolvedTitle = title ? t(title) : t('workbench.inbox.title');
 
-  const loadItems = useCallback(async () => {
-    setLoading(true);
+  const loadItems = useCallback(async (initial = false) => {
+    if (!initial || activeFilter || !empty) setLoading(true);
     try {
       const effectiveType = activeFilter || itemTypes;
+      const seed = initial && scope && !effectiveType && maxItems === 8
+        ? await initialInboxPreview(scope) : undefined;
+      if (seed) {
+        setItems(seed);
+        return;
+      }
       const result = await listInboxItems({
         status: 'pending',
         itemType: effectiveType,
         pageNum: 1,
         pageSize: maxItems,
+        includeTotal: false,
       });
       setItems(result.records);
-      setTotal(result.total);
     } catch {
       setItems([]);
     } finally {
       setLoading(false);
     }
-  }, [maxItems, itemTypes, activeFilter]);
+  }, [maxItems, itemTypes, activeFilter, scope]);
 
   useEffect(() => {
-    loadItems();
+    loadItems(true);
   }, [loadItems]);
 
   const handleItemClick = (item: InboxItem) => {

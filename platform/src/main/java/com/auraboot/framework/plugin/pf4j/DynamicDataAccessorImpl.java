@@ -112,7 +112,7 @@ public class DynamicDataAccessorImpl implements DataAccessor {
         if (query.sorts().stream().noneMatch(sort -> sort.field().equals("pid"))) {
             sorts.add(SortField.builder().fieldName("pid").priority(sorts.size()).build());
         }
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
+        DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                 .pageNum(query.page()).pageSize(query.size()).conditions(conditions).sortFields(sorts)
                 .keyword(query.keyword().isEmpty() ? null : query.keyword()).build();
         PaginationResult<Map<String, Object>> result = withCommandAuthority(
@@ -145,7 +145,7 @@ public class DynamicDataAccessorImpl implements DataAccessor {
     private List<Map<String, Object>> queryAll(String modelCode, List<QueryCondition> conditions) {
         List<Map<String, Object>> records = new ArrayList<>();
         for (int pageNum = 1; ; pageNum++) {
-            DynamicQueryRequest request = DynamicQueryRequest.builder()
+            DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                     .pageNum(pageNum)
                     .pageSize(QUERY_PAGE_SIZE)
                     .conditions(conditions)

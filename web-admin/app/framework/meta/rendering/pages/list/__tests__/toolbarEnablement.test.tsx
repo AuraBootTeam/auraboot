@@ -7,7 +7,7 @@ function options(selectedCount: number): Parameters<typeof useListExport>[0] {
   return {
     runtime: null,
     canUseButton: () => true,
-    pagination: { current: 1, pageSize: 20, total: 50 },
+    pagination: { current: 1, pageSize: 20, total: 50, hasNext: true, hasPrevious: false },
     data: [],
     filters: {},
     tableBulkActions: [],

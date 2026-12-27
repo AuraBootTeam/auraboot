@@ -15,7 +15,7 @@
 
 const CACHE_NAME = 'auraboot-v4';
 const OUTBOX_CACHE = 'pda-offline-outbox';
-const STATIC_ASSETS = ['/manifest.json', '/favicon.ico'];
+const STATIC_ASSETS = ['/manifest.json', '/favicon-32x32.png'];
 
 // PDA H5 shells (WMS D3): network-first navigation with cache fallback so a
 // previously visited PDA page keeps rendering offline.

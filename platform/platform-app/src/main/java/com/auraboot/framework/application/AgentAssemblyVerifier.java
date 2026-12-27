@@ -28,7 +28,7 @@ import java.util.Optional;
 
 /** Rejects missing or duplicated installed adapters before listeners and schedulers start. */
 @Component
-final class AgentAssemblyVerifier implements SmartInitializingSingleton {
+final class AgentAssemblyVerifier implements SmartInitializingSingleton, AgentInstallation {
     static final String DESCRIPTOR = "META-INF/auraboot/agent-module.properties";
     static final List<Class<?>> SINGLETON_PORTS = List.of(
             AgentDefinitionResourceLifecycle.class, ImAiResponder.class, ImAgentDirectory.class,
@@ -94,6 +94,11 @@ final class AgentAssemblyVerifier implements SmartInitializingSingleton {
     }
 
     /** Empty until the entire installation and adapter closure has passed validation. */
+    @Override
+    public Optional<Boolean> installed() {
+        return verifiedAssembly().map(assembly -> assembly == AgentAssembly.WITH_AGENT);
+    }
+
     Optional<AgentAssembly> verifiedAssembly() {
         return Optional.ofNullable(verifiedAssembly);
     }

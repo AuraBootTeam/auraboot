@@ -1,3 +1,4 @@
+import { ListMetadataContext } from '../rendering/pages/list/ListMetadataContext';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { createPortal } from 'react-dom';
@@ -68,6 +69,7 @@ import {
 import {
   describeAuthoringRecoveryFailure,
   loadAuthoringRecoveryPolicy,
+  parseRecoveryPolicy,
 } from './authoringRecoveryPolicy';
 import type {
   AuthoringMode,
@@ -118,6 +120,7 @@ export function ContextualAuthoringSurface({
   const canManageDesigner = usePermission('meta.designer.update');
   const canAdministerDesigner = usePermission('meta.designer.admin');
   const { user } = useUser();
+  const metadata = React.useContext(ListMetadataContext);
   const canConfigure = canReadDesigner && canManageDesigner && canAdministerDesigner;
   const { t, locale } = useI18n();
   const [headerActions, setHeaderActions] = useState<HTMLElement | null>(null);
@@ -237,7 +240,13 @@ export function ContextualAuthoringSurface({
 
   useEffect(() => {
     let cancelled = false;
-    void loadAuthoringRecoveryPolicy()
+    const policyRequest = metadata
+      ? metadata.load().then(data => {
+          if (!Object.hasOwn(data, 'recoveryPolicy')) return loadAuthoringRecoveryPolicy();
+          return parseRecoveryPolicy(data.recoveryPolicy);
+        }, () => loadAuthoringRecoveryPolicy())
+      : loadAuthoringRecoveryPolicy();
+    void policyRequest
       .then((policy) => {
         if (!cancelled) applyRecoveryPolicy(policy);
       })
@@ -254,7 +263,7 @@ export function ContextualAuthoringSurface({
     return () => {
       cancelled = true;
     };
-  }, [applyRecoveryPolicy]);
+  }, [applyRecoveryPolicy, metadata]);
 
   const persistInlineRecovery = useCallback(
     (

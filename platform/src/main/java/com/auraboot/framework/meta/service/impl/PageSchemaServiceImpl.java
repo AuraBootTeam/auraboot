@@ -445,6 +445,17 @@ public class PageSchemaServiceImpl implements PageSchemaService {
 
     @Override
     public PageSchemaDTO findByPageKey(String pageKey) {
+        PageSchemaDTO page = materializedByPageKey(pageKey);
+        return page == null ? null : composeRuntimeDTO(page);
+    }
+
+    @Override
+    public String findListModelCode(String pageKey) {
+        PageSchemaDTO page = materializedByPageKey(pageKey);
+        return page == null ? null : page.getModelCode();
+    }
+
+    private PageSchemaDTO materializedByPageKey(String pageKey) {
         if (!StringUtils.hasText(pageKey)) {
             throw new ValidationException(ResponseCode.CommonValidationFailed, "页面键不能为空");
         }
@@ -456,14 +467,14 @@ public class PageSchemaServiceImpl implements PageSchemaService {
             var resolution = applicationPageDefinitionReadService.resolve(
                     tenantId, defaultApplicationCode.trim(), pageKey, pageSchema);
             if (resolution.isReleasePrimary()) {
-                return composeRuntimeDTO(resolution.page());
+                return resolution.page();
             }
         }
         if (pageDefinitionShadowEnabled && tenantId != null && StringUtils.hasText(defaultApplicationCode)) {
             pageDefinitionShadowReadService.compare(
                     tenantId, defaultApplicationCode.trim(), pageKey, baseline);
         }
-        return toRuntimeDTO(baseline);
+        return baseline == null ? null : authoringRuntimePageMaterializer.materialize(baseline);
     }
 
     @Override

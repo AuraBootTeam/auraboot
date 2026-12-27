@@ -6,6 +6,12 @@ import java.util.List;
 
 public interface UserEngagementService {
 
+    /** Read menu favorites and recent page visits for the same actor. */
+    default List<UserEngagementDTO> workbench(Long userId, Long tenantId) {
+        return java.util.stream.Stream.concat(list(userId, tenantId, "favorite", "menu").stream(),
+                list(userId, tenantId, "recent_view", "page").stream()).toList();
+    }
+
     /**
      * List engagement records for a user, filtered by engagement type and optionally target type.
      *

@@ -19,6 +19,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.Instant;
+import com.auraboot.framework.auth.service.SessionSnapshotValidator.State;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -59,6 +60,18 @@ class SessionManagementServiceImplTest {
     @AfterEach
     void clearContext() {
         MetaContext.clear();
+    }
+
+    @Test
+    void validatesLiveSidBeforeTouchEvenWhenLastActiveIsThrottled() {
+        assertFalse(service.validateAndTouch("token", new State(null, false, null)));
+        assertFalse(service.validateAndTouch("token", new State(8L, false, Instant.EPOCH)));
+        assertTrue(service.validateAndTouch("token", new State(8L, false, null)));
+        assertFalse(service.validateAndTouch("token", new State(8L, true, null)));
+        assertTrue(service.validateAndTouch("token", new State(8L, false, null)));
+        verify(userSessionMapper).updateLastActive(8L);
+        verify(userSessionMapper, never()).findByPid(any());
+        verify(userSessionMapper, never()).findByTokenHash(any());
     }
 
     @Test

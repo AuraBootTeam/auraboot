@@ -1,6 +1,6 @@
+import { ListMetadataContext } from './ListMetadataContext';
 import { findListFilterTabsBlock } from './listSchemaPolicy';
-import { internalRequest } from '~/shared/services/http-client/internal-api';
-import { dictionaryData } from '~/shared/services/dict-adapter';
+import { loadListDictionaries } from './listDictionaries';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DataSourceManager } from '~/framework/meta/runtime/data-pipeline/DataSourceManager';
 import { createExpressionContext } from '~/framework/meta/runtime/expression/context';
@@ -37,6 +37,7 @@ import {
 } from './useListUrlState';
 
 interface ListMetadataInput {
+  viewManageOpen: boolean;
   modelCode: any;
   skipModelFieldMeta: boolean;
   schema: any;
@@ -63,7 +64,7 @@ interface ListMetadataInput {
   hasLocalSortChangeRef: React.RefObject<boolean>;
   setActiveSorts: React.Dispatch<React.SetStateAction<SortConfig[]>>;
   setPagination: (pagination: any) => void;
-  pagination: { current: number; pageSize: number; total: number };
+  pagination: import('./listPageStateUtils').ListPaginationState;
   activeQuickFilterRef: React.RefObject<string | null>;
   keywordRef: React.RefObject<string>;
   _setKeyword: React.Dispatch<React.SetStateAction<string>>;
@@ -80,6 +81,7 @@ interface ListMetadataInput {
 /** Load model fields and dictionaries; restore view state and build query filters. */
 export function useListMetadata(
   {
+    viewManageOpen,
     modelCode,
     skipModelFieldMeta,
     schema,
@@ -122,18 +124,26 @@ export function useListMetadata(
   },
 ) {
   // Resolve modelPid from modelCode for ViewManagePanel field operations
-  const [modelPid, setModelPid] = useState<string | undefined>();
+  const modelScope = useMemo(() => ({ modelCode }), [modelCode, token, user?.pid, user?.tenantId]);
+  const [resolved, setResolved] = useState<{ scope: typeof modelScope; pid?: string }>();
+  const modelPid = resolved?.scope === modelScope ? resolved.pid : undefined;
   useEffect(() => {
-    if (!modelCode || skipModelFieldMeta) {
-      setModelPid(undefined);
-      return;
-    }
+    if (!viewManageOpen || !modelScope.modelCode || skipModelFieldMeta || modelPid) return;
+    let active = true;
     modelService
-      .findByCode(modelCode)
-      .then((model) => setModelPid(model.pid))
-      .catch(() => setModelPid(undefined));
-  }, [modelCode, skipModelFieldMeta]);
+      .findByCode(modelScope.modelCode)
+      .then((model) => {
+        if (active) setResolved({ scope: modelScope, pid: model.pid });
+      })
+      .catch(() => {
+        /* The panel also supports models without field operations. */
+      });
+    return () => {
+      active = false;
+    };
+  }, [viewManageOpen, modelScope, skipModelFieldMeta, modelPid]);
 
+  const shared = React.useContext(ListMetadataContext);
   const [modelFieldMap, setModelFieldMap] = useState<Map<string, any>>(new Map());
   // Call-time mirror of modelFieldMap: loadData / handleTabChange read it when a
   // request fires, so a filter request that waited on fieldMetaReadyRef sees the
@@ -159,18 +169,24 @@ export function useListMetadata(
 
     const ready = (async () => {
       try {
-        const fieldsRes = await fetchResult<any[]>(`/api/dynamic/${pageKey}/field-meta`, {
-          method: 'get',
-          token: token || undefined,
-        });
+        let fields =
+          shared?.model === pageKey && shared
+            ? await shared
+                .load()
+                .then((data) => data.fields)
+                .catch(() => undefined)
+            : undefined;
         if (cancelled) return;
-        if (!ResultHelper.isSuccess(fieldsRes) || !fieldsRes.data) {
-          modelFieldMapRef.current = new Map();
-          setModelFieldMap(new Map());
-          return;
+        if (!fields) {
+          const result = await fetchResult<any[]>(`/api/dynamic/${pageKey}/field-meta`, {
+            method: 'get',
+            token: token || undefined,
+          });
+          if (cancelled) return;
+          fields = ResultHelper.isSuccess(result) ? (result.data ?? []) : [];
         }
         const map = new Map<string, any>();
-        for (const field of fieldsRes.data) {
+        for (const field of fields ?? []) {
           if (field?.code) map.set(field.code, field);
         }
         modelFieldMapRef.current = map;
@@ -187,7 +203,7 @@ export function useListMetadata(
     return () => {
       cancelled = true;
     };
-  }, [schema?.modelCode, tableName, token, skipModelFieldMeta]);
+  }, [schema?.modelCode, tableName, token, skipModelFieldMeta, shared]);
 
   // Handle edit view (name, description, scope) via savedViewService + reload
   const handleEditView = useCallback(
@@ -273,56 +289,43 @@ export function useListMetadata(
     _setKeyword('');
   }, []);
 
-  // Dict data cache
-  const dictDataCache = useRef<Map<string, DictItem[]>>(new Map());
-
-  // Load dict data
+  // Publish a complete snapshot once. Never show a previous identity's labels.
+  const columns: ColumnConfig[] = tableBlock?.table?.columns ?? tableBlock?.columns ?? [];
+  const codesKey = JSON.stringify(
+    Array.isArray(columns) ? columns.map((c) => c.dictCode).filter(Boolean) : [],
+  );
+  const scope = useMemo(
+    () => ({
+      codes: JSON.parse(codesKey) as string[],
+      initial: shared?.model === modelCode ? shared?.dictionaries : undefined,
+      token,
+      locale,
+      modelCode,
+      user: user?.pid,
+      tenant: user?.tenantId,
+    }),
+    [codesKey, token, locale, modelCode, user?.pid, user?.tenantId, shared],
+  );
+  const [snapshot, setSnapshot] = useState<{
+    scope: typeof scope;
+    data: Map<string, DictItem[]>;
+  }>();
+  const dictDataCache = useMemo(
+    () => ({
+      current: snapshot?.scope === scope ? snapshot.data : new Map<string, DictItem[]>(),
+    }),
+    [snapshot, scope],
+  );
   useEffect(() => {
-    if (!schema) return;
-
-    // Get columns from tableBlock
-    const tableBlock = schema.blocks
-      ? schema.blocks.find((block: any) => block.blockType === 'table')
-      : undefined;
-
-    const rawColumns = tableBlock?.table?.columns || tableBlock?.columns;
-    const columns: ColumnConfig[] = Array.isArray(rawColumns) ? rawColumns : [];
-    const dictCodes = columns
-      .filter((col: ColumnConfig) => col.dictCode)
-      .map((col: ColumnConfig) => col.dictCode!);
-
-    if (dictCodes.length === 0) {
-      return;
-    }
-
-    // Get codes not yet loaded
-    const unloadedCodes = dictCodes.filter((code: string) => !dictDataCache.current.has(code));
-
-    if (unloadedCodes.length === 0) {
-      return;
-    }
-
-    // Load all dict data in parallel
-    const loadDictData = async () => {
-      const promises = unloadedCodes.map(async (code: string) => {
-        try {
-          const result = await internalRequest('get', '/api/meta/dict/by-code/{code}/data', {
-            path: { code },
-            options: { token: token || undefined },
-          });
-          if (result.code === '0' && result.data) {
-            dictDataCache.current.set(code, dictionaryData(result.data).items);
-          }
-        } catch (error) {
-          console.error(`[ListPageContent] Failed to load dict: ${code}`, error);
-        }
-      });
-
-      await Promise.all(promises);
+    if (!scope.codes.length) return;
+    let active = true;
+    void loadListDictionaries(scope.codes, scope.token || undefined, scope.initial).then((data) => {
+      if (active) setSnapshot({ scope, data });
+    });
+    return () => {
+      active = false;
     };
-
-    loadDictData();
-  }, [schema, token]);
+  }, [scope]);
 
   // Apply DSL pagination.pageSize when schema loads
   useEffect(() => {

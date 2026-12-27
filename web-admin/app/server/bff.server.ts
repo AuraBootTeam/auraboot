@@ -445,6 +445,12 @@ app.use(express.static('build/client', {
   },
 }));
 
+// The authenticated home document and loader data include per-request installation facts.
+app.use(['/home', '/home.data', '/p'], (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
+
 // Non-API route handler.
 // - Dev: BFF returns 404; Vite/react-router dev middleware (in pnpm dev:full)
 //   serves the page. Same behavior as before.

@@ -105,9 +105,9 @@ export function isSelected(state: SelectionState, id: string): boolean {
  * - explicit: the size of the picked set (independent of `total`).
  * - allMatching: total minus the exclusion set, clamped at 0.
  */
-export function selectedCount(state: SelectionState, total: number): number {
+export function selectedCount(state: SelectionState, total: number | null): number {
   if (state.mode === 'explicit') return state.ids.size;
-  return Math.max(0, total - state.ids.size);
+  return total == null ? 0 : Math.max(0, total - state.ids.size);
 }
 
 /**

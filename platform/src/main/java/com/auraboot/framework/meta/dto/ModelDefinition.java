@@ -20,6 +20,10 @@ public class ModelDefinition {
      * 模型ID
      */
     private Long id;
+
+    /** Local field-binding cache key. Serialized definitions fall back to canonical lookup. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private transient String bindingModelPid;
     
     /**
      * 模型编码

@@ -90,13 +90,29 @@ class SqlViewModelExecutorTest {
     }
 
     @Test
+    void defaultViewPageProbesOnceWithOriginalOffset() {
+        when(metaModelService.getDefinitionByCode("u")).thenReturn(def("u", "v_users", "id", ModelCapabilities.empty()));
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(0);
+        Map<String, Object> row = Map.of("id", 1);
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenReturn(List.of(row, row, row));
+        var result = executor.list("u", DynamicQueryRequest.builder().pageNum(3).pageSize(2).build());
+        assertThat(result.getRecords()).hasSize(2);
+        assertThat(result.getTotal()).isNull();
+        assertThat(result.isHasNext()).isTrue();
+        ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForList(anyString(), params.capture());
+        assertThat(params.getValue()).endsWith(3, 4);
+        verify(jdbc, never()).queryForObject(anyString(), eq(Long.class), any(Object[].class));
+    }
+
+    @Test
     void list_returns_empty_when_count_zero_and_skips_data_query() {
         when(metaModelService.getDefinitionByCode("u")).thenReturn(def("u", "v_users", "id", ModelCapabilities.empty()));
         // information_schema returns 0 cols
         when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(0);
         when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(0L);
 
-        DynamicQueryRequest req = DynamicQueryRequest.builder().pageNum(1).pageSize(20).build();
+        DynamicQueryRequest req = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(20).build();
         PaginationResult<Map<String, Object>> r = executor.list("u", req);
 
         assertThat(r.getRecords()).isEmpty();
@@ -113,7 +129,7 @@ class SqlViewModelExecutorTest {
         when(jdbc.queryForList(anyString(), any(Object[].class))).thenReturn(List.of(row));
 
         PaginationResult<Map<String, Object>> r = executor.list("u",
-            DynamicQueryRequest.builder().pageNum(2).pageSize(10).build());
+            DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(2).pageSize(10).build());
 
         assertThat(r.getTotal()).isEqualTo(2L);
         assertThat(r.getRecords()).containsExactly(row);

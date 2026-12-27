@@ -9,7 +9,7 @@
  * - Flat array client-side pagination
  */
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
 import { buildApiEndpoint } from '~/routes/_shared/dynamic-route-utils';
@@ -26,16 +26,13 @@ interface DynamicEntity {
 interface PaginationState {
   current: number;
   pageSize: number;
-  total: number;
+  total: number | null;
+  hasNext?: boolean;
+  hasPrevious?: boolean;
 }
 
-interface PaginationResult<T> {
-  records: T[];
-  total: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
-}
+import type { PaginationResult } from '~/types/dynamic';
+export type { PaginationResult };
 
 export interface TabFilter {
   fieldName: string;
@@ -67,6 +64,7 @@ export interface UseListDataResult {
   pagination: PaginationState;
   setPagination: (fn: (prev: PaginationState) => PaginationState) => void;
   loadData: (params?: {
+    exact?: boolean;
     page?: number;
     size?: number;
     filters?: Record<string, any>;
@@ -85,6 +83,7 @@ export function useListData({
   initialPageSize = 20,
   fixedFilters,
 }: UseListDataOptions): UseListDataResult {
+  const sequence = useRef(0);
   const [data, setData] = useState<DynamicEntity[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -170,6 +169,7 @@ export function useListData({
 
   const loadData = useCallback(
     async (params?: {
+      exact?: boolean;
       page?: number;
       size?: number;
       filters?: Record<string, any>;
@@ -178,6 +178,7 @@ export function useListData({
       keyword?: string;
       sorts?: SortConfig[];
     }) => {
+      const requestId = ++sequence.current;
       if (!schema) return;
 
       try {
@@ -201,6 +202,8 @@ export function useListData({
           queryParams.page = requestedPageZeroBased;
           queryParams.size = requestedPageSize;
         } else {
+          const mode = schema.blocks?.find(block => block.blockType === 'table')?.table?.pagination?.countMode;
+          if (params?.exact || mode) queryParams.countMode = params?.exact ? 'exact' : mode;
           queryParams.pageNum = requestedPageNum;
           queryParams.pageSize = requestedPageSize;
           if (auditUserDisplayFields) {
@@ -253,6 +256,7 @@ export function useListData({
           token,
         });
 
+        if (requestId !== sequence.current) return;
         if (ResultHelper.isSuccess(result) && result.data) {
           const responseData = result.data;
           if (Array.isArray(responseData)) {
@@ -272,20 +276,21 @@ export function useListData({
             // Standard paginated response
             const records = responseData.records ?? [];
             const currentPage = Number(responseData.page ?? requestedPageNum) || requestedPageNum;
-            const total = Number(responseData.total ?? 0);
+            const total = responseData.total ?? null;
             setData(records);
             setPageState((prev) => ({
               ...prev,
-              pagination: { ...prev.pagination, total, current: currentPage },
+              pagination: { ...prev.pagination, total, hasNext: responseData.hasNext, hasPrevious: responseData.hasPrevious, current: currentPage },
             }));
           }
         } else {
           setError((result as any).desc || 'Failed to load data');
         }
       } catch (err) {
+        if (requestId !== sequence.current) return;
         setError(err instanceof Error ? err.message : 'Failed to load data');
       } finally {
-        setLoading(false);
+        if (requestId === sequence.current) setLoading(false);
       }
     },
     [

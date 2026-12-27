@@ -43,6 +43,7 @@ public class InboxController {
      * @param itemType optional filter: single type or comma-separated list
      *                 (e.g. "APPROVAL" or "APPROVAL,TASK_DUE,ASSIGNMENT")
      * @param status   optional filter: PENDING, ACTED, DISMISSED, EXPIRED (default: all)
+     * @param includeTotal false for bounded previews. Total is -1 when omitted.
      * @param pageNum  page number (1-based, default 1)
      * @param pageSize page size (default 20, max 100)
      */
@@ -51,12 +52,13 @@ public class InboxController {
             @RequestParam(required = false) String itemType,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") int pageNum,
-            @RequestParam(defaultValue = "20") int pageSize) {
+            @RequestParam(defaultValue = "20") int pageSize,
+            @RequestParam(defaultValue = "true") boolean includeTotal) {
 
         Long userId = MetaContext.getCurrentUserId();
         Long tenantId = MetaContext.getCurrentTenantId();
 
-        pageSize = Math.min(pageSize, 100);
+        pageSize = Math.max(1, Math.min(pageSize, 100));
 
         // Support comma-separated itemType for segment-based queries
         List<String> itemTypes = null;
@@ -66,14 +68,16 @@ public class InboxController {
                     .filter(s -> !s.isEmpty())
                     .map(String::toLowerCase)
                     .toList();
-            if (itemTypes.size() == 1) {
+            if (includeTotal && itemTypes.size() == 1) {
                 // Single type — use the original single-value path
                 IPage<InboxItem> page = inboxService.listByUser(userId, tenantId, itemTypes.get(0), status, pageNum, pageSize);
                 return ApiResponse.success(toResponsePage(page));
             }
         }
 
-        IPage<InboxItem> page = inboxService.listByUser(userId, tenantId, itemTypes, status, pageNum, pageSize);
+        IPage<InboxItem> page = includeTotal
+                ? inboxService.listByUser(userId, tenantId, itemTypes, status, pageNum, pageSize)
+                : inboxService.listWithoutTotal(userId, tenantId, itemTypes, status, pageNum, pageSize);
         return ApiResponse.success(toResponsePage(page));
     }
 

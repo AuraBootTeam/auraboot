@@ -49,8 +49,9 @@ function currentTrail(items: MenuEntry[], pathname: string, search: string): Men
 }
 
 function ActivityCenter({ streamCount }: { streamCount?: number }) {
-  const pendingCount = usePendingCount();
-  return <NotificationHeaderWidget streamCount={streamCount} pendingCount={pendingCount} />;
+  const root = useRootLoaderData();
+  const pendingCount = usePendingCount(30000, root?.pendingCount, root?.user);
+  return <NotificationHeaderWidget expectInitialFrame streamCount={streamCount} pendingCount={pendingCount} />;
 }
 
 interface HeaderProps {

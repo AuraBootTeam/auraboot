@@ -31,6 +31,21 @@ public class UserEngagementServiceImpl implements UserEngagementService {
     private final UserEngagementMapper engagementMapper;
 
     @Override
+    public List<UserEngagementDTO> workbench(Long userId, Long tenantId) {
+        var query = new LambdaQueryWrapper<UserEngagement>()
+                .eq(UserEngagement::getUserId, userId)
+                .eq(UserEngagement::getTenantId, tenantId)
+                .and(groups -> groups
+                        .and(menu -> menu.eq(UserEngagement::getEngagementType, "favorite")
+                                .eq(UserEngagement::getTargetType, "menu"))
+                        .or(page -> page.eq(UserEngagement::getEngagementType, TYPE_RECENT_VIEW)
+                                .eq(UserEngagement::getTargetType, "page")))
+                .orderByAsc(UserEngagement::getSortOrder)
+                .orderByDesc(UserEngagement::getUpdatedAt);
+        return engagementMapper.selectList(query).stream().map(this::toDTO).toList();
+    }
+
+    @Override
     public List<UserEngagementDTO> list(Long userId, Long tenantId, String engagementType, String targetType) {
         LambdaQueryWrapper<UserEngagement> wrapper = new LambdaQueryWrapper<UserEngagement>()
                 .eq(UserEngagement::getUserId, userId)

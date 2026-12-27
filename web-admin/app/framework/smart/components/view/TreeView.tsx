@@ -131,13 +131,13 @@ export const TreeView: React.FC<TreeViewProps> = ({
     setError(null);
 
     try {
-      const result = await dynamicService.findByPage(modelCode, {
-        page: 0,
-        size: 1000,
-      });
-
+      // Keep the 1000-row tree budget within the model API's 500-row page cap.
+      const first = await dynamicService.findByPage(modelCode, { pageNum: 1, pageSize: 500, countMode: 'none' });
       if (controller.signal.aborted) return;
-      setRecords(result.records);
+      const rest = first.hasNext
+        ? await dynamicService.findByPage(modelCode, { pageNum: 2, pageSize: 500, countMode: 'none' })
+        : null;
+      if (!controller.signal.aborted) setRecords(first.records.concat(rest?.records ?? []));
     } catch (err) {
       if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : 'Failed to fetch tree data');

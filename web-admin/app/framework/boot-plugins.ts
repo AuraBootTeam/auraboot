@@ -10,7 +10,7 @@
  * directory scanning.
  */
 
-import { getKernel, resetKernel } from './bootstrap.js'
+import { getKernel, resetKernel } from './kernel-runtime.js'
 
 import coreDemoPlugin from '~/plugins/core-demo'
 import coreDesignerPlugin from '~/plugins/core-designer'

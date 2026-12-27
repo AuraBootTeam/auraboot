@@ -1,62 +1,43 @@
 package com.auraboot.framework.tenant.service;
 
-import com.auraboot.framework.tenant.dao.entity.Tenant;
-import com.auraboot.framework.tenant.dao.entity.TenantMember;
+import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.menu.service.ShellReads;
+import com.auraboot.framework.tenant.dao.mapper.TenantMemberMapper;
+import com.auraboot.framework.tenant.dao.mapper.TenantMemberMapper.SpaceRole;
 import com.auraboot.framework.tenant.dto.UserSpaceDTO;
-import com.auraboot.framework.rbac.entity.Role;
-import com.auraboot.framework.rbac.entity.UserRole;
-import com.auraboot.framework.rbac.service.RoleService;
-import com.auraboot.framework.rbac.service.UserRoleService;
 import com.auraboot.framework.saas.config.service.SystemModeService;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @org.springframework.stereotype.Service
 @lombok.RequiredArgsConstructor
 public class UserSpaceService {
-    private final TenantMemberService tenantMemberService;
-    private final TenantService tenantService;
-    private final UserRoleService userRoleService;
-    private final RoleService roleService;
+    private final TenantMemberMapper memberships;
     private final SystemModeService systemModeService;
+
     public List<UserSpaceDTO> listForUser(Long userId) {
-        List<Long> tenantIds = tenantMemberService.getTenantIdsByUserId(userId);
-        if (tenantIds.isEmpty()) {
-            return Collections.emptyList();
-        }
-
+        if (userId == null) return List.of();
+        var rows = ShellReads.home(MetaContext.exists() ? MetaContext.getCurrentTenantId() : null, userId,
+                ShellReads.HomeInput.SPACES, () -> MetaContext.runWithoutTenantFilter(
+                        () -> List.copyOf(memberships.findSpaceRoles(userId))));
+        ShellReads.recordPlatformEntry(userId,
+                rows.stream().anyMatch(SpaceRole::platformEntry));
+        if (rows.isEmpty()) return List.of();
+        var membershipsById = rows.stream().collect(Collectors.groupingBy(
+                SpaceRole::memberId, LinkedHashMap::new, Collectors.toList()));
+        boolean single = systemModeService.isSingleTenant();
+        Long defaultTenantId = single ? systemModeService.getDefaultTenantId() : null;
+        boolean hasBusiness = false;
         List<UserSpaceDTO> spaces = new ArrayList<>();
-        for (Long tenantId : tenantIds) {
-            Tenant tenant = tenantService.getById(tenantId);
-            if (tenant == null) continue;
-
-            boolean isSystem = "System".equals(tenant.getName());
-
-            // Get member's roles in this tenant (resolve memberId → roleId → role code)
-            TenantMember tenantMember = tenantMemberService.findByTenantIdAndUserId(tenantId, userId);
-            Long memberId = tenantMember != null ? tenantMember.getId() : null;
-            List<UserRole> userRoles = memberId != null
-                    ? userRoleService.list(new LambdaQueryWrapper<UserRole>()
-                        .eq(UserRole::getMemberId, memberId)
-                        .eq(UserRole::getTenantId, tenantId)
-                        .eq(UserRole::getDeletedFlag, false))
-                    : Collections.emptyList();
-            List<Long> roleIds = userRoles.stream().map(UserRole::getRoleId).toList();
-            List<String> roleCodes;
-            if (roleIds.isEmpty()) {
-                roleCodes = Collections.emptyList();
-            } else {
-                List<Role> roles = roleService.listByIds(roleIds);
-                roleCodes = roles.stream()
-                        .map(Role::getCode)
-                        .filter(c -> c != null)
-                        .toList();
-            }
-
-            if (systemModeService.isSingleTenant()) {
-                Long defaultTenantId = systemModeService.getDefaultTenantId();
+        for (var group : membershipsById.values()) {
+            var tenant = group.getFirst();
+            Long tenantId = tenant.tenantId();
+            boolean isSystem = "System".equals(tenant.name());
+            var roleCodes = group.stream().map(SpaceRole::roleCode).filter(Objects::nonNull).distinct().toList();
+            if (single) {
                 boolean defaultBusinessSpace = !isSystem && tenantId.equals(defaultTenantId);
                 boolean platformOperatorSpace = isSystem && roleCodes.contains("platform_admin");
                 if (!defaultBusinessSpace && !platformOperatorSpace) {
@@ -66,12 +47,13 @@ public class UserSpaceService {
 
             spaces.add(UserSpaceDTO.builder()
                     .tenantId(tenantId)
-                    .tenantName(tenant.getName())
-                    .tenantDisplayName(tenant.getDisplayName())
+                    .tenantName(tenant.name())
+                    .tenantDisplayName(tenant.displayName())
                     .spaceType(isSystem ? "platform" : "business")
                     .roleCodes(roleCodes)
-                    .isDefault(!isSystem && spaces.stream().noneMatch(s -> "business".equals(s.getSpaceType())))
+                    .isDefault(!isSystem && !hasBusiness)
                     .build());
+            if (!isSystem) hasBusiness = true;
         }
 
         return spaces;

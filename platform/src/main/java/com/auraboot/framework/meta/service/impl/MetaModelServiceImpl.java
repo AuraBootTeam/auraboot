@@ -192,6 +192,7 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
         if (model != null) {
             // 转换Entity为DTO
             ModelDefinition modelDefinition = convertToModelDefinition(model);
+            modelDefinition.setBindingModelPid(model.getPid());
 
             // 加载字段定义
             var loaded = fieldDefinitionAssembler().loadFieldDefinitions(model.getId());

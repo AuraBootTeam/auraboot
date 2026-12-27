@@ -224,6 +224,52 @@
           ]
         }
       }
+    },
+    "V20261227120000__adaptive_list_tracking.sql": {
+      "sha256": "5e3fad875a95ca648bb640c930b9978f035b55864f6ec6bb3f5a97d4da078891",
+      "tables": {
+        "ab_list_policy": {
+          "scope": "internal-state",
+          "exemptMissingColumns": [
+            "created_by",
+            "updated_by",
+            "pid"
+          ],
+          "reason": "Framework-owned, per-tenant read policy with an internal generation key. Lifecycle is controlled by the maintenance worker, without business identity or human editors.",
+          "evidence": [
+            "platform/src/main/java/com/auraboot/framework/meta/service/impl/AdaptiveListMaintenance.java",
+            "platform/src/main/java/com/auraboot/framework/meta/service/impl/AdaptiveListSql.java",
+            "platform/src/test/java/com/auraboot/framework/meta/service/impl/AdaptiveListPostgresTest.java"
+          ]
+        },
+        "ab_list_anchor": {
+          "scope": "internal-state",
+          "exemptMissingColumns": [
+            "created_by",
+            "updated_by"
+          ],
+          "reason": "Per-tenant rank cut keyed by generation, stamp and source record PID. Recreated from physical table positions by the framework worker.",
+          "evidence": [
+            "platform/src/main/java/com/auraboot/framework/meta/service/impl/AdaptiveListMaintenance.java",
+            "platform/src/main/java/com/auraboot/framework/meta/service/impl/AdaptiveListSql.java",
+            "platform/src/test/java/com/auraboot/framework/meta/service/impl/AdaptiveListPostgresTest.java"
+          ]
+        },
+        "ab_list_change": {
+          "scope": "internal-state",
+          "exemptMissingColumns": [
+            "created_by",
+            "updated_by",
+            "pid"
+          ],
+          "reason": "Transactional per-tenant delta journal keyed by generation and event sequence. Triggers append and the maintenance worker compacts it, without an editable object lifecycle.",
+          "evidence": [
+            "platform/src/main/java/com/auraboot/framework/meta/service/impl/AdaptiveListMaintenance.java",
+            "platform/src/main/java/com/auraboot/framework/meta/service/impl/AdaptiveListSql.java",
+            "platform/src/test/java/com/auraboot/framework/meta/service/impl/AdaptiveListPostgresTest.java"
+          ]
+        }
+      }
     }
   }
 }

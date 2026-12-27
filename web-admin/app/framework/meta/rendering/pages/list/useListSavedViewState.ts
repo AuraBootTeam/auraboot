@@ -1,5 +1,6 @@
 import { findListFilterTabsBlock } from './listSchemaPolicy';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ListMetadataContext } from './ListMetadataContext';
+import { useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSavedViews } from '~/framework/smart/hooks/useSavedViews';
 import {
   type SavedView,
@@ -53,6 +54,44 @@ export function useListSavedViewState({
   showSuccessToast,
   showErrorToast,
 }: ListSavedViewStateInput) {
+  const shared = useContext(ListMetadataContext);
+  const [chipPins, setChipPins] = useState<ChipPin[]>([]);
+  const generation = useRef(0);
+  const enabled = !!schema && !skipListData && hasPermission('dashboard.saved_view.read');
+  const loadChipPins = useCallback(async () => {
+    const id = ++generation.current;
+    const result =
+      enabled && !hideQuickFilters
+        ? await savedViewService.getChipPins({ modelCode, pageKey }).catch(() => [])
+        : [];
+    if (id === generation.current) setChipPins(result);
+  }, [enabled, hideQuickFilters, modelCode, pageKey]);
+  useEffect(() => {
+    setChipPins([]);
+    return () => {
+      generation.current++;
+    };
+  }, [enabled, pageKey, modelCode, hideQuickFilters, user?.pid, user?.tenantId]);
+  const initialize = useCallback(async (): Promise<[SavedView[], SavedView | null]> => {
+    const id = ++generation.current;
+    const query = { modelCode, pageKey };
+    try {
+      const data =
+        shared && shared.model === modelCode
+          ? await shared.initialViews(pageKey, !hideQuickFilters)
+          : await savedViewService.initialViews(query, !hideQuickFilters);
+      if (id === generation.current) setChipPins(data.pins);
+      return [data.accessible, data.selected];
+    } catch {
+      // Older servers and optional pin failures must not disable saved views.
+      if (id === generation.current && !hideQuickFilters) void loadChipPins();
+      return Promise.all([
+        savedViewService.getAccessibleViews(query),
+        savedViewService.getDefaultView(query),
+      ]);
+    }
+  }, [shared, modelCode, pageKey, hideQuickFilters, loadChipPins, user?.pid, user?.tenantId]);
+
   const {
     views: savedViews,
     accessibleViews,
@@ -73,7 +112,8 @@ export function useListSavedViewState({
     pageKey,
     scopeFilter: 'all',
     // Hiding switcher chrome does not disable persisted personal settings.
-    autoLoad: !!schema && !skipListData && hasPermission('dashboard.saved_view.read'),
+    autoLoad: enabled,
+    initialize,
   });
 
   const availableViewTypes = useMemo<ViewType[]>(() => {
@@ -86,43 +126,16 @@ export function useListSavedViewState({
 
   // Quick-filter chip pins (Half B): the current user's pinned views for this
   // model/page, merged into the chip row alongside built-in presets + global pins.
-  const [chipPins, setChipPins] = useState<ChipPin[]>([]);
-  const loadChipPins = useCallback(async () => {
-    if (!schema || hideQuickFilters || skipListData) {
-      setChipPins([]);
-      return;
-    }
-    try {
-      setChipPins(await savedViewService.getChipPins({ modelCode, pageKey }));
-    } catch {
-      setChipPins([]);
-    }
-  }, [schema, hideQuickFilters, skipListData, modelCode, pageKey]);
-  useEffect(() => {
-    void loadChipPins();
-  }, [loadChipPins]);
-
-  // Team-scoped views the user may pin for their team. They are already visible
-  // in the all-scope selector; this separate fetch is only for team pin authoring
-  // and remains permission-gated.
   const canManageTeamPins =
     hasPermission('dashboard.saved_view.team.update') ||
     hasPermission('dashboard.saved_view.update');
-  const [teamViews, setTeamViews] = useState<SavedView[]>([]);
-  const loadTeamViews = useCallback(async () => {
-    if (!schema || !canManageTeamPins || skipListData) {
-      setTeamViews([]);
-      return;
-    }
-    try {
-      setTeamViews(await savedViewService.getTeamViews({ modelCode, pageKey }));
-    } catch {
-      setTeamViews([]);
-    }
-  }, [schema, canManageTeamPins, skipListData, modelCode, pageKey]);
-  useEffect(() => {
-    void loadTeamViews();
-  }, [loadTeamViews]);
+  const teamViews = useMemo(
+    () =>
+      canManageTeamPins && !skipListData && schema
+        ? accessibleViews.filter((view) => view.scope === 'team')
+        : [],
+    [accessibleViews, canManageTeamPins, skipListData, schema],
+  );
 
   const [pendingViewConfig, setPendingViewConfig] = useState<Partial<ViewConfig> | null>(null);
   const [savingViewDraft, setSavingViewDraft] = useState(false);

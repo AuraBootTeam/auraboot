@@ -38,7 +38,10 @@ export interface PaginationProps {
   pageSize: number;
 
   /** 总记录数 */
-  total: number;
+  total: number | null;
+  hasNext?: boolean;
+  hasPrevious?: boolean;
+  onRequestTotal?: () => Promise<void>;
 
   /** 页码变化回调 */
   onChange: (page: number) => void;
@@ -67,6 +70,9 @@ export const Pagination: React.FC<PaginationProps> = ({
   compact = false,
   pageSize,
   total,
+  hasNext,
+  hasPrevious,
+  onRequestTotal,
   onChange,
   onPageSizeChange,
   pageSizeOptions = [10, 20, 50, 100],
@@ -75,7 +81,9 @@ export const Pagination: React.FC<PaginationProps> = ({
   showQuickJumper: _showQuickJumper = true,
   showPageSizeSelector = true,
 }) => {
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const [counting, setCounting] = React.useState(false);
+  const unknown = total == null;
+  const totalPages = unknown ? 0 : Math.max(1, Math.ceil(total / pageSize));
   const label = (key: string, zh: string, en: string) => {
     const translated = t(key);
     return translated && translated !== key
@@ -85,7 +93,7 @@ export const Pagination: React.FC<PaginationProps> = ({
 
   // 处理页码变化
   const handlePageChange = (newPage: number) => {
-    if (newPage < 1 || newPage > totalPages || newPage === current) {
+    if (newPage < 1 || (!unknown && newPage > totalPages) || newPage === current) {
       return;
     }
     onChange(newPage);
@@ -186,7 +194,7 @@ export const Pagination: React.FC<PaginationProps> = ({
     return buttons;
   };
 
-  if (totalPages <= 1 && !alwaysVisible) {
+  if (!unknown && current === 1 && totalPages <= 1 && !alwaysVisible) {
     return null; // 只有一页或没有数据时不显示分页
   }
 
@@ -194,24 +202,55 @@ export const Pagination: React.FC<PaginationProps> = ({
     <div className="border-border flex flex-col items-center justify-between gap-3 border-t px-3 py-4 sm:flex-row sm:flex-wrap sm:px-6">
       {/* 左侧：统计信息 */}
       <div className="text-text-2 shrink-0 text-sm whitespace-nowrap">
-        {label('common.page_of', '第 {current} 页，共 {total} 页', 'Page {current} of {total}')
-          .replace('{current}', String(current))
-          .replace('{total}', String(totalPages))}
-        {' · '}
-        {label('common.items_total', '共 {total} 条', '{total} items').replace(
-          '{total}',
-          String(total),
+        {unknown ? (
+          <span className="inline-flex items-center gap-3">
+            {label('common.current_page', '第 {current} 页', 'Page {current}').replace(
+              '{current}',
+              String(current),
+            )}
+            {onRequestTotal && (
+              <button
+                type="button"
+                data-testid="pagination-count"
+                disabled={counting}
+                className="text-accent hover:underline disabled:opacity-60"
+                onClick={async () => {
+                  setCounting(true);
+                  try {
+                    await onRequestTotal();
+                  } finally {
+                    setCounting(false);
+                  }
+                }}
+              >
+                {counting
+                  ? label('common.counting', '正在统计…', 'Counting…')
+                  : label('common.show_total', '查看总数', 'Show total')}
+              </button>
+            )}
+          </span>
+        ) : (
+          <>
+            {label('common.page_of', '第 {current} 页，共 {total} 页', 'Page {current} of {total}')
+              .replace('{current}', String(current))
+              .replace('{total}', String(totalPages))}
+            {' · '}
+            {label('common.items_total', '共 {total} 条', '{total} items').replace(
+              '{total}',
+              String(total),
+            )}
+          </>
         )}
       </div>
 
       {/* 中间：页码按钮 */}
       <div className="flex shrink-0 flex-wrap items-center justify-center gap-2">
         {/* First page */}
-        {!compact && (
+        {!compact && !unknown && (
           <button
             data-testid="pagination-first"
             onClick={() => handlePageChange(1)}
-            disabled={current === 1}
+            disabled={unknown ? !(hasPrevious ?? current > 1) : current === 1}
             className="border-border-strong bg-panel text-text-2 hover:bg-subtle min-h-11 rounded border px-3 py-1 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
           >
             {label('common.first_page', '首页', 'First')}
@@ -222,31 +261,31 @@ export const Pagination: React.FC<PaginationProps> = ({
         <button
           data-testid="pagination-prev"
           onClick={() => handlePageChange(current - 1)}
-          disabled={current === 1}
+          disabled={unknown ? !(hasPrevious ?? current > 1) : current === 1}
           className="border-border-strong bg-panel text-text-2 hover:bg-subtle min-h-11 rounded border px-3 py-1 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
         >
           {label('common.previous_page', '上一页', 'Previous')}
         </button>
 
         {/* 页码 */}
-        {renderPageButtons()}
+        {!unknown && renderPageButtons()}
 
         {/* 下一页 */}
         <button
           data-testid="pagination-next"
           onClick={() => handlePageChange(current + 1)}
-          disabled={current === totalPages}
+          disabled={unknown ? !hasNext : current >= totalPages}
           className="border-border-strong bg-panel text-text-2 hover:bg-subtle min-h-11 rounded border px-3 py-1 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
         >
           {label('common.next_page', '下一页', 'Next')}
         </button>
 
         {/* Last page */}
-        {!compact && (
+        {!compact && !unknown && (
           <button
             data-testid="pagination-last"
             onClick={() => handlePageChange(totalPages)}
-            disabled={current === totalPages}
+            disabled={unknown ? !hasNext : current >= totalPages}
             className="border-border-strong bg-panel text-text-2 hover:bg-subtle min-h-11 rounded border px-3 py-1 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
           >
             {label('common.last_page', '末页', 'Last')}

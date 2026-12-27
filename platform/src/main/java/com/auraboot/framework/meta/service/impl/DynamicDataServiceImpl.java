@@ -128,6 +128,7 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
     private final PayloadTemporalNormalizer payloadTemporalNormalizer;
     private final FieldPermissionService fieldPermissionService;
     private final NativeReadFieldProjection nativeReadFields;
+
     private final ExecutorRegistry executorRegistry;
     private final ThreadContextScopes threadContexts;
     private static final Set<String> SYSTEM_COLUMNS = SystemFieldConstants.QUERY_TRANSPARENT;
@@ -264,9 +265,9 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
     }
 
     private List<Map<String, Object>> enrichListRecords(
-            String modelCode,
+            ModelDefinition model,
             List<Map<String, Object>> records) {
-        return readSupport().enrichListRecords(modelCode, records);
+        return readSupport().enrichListRecords(model, records);
     }
 
     private void enrichAuditUserDisplayFields(

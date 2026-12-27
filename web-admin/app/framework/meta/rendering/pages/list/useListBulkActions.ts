@@ -41,7 +41,7 @@ interface BulkPromptOutcome {
 interface ListBulkActionsInput {
   setImportOpen: React.Dispatch<React.SetStateAction<boolean>>;
   loadData: (params?: ListLoadDataParams) => Promise<void>;
-  pagination: { current: number; pageSize: number; total: number };
+  pagination: import('./listPageStateUtils').ListPaginationState;
   filters: Record<string, any>;
   setSelectionState: React.Dispatch<React.SetStateAction<SelectionState>>;
   pageRowIds: string[];

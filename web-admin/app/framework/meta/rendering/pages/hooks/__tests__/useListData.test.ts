@@ -122,3 +122,38 @@ describe('useListData fixedFilters', () => {
     expect(lastCallParams().auditUserDisplayFields).toBe('created_by');
   });
 });
+
+describe('dynamic list count contracts', () => {
+  it('keeps unknown totals and sends exact only for the same requested search', async () => {
+    const rows = [{ pid: 'row' }];
+    fetchResultMock.mockResolvedValueOnce({
+      code: 0, data: { records: rows, page: 1, total: null, hasNext: true, hasPrevious: false },
+    }).mockResolvedValueOnce({
+      code: 0, data: { records: rows, page: 1, total: 200, hasNext: true, hasPrevious: false },
+    });
+    const { result } = renderHook(() => useListData({ schema, tableName: 'orders', fixedFilters: { team: 'A' } }));
+    await act(async () => { await result.current.loadData({ keyword: 'draft' }); });
+    expect(result.current.pagination).toMatchObject({ total: null, hasNext: true, hasPrevious: false });
+    const original = lastCallParams();
+    expect(original.countMode).toBeUndefined();
+    expect(original.keyword).toBe('draft');
+    await act(async () => { await result.current.loadData({ keyword: 'draft', exact: true }); });
+    expect(lastCallParams()).toEqual({ ...original, countMode: 'exact' });
+    expect(result.current.pagination.total).toBe(200);
+  });
+
+  it('discards an older exact count after the search changes', async () => {
+    let complete!: (data: unknown) => void;
+    fetchResultMock.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+    fetchResultMock.mockResolvedValueOnce({ code: 0, data: { records: [{ pid: 'new' }], total: null, hasNext: true } });
+    const { result } = renderHook(() => useListData({ schema, tableName: 'orders' }));
+    await act(async () => {
+      const old = result.current.loadData({ keyword: 'old', exact: true });
+      await result.current.loadData({ keyword: 'new' });
+      complete({ code: 0, data: { records: [{ pid: 'old' }], total: 1 } });
+      await old;
+    });
+    expect(result.current.data).toEqual([{ pid: 'new' }]);
+    expect(result.current.pagination.total).toBeNull();
+  });
+});

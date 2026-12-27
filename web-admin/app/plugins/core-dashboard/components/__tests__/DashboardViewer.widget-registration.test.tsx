@@ -16,3 +16,12 @@ describe('DashboardViewer workbench widget registration', () => {
     },
   );
 });
+
+it('keeps first-screen widgets synchronous and optional widgets behind a loading boundary', () => {
+  for (const type of ['inbox', 'recent', 'shortcuts', 'stats-row']) {
+    expect(typeof getChartComponent(type)).toBe('function');
+  }
+  for (const type of ['calendar', 'announcement', 'quick-note']) {
+    expect(typeof getChartComponent(type)).toBe('object');
+  }
+});

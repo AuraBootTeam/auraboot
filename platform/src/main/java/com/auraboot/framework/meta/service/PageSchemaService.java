@@ -217,6 +217,12 @@ public interface PageSchemaService {
      */
     PageSchemaDTO findByPageKey(String pageKey);
 
+    /** Resolve only the published model mapping for list reads, before UI composition. */
+    default String findListModelCode(String pageKey) {
+        PageSchemaDTO page = findByPageKey(pageKey);
+        return page == null ? null : page.getModelCode();
+    }
+
     /** Resolve a published runtime page by PID, including its active authoring release. */
     PageSchemaDTO findRuntimeByPid(String pid);
 

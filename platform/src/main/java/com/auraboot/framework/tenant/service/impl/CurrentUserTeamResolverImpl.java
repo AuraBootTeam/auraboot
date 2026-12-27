@@ -20,6 +20,10 @@ import java.util.Map;
 public class CurrentUserTeamResolverImpl implements CurrentUserTeamResolver {
 
     private final TeamMemberService teamMemberService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.permission.service.RuntimeAccessReads runtimeReads;
+
+    private record TeamLookup(Long tenant, Long user) {}
 
     @Override
     public List<String> resolveCurrentUserTeamIds() {
@@ -33,7 +37,12 @@ public class CurrentUserTeamResolverImpl implements CurrentUserTeamResolver {
             return List.of();
         }
 
-        return teamMemberService.getTeamPidsByUserId(userId, tenantId);
+        // Selection and chip pins consume the same memberships within a read-only snapshot.
+        return com.auraboot.framework.permission.service.SnapshotTransactionMemo.get(
+                new TeamLookup(tenantId, userId),
+                () -> runtimeReads == null ? teamMemberService.getTeamPidsByUserId(userId, tenantId)
+                        : List.copyOf(runtimeReads.readView(tenantId, new TeamLookup(tenantId, userId),
+                            () -> teamMemberService.getTeamPidsByUserId(userId, tenantId))));
     }
 
     @Override

@@ -1,8 +1,11 @@
 package com.auraboot.framework.auth.service.impl;
 
+import com.auraboot.framework.menu.service.ShellReads;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.auth.dto.UserInfoResponse;
 import com.auraboot.framework.auth.service.UserInfoService;
+import com.auraboot.framework.auth.dto.CustomUserDetails;
+import org.springframework.security.core.context.SecurityContextHolder;
 import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.exception.BusinessException;
 import com.auraboot.framework.permission.service.UserPermissionService;
@@ -36,19 +39,7 @@ public class UserInfoServiceImpl implements UserInfoService {
 
     @Override
     public UserInfoResponse buildCurrentUserInfo(Long userId, String userPid, Long tenantId) {
-        // 1. User profile
-        User user = userService.findByUserId(userId);
-        if (user == null) {
-            // A signed, unexpired token whose user row is gone — deactivated, deleted, or
-            // pointing at a database that has since been reset. Authentication already
-            // passed (the signature is valid), so this used to reach buildUserDTO and NPE
-            // on user.getId(), escaping as a raw Spring 500 error page. The honest answer
-            // is that the credential no longer identifies anyone: 401, so the client
-            // re-authenticates instead of showing the user a crash.
-            throw new BusinessException(ResponseCode.UserNotLoginInOrAccessTokenInvalid,
-                    "The account for this session no longer exists");
-        }
-        UserInfoResponse.UserDTO userDTO = buildUserDTO(user, tenantId);
+        UserInfoResponse.UserDTO userDTO = buildUserDTO(userId, userPid, tenantId);
 
         // 2. Roles and permissions
         UserInfoResponse.PermissionsDTO permissionsDTO = buildPermissionsDTO(userId, tenantId);
@@ -59,18 +50,36 @@ public class UserInfoServiceImpl implements UserInfoService {
         return new UserInfoResponse(userDTO, permissionsDTO, preferencesDTO);
     }
 
-    private UserInfoResponse.UserDTO buildUserDTO(User user, Long tenantId) {
+    private UserInfoResponse.UserDTO buildUserDTO(Long userId, String userPid, Long tenantId) {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        CustomUserDetails.Profile profile;
+        if (authentication != null && authentication.isAuthenticated()
+                && authentication.getPrincipal() instanceof CustomUserDetails principal
+                && userId != null && userId.equals(principal.getUserId())
+                && userPid != null && userPid.equals(principal.getUserPid())
+                && principal.getProfile() != null) {
+            profile = principal.getProfile();
+        } else {
+            User user = userService.findByUserId(userId);
+            if (user == null) {
+                throw new BusinessException(ResponseCode.UserNotLoginInOrAccessTokenInvalid,
+                        "The account for this session no longer exists");
+            }
+            profile = CustomUserDetails.Profile.from(user);
+            userPid = user.getPid();
+            userId = user.getId();
+        }
         UserInfoResponse.UserDTO dto = new UserInfoResponse.UserDTO();
-        dto.setId(String.valueOf(user.getId()));
-        dto.setPid(user.getPid());
-        dto.setName(user.getNickName() != null ? user.getNickName() : user.getUserName());
-        dto.setEmail(user.getEmail());
-        dto.setMobile(user.getMobile());
+        dto.setId(String.valueOf(userId));
+        dto.setPid(userPid);
+        dto.setName(profile.name());
+        dto.setEmail(profile.email());
+        dto.setMobile(profile.mobile());
         dto.setTenantId(tenantId);
         if (tenantId != null && tenantMemberService != null) {
-            dto.setTenantName(tenantMemberService.getTenantNameById(tenantId));
+            dto.setTenantName(ShellReads.tenantName(tenantId, () -> tenantMemberService.getTenantNameById(tenantId)));
         }
-        dto.setImgId(user.getImgId());
+        dto.setImgId(profile.imgId());
         return dto;
     }
 
@@ -80,7 +89,8 @@ public class UserInfoServiceImpl implements UserInfoService {
 
         if (tenantId != null) {
             Long memberId = MetaContext.getCurrentMemberId();
-            roles = memberId != null ? roleMapper.findByMemberIdAndTenantId(memberId, tenantId) : List.of();
+            roles = memberId != null ? ShellReads.read(tenantId, "profile-roles", memberId,
+                    () -> roleMapper.findByMemberIdAndTenantId(memberId, tenantId)) : List.of();
 
             // Use the same effective codes as backend authorization, including
             // immutable Application Release roles in zero-import schools.
@@ -95,12 +105,19 @@ public class UserInfoServiceImpl implements UserInfoService {
     }
 
     private UserInfoResponse.PreferencesDTO buildPreferencesDTO(Long userId, Long tenantId) {
-        Map<String, JsonNode> userPrefs = userPreferenceService.getPreferencesByPrefix(userId, "ui.");
+        Map<String, JsonNode> userPrefs = ShellReads.read(tenantId, "user-ui", userId,
+                () -> userPreferenceService.getPreferencesByPrefix(userId, "ui."));
         Map<String, JsonNode> tenantPrefs = tenantId != null
-                ? tenantPreferenceService.getPreferencesByPrefix(tenantId, "ui.")
+                ? ShellReads.read(tenantId, "tenant-ui", tenantId,
+                    () -> tenantPreferenceService.getPreferencesByPrefix(tenantId, "ui."))
                 : Map.of();
 
         UserInfoResponse.PreferencesDTO dto = new UserInfoResponse.PreferencesDTO();
+        if (tenantId != null) {
+            JsonNode theme = tenantPrefs.get("ui.theme");
+            dto.setTenantDisplay(new UserInfoResponse.TenantDisplay(tenantId.toString(),
+                    theme != null && theme.isObject() ? theme.deepCopy() : null));
+        }
         // Timezone has NO server-imposed default: when neither the user nor the
         // tenant has set one, return null so the client falls back to its own
         // (browser/device) timezone. Forcing "UTC" here made every datetime

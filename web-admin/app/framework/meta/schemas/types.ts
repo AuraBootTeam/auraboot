@@ -788,6 +788,8 @@ export interface TableConfig {
 }
 
 export interface PaginationConfig {
+  /** Dynamic model lists default to an extra row probe. */
+  countMode?: 'onDemand' | 'exact' | 'none';
   /** Explicit opt-in for paged API data sources on a table block. */
   mode?: 'server';
   /** Hide pagination only on the first page when the entire result fits. */
