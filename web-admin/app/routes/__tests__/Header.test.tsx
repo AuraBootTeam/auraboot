@@ -84,6 +84,16 @@ beforeEach(() => {
 });
 
 describe('Header — polish', () => {
+  it('keeps account links readable on anonymous pages before translations load', () => {
+    Object.assign(rootLoaderData.value, { user: null, menus: [] });
+    render(<MemoryRouter><Header /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'notification center' })).toBeNull();
+    expect(screen.queryByTestId('ai-panel-toggle')).toBeNull();
+    expect(screen.queryByTestId('header-search-trigger')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/login');
+    expect(screen.getByRole('link', { name: 'Sign up' }).getAttribute('href')).toBe('/signup');
+  });
+
   it('combines activity under one entry on mount and account changes', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
