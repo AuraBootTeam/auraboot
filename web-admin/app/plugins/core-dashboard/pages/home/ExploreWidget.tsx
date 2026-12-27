@@ -52,7 +52,7 @@ export function Results({
 }: {
   p: DisplayPlan | Plan;
   data: Result;
-  onDrill?: (g: Group) => void;
+  onDrill?: (g: Group, measure?: string) => void;
   linkMode?: boolean;
 }) {
   const l = useLabel();
@@ -88,8 +88,8 @@ export function Results({
       )
     );
   }
-  function pick(g: Group) {
-    if (!g.key.includes(null)) onDrill?.(g);
+  function pick(g: Group, measure?: string) {
+    if (!g.key.includes(null)) onDrill?.(g, measure);
   }
   const formats = p.measures.map(
     (m) =>
@@ -134,7 +134,7 @@ export function Results({
             shape={p.view}
             labels={slice.map((g) => text(g.key))}
             legend
-            onPick={onDrill ? (i) => pick(slice[i]) : undefined}
+            onPick={onDrill ? (i, j) => pick(slice[i], p.measures[j]?.id) : undefined}
             series={p.measures.map((m, i) => ({
               mark: p.view,
               label: m.label,
@@ -187,7 +187,7 @@ export function Results({
                         ) : onDrill && !g.key.includes(null) ? (
                           <button
                             className="py-2 text-blue-700 hover:underline"
-                            onClick={() => pick(g)}
+                            onClick={() => pick(g, m.id)}
                           >
                             {value(g.values, i)}
                           </button>

@@ -1,13 +1,7 @@
+import { InstanceReview } from './InstanceReview';
 import { InstanceTrail } from './InstanceTrail';
 import { ReviewImpact, type Impact } from './ReviewImpact';
-import {
-  type ReactNode,
-  useCallback,
-  useRef,
-  useEffect,
-  useState,
-  useMemo,
-} from 'react';
+import { type ReactNode, useCallback, useRef, useEffect, useState, useMemo } from 'react';
 import { request } from '../services/reportDesignerService';
 import { api, type Recipe } from './catalog';
 import { useLabel, inputClass, buttonClass } from './grid/GridSetup';
@@ -347,6 +341,15 @@ function Inspector({
           <p data-testid="lineage-instance">
             {t('选中值', 'Selected value')} · {instance.value}
           </p>
+        )}
+        {graph.detailed && runId && page && shared.length > 0 && active.target && (
+          <InstanceReview
+            key={JSON.stringify([current, page.number, instance?.position])}
+            run={runId}
+            page={page}
+            target={active.target}
+            position={instance?.page === page ? instance.position : undefined}
+          />
         )}
         {graph.detailed &&
           graph.instances &&

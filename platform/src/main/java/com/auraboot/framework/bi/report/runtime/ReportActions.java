@@ -46,6 +46,22 @@ public class ReportActions {
 
     private final InboxService inbox;
     private final RunSecurity security;
+    private final RunAnalysis analysis;
+
+    private record Binding(FollowUp request, String original, String resolved) {}
+
+    private String protect(String key, Binding saved) {
+        var data = security.encode(saved);
+        require(data.length() <= 131072, 413, "TASK_LIMIT");
+        return security.protect(actor().tenantId(), bindingId(key), bindingScope(key), data);
+    }
+
+    static String scopedModel(String model, JsonNode ds) {
+        if (!"shared".equals(ds.at("/source/kind").asText())) return model;
+        return model + "/" + hash(List.of(ds.path("source"), ds.path("filters"),
+                ds.path("_trace"), ds.path("_instance")).toString());
+    }
+
 
     public record FollowUp(JsonNode dataset, int page, String pid, String action) {}
 
@@ -68,6 +84,8 @@ public class ReportActions {
         var a = actor();
         boolean resume = "OPEN".equals(input.action()) || "RESOLVE".equals(input.action());
         String reference = input.pid();
+        String expected = input.dataset() == null ? null : input.dataset().path("_expected").asText(null);
+        Binding binding = null;
         if (resume) {
             require(
                     reference != null && reference.matches("report-[0-9a-f]{64}"),
@@ -84,14 +102,15 @@ public class ReportActions {
                             reference,
                             reference);
             require(sealed.size() == 1 && sealed.getFirst() != null, 404, "UNKNOWN_TASK");
-            var saved =
+            binding =
                     security.parse(
                             security.open(
                                     a.tenantId(),
                                     bindingId(reference),
                                     bindingScope(reference),
                                     sealed.getFirst()),
-                            FollowUp.class);
+                            Binding.class);
+            var saved = binding.request();
             input =
                     new FollowUp(
                             saved.dataset(),
@@ -100,6 +119,8 @@ public class ReportActions {
                             "OPEN".equals(input.action()) ? "LIST" : "DONE");
         }
         var ds = input.dataset();
+        boolean physical = ds != null && ds.has("_instance");
+        if (physical) ds = analysis.traceDataset(ds.path("_instance"));
         require(
                 ds != null
                         && ds.path("fields").isArray()
@@ -117,7 +138,7 @@ public class ReportActions {
         if ("shared".equals(ds.at("/source/kind").asText())) {
             var recipe = SharedDatasets.resolve(db, security, ds.path("source")).recipe();
             processed =
-                    recipe.document().path("datasets").size() != 1
+                    physical || recipe.document().path("datasets").size() != 1
                             || !recipe.steps().isEmpty()
                             || !recipe.joins().isEmpty()
                             || !recipe.summaries().isEmpty()
@@ -135,7 +156,21 @@ public class ReportActions {
         List<Map<String, Object>> rows;
         if (processed) {
             var trace = datasets.trace(ds, reader);
-            if (!trace.unique()) {
+            for (var row : trace.rows()) {
+                if (physical || resume) {
+                    row.put("_fields", ds.path("fields"));
+                    row.put("_filters", ds.path("filters"));
+                    row.put("_release", ds.path("source"));
+                }
+                if (physical) row.put("_instance", ds.path("_instance"));
+            }
+            boolean stale = physical && !resume && trace.unique()
+                    && !ds.at("/_instance/value").asText().equals(trace.rows().getFirst().get("_total"));
+            if (stale) {
+                trace.rows().getFirst().remove("pid");
+                trace.rows().getFirst().put("_readOnly", true);
+            }
+            if (!trace.unique() || stale) {
                 require(!resume && "LIST".equals(input.action()), 422, "AMBIGUOUS_RECORD");
                 return trace.rows().stream().skip((input.page() - 1L) * 20).limit(20).toList();
             }
@@ -144,10 +179,10 @@ public class ReportActions {
         } else {
             rows = reader.actionRows(ds, base, input.page(), resume ? pid : null);
         }
-        final String taskModel = model;
+        final String taskModel = scopedModel(model, ds);
         if (resume)
             require(
-                    taskKey(a.tenantId(), env(a), a.memberId(), model, pid).equals(reference),
+                    taskKey(a.tenantId(), env(a), a.memberId(), taskModel, pid).equals(reference),
                     403,
                     "TASK_SCOPE");
         if (resume)
@@ -155,13 +190,20 @@ public class ReportActions {
                     rows.size() == 1 && pid.equals(rows.getFirst().get("pid")),
                     403,
                     "RECORD_UNAVAILABLE");
+        if (resume && processed) {
+            var current = rows.getFirst();
+            var value = (String) current.get("_total");
+            require(value != null && binding.original() != null, 409, "TRACE_CHANGED");
+            current.put("_verification", TraceEvidence.verify(binding.original(), value));
+            if (binding.resolved() != null) current.put("_resolved", binding.resolved());
+        }
         boolean list = "LIST".equals(input.action());
         require(
                 list || rows.stream().anyMatch(row -> row.get("pid").equals(pid)),
                 403,
                 "RECORD_UNAVAILABLE");
         if (!list) {
-            String key = taskKey(a.tenantId(), env(a), a.memberId(), model, input.pid());
+            String key = taskKey(a.tenantId(), env(a), a.memberId(), taskModel, input.pid());
             db.queryForList("select pg_advisory_xact_lock(hashtextextended(?,0))", key);
             var ids =
                     db.queryForList(
@@ -173,6 +215,19 @@ public class ReportActions {
                             key);
             if ("DONE".equals(input.action())) {
                 require(ids.size() == 1, 409, "MISSING_TASK");
+                if (processed) {
+                    require(resume, 409, "OPEN_TASK_FIRST");
+                    String value = (String) rows.getFirst().get("_total");
+                    require(value.equals(expected), 409, "TRACE_CHANGED");
+                    if (binding.resolved() == null) {
+                        String ciphertext = protect(key, new Binding(binding.request(), binding.original(), value));
+                        require(db.update("update ab_inbox_item set card_payload=jsonb_set(card_payload,"
+                                + " '{binding}',to_jsonb(?::text)) where id=? and tenant_id=? and user_id=?"
+                                + " and status <> 'acted'", ciphertext, ids.getFirst(), a.tenantId(), a.userId()) == 1,
+                                409, "TRACE_CHANGED");
+                        rows.getFirst().put("_resolved", value);
+                    }
+                }
                 inbox.markActed(ids.getFirst(), a.userId(), a.tenantId(), "RESOLVED");
             } else if (ids.isEmpty()) {
                 var item = new InboxItem();
@@ -183,17 +238,8 @@ public class ReportActions {
                 item.setSourceType("report");
                 item.setSourceId(key);
                 item.setTitle("Report follow-up · " + key.substring(7, 15));
-                var binding = security.encode(input);
-                require(binding.length() <= 131072, 413, "TASK_LIMIT");
-                item.setCardPayload(
-                        security.encode(
-                                Map.of(
-                                        "binding",
-                                        security.protect(
-                                                a.tenantId(),
-                                                bindingId(key),
-                                                bindingScope(key),
-                                                binding))));
+                var saved = new Binding(input, processed ? (String) rows.getFirst().get("_total") : null, null);
+                item.setCardPayload(security.encode(Map.of("binding", protect(key, saved))));
                 item.setDeepLink("/home?workspace=analysis&follow=" + key + "#explore");
                 inbox.createItem(item);
             }
