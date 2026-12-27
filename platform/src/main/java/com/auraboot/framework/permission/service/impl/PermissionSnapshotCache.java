@@ -153,6 +153,18 @@ public class PermissionSnapshotCache {
         return getPermissionCatalog(tenantId).definitionsByNormalizedCode().get(normalized);
     }
 
+    /** Start a root write decision with current SQL state, then reuse that definition only in this callback. */
+    public <T> T withDeclaredWriteOwner(Long tenantId, String code, java.util.function.Function<Permission, T> decide) {
+        return withFreshReads(() -> {
+            if (tenantId == null || code == null || code.isBlank() || SnapshotTransactionMemo.isActive())
+                return decide.apply(resolvePermissionDefinition(tenantId, code));
+            String normalized = normalizePermissionCode(code);
+            Permission owner = getOrLoad(PERMISSION_CATALOG_CACHE, new PermissionDefinitionKey(tenantId, normalized),
+                    () -> permissionMapper.findDeclaredWriteOwner(tenantId, normalized));
+            return decide.apply(owner);
+        });
+    }
+
     public Set<String> resolvePermissionCodes(Long tenantId, Set<Long> permissionIds) {
         if (tenantId == null || permissionIds == null || permissionIds.isEmpty()) {
             return Collections.emptySet();

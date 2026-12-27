@@ -47,6 +47,30 @@ class ChatSessionStoreReliabilityTest {
     }
 
     @Test
+    void pendingIdentifiersStayOutOfOperationalLogs() {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ChatSessionStore.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        var previous = logger.getLevel();
+        events.start();
+        logger.addAppender(events);
+        try {
+            logger.setLevel(ch.qos.logback.classic.Level.DEBUG);
+            var local = new ChatSessionStore(new ObjectMapper(), null);
+            var pending = PendingToolSnapshot.builder().turnId("private-turn-42").toolId("private-tool-42")
+                    .tenantId(1L).userId(2L).conversationId(8L).channel("web").build();
+            local.storePending("private-turn-42", pending);
+            assertThat(local.consumePendingForOwner("private-turn-42", 1L, 3L)).isNull();
+            assertThat(local.consumePendingForOwner("private-turn-42", 1L, 2L)).isNotNull();
+            assertThat(events.list).isNotEmpty().allSatisfy(event ->
+                    assertThat(event.getFormattedMessage()).doesNotContain("private-turn-42", "private-tool-42"));
+        } finally {
+            logger.detachAppender(events);
+            logger.setLevel(previous);
+            events.stop();
+        }
+    }
+
+    @Test
     void routingPeekIsOwnerScopedAndDoesNotConsumeTheSnapshot() {
         ChatSessionStore local = new ChatSessionStore(new ObjectMapper(), null);
         var pending = com.auraboot.framework.agent.runtime.PendingToolSnapshot.builder()
