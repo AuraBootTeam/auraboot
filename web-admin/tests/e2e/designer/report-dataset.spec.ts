@@ -1,3 +1,4 @@
+import { scoreQuestions } from './report-i03';
 import { beginSegment, ladder } from './report-e08';
 import { sealedRun } from './report-seal';
 import { grantRolePermissionByCode } from '../../helpers/designer-role-fixtures';
@@ -12979,6 +12980,9 @@ if (process.env.REPORT_SHARED_LIVE === '1')
         params = response.request().postDataJSON().params;
       expect(response.ok(), (await response.text()).slice(0, 280)).toBeTruthy();
       const answer = (await response.json()).data.payload;
+      expect(answer.digest).toBeTruthy();
+      expect(answer.analysisOrder).toEqual(params.sharedPlan.analysisOrder);
+      expect(answer.analysisOrder).toMatchObject({top:1,direction:'desc',measure:'answer'});
       expect(answer.source).toEqual({ kind: 'shared', code, version: 1 });
       expect(answer.totals.answer).toBe(455);
       expect(answer.totals.sampleCount).toBe(2);
@@ -12987,7 +12991,6 @@ if (process.env.REPORT_SHARED_LIVE === '1')
           .map((g: { key: string[]; values: { answer: number } }) => [g.key[0], g.values.answer])
           .sort(),
       ).toEqual([
-        ['North', 183],
         ['South', 272],
       ]);
       await expect(chat.getByTestId('explore-result')).toContainText('455');
@@ -13048,6 +13051,43 @@ if (process.env.REPORT_SHARED_LIVE === '1')
         });
         published.push(pid);
       }
+      for (const pid of published.slice(1)) {
+        const response = await request.post('/api/report-schedules/runtime', {
+          headers: { 'Idempotency-Key': id() },
+          data: {
+            input: { pid, revision: 1, publication: 1, parameters: {} },
+            zone: 'UTC', format: 'xlsx', firstAt: new Date().toISOString(),
+          },
+        });
+        expect(response.ok(), (await response.text()).slice(0, 220)).toBeTruthy();
+        const subscription = (await response.json()).data;
+        const job = async () => (await (await request.get('/api/report-runs?pid='+pid)).json())
+          .data.find((run: {subscriptionId: string}) => run.subscriptionId === subscription);
+        await expect.poll(async () => (await job())?.state, {timeout:45000}).toBe('SUCCEEDED');
+        const file = await request.get('/api/report-artifacts/'+(await job()).jobId+'/content');
+        expect(file.ok()).toBeTruthy();
+        const XLSX = await import('xlsx');
+        const book = XLSX.read(await file.body(), {type:'buffer'});
+        const rows = book.SheetNames.map(name=>XLSX.utils.sheet_to_csv(book.Sheets[name])).join('\n');
+        for (const expected of ['South','455','272']) expect(rows).toContain(expected);
+        for (const hidden of ['North','183','322','233']) expect(rows).not.toContain(hidden);
+      }
+      await ask.fill('只看片区=North');
+      await ask.press('Enter');
+      await expect(chat.getByTestId('ask-top')).toHaveValue('1');
+      await expect(chat.getByTestId('ask-from')).toHaveValue('2026-03-01');
+      const follow = page.waitForResponse(r=>r.url().endsWith('/skill/execute'));
+      await chat.getByTestId('ask-confirm').click();
+      expect((await (await follow).json()).data.payload.totals.answer).toBe(183);
+      await ask.fill('为什么下降');
+      await ask.press('Enter');
+      await expect(chat.getByTestId('ask-confirm')).toHaveCount(0);
+      await expect(chat.getByTestId('shared-question').getByRole('alert')).toBeVisible();
+      await ask.fill('清除筛选');
+      await ask.press('Enter');
+      const cleared = page.waitForResponse(r=>r.url().endsWith('/skill/execute'));
+      await chat.getByTestId('ask-confirm').click();
+      expect((await (await cleared).json()).data.payload.totals.answer).toBe(455);
       const runs: { api: APIRequestContext; run: string; isView: boolean }[] = [];
       for (const [user, own, hidden] of [
         [north, '183', '272'],
@@ -14319,6 +14359,18 @@ async function sharedChat(page: Page, code: string) {
 
   return { chat, ask };
 }
+if (process.env.REPORT_SHARED_LIVE === '1')
+  test('I03 real Agent projection, term and calendar benchmark', async ({page,request},info)=>{
+    test.setTimeout(600000);
+    const code=id();
+    await publishGroupedOrders(request,code,'e2et_order_remark','e2et_order_desc','e2et_order_amount');
+    try {
+      const {chat,ask}=await sharedChat(page,code);
+      await scoreQuestions(page,chat,ask,info);
+    } finally {
+      await post(request,catalogApi,{code,expected:1,action:'WITHDRAW'});
+    }
+  });
 if (process.env.REPORT_SHARED_LIVE === '1')
   test('C02 cross-year review distinguishes original orders from processed rows', async ({
     page,
@@ -15774,7 +15826,7 @@ test('D07 D08 certified business data, follow-ups and outlier evidence stay scop
   await page.getByTestId('ask-field').selectOption(amount);
   await page.getByTestId('ask-op').selectOption('max');
   expect((await run('max')).totals.answer).toBe(400);
-  await page.getByTestId('shared-question').locator('summary').click();
+  await page.getByTestId('shared-question').locator('summary').filter({hasText:/最近问数|Recent questions/}).click();
   await page
     .getByTestId('shared-question')
     .getByRole('button', { name: /按区域金额合计/ })

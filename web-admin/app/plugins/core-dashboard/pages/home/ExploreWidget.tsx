@@ -11,7 +11,7 @@ import {
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
 import {
   ranked,
-  block,
+  execution,
   pivot,
   plan,
   dimensions,
@@ -27,7 +27,7 @@ export function run(p: Plan, signal?: AbortSignal, exploreOnly = false) {
     {
       method: 'POST',
       signal,
-      body: JSON.stringify({ code: 'Explore', dsl: block(p), parameters: {} }),
+      body: JSON.stringify({ code: 'Explore', dsl: execution(p), parameters: {} }),
     },
   );
 }
@@ -105,10 +105,16 @@ export function Results({
   return (
     <section data-testid="explore-result" className="space-y-3 overflow-auto text-sm">
       {hasPermission('report.definition.manage') && 'title' in p && (
-        <ResultLineage doc={block(p)} totals={data.totals} sources={data.sources} />
+        <ResultLineage doc={execution(p)} totals={data.totals} sources={data.sources} />
       )}
       <div className="flex flex-wrap items-center gap-3 text-slate-600">
         <strong>{l('筛选后总计', 'Filtered totals')}</strong>
+        {p.top > 0 && <span>{l('含排名外分组', 'Includes groups outside Top N')}</span>}
+        {data.digest && (
+          <span className="text-xs break-all" title={data.digest}>
+            {l('计算凭据', 'Calculation receipt')} · {data.digest.slice(0, 12)}
+          </span>
+        )}
         {p.measures.map((m, i) => (
           <span key={m.id}>
             {m.label} <b className="text-blue-800">{value(data.totals, i)}</b>
@@ -242,7 +248,7 @@ function Live({ source, linkage, linkageFilters, onLinkageEmit }: { source: unkn
       try {
         const [raw, filters] = JSON.parse(signature) as [unknown, FilterConfig[] | null];
         const p = plan(raw);
-        const dsl = block(p);
+        const dsl = execution(p);
         const parameters: Record<string, string[]> = {};
         for (const f of filters ?? []) {
           if (!p.ds.fields.some((col) => col.id === f.field)) throw Error('LINK_FIELD');

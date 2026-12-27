@@ -78,6 +78,7 @@ public class LlmAiFieldGenerator implements AiFieldGenerator {
                     .model(config.getDefaultModel())
                     .systemPrompt("You are a helpful assistant that generates structured data.")
                     .messages(messages)
+                    .temperature(request.getTemperature())
                     .maxTokens(maxTokens)
                     .build();
 
