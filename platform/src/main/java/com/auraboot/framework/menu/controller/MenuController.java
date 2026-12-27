@@ -72,6 +72,7 @@ public class MenuController {
                                      com.auraboot.framework.auth.dto.AccessPolicyResponse accessPolicy) {}
 
     @Autowired private DashboardService dashboards;
+    @Autowired private com.auraboot.framework.permission.service.UserPermissionService userPermissions;
     @Autowired private WorkbenchStatsService statistics;
     @Autowired private UserEngagementService engagements;
 
@@ -93,13 +94,35 @@ public class MenuController {
     public ApiResponse<HomeInitialization> initializeHome(@CurrentUserId Long userId, @RequestParam String locale,
             @RequestParam(required = false) String messageTag,
             jakarta.servlet.http.HttpServletResponse response) {
+        return loadHome(userId, locale, messageTag, response, true);
+    }
+
+    @GetMapping("/session/landing")
+    @ResponseBody
+    @Operation(summary = "Initialize role navigation with workbench data only for dashboard readers")
+    public ApiResponse<HomeInitialization> initializeLanding(@CurrentUserId Long userId, @RequestParam String locale,
+            @RequestParam(required = false) String messageTag,
+            jakarta.servlet.http.HttpServletResponse response) {
+        return loadHome(userId, locale, messageTag, response, false);
+    }
+
+    private ApiResponse<HomeInitialization> loadHome(Long userId, String locale, String messageTag,
+            jakarta.servlet.http.HttpServletResponse response, boolean dashboardPermissionEnforced) {
         response.setHeader("Cache-Control", "private, no-store");
         Long tenant = MetaContext.getCurrentTenantId();
         if (tenant == null || userId == null || !userId.equals(MetaContext.getCurrentUserId())
                 || !locale.matches("[a-zA-Z0-9_-]{1,40}")) {
             return ApiResponse.error("Invalid home initialization context");
         }
+        // The dashboard-only endpoint is guarded by its interceptor. Role landing
+        // must check this principal before even looking up a personal workbench.
+        boolean includeDashboard = dashboardPermissionEnforced
+                || userPermissions.hasPermission(userId, MetaPermission.DASHBOARD_READ);
         return shellReads.initialize(tenant, userId, () -> {
+            if (!includeDashboard) {
+                var shell = readPage(tenant, userId, locale, null, null).getData();
+                return ApiResponse.success(new HomeInitialization(shell, null, null, null, null, null));
+            }
             var dashboard = dashboards.existingHomeWorkbench();
             if (dashboard == null) dashboard = dashboards.getOrCreateWorkbench();
             var types = new java.util.HashSet<String>();

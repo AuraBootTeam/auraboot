@@ -95,13 +95,13 @@ export async function fetchUserInfo(request: Request, includeMenus = false): Pro
         const prior = bundles.get(params.locale);
         const home = url.pathname === '/home' && url.searchParams.get('workspace') !== 'analysis'
           ? await fetchResult<{ shell: Bundle; messageTag?: string } & NonNullable<PageInitialization['home']>['widgets']
-              & Pick<NonNullable<PageInitialization['home']>, 'dashboard'>>(
-              '/api/menu/session/home',
+              & { dashboard?: NonNullable<PageInitialization['home']>['dashboard'] | null }>(
+              '/api/menu/session/landing',
               { ...options, params: prior ? { ...params, messageTag: prior.tag } : params }, request,
             )
           : null;
-        // The shell is still available to users without dashboard.read. The route
-        // loader enforces dashboard access independently in that case.
+        // Older deployments may only provide the navigation endpoint.
+        // Dashboard access is still checked independently in the route loader.
         const response = !home || home.httpStatus === 404 || home.httpStatus === 403
           ? await fetchResult<Bundle>('/api/menu/session/initial', { ...options, params }, request)
           : { ...home, data: home.data?.shell };
