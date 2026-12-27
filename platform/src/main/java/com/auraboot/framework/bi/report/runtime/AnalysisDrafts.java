@@ -41,6 +41,31 @@ public class AnalysisDrafts {
 
     public record ReaderIntent(String role, String name, String pid) {}
 
+    public record ReaderChoice(String value, String label) {}
+
+    // Only expose report-capable roles, never membership or the organization directory.
+    public List<ReaderChoice> readers(String query, int page) {
+        authorize(false);
+        require(page >= 0 && page < 1000 && query.length() <= 128, 422, "DRAFT_READER");
+        return db.query(
+                """
+                select r.code, r.name from ab_role r
+                where r.tenant_id=? and not r.deleted_flag and r.status='active' and not r.is_system
+                  and r.code<>'*' and not starts_with(r.code,'@') and strpos(r.code,',')=0
+                  and strpos(lower(r.name || ' ' || r.code), lower(?))>0
+                  and exists (
+                    select 1 from ab_role_permission g join ab_permission p on p.id=g.permission_id
+                    where g.tenant_id=r.tenant_id and g.role_id=r.id and not g.deleted_flag
+                      and g.status='active' and g.grant_type='grant'
+                      and (g.effective_date is null or g.effective_date<=now())
+                      and (g.expiry_date is null or g.expiry_date>now())
+                      and p.code=? and p.status='active' and not p.deleted_flag)
+                order by r.name,r.code,r.id limit 21 offset ?
+                """,
+                (r, n) -> new ReaderChoice(r.getString(1), r.getString(2)),
+                actor().tenantId(), query.strip(), REPORT_DEFINITION_VIEW, page * 20);
+    }
+
     private ReaderIntent resolve(String target) {
         if (target == null) return null;
         target = target.strip();

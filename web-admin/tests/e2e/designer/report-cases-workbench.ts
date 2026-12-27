@@ -219,7 +219,7 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
       'e2et.order.read',
     ];
     const user = await actor(page, browser, grants, 'all', false, false);
-    const other = await actor(page, browser, grants, 'all', false, false);
+    const other = await actor(page, browser, grants, 'all', false, true);
     const url = '/api/report-analysis/drafts';
     const queue = '/api/report-analysis/reviews';
     const tab = user.page;
@@ -276,7 +276,15 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
       await open();
       tab.on('dialog', (d) => d.accept());
       const submit = async () => {
-        await panel.getByLabel(/期望读者角色|Requested reader role/).fill(user.roleCode);
+        const chooser = panel.getByTestId('reader-choices');
+        await chooser.locator('summary').click();
+        await chooser.getByRole('searchbox').fill(other.roleCode);
+        const role = chooser.getByRole('checkbox', { name: new RegExp(other.roleCode) });
+        if (!(await role.isChecked())) await role.check();
+        await expect(chooser.getByTestId('grant-selected')).toContainText(other.roleCode);
+        await expect(panel.getByLabel(/期望读者角色|Requested reader role/)).toHaveValue(
+          other.roleCode,
+        );
         await panel.getByRole('button', { name: /申请发布|Request publication/ }).click();
         await expect(panel).toContainText(/申请已提交|Submitted for review/);
       };
@@ -309,7 +317,7 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
       await reviews.getByRole('button', { name: /刷新列表|Reload list/ }).click();
       await row.getByRole('button', { name: /核对申请|Review request/ }).click();
       await expect(reviews.getByTestId('confirm-conversion')).toBeEnabled({ timeout: 15000 });
-      await expect(reviews.getByTestId('review-audience')).toContainText(user.roleCode);
+      await expect(reviews.getByTestId('review-audience')).toContainText(other.roleCode);
       await reviews.screenshot({ path: info.outputPath('review.png') });
       await reviews.getByTestId('confirm-conversion').click();
       await reviews
@@ -318,22 +326,22 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
       await page.waitForURL('**/report-designer/*#publish');
       const pid = new URL(page.url()).pathname.split('/').pop()!;
       const pub = '/api/report-publications/' + pid;
-      const data = { action: 'PUBLISH', expected: 0, revision: 1, role: user.roleCode };
+      const data = { action: 'PUBLISH', expected: 0, revision: 1, role: other.roleCode };
       expect((await tab.request.post(pub, { data })).status()).toBe(403);
       const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
       expect(doc.layout.kind).toBe(mode === 'grid' ? 'cellGrid' : 'block');
       expect((await request.post(pub, { data: { ...data, role: '*' } })).status()).toBe(409);
       const publish = page.locator('#publish');
-      await expect(publish.getByTestId('publication-intent')).toContainText(user.roleCode);
+      await expect(publish.getByTestId('publication-intent')).toContainText(other.roleCode);
       const role = publish.getByLabel(/可读角色编码|Reader role code/);
-      await expect(role).toHaveValue(user.roleCode);
+      await expect(role).toHaveValue(other.roleCode);
       await expect(role).toBeDisabled();
       await expect(publish.getByRole('button', { name: /模拟读者|Simulate reader/ })).toBeEnabled();
       const published = page.waitForResponse(
         (r) => r.url().endsWith(pub) && r.request().method() === 'POST',
       );
       await publish.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
-      expect((await (await published).json()).data.role).toBe(user.roleCode);
+      expect((await (await published).json()).data.role).toBe(other.roleCode);
       expect((await (await tab.request.get(url)).json()).data[0]).toMatchObject({
         status: 'ACCEPTED',
         reportPid: pid,
@@ -351,6 +359,7 @@ export const checkModeBlockF02BlockPrivateDraftReturn =
       });
       expect(String((await removal.json()).code)).toBe('0');
       expect((await tab.request.get(url)).status()).toBe(403);
+      expect((await tab.request.get('/api/report-analysis/readers')).status()).toBe(403);
     } finally {
       await other.context.close();
       await user.context.close();
@@ -498,6 +507,9 @@ export const checkE05CalendarLookupMobileAmountsAndScoped: Scenario = async (
   await ready.click();
   await expect(reader.getByTestId('reader-verification')).toContainText(/ms/);
   const xlsx = await import('xlsx');
+  expect((await download).suggestedFilename()).toMatch(
+    /_v[0-9]+_[0-9]{8}-[0-9]{6}Z_[a-f0-9]{12}\.xlsx$/,
+  );
   const book = xlsx.read(readFileSync(await (await download).path()), { type: 'buffer' });
   const cells = book.SheetNames.map((n) => xlsx.utils.sheet_to_csv(book.Sheets[n])).join(' ');
   expect(cells).toContain('Previous');
@@ -701,6 +713,9 @@ export const checkF04FiscalPeriodAndMobileAmountLayout =
     await ready.click();
     await expect(reader.getByTestId('reader-verification')).toContainText(/ms/);
     const xlsx = await import('xlsx');
+    expect((await download).suggestedFilename()).toMatch(
+      /_v[0-9]+_[0-9]{8}-[0-9]{6}Z_[a-f0-9]{12}\.xlsx$/,
+    );
     const book = xlsx.read(readFileSync(await (await download).path()), { type: 'buffer' });
     const cells = book.SheetNames.map((n) => xlsx.utils.sheet_to_csv(book.Sheets[n])).join(' ');
     expect(cells).toContain('Previous');

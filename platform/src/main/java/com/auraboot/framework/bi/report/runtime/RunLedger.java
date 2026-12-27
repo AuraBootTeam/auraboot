@@ -515,7 +515,34 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
         var diagnostic = DownloadTiming.measure(start, checked, artifact.acquired(), read, verified, System.nanoTime());
         LOG.info("report.download job={} env={} revision={} bytes={} queueMs={} processingMs={} stages={}",
                 id, env(actor()), v.revision(), bytes.length, v.queueMs(), v.processingMs(), diagnostic.header());
-        return new File(v.format(), bytes, diagnostic);
+        return new File(v.format(), bytes, diagnostic, exportName(title(input.input()), v));
+    }
+
+    private String title(Command command) {
+        var a = actor();
+        // Never name historical files after a newer draft.
+        var names = command.publication() == null
+                ? db.queryForList(
+                        "select dsl->>'title' from ab_report where tenant_id=? and pid=? and version=? and not deleted_flag",
+                        String.class, a.tenantId(), command.pid(), command.revision())
+                : db.queryForList(
+                        """
+                        select title from ab_report_publication
+                        where tenant_id=? and env_id=? and report_pid=? and revision=? and generation=?
+                        """,
+                        String.class, a.tenantId(), env(a), command.pid(), command.revision(), command.publication());
+        return names.size() == 1 ? names.getFirst() : null;
+    }
+
+    static String exportName(String title, View v) {
+        String base = Objects.toString(title, "").replaceAll("[^\\p{L}\\p{N} _()-]+", "_").strip();
+        if (base.isBlank() || base.matches("_+")) base = "Report";
+        if (base.codePointCount(0, base.length()) > 40)
+            base = base.substring(0, base.offsetByCodePoints(0, 40));
+        String stamp = java.time.format.DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss", Locale.ROOT)
+                .withZone(ZoneOffset.UTC).format(v.createdAt());
+        return base + "_v" + v.revision() + "_" + stamp + "Z_"
+                + v.jobId().toString().replace("-", "").substring(0, 12) + "." + v.format();
     }
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(RunLedger.class);

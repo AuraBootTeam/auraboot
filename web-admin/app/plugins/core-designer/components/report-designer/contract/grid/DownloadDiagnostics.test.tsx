@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseDownloadTiming, ReaderFile } from './DownloadDiagnostics';
+import { artifactName, parseDownloadTiming, ReaderFile } from './DownloadDiagnostics';
 vi.mock('./GridSetup', () => ({
   useLabel: () => (_zh: string, en: string) => en,
   buttonClass: 'link',
@@ -84,4 +84,18 @@ describe('download diagnostics', () => {
     expect(screen.getByText('Artifact connection').parentElement).toHaveTextContent('0.007 ms');
     expect(document.body.textContent).not.toContain('hidden-value');
   });
+});
+
+it('uses the UTF-8 artifact title and rejects unexpected filenames', () => {
+  const name = '财务月报_v4_20261227-140000Z_cafee3280452.xlsx';
+  const header = (s: string) => "attachment; filename*=UTF-8''" + encodeURIComponent(s);
+  expect(artifactName(header(name), job)).toBe(name);
+  for (const h of [
+    null,
+    header('../x.xlsx'),
+    header('a.pdf'),
+    header('a\nb.xlsx'),
+    "attachment; filename*=UTF-8''%ff",
+  ])
+    expect(artifactName(h, job)).toBe('report-v4-job-id.xlsx');
 });

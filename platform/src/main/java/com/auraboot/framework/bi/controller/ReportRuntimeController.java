@@ -372,7 +372,9 @@ public class ReportRuntimeController {
                         })
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"report-" + id + "." + file.format() + "\"")
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(file.filename(), java.nio.charset.StandardCharsets.UTF_8)
+                                .build().toString())
                 .header("Server-Timing", file.timing().header())
                 .header("X-Report-Job", id.toString())
                 .body(new org.springframework.core.io.ByteArrayResource(file.bytes(), "Report artifact"));

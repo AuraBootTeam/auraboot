@@ -1,3 +1,4 @@
+import { GrantPicker } from '~/plugins/core-designer/components/report-designer/contract/GrantPicker';
 import { rankMeasure } from './analysisOrder';
 import Decimal from 'decimal.js';
 import { useEffect, useState } from 'react';
@@ -384,6 +385,8 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
     [current, set] = useState(initial),
     [busy, wait] = useState(false),
     [failed, fail] = useState(false);
+  const [picker, showPicker] = useState(false);
+  const [readerLabel, nameReader] = useState(initial?.intent?.name ?? '');
   const [reader, target] = useState(initial?.intent?.role ?? '');
   const [last, mark] = useState(initial ? JSON.stringify(p) : '');
   async function act(action: string) {
@@ -431,6 +434,35 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
           {current && (
             <>
               <span>v{current.revision}</span>
+              <details
+                className="w-full"
+                data-testid="reader-choices"
+                onToggle={(e) => showPicker(e.currentTarget.open)}
+              >
+                <summary className="cursor-pointer text-blue-700">
+                  {t('选择读者角色', 'Choose reader role')} ·{' '}
+                  {readerLabel ||
+                    reader ||
+                    t('未指定，由审核人选择', 'Not specified, reviewer decides')}
+                </summary>
+                <p className="my-2 text-xs">
+                  {t(
+                    '仅列出有报表查看授权的业务角色。发布前仍需审核，实际数据按读者权限过滤。',
+                    'Business roles with report access. Review and reader permissions still apply.',
+                  )}
+                </p>
+                {picker && (
+                  <GrantPicker
+                    kind="reader"
+                    single
+                    subject={reader}
+                    onChange={(code, label) => {
+                      target(code);
+                      nameReader(label ?? '');
+                    }}
+                  />
+                )}
+              </details>
               <label>
                 {t('期望读者角色', 'Requested reader role')}
                 <input
@@ -441,7 +473,10 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
                     '角色全名或编码，留空由审核人选择',
                     'Exact role name or code, or leave to reviewer',
                   )}
-                  onChange={(e) => target(e.target.value)}
+                  onChange={(e) => {
+                    target(e.target.value);
+                    nameReader('');
+                  }}
                 />
               </label>
               <button
@@ -454,7 +489,9 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
                 onClick={() => {
                   if (
                     window.confirm(
-                      (reader.trim() || t('由审核人选择读者', 'Reviewer chooses readers')) +
+                      (readerLabel
+                        ? readerLabel + ' (' + reader + ')'
+                        : reader.trim() || t('由审核人选择读者', 'Reviewer chooses readers')) +
                         ' · ' +
                         t(
                           '将报表配置和筛选条件提交给报表管理员审核？',

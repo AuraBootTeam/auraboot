@@ -35,7 +35,15 @@ type Row = ProofRow &
 function endpoint(manage: boolean) {
   return '/api/report-portal/' + (manage ? '' : 'explore/') + 'follow-up';
 }
-export function FollowUpRecord({ reference, manage }: { reference: string; manage: boolean }) {
+export function FollowUpRecord({
+  reference,
+  manage,
+  onClose,
+}: {
+  reference: string;
+  manage: boolean;
+  onClose?: () => void;
+}) {
   const t = useLabel();
   const [row, set] = useState<Row>(),
     [failed, fail] = useState(false),
@@ -149,12 +157,20 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
         <button className={btn} disabled={busy} onClick={() => void load()}>
           {t('刷新跟进', 'Refresh follow-up')}
         </button>
-        <a href="/inbox" className="text-blue-700">
-          {t('返回收件箱', 'Back to inbox')}
-        </a>
-        <a href="/home?workspace=analysis#explore" className="text-blue-700">
-          {t('返回自助分析', 'Return to Explore')}
-        </a>
+        {onClose ? (
+          <button className={btn} onClick={onClose}>
+            {t('返回核对', 'Back to review')}
+          </button>
+        ) : (
+          <>
+            <a href="/inbox" className="text-blue-700">
+              {t('返回收件箱', 'Back to inbox')}
+            </a>
+            <a href="/home?workspace=analysis#explore" className="text-blue-700">
+              {t('返回自助分析', 'Return to Explore')}
+            </a>
+          </>
+        )}
       </div>
     </section>
   );
@@ -199,18 +215,21 @@ function Contribution({ row, fields }: { row: Row; fields?: Plan['ds']['fields']
   );
 }
 export function RecordActions({
+  inline = false,
   dataset,
   manage,
   metric,
   run,
   position,
 }: {
+  inline?: boolean;
   run?: string;
   position?: string;
   dataset?: Plan['ds'];
   manage: boolean;
   metric?: { field: string; op: string };
 }) {
+  const [reference, inspect] = useState<string>();
   const field = metric?.field ?? '';
   const op = metric?.op ?? 'countRows';
   const t = useLabel();
@@ -335,6 +354,14 @@ export function RecordActions({
         {t('原始记录与个人跟进', 'Source records and personal follow-up')}
       </h3>
       {rows[0] && <TraceProof row={rows[0]} />}
+      {inline && reference && rows.some((r) => r._task === reference) && (
+        <FollowUpRecord
+          key={reference}
+          reference={reference}
+          manage={manage}
+          onClose={() => inspect(undefined)}
+        />
+      )}
       {choices.length > 0 &&
         (narrowed ||
           ['TRACE_INPUT_LIMIT', 'TRACE_OUTPUT_LIMIT', 'TRACE_TIME_LIMIT'].includes(error)) && (
@@ -449,7 +476,11 @@ export function RecordActions({
                     dataset?.fields.map((f) => <td key={f.id}>{String(r[f.id] ?? '—')}</td>)
                   )}
                   <td>
-                    {r._task ? (
+                    {r._task && inline ? (
+                      <button className={btn} onClick={() => inspect(r._task)}>
+                        {t('查看跟进', 'View follow-up')} · {r._reference}
+                      </button>
+                    ) : r._task ? (
                       <a
                         className="text-blue-700 underline"
                         href={'/home?workspace=analysis&follow=' + r._task + '#explore'}
