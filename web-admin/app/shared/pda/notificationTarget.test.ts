@@ -6,6 +6,7 @@ describe('warehouse handoff destinations', () => {
     ['transfer_receive', 'transfer-receive'],
     ['transfer_send', 'transfer-dispatch'],
     ['return', 'return-inspections'],
+    ['weight', 'task-pool-workbench'],
     ['hold', 'inventory-holds'],
     ['issue_post', 'task-pool-workbench'],
     ['ship_dispatch', 'task-pool-workbench'],
@@ -32,6 +33,20 @@ describe('current assignment lookup', () => {
     );
     expect(http.fetchResult).not.toHaveBeenCalled();
   });
+
+  it.each(['wms_handoff_weight', 'wms_handoff_due'])(
+    'opens only a current package for %s',
+    async (type) => {
+      http.fetchResult.mockResolvedValueOnce({ code: '0', data: { packagePid: pid } });
+      expect(await resolveWarehouseTarget(type, 13, '/queue')).toBe(
+        '/p/inv_shipment_package/view/' + pid,
+      );
+      for (const data of [{}, { packagePid: pid, receiptPid: pid }, { packagePid: '../other' }]) {
+        http.fetchResult.mockResolvedValueOnce({ code: '0', data });
+        expect(await resolveWarehouseTarget(type, 13, '/queue')).toBe('/queue');
+      }
+    },
+  );
 
   it.each(['wms_handoff_hold', 'wms_handoff_due'])('opens a scoped hold for %s', async (type) => {
     http.fetchResult.mockResolvedValueOnce({ code: '0', data: { holdPid: pid } });
