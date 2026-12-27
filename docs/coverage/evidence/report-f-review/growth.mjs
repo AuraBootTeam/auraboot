@@ -71,7 +71,8 @@ for (const edition of ["oss", "enterprise"]) {
       status = response.status();
       const body = await response.body();
       bytes = body.length;
-      const { data, code } = JSON.parse(body);
+      const { data: payload, code } = JSON.parse(body);
+      const data = name === "business" ? payload?.items : payload;
       if (status === 200 && String(code) === "0" && Array.isArray(data)) {
         count = data.length;
         const ids = data.map((x) => x.pid ?? x.code);

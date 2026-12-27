@@ -1,0 +1,342 @@
+{
+  "original": [
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 1,
+      "round": 3,
+      "growth": {
+        "ms": 64.027,
+        "access": 48.918,
+        "artifact": 3.679,
+        "outside": 11.43
+      },
+      "control": {
+        "ms": 40.524,
+        "access": 31.104,
+        "artifact": 2.013,
+        "outside": 7.407
+      },
+      "delta": {
+        "ms": 23.504,
+        "access": 17.814,
+        "artifact": 1.666,
+        "outside": 4.024
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 2,
+      "round": 2,
+      "growth": {
+        "ms": 56.574,
+        "access": 40.182,
+        "artifact": 1.837,
+        "outside": 14.555
+      },
+      "control": {
+        "ms": 39.409,
+        "access": 22.011,
+        "artifact": 1.077,
+        "outside": 16.321
+      },
+      "delta": {
+        "ms": 17.166,
+        "access": 18.171,
+        "artifact": 0.76,
+        "outside": -1.765
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 4,
+      "round": 1,
+      "growth": {
+        "ms": 349.664,
+        "queue": 84,
+        "execution": 105,
+        "outside": 160.664
+      },
+      "control": {
+        "ms": 279.679,
+        "queue": 158,
+        "execution": 50,
+        "outside": 71.679
+      },
+      "delta": {
+        "ms": 69.985,
+        "queue": -74,
+        "execution": 55,
+        "outside": 88.985
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 1,
+      "growth": {
+        "ms": 130.232,
+        "access": 73.531,
+        "artifact": 1.028,
+        "outside": 55.673
+      },
+      "control": {
+        "ms": 68.82,
+        "access": 55.538,
+        "artifact": 4.317,
+        "outside": 8.965
+      },
+      "delta": {
+        "ms": 61.412,
+        "access": 17.993,
+        "artifact": -3.289,
+        "outside": 46.708
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 2,
+      "growth": {
+        "ms": 63.213,
+        "access": 33.536,
+        "artifact": 0.36,
+        "outside": 29.317
+      },
+      "control": {
+        "ms": 49.114,
+        "access": 36.432,
+        "artifact": 0.57,
+        "outside": 12.112
+      },
+      "delta": {
+        "ms": 14.099,
+        "access": -2.896,
+        "artifact": -0.21,
+        "outside": 17.205
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 1,
+      "round": 3,
+      "growth": {
+        "ms": 92.699,
+        "access": 76.993,
+        "artifact": 1.773,
+        "outside": 13.933
+      },
+      "control": {
+        "ms": 67.562,
+        "access": 54.862,
+        "artifact": 1.102,
+        "outside": 11.598
+      },
+      "delta": {
+        "ms": 25.137,
+        "access": 22.131,
+        "artifact": 0.671,
+        "outside": 2.335
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 4,
+      "round": 3,
+      "growth": {
+        "ms": 1134.799,
+        "queue": 321,
+        "execution": 491,
+        "outside": 322.799
+      },
+      "control": {
+        "ms": 870.444,
+        "queue": 47,
+        "execution": 361,
+        "outside": 462.444
+      },
+      "delta": {
+        "ms": 264.355,
+        "queue": 274,
+        "execution": 130,
+        "outside": -139.645
+      }
+    }
+  ],
+  "current": [
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 1,
+      "round": 3,
+      "growth": {
+        "ms": 33.672,
+        "access": 12.75,
+        "artifact": 0.655,
+        "outside": 20.267
+      },
+      "control": {
+        "ms": 34.046,
+        "access": 12.753,
+        "artifact": 1.384,
+        "outside": 19.909
+      },
+      "delta": {
+        "ms": -0.374,
+        "access": -0.003,
+        "artifact": -0.729,
+        "outside": 0.358
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "large-random",
+      "level": 2,
+      "round": 2,
+      "growth": {
+        "ms": 22.297,
+        "access": 8.655,
+        "artifact": 1.661,
+        "outside": 11.981
+      },
+      "control": {
+        "ms": 22.29,
+        "access": 11.653,
+        "artifact": 1.034,
+        "outside": 9.603
+      },
+      "delta": {
+        "ms": 0.007,
+        "access": -2.998,
+        "artifact": 0.627,
+        "outside": 2.378
+      }
+    },
+    {
+      "ed": "oss",
+      "kind": "export",
+      "level": 4,
+      "round": 1,
+      "growth": {
+        "ms": 147.082,
+        "queue": 6,
+        "execution": 9,
+        "outside": 132.082
+      },
+      "control": {
+        "ms": 150.042,
+        "queue": 28,
+        "execution": 12,
+        "outside": 110.042
+      },
+      "delta": {
+        "ms": -2.96,
+        "queue": -22,
+        "execution": -3,
+        "outside": 22.04
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 1,
+      "growth": {
+        "ms": 28.917,
+        "access": 6.666,
+        "artifact": 0.933,
+        "outside": 21.318
+      },
+      "control": {
+        "ms": 25.939,
+        "access": 12.141,
+        "artifact": 2.224,
+        "outside": 11.574
+      },
+      "delta": {
+        "ms": 2.978,
+        "access": -5.475,
+        "artifact": -1.291,
+        "outside": 9.744
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-fixed",
+      "level": 2,
+      "round": 2,
+      "growth": {
+        "ms": 23.035,
+        "access": 5.684,
+        "artifact": 0.347,
+        "outside": 17.004
+      },
+      "control": {
+        "ms": 16.542,
+        "access": 5.651,
+        "artifact": 0.388,
+        "outside": 10.503
+      },
+      "delta": {
+        "ms": 6.494,
+        "access": 0.033,
+        "artifact": -0.041,
+        "outside": 6.502
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "large-random",
+      "level": 1,
+      "round": 3,
+      "growth": {
+        "ms": 26.384,
+        "access": 11.675,
+        "artifact": 1.062,
+        "outside": 13.647
+      },
+      "control": {
+        "ms": 20.239,
+        "access": 10.016,
+        "artifact": 0.805,
+        "outside": 9.418
+      },
+      "delta": {
+        "ms": 6.146,
+        "access": 1.659,
+        "artifact": 0.257,
+        "outside": 4.23
+      }
+    },
+    {
+      "ed": "enterprise",
+      "kind": "export",
+      "level": 4,
+      "round": 3,
+      "growth": {
+        "ms": 146.703,
+        "queue": 18,
+        "execution": 10,
+        "outside": 118.703
+      },
+      "control": {
+        "ms": 150.625,
+        "queue": 23,
+        "execution": 9,
+        "outside": 118.625
+      },
+      "delta": {
+        "ms": -3.922,
+        "queue": -5,
+        "execution": 1,
+        "outside": 0.078
+      }
+    }
+  ]
+}

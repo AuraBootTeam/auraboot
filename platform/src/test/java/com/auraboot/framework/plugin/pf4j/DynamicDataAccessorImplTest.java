@@ -267,6 +267,28 @@ class DynamicDataAccessorImplTest {
     }
 
     @Test
+    void queryMatchingAnyKeepsExactScopeAndBoundsTheList() {
+        Map<String, Object> scope = Map.of("type", "LOT");
+        assertThat(accessor.queryMatchingAny("m", scope, "code", List.of()).orElseThrow()).isEmpty();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> accessor.queryMatchingAny("m", scope, "type", List.of("A")));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> accessor.queryMatchingAny("m", scope, "code", java.util.Collections.nCopies(101, "A")));
+        when(dynamicDataService.list(eq("m"), any(DynamicQueryRequest.class)))
+                .thenReturn(PaginationResult.of(List.of(Map.of("code", "A")), 1L, 1, 1000));
+        assertThat(accessor.queryMatchingAny("m", scope, "code", List.of("A", "B", "A")).orElseThrow()).hasSize(1);
+        ArgumentCaptor<DynamicQueryRequest> cap = ArgumentCaptor.forClass(DynamicQueryRequest.class);
+        verify(dynamicDataService).list(eq("m"), cap.capture());
+        var filters = cap.getValue().getConditions();
+        assertThat(filters).hasSize(2);
+        assertThat(filters.get(0).getFieldName()).isEqualTo("type");
+        assertThat(filters.get(0).getOperator()).isEqualTo(QueryCondition.Operator.EQ);
+        assertThat(filters.get(0).getValue()).isEqualTo("LOT");
+        assertThat(filters.get(1).getOperator()).isEqualTo(QueryCondition.Operator.IN);
+        assertThat(filters.get(1).getValues()).containsExactly("A", "B");
+    }
+
+    @Test
     void queryIn_builds_IN_condition_from_distinct_non_null_values() {
         when(dynamicDataService.list(eq("m"), any(DynamicQueryRequest.class)))
             .thenReturn(PaginationResult.of(List.of(Map.of("code", "A")), 1L, 1, 1000));

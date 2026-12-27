@@ -1,0 +1,177 @@
+{
+  "pluginCode": "supply_review",
+  "resources": {
+    "models": [
+      {
+        "code": "supply_request_draft",
+        "modelCategory": "DOCUMENT",
+        "modelType": "entity",
+        "extension": {
+          "titleField": "srd_title",
+          "softDelete": false
+        },
+        "displayName:zh-CN": "采购申请草稿",
+        "displayName:en": "Purchase request draft"
+      }
+    ],
+    "fields": [
+      {
+        "code": "srd_title",
+        "dataType": "string",
+        "constraints": {
+          "required": true
+        },
+        "feature": {
+          "searchable": true
+        },
+        "displayName:zh-CN": "申请主题",
+        "displayName:en": "Subject"
+      },
+      {
+        "code": "srd_product",
+        "dataType": "string",
+        "constraints": {
+          "required": true
+        },
+        "feature": {
+          "searchable": true
+        },
+        "displayName:zh-CN": "物料名称",
+        "displayName:en": "Material"
+      },
+      {
+        "code": "srd_supplier",
+        "dataType": "string",
+        "constraints": {
+          "required": true
+        },
+        "feature": {
+          "searchable": true
+        },
+        "displayName:zh-CN": "建议供应商",
+        "displayName:en": "Proposed supplier"
+      },
+      {
+        "code": "srd_demand",
+        "dataType": "integer",
+        "constraints": {
+          "required": false
+        },
+        "feature": {
+          "searchable": true
+        },
+        "displayName:zh-CN": "需求总量",
+        "displayName:en": "Total demand before subtracting available stock"
+      },
+      {
+        "code": "srd_qty",
+        "dataType": "integer",
+        "constraints": {
+          "required": true
+        },
+        "feature": {
+          "searchable": true
+        },
+        "displayName:zh-CN": "申请数量",
+        "displayName:en": "Quantity"
+      },
+      {
+        "code": "srd_reason",
+        "dataType": "string",
+        "constraints": {
+          "required": true
+        },
+        "feature": {
+          "searchable": true
+        },
+        "displayName:zh-CN": "补货依据",
+        "displayName:en": "Reason"
+      },
+      {
+        "code": "srd_state",
+        "dataType": "string",
+        "constraints": {
+          "required": true
+        },
+        "feature": {
+          "searchable": true
+        },
+        "displayName:zh-CN": "状态",
+        "displayName:en": "Status"
+      }
+    ],
+    "commands": [
+      {
+        "code": "supply_review:create_supply_request_draft",
+        "modelCode": "supply_request_draft",
+        "type": "create",
+        "permissions": [
+          "model.supply_request_draft.create"
+        ],
+        "inputFields": [
+          "srd_title",
+          "srd_product",
+          "srd_supplier",
+          "srd_demand",
+          "srd_qty",
+          "srd_reason"
+        ],
+        "autoSetFields": {
+          "srd_state": {
+            "strategy": "fixed_value",
+            "value": "草稿"
+          }
+        },
+        "displayName:zh-CN": "新建采购申请草稿",
+        "displayName:en": "Create purchase request draft",
+        "handlerParams": {
+          "transactionIsolation": "serializable",
+          "quantityGap": {
+            "source": "inv_balance",
+            "match": "inv_bal_product_name",
+            "available": "inv_bal_available_qty",
+            "item": "srd_product",
+            "demand": "srd_demand",
+            "quantity": "srd_qty",
+            "reason": "srd_reason",
+            "businessKey": "srd_title"
+          }
+        }
+      }
+    ],
+    "bindings": [],
+    "menus": [],
+    "pages": [],
+    "i18n": [],
+    "permissions": [
+      {
+        "code": "model.supply_request_draft.read",
+        "resourceCode": "supply_request_draft",
+        "resourceType": "model",
+        "action": "read",
+        "name:zh-CN": "采购申请草稿查看"
+      },
+      {
+        "code": "model.supply_request_draft.create",
+        "resourceCode": "supply_request_draft",
+        "resourceType": "model",
+        "action": "create",
+        "name:zh-CN": "采购申请草稿创建"
+      },
+      {
+        "code": "model.supply_request_draft.update",
+        "resourceCode": "supply_request_draft",
+        "resourceType": "model",
+        "action": "update",
+        "name:zh-CN": "采购申请草稿修改"
+      },
+      {
+        "code": "model.supply_request_draft.delete",
+        "resourceCode": "supply_request_draft",
+        "resourceType": "model",
+        "action": "delete",
+        "name:zh-CN": "采购申请草稿删除"
+      }
+    ]
+  }
+}

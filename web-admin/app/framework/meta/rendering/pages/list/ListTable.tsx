@@ -71,6 +71,7 @@ function isAutoFillColumn(column: ColumnConfig): boolean {
 }
 
 export interface ListTableProps {
+  mobileLayout?: 'cards';
   workspace?: boolean;
   columns: ColumnConfig[];
   data: Record<string, any>[];
@@ -127,6 +128,7 @@ export interface ListTableProps {
 }
 
 export const ListTable = React.memo(function ListTable({
+  mobileLayout,
   columns,
   workspace = false,
   data,
@@ -470,7 +472,18 @@ export const ListTable = React.memo(function ListTable({
   // Virtual scrolling threshold — only virtualize when we have many rows.
   // Tree mode opts out (rows aren't a flat uniform list — same as grouping).
   const VIRTUAL_THRESHOLD = 50;
+  const cards =
+    mobileLayout === 'cards' &&
+    containerWidth > 0 &&
+    containerWidth <= 640 &&
+    !treeMode &&
+    !groupedData &&
+    !rowExpansion &&
+    !renderSummaryRow &&
+    !enableSelection &&
+    !orderedDataColumns.some((column) => column.editable && onInlineSave);
   const enableVirtualization =
+    !cards &&
     !loading &&
     visibleData.length >= VIRTUAL_THRESHOLD &&
     !groupedData &&
@@ -620,17 +633,24 @@ export const ListTable = React.memo(function ListTable({
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={sortableIds} strategy={horizontalListSortingStrategy}>
           <table
-            className="divide-border min-w-full table-fixed divide-y"
-            style={{ width: `${renderedTableWidth}px`, minWidth: `${renderedTableWidth}px` }}
+            className={cards ? 'block w-full' : 'divide-border min-w-full table-fixed divide-y'}
+            style={
+              cards
+                ? undefined
+                : { width: `${renderedTableWidth}px`, minWidth: `${renderedTableWidth}px` }
+            }
           >
-            <colgroup>
+            <colgroup hidden={cards}>
               {enableSelection && <col style={{ width: `${SELECTION_COLUMN_WIDTH}px` }} />}
               {orderedDataColumns.map((column) => (
                 <col key={column.field} style={{ width: `${getRenderedColumnWidth(column)}px` }} />
               ))}
               {actionColumn && <col style={{ width: `${actionColumnWidth}px` }} />}
             </colgroup>
-            <thead className={`bg-subtle ${enableVirtualization ? 'sticky top-0 z-20' : ''}`}>
+            <thead
+              hidden={cards}
+              className={`bg-subtle ${enableVirtualization ? 'sticky top-0 z-20' : ''}`}
+            >
               <tr>
                 {enableSelection && (
                   <th
@@ -701,7 +721,7 @@ export const ListTable = React.memo(function ListTable({
               </tr>
             </thead>
 
-            <tbody className="divide-border bg-panel divide-y">
+            <tbody className={cards ? 'grid min-w-0 gap-3 p-2' : 'divide-border bg-panel divide-y'}>
               {/* Loading state */}
               {loading ? (
                 <tr>
@@ -1063,8 +1083,13 @@ export const ListTable = React.memo(function ListTable({
                         key={rowId || index}
                         data-testid={`table-row-${index}`}
                         data-record-pid={rowId || undefined}
-                        className={getRowClassName(rowId)}
-                        style={{ height: `${rowHeightCfg.px}px`, ...cfInline }}
+                        data-mobile-card={cards || undefined}
+                        className={
+                          cards
+                            ? 'border-border bg-panel rounded-card grid min-w-0 gap-2 border p-3'
+                            : getRowClassName(rowId)
+                        }
+                        style={cards ? cfInline : { height: `${rowHeightCfg.px}px`, ...cfInline }}
                         tabIndex={0}
                         onKeyDown={(event) => handleRowKeyDown(event, record)}
                         onClick={() => onRowClick(record)}
@@ -1087,6 +1112,22 @@ export const ListTable = React.memo(function ListTable({
 
                         {/* Data cells — ordered */}
                         {orderedDataColumns.map((column) => {
+                          if (cards) {
+                            return (
+                              <td
+                                key={column.field}
+                                data-testid={`table-cell-${index}-${column.field}`}
+                                className="grid min-w-0 grid-cols-[32%_1fr] gap-2 text-sm"
+                              >
+                                <span className="text-text-3 wrap-anywhere">
+                                  {resolveColumnLabel(column)}
+                                </span>
+                                <div className="text-text-1 min-w-0 wrap-anywhere whitespace-normal">
+                                  {renderCellContent(record, column, index)}
+                                </div>
+                              </td>
+                            );
+                          }
                           const tdFrozenPos = column.fixed || (column as any).frozenPosition;
                           const tdFrozenLeft = tdFrozenPos === 'left';
                           const tdFrozenRight = tdFrozenPos === 'right';
@@ -1135,11 +1176,19 @@ export const ListTable = React.memo(function ListTable({
                         {actionColumn && (
                           <td
                             data-testid={`table-cell-${index}-actions`}
-                            className={`px-2 ${rowHeightCfg.pyClass} border-border bg-panel group-hover:bg-hover sticky right-0 z-10 border-l whitespace-nowrap shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.2)]`}
-                            style={{
-                              width: `${actionColumnWidth}px`,
-                              maxWidth: `${actionColumnWidth}px`,
-                            }}
+                            className={
+                              cards
+                                ? 'border-border border-t pt-2'
+                                : `px-2 ${rowHeightCfg.pyClass} border-border bg-panel group-hover:bg-hover sticky right-0 z-10 border-l whitespace-nowrap shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.2)]`
+                            }
+                            style={
+                              cards
+                                ? undefined
+                                : {
+                                    width: `${actionColumnWidth}px`,
+                                    maxWidth: `${actionColumnWidth}px`,
+                                  }
+                            }
                           >
                             <div className="flex items-center">
                               <RowActionButtons

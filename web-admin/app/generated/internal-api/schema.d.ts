@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 65fe23cd18c04b8c465a10fa0e5bb5edc3a47c24ae5b85498008afea227631d3
+ * Contract SHA-256: 484634e3bde52b70c3f7628fdcc6edad18c3ea2d09a8d67c4c00008a8bf5d94d
  */
 export interface paths {
     "/api/activities": {
@@ -2592,6 +2592,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent/run/{runPid}/instruction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addInstruction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/run/{runPid}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pauseRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/run/{runPid}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["progress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/run/{runPid}/resume": {
         parameters: {
             query?: never;
@@ -3146,6 +3194,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["streamChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/aurabot/colleagues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listChatColleagues"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -22143,6 +22207,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-library/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["libraryPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-operations": {
         parameters: {
             query?: never;
@@ -22749,6 +22829,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["channels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-workbooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["archiveWorkbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-workbooks/mappings/{structure}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["workbookMappings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -28170,6 +28282,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseLibraryPage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["LibraryPage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseLineageGraph: {
             code?: string;
             context?: unknown;
@@ -28430,6 +28550,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["CloudConfigResponse"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListColleague: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Colleague"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -28770,14 +28898,6 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
-        ApiResponseListExplorationSource: {
-            code?: string;
-            context?: unknown;
-            data?: components["schemas"]["ExplorationSource"][] | null;
-            message?: string;
-            /** Format: int64 */
-            timestamp?: number;
-        };
         ApiResponseListFieldAuditConfig: {
             code?: string;
             context?: unknown;
@@ -28982,6 +29102,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: number[] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListMapping: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Mapping"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -29394,14 +29522,6 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ResourceReference"][] | null;
-            message?: string;
-            /** Format: int64 */
-            timestamp?: number;
-        };
-        ApiResponseListResponsibility: {
-            code?: string;
-            context?: unknown;
-            data?: components["schemas"]["Responsibility"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -30787,6 +30907,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseReceipt: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Receipt"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseRecipe: {
             code?: string;
             context?: unknown;
@@ -30995,6 +31123,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseResponsibilityPage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ResponsibilityPage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseResult: {
             code?: string;
             context?: unknown;
@@ -31135,6 +31271,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["RunDrillResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseRunProgress: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["RunProgress"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -31303,6 +31447,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["SolutionInstallResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseSourcePage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["SourcePage"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -33135,6 +33287,11 @@ export interface components {
             permission?: string | null;
             principalPid?: string | null;
             principalType?: string | null;
+        };
+        Colleague: {
+            agent_code?: string;
+            name?: string;
+            status?: string;
         };
         CollectRequest: {
             events?: components["schemas"]["BehaviorEventInput"][];
@@ -37958,6 +38115,16 @@ export interface components {
                 [key: string]: string;
             };
         };
+        LibraryItem: {
+            favorite?: boolean;
+            report?: components["schemas"]["Reader"];
+            /** Format: date-time */
+            seen?: string;
+        };
+        LibraryPage: {
+            items?: components["schemas"]["LibraryItem"][];
+            next?: string;
+        };
         Line: {
             boxes?: components["schemas"]["Box"][];
             categories?: string[];
@@ -38073,6 +38240,13 @@ export interface components {
         LookupInput: {
             query?: components["schemas"]["Lookup"];
             report?: components["schemas"]["Command"];
+        };
+        Mapping: {
+            field?: string;
+            fieldType?: string;
+            ref?: string;
+            /** Format: int32 */
+            tab?: number;
         };
         MarketplaceCategory: {
             code?: string;
@@ -42459,6 +42633,11 @@ export interface components {
             fieldCode?: string;
             parentModel?: string;
         };
+        Receipt: {
+            /** Format: uuid */
+            archive?: string;
+            digest?: string;
+        };
         ReceiptView: {
             /** Format: date-time */
             appliedAt?: string;
@@ -43090,6 +43269,8 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             delivery?: components["schemas"]["Delivery"];
+            /** Format: date-time */
+            expiresAt?: string;
             format?: string;
             /** Format: date-time */
             nextAt?: string;
@@ -43458,6 +43639,11 @@ export interface components {
             /** Format: int32 */
             revision?: number;
             title?: string;
+        };
+        ResponsibilityPage: {
+            assigned?: boolean;
+            items?: components["schemas"]["Responsibility"][];
+            next?: string;
         };
         Result: {
             eventId?: string;
@@ -44173,6 +44359,15 @@ export interface components {
         RunMetric: {
             id?: string;
             label?: string;
+        };
+        RunProgress: {
+            pauseRequested?: boolean;
+            runPid?: string;
+            /** @enum {string} */
+            state?: "RUNNING" | "QUEUED" | "COMPLETED" | "PARTIAL" | "WAITING_APPROVAL" | "WAITING_USER" | "BUDGET_EXCEEDED" | "FAILED" | "CANCELLED";
+            /** Format: int32 */
+            step?: number;
+            taskPid?: string;
         };
         RunProtocolView: {
             /** Format: int32 */
@@ -45091,6 +45286,10 @@ export interface components {
             name?: string;
             resources?: components["schemas"]["SourceResource"][];
         };
+        SourcePage: {
+            items?: components["schemas"]["ExplorationSource"][];
+            next?: string;
+        };
         SourceResource: {
             code?: string;
             /** Format: int32 */
@@ -45942,6 +46141,13 @@ export interface components {
             tenantId?: string;
             /** Format: int64 */
             version?: number;
+        };
+        Upload: {
+            digest?: string;
+            /** Format: byte */
+            file?: string;
+            proof?: components["schemas"]["JsonNode"];
+            structure?: string;
         };
         UploadLimits: {
             /** Format: int64 */
@@ -50912,6 +51118,78 @@ export interface operations {
             };
         };
     };
+    addInstruction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    pauseRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRunProgress"];
+                };
+            };
+        };
+    };
     resumeRun: {
         parameters: {
             query?: never;
@@ -51719,6 +51997,26 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream;charset=UTF-8": components["schemas"]["SseEmitter"];
+                };
+            };
+        };
+    };
+    listChatColleagues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListColleague"];
                 };
             };
         };
@@ -82277,7 +82575,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": string;
+                    "*/*": Blob;
                 };
             };
         };
@@ -82403,7 +82701,13 @@ export interface operations {
     };
     businessSources: {
         parameters: {
-            query?: never;
+            query?: {
+                code?: string;
+                cursor?: string;
+                filter?: string;
+                query?: string;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -82416,7 +82720,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListExplorationSource"];
+                    "*/*": components["schemas"]["ApiResponseSourcePage"];
                 };
             };
         };
@@ -82470,7 +82774,13 @@ export interface operations {
     };
     explorationSources: {
         parameters: {
-            query?: never;
+            query?: {
+                code?: string;
+                cursor?: string;
+                filter?: string;
+                query?: string;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -82483,7 +82793,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListExplorationSource"];
+                    "*/*": components["schemas"]["ApiResponseSourcePage"];
                 };
             };
         };
@@ -83595,6 +83905,34 @@ export interface operations {
             };
         };
     };
+    libraryPage: {
+        parameters: {
+            query?: {
+                currentOnly?: boolean;
+                cursor?: string;
+                folder?: string;
+                period?: boolean;
+                query?: string;
+                section?: string;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLibraryPage"];
+                };
+            };
+        };
+    };
     operations: {
         parameters: {
             query?: never;
@@ -83891,7 +84229,11 @@ export interface operations {
     };
     reportResponsibilities: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                query?: string;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -83904,7 +84246,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListResponsibility"];
+                    "*/*": components["schemas"]["ApiResponseResponsibilityPage"];
                 };
             };
         };
@@ -84724,6 +85066,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    archiveWorkbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Upload"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceipt"];
+                };
+            };
+        };
+    };
+    workbookMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                structure: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMapping"];
                 };
             };
         };

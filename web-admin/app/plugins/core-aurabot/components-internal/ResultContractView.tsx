@@ -251,6 +251,30 @@ export function ResultContractView({
       </div>
     );
   }
+  if (/^xlsx[:_]/.test(contract.skillCode || '')) {
+    const receipt = contract.data;
+    const task = receipt?.exportTaskPid;
+    const rows = receipt?.rows;
+    const href = receipt?.downloadUrl;
+    const model = receipt?.modelCode;
+    const modelReceipt = typeof model === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,52}$/.test(model)
+      && (contract.skillCode === 'xlsx_model_' + model || contract.skillCode === 'xlsx_model:' + model);
+    const expectedUrl = modelReceipt
+      ? `/api/dynamic/${model}/exports/${task}/download`
+      : model === undefined ? `/api/meta/named-queries/export-tasks/${task}/download` : null;
+    if (contract.status !== 'success' || receipt?.success !== true || receipt.format !== 'xlsx'
+        || typeof task !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(task)
+        || typeof rows !== 'number' || !Number.isSafeInteger(rows) || rows < 0
+        || typeof href !== 'string' || href !== expectedUrl) {
+      return <p role="alert">{text({ 'zh-CN': '无法核实工作簿，请检查导出任务。', 'en-US': 'Unable to verify this workbook. Check the export task.' })}</p>;
+    }
+    return (
+      <a href={href} download data-testid="workbook-download"
+        className="block rounded-lg border border-emerald-200 p-3 text-sm font-medium text-emerald-800 hover:underline">
+        {text({ 'zh-CN': `下载 Excel · ${rows} 行`, 'en-US': `Download Excel · ${rows} rows` })}
+      </a>
+    );
+  }
   // AuraBot skills return an execution envelope; render the analytics data, not protocol fields.
   if (contract.skillCode === 'aurabot:chat-bi' && contract.status === 'success') {
     const envelope = contract.data;
@@ -356,6 +380,15 @@ export function ResultContractView({
       : null;
   const businessModel = createdModel ?? queriedModel;
 
+  // Only a single successful insert provides an unambiguous detail target.
+  const inserted = Object.entries(contract.data ?? {}).filter(
+    ([key, count]) => /^[a-z][a-z0-9_]*_inserted$/.test(key) && count === 1,
+  );
+  const pid = contract.data?.recordPid;
+  const createdRecord = contract.status === 'success' && /^cmd[:_]/.test(contract.skillCode || '')
+    && typeof pid === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(pid) && inserted.length === 1
+    ? inserted[0][0].slice(0, -'_inserted'.length) : null;
+
   // Command/read envelopes are diagnostic; business facts remain in the assistant's readback.
   const diagnosticPayload =
     !businessModel && !modelQuery && /^(cmd|get)[:_]/.test(contract.skillCode || '');
@@ -386,6 +419,13 @@ export function ResultContractView({
           })}
         </span>
       </div>
+      {createdRecord && (
+        <a className="block text-sm font-medium text-blue-700 hover:underline"
+          data-testid="created-record" target="_blank" rel="noopener noreferrer"
+          href={`/p/${createdRecord}/view/${pid}`}>
+          {text({ 'zh-CN': '查看新建记录 ↗', 'en-US': 'View created record ↗' })}
+        </a>
+      )}
       <details className="min-w-0 text-xs text-gray-500" data-testid="rc-diagnostics">
         <summary className="cursor-pointer py-1">
           {text({ 'zh-CN': '执行详情', 'en-US': 'Execution details' })}

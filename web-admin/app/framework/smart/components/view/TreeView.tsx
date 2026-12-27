@@ -109,6 +109,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
 }) => {
   const { locale } = useI18n();
   const zh = locale.startsWith('zh');
+  const [available, setAvailable] = useState(0);
   const [records, setRecords] = useState<Record<string, any>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -135,9 +136,12 @@ export const TreeView: React.FC<TreeViewProps> = ({
       const first = await dynamicService.findByPage(modelCode, { pageNum: 1, pageSize: 500, countMode: 'none' });
       if (controller.signal.aborted) return;
       const rest = first.hasNext
-        ? await dynamicService.findByPage(modelCode, { pageNum: 2, pageSize: 500, countMode: 'none' })
+        ? await dynamicService.findByPage(modelCode, { pageNum: 2, pageSize: 500, countMode: 'exact' })
         : null;
-      if (!controller.signal.aborted) setRecords(first.records.concat(rest?.records ?? []));
+      if (controller.signal.aborted) return;
+      const rows = first.records.concat(rest?.records ?? []);
+      setAvailable(rest?.total ?? rows.length);
+      setRecords(rows);
     } catch (err) {
       if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : 'Failed to fetch tree data');
@@ -346,7 +350,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       >
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-text" data-testid="tree-node-count">
-            {totalNodes} {zh ? '个节点' : 'nodes'}
+            {totalNodes}{available > totalNodes ? ' / ' + available : ''} {zh ? '个节点' : 'nodes'}
           </span>
           {loading && (
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />

@@ -17,6 +17,10 @@ import java.util.List;
 @Data
 public class NamedQueryDataExportRequest {
 
+    /** Presentation only. Never change the authorized projection or the row digest. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean useDisplayHeaders;
+
     /**
      * Export format (EXCEL, CSV, JSON)
      */

@@ -14,6 +14,65 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 class DslListFilterContractTest {
     @Test
+    void targetedCustomAndUpdateMergePidWithExplicitBusinessFields() {
+        var provider = Mockito.mock(DslToolProvider.class, Mockito.CALLS_REAL_METHODS);
+        var schema = Map.of("type", "object", "properties", Map.of("amount", Map.of("type", "number")),
+                "required", List.of("amount"));
+        for (var type : List.of("custom", "update")) {
+            var result = provider.buildCommandParameterSchema(1L, "lead", schema, Map.of(
+                    "type", type, "preconditions", List.of(Map.of("field", "status"))));
+            assertThat(result.get("required")).isEqualTo(List.of("amount", "recordPid"));
+        }
+        assertThat(provider.buildCommandParameterSchema(1L, "lead", schema, Map.of("type", "create")))
+                .isEqualTo(schema);
+    }
+
+    @Test
+    void inferredCreateFieldsRespectServerDefaultsWithoutRelaxingExplicitContracts() {
+        var provider = Mockito.mock(DslToolProvider.class, Mockito.CALLS_REAL_METHODS);
+        var mapper = Mockito.mock(DynamicDataMapper.class);
+        Mockito.when(mapper.selectByQuery(anyString(), anyMap())).thenReturn(List.of(
+                Map.of("code", "subject", "data_type", "string", "editable", true, "required", true),
+                Map.of("code", "date", "data_type", "datetime", "editable", true, "required", true)));
+        ReflectionTestUtils.setField(provider, "dynamicDataMapper", mapper);
+        Map<String, Object> config = Map.of("type", "create", "inputFields", List.of("subject", "date"),
+                "autoSetFields", Map.of("date", Map.of("strategy", "current_datetime", "preserveInput", true)));
+        var inferred = provider.buildCommandParameterSchema(1L, "activity", Map.of(), config);
+        assertThat(inferred.get("required")).isEqualTo(List.of("subject"));
+        var explicit = Map.of("type", "object", "properties", Map.of("date", Map.of("type", "string")),
+                "required", List.of("date"));
+        assertThat(provider.buildCommandParameterSchema(1L, "activity", explicit, config)).isEqualTo(explicit);
+    }
+
+    @Test
+    void metadataFailureCannotYieldAnUnconstrainedWrite() {
+        var mapper = Mockito.mock(DynamicDataMapper.class);
+        var provider = new DslToolProvider(null, null, null, mapper, new ObjectMapper(), null);
+        Mockito.when(mapper.selectByQuery(anyString(), anyMap())).thenThrow(new IllegalStateException("unavailable"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> provider.buildCommandParameterSchema(1L, "activity",
+                Map.of(), Map.of("type", "create", "inputFields", List.of("type"))))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Cannot infer command fields");
+    }
+
+    @Test
+    void inferredCommandsUseCodesAndReferenceTargetsWithoutInferringPartialDictionaries() {
+        var mapper = Mockito.mock(DynamicDataMapper.class);
+        var json = new ObjectMapper();
+        var provider = new DslToolProvider(null, null, null, mapper, json, null);
+        Mockito.when(mapper.selectByQuery(anyString(), anyMap())).thenReturn(List.of(
+                Map.of("code", "type", "data_type", "enum", "choices", Map.of("call", "电话")),
+                Map.of("code", "large", "data_type", "enum"),
+                Map.of("code", "contact", "data_type", "reference", "target_ref", Map.of("targetEntity", "contact_common"))));
+        var inferred = provider.buildCommandParameterSchema(1L, "activity", Map.of(),
+                Map.of("type", "create", "inputFields", List.of("type", "large", "contact")));
+        var fields = json.valueToTree(inferred).path("properties");
+        assertThat(fields.path("type").path("enum")).isEqualTo(json.valueToTree(List.of("call")));
+        assertThat(fields.path("type").path("description").asText()).contains("电话");
+        assertThat(fields.path("large").has("enum")).isFalse();
+        assertThat(fields.path("contact").path("description").asText()).contains("contact_common");
+    }
+
+    @Test
     void discoveredAndDeclaredListsExplainTheActualQueryConditionFields() {
         ObjectMapper json = new ObjectMapper();
         for (Class<?> type : new Class<?>[]{DslToolProvider.class, DeclaredAgentToolResolver.class}) {

@@ -380,7 +380,7 @@ function completeLogin(user: User, request: Request, redirectTo: string, remembe
   }
   const userAgent = request.headers.get('User-Agent') || '';
   const isMobile = isMobileDevice(userAgent);
-  const finalRedirectTo = isMobile && redirectTo === '/' ? '/h5-scan' : redirectTo;
+  const finalRedirectTo = isMobile && redirectTo === '/' ? '/home?mobileLogin=1' : redirectTo;
   return createUserSession({
     request,
     token,

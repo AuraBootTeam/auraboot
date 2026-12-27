@@ -171,6 +171,12 @@ public final class ReportCompiler {
         for (var m : d.path("measures")) {
             String ds = str(m, "dataset");
             var deps = new ArrayList<>(List.of("read/" + ds));
+            var criteria = new HashSet<String>();
+            for (var match : m.path("groupMatch")) {
+                String key = str(match, "field");
+                require(fields.getOrDefault(ds, Set.of()).contains(key) && criteria.add(key),
+                        "GROUP_MATCH_FIELD", "/measures/" + i + "/groupMatch");
+            }
             if (m.has("field"))
                 require(
                         fields.getOrDefault(ds, Set.of()).contains(str(m, "field")),

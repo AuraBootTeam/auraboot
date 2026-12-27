@@ -1538,7 +1538,10 @@ public class ConversationTurnServiceImpl implements ConversationTurnService {
                 request.channel(),
                 profileId,
                 request.userMessage(),
-                request.pageContext() != null && !request.pageContext().isEmpty(),
+                (request.pageContext() != null && !request.pageContext().isEmpty())
+                        || (request.legacyRequest() != null && request.legacyRequest().getPageContext() != null
+                        && request.legacyRequest().getPageContext().getModelCode() != null
+                        && !request.legacyRequest().getPageContext().getModelCode().isBlank()),
                 hasRecordContext(request)
         );
         try {

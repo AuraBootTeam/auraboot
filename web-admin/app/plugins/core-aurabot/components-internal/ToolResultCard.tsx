@@ -69,7 +69,9 @@ export function ToolResultCard({ toolName, result, success }: ToolResultCardProp
   const query = /^(list|get)[:_]([a-z][a-z0-9_]*)$/.exec(toolName);
   const isZh = locale.toLowerCase().startsWith('zh');
   const modelLabel = query ? t(`model.${query[2]}._meta.label`, undefined, isZh ? '业务记录' : 'records') : '';
-  const displayName = query
+  const displayName = /^xlsx[:_]/.test(toolName)
+    ? t('ai.workbook.export', undefined, isZh ? '导出 Excel 工作簿' : 'Export Excel workbook')
+    : query
     ? `${query[1] === 'list' ? isZh ? '查询' : 'List ' : isZh ? '查看' : 'View '}${modelLabel}`
     : formatToolDisplayName(toolName, isZh);
   const recordCount = records ? records.length : null;

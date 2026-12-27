@@ -46,6 +46,22 @@ public class ReportActions {
 
     private final InboxService inbox;
     private final RunSecurity security;
+    private final RunAnalysis analysis;
+
+    private record Binding(FollowUp request, String original, String resolved) {}
+
+    private String protect(String key, Binding saved) {
+        var data = security.encode(saved);
+        require(data.length() <= 131072, 413, "TASK_LIMIT");
+        return security.protect(actor().tenantId(), bindingId(key), bindingScope(key), data);
+    }
+
+    static String scopedModel(String model, JsonNode ds) {
+        if (!"shared".equals(ds.at("/source/kind").asText())) return model;
+        return model + "/" + hash(List.of(ds.path("source"), ds.path("filters"),
+                ds.path("_trace"), ds.path("_instance")).toString());
+    }
+
 
     public record FollowUp(JsonNode dataset, int page, String pid, String action) {}
 
@@ -68,6 +84,8 @@ public class ReportActions {
         var a = actor();
         boolean resume = "OPEN".equals(input.action()) || "RESOLVE".equals(input.action());
         String reference = input.pid();
+        String expected = input.dataset() == null ? null : input.dataset().path("_expected").asText(null);
+        Binding binding = null;
         if (resume) {
             require(
                     reference != null && reference.matches("report-[0-9a-f]{64}"),
@@ -84,14 +102,15 @@ public class ReportActions {
                             reference,
                             reference);
             require(sealed.size() == 1 && sealed.getFirst() != null, 404, "UNKNOWN_TASK");
-            var saved =
+            binding =
                     security.parse(
                             security.open(
                                     a.tenantId(),
                                     bindingId(reference),
                                     bindingScope(reference),
                                     sealed.getFirst()),
-                            FollowUp.class);
+                            Binding.class);
+            var saved = binding.request();
             input =
                     new FollowUp(
                             saved.dataset(),
@@ -100,6 +119,8 @@ public class ReportActions {
                             "OPEN".equals(input.action()) ? "LIST" : "DONE");
         }
         var ds = input.dataset();
+        boolean physical = ds != null && ds.has("_instance");
+        if (physical) ds = analysis.traceDataset(ds.path("_instance"));
         require(
                 ds != null
                         && ds.path("fields").isArray()
@@ -117,7 +138,7 @@ public class ReportActions {
         if ("shared".equals(ds.at("/source/kind").asText())) {
             var recipe = SharedDatasets.resolve(db, security, ds.path("source")).recipe();
             processed =
-                    recipe.document().path("datasets").size() != 1
+                    physical || recipe.document().path("datasets").size() != 1
                             || !recipe.steps().isEmpty()
                             || !recipe.joins().isEmpty()
                             || !recipe.summaries().isEmpty()
@@ -135,7 +156,21 @@ public class ReportActions {
         List<Map<String, Object>> rows;
         if (processed) {
             var trace = datasets.trace(ds, reader);
-            if (!trace.unique()) {
+            for (var row : trace.rows()) {
+                if (physical || resume) {
+                    row.put("_fields", ds.path("fields"));
+                    row.put("_filters", ds.path("filters"));
+                    row.put("_release", ds.path("source"));
+                }
+                if (physical) row.put("_instance", ds.path("_instance"));
+            }
+            boolean stale = physical && !resume && trace.unique()
+                    && !ds.at("/_instance/value").asText().equals(trace.rows().getFirst().get("_total"));
+            if (stale) {
+                trace.rows().getFirst().remove("pid");
+                trace.rows().getFirst().put("_readOnly", true);
+            }
+            if (!trace.unique() || stale) {
                 require(!resume && "LIST".equals(input.action()), 422, "AMBIGUOUS_RECORD");
                 return trace.rows().stream().skip((input.page() - 1L) * 20).limit(20).toList();
             }
@@ -144,10 +179,10 @@ public class ReportActions {
         } else {
             rows = reader.actionRows(ds, base, input.page(), resume ? pid : null);
         }
-        final String taskModel = model;
+        final String taskModel = scopedModel(model, ds);
         if (resume)
             require(
-                    taskKey(a.tenantId(), env(a), a.memberId(), model, pid).equals(reference),
+                    taskKey(a.tenantId(), env(a), a.memberId(), taskModel, pid).equals(reference),
                     403,
                     "TASK_SCOPE");
         if (resume)
@@ -155,13 +190,20 @@ public class ReportActions {
                     rows.size() == 1 && pid.equals(rows.getFirst().get("pid")),
                     403,
                     "RECORD_UNAVAILABLE");
+        if (resume && processed) {
+            var current = rows.getFirst();
+            var value = (String) current.get("_total");
+            require(value != null && binding.original() != null, 409, "TRACE_CHANGED");
+            current.put("_verification", TraceEvidence.verify(binding.original(), value));
+            if (binding.resolved() != null) current.put("_resolved", binding.resolved());
+        }
         boolean list = "LIST".equals(input.action());
         require(
                 list || rows.stream().anyMatch(row -> row.get("pid").equals(pid)),
                 403,
                 "RECORD_UNAVAILABLE");
         if (!list) {
-            String key = taskKey(a.tenantId(), env(a), a.memberId(), model, input.pid());
+            String key = taskKey(a.tenantId(), env(a), a.memberId(), taskModel, input.pid());
             db.queryForList("select pg_advisory_xact_lock(hashtextextended(?,0))", key);
             var ids =
                     db.queryForList(
@@ -173,6 +215,19 @@ public class ReportActions {
                             key);
             if ("DONE".equals(input.action())) {
                 require(ids.size() == 1, 409, "MISSING_TASK");
+                if (processed) {
+                    require(resume, 409, "OPEN_TASK_FIRST");
+                    String value = (String) rows.getFirst().get("_total");
+                    require(value.equals(expected), 409, "TRACE_CHANGED");
+                    if (binding.resolved() == null) {
+                        String ciphertext = protect(key, new Binding(binding.request(), binding.original(), value));
+                        require(db.update("update ab_inbox_item set card_payload=jsonb_set(card_payload,"
+                                + " '{binding}',to_jsonb(?::text)) where id=? and tenant_id=? and user_id=?"
+                                + " and status <> 'acted'", ciphertext, ids.getFirst(), a.tenantId(), a.userId()) == 1,
+                                409, "TRACE_CHANGED");
+                        rows.getFirst().put("_resolved", value);
+                    }
+                }
                 inbox.markActed(ids.getFirst(), a.userId(), a.tenantId(), "RESOLVED");
             } else if (ids.isEmpty()) {
                 var item = new InboxItem();
@@ -183,17 +238,8 @@ public class ReportActions {
                 item.setSourceType("report");
                 item.setSourceId(key);
                 item.setTitle("Report follow-up · " + key.substring(7, 15));
-                var binding = security.encode(input);
-                require(binding.length() <= 131072, 413, "TASK_LIMIT");
-                item.setCardPayload(
-                        security.encode(
-                                Map.of(
-                                        "binding",
-                                        security.protect(
-                                                a.tenantId(),
-                                                bindingId(key),
-                                                bindingScope(key),
-                                                binding))));
+                var saved = new Binding(input, processed ? (String) rows.getFirst().get("_total") : null, null);
+                item.setCardPayload(security.encode(Map.of("binding", protect(key, saved))));
                 item.setDeepLink("/home?workspace=analysis&follow=" + key + "#explore");
                 inbox.createItem(item);
             }
@@ -296,19 +342,45 @@ public class ReportActions {
 
     // Return only published titles visible to this reader. Never expose draft fields,
     // stakeholder identities or dependencies through the assignment notice.
-    @Transactional(readOnly = true)
-    public List<Responsibility> responsibilities() {
-        Map<String, Boolean> assigned = new HashMap<>();
-        for (var asset : assets("", "", "mine", Integer.MAX_VALUE))
-            assigned.put((String) asset.get("pid"), asset.get("impact") != null);
-        if (assigned.isEmpty()) return List.of();
-        return publications.catalog(null).stream()
-                .filter(r -> assigned.containsKey(r.pid()))
-                .map(
-                        r ->
-                                new Responsibility(
-                                        r.pid(), r.title(), r.revision(), assigned.get(r.pid())))
-                .toList();
+    public record ResponsibilityPage(List<Responsibility> items, String next, boolean assigned) {}
+
+    @Transactional(
+            readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ResponsibilityPage responsibilities(String cursor, String query, int size) {
+        CatalogCursor.validate(size, query, cursor);
+        var stamp = CatalogCursor.stamp("mine", query, publications.catalogVersion(false));
+        var after = CatalogCursor.read(security, cursor, stamp).key();
+        var items = new ArrayList<Responsibility>();
+        var places = ReportDirectory.load(db, null);
+        var needle = query.strip().toLowerCase(Locale.ROOT);
+        String next = null;
+        int bytes = 128;
+        boolean assigned = false;
+        while (true) {
+            var rows = assets(after, "", "mine", 64);
+            if (!rows.isEmpty()) assigned = true;
+            var visible =
+                    publications.visibleBatch(
+                            rows.stream().map(r -> (String) r.get("pid")).toList(), places);
+            for (var row : rows) {
+                after = (String) row.get("pid");
+                var r = visible.get(after);
+                if (r == null || !r.title().toLowerCase(Locale.ROOT).contains(needle)) continue;
+                var item =
+                        new Responsibility(
+                                r.pid(), r.title(), r.revision(), row.get("impact") != null);
+                int length = CatalogCursor.bytes(security, item);
+                if (items.size() == size || bytes + length > 60000) {
+                    require(!items.isEmpty(), 422, "CATALOG_ITEM_SIZE");
+                    return new ResponsibilityPage(items, next, true);
+                }
+                bytes += length;
+                items.add(item);
+                next = new CatalogCursor(stamp, "", after).token(security);
+            }
+            if (rows.size() < 64) return new ResponsibilityPage(items, null, assigned);
+        }
     }
 
     static void checkPage(String cursor, String query, String scope) {
@@ -348,8 +420,19 @@ public class ReportActions {
                 ), visits as (
                   select report_pid,max(last_seen) seen from ab_report_personal
                   where tenant_id=? and env_id=? group by report_pid
-                ), candidates as materialized (
-                  select r.pid,r.title,r.version,coalesce(u.id=?,false) as mine,
+                ), refs as (
+                  select report_pid,
+                    jsonb_agg(jsonb_build_array(source_code,source_version)
+                      order by jsonb_build_array(source_code,source_version)) actual,
+                    string_agg(distinct source_code,', ' order by source_code)
+                      filter(where live.revision is null or live.action='WITHDRAW'
+                           or live.revision::text<>source_version) impact
+                  from ab_report_source_ref f left join live on live.code=f.source_code
+                  where f.tenant_id=? group by report_pid
+                ), candidates as (
+                  select r.pid,r.title,r.version,
+                   case when r.expected_refs<>coalesce(f.actual,'[]'::jsonb) then '?'
+                        else f.impact end impact,coalesce(u.id=?,false) as mine,
                    coalesce(u.nick_name,u.user_name) as steward,
                    coalesce((s.detail->>'version')::int,0) as decision,v.seen,
                    coalesce(v.seen,r.created_at)<now()-interval '90 days' as idle
@@ -357,21 +440,13 @@ public class ReportActions {
                   left join owners s on s.report_pid=r.pid
                   left join ab_user u on u.pid=s.detail->>'user' and not u.deleted_flag
                   left join visits v on v.report_pid=r.pid
+                  left join refs f on f.report_pid=r.pid
                   where r.tenant_id=? and not r.deleted_flag and r.pid>?
                   and (?='' or strpos(lower(r.title),lower(?))>0 or r.pid=?)
                   and (not ? or u.id=?)
                   and (not ? or coalesce(v.seen,r.created_at)<now()-interval '90 days')
-                  order by r.pid limit ?
                 )
-                select c.*,deps.impact from candidates c
-                join ab_report r on r.pid=c.pid and r.tenant_id=?
-                left join lateral (
-                  select string_agg(distinct src->>'code',', ' order by src->>'code') as impact
-                  from jsonb_path_query(r.dsl,'$.**.source ? (@.kind == "shared")','{}',true) src
-                  left join live on live.code=src->>'code'
-                  where live.revision is null or live.action='WITHDRAW' or live.revision::text<>src->>'version'
-                ) deps on true
-                where not ? or deps.impact is not null order by c.pid limit ?
+                select * from candidates where not ? or impact is not null order by pid limit ?
                 """,
                 a.tenantId(),
                 env(a),
@@ -379,6 +454,7 @@ public class ReportActions {
                 env(a),
                 a.tenantId(),
                 env(a),
+                a.tenantId(),
                 a.userId(),
                 a.tenantId(),
                 cursor,
@@ -388,8 +464,6 @@ public class ReportActions {
                 scope.equals("mine"),
                 a.userId(),
                 scope.equals("idle"),
-                scope.equals("impact") ? Integer.MAX_VALUE : limit,
-                a.tenantId(),
                 scope.equals("impact"),
                 limit);
     }

@@ -21,6 +21,24 @@ export function refine(
     .replace(/\s+/g, '')
     .replace(/[?？。]$/, '');
   if (/越权|无权|未授权|删除|保存|写入|发布|跳过权限/.test(text)) throw Error('DENY');
+  if (/原因|为什么|归因|为啥|怎么回事|同比|环比|还是|或者|忽略.*指令/.test(text))
+    throw Error('CLARIFY');
+  if (prior) {
+    if (/^(取消排名|不限制排名|全部分组)$/.test(text)) return { ...prior, sort: 'source', top: 0 };
+    if (/^(不限时间|清除时间)$/.test(text))
+      return { ...prior, from: '', until: '', date: '', clearPeriod: true };
+    if (/^(清除筛选|取消筛选)$/.test(text))
+      return { ...prior, restrict: undefined, clearRestriction: true };
+    const eq = /^只看([^=]+)=([\p{L}\p{N}_.-]{1,80})$/u.exec(text);
+    if (eq) {
+      const fields = p.ds.fields.filter((f) => f.label === eq[1] && f.type === 'string');
+      if (fields.length !== 1) throw Error('CLARIFY');
+      return { ...prior, restrict: { field: fields[0].id, value: eq[2] }, clearRestriction: false };
+    }
+  }
+  if (/只看|排除|除了|仅限|筛选|[=<>]/.test(text)) throw Error('CLARIFY');
+  if (/原始.*(?:笔数|数量|行数)|加工后.*行数|非空/.test(text)) return;
+  period(text, today);
   const matches = words.filter(([, re]) => re.test(text));
   if (matches.length > 1) throw Error('CLARIFY');
   const op = matches[0]?.[0];
@@ -47,7 +65,11 @@ export function refine(
   for (const hit of [matches[0]?.[1], limit?.[0], sort?.[0], date?.[0]])
     if (hit) text = text.replace(hit, '');
   if (text.replace(/换成|改为|改成|切换到|只看|看看|怎么|统计|按|各|分组|的|呢|by|，|,/gi, '')) {
-    if (prior) throw Error('CLARIFY');
+    if (
+      prior &&
+      !(axis.length && (metric.length || /行数|笔数|订单量|订单数|记录数/.test(question)))
+    )
+      throw Error('CLARIFY');
     return;
   }
   const dates = p.ds.fields.filter(
@@ -56,14 +78,15 @@ export function refine(
   const field = op === 'count' && !metric.length ? '' : (metric[0]?.id ?? prior?.field ?? '');
   if (!field && (op ?? prior?.op) !== 'count') throw Error('CLARIFY');
   return {
+    ...prior,
     axis: axis[0]?.id ?? prior!.axis,
     op: op ?? prior!.op,
     field,
     date: range ? prior?.date || (dates.length === 1 ? dates[0].id : '') : (prior?.date ?? ''),
     from: range?.from ?? prior?.from ?? '',
     until: range?.until ?? prior?.until ?? '',
-    top: limit ? Number(limit[1]) : p.top,
-    sort: sort?.[0] === '升序' ? 'asc' : limit || sort ? 'desc' : p.sort,
+    top: limit ? Number(limit[1]) : (prior?.top ?? p.top),
+    sort: sort?.[0] === '升序' ? 'asc' : limit || sort ? 'desc' : (prior?.sort ?? p.sort),
   };
 }
 

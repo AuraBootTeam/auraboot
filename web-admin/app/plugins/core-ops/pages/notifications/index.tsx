@@ -1,4 +1,5 @@
-import { pdaNotificationTarget } from '~/shared/pda/notificationTarget';
+import { ReturnDeliveries } from './ReturnDeliveries';
+import { pdaNotificationTarget, resolveWarehouseTarget } from '~/shared/pda/notificationTarget';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useI18n } from '~/contexts/I18nContext';
@@ -238,13 +239,16 @@ export default function NotificationCenter() {
   }, []);
 
   const handleNotificationClick = useCallback(
-    (notification: Notification) => {
+    async (notification: Notification) => {
       // Mark as read on click
       if (!notification.isRead) {
         markAsRead(notification.id);
       }
-      const pda = pdaNotificationTarget(notification.sourceType);
-      if (pda) {
+      const queue = pdaNotificationTarget(notification.sourceType);
+      if (queue) {
+        const origin = window.location.href;
+        const pda = await resolveWarehouseTarget(notification.sourceType, notification.id, queue);
+        if (window.location.href !== origin) return;
         navigate(pda);
       } else if (notification.sourceType && notification.sourceId) {
         const sourceTypeLower = notification.sourceType.toLowerCase();
@@ -320,6 +324,8 @@ export default function NotificationCenter() {
               </Link>
             </div>
           </div>
+
+          <ReturnDeliveries />
 
           {/* Category Tabs */}
           <div className="scrollbar-hide -mb-px flex items-center gap-1 overflow-x-auto">

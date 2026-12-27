@@ -470,6 +470,7 @@ export function renderListPageResults(
           {/* Table area — extracted to ListTable with DnD column reorder */}
           <ListTable
             columns={tableColumns}
+            mobileLayout={tableBlock?.table?.mobileLayout}
             data={displayData}
             loading={loading}
             activeSorts={activeSorts}
@@ -588,7 +589,6 @@ export function renderListPageResults(
               .map((column: ColumnConfig) => [column.field, resolveColumnLabel(column)]))}
             onTreeNodeClick={navigateToRecordView}
             onDataRefresh={() => loadData({ page: 0, size: pagination.pageSize })}
-            linkageFilters={[]}
             pageKey={pageKey}
           />
         </div>

@@ -118,7 +118,7 @@ class NlModelingManifestPostProcessingTest {
         // Live-surfaced gap: the LLM confuses page kind with blockType, emitting a detail page with a
         // block typed "detail" — not a registered DslRegistry blockType — which the import gate rejects
         // ("[S-PAGE-BLOCK-TYPE] ... unknown blockType: 'detail'"). The normalizer must coerce it to a
-        // valid kind-appropriate block ("description") so the page passes the gate.
+        // field-backed section so the detail page actually renders its bound values.
         Map<String, Object> page = mutable(
                 "kind", "detail",
                 "blocks", List.of(mutable("id", "b1", "blockType", "detail",
@@ -127,8 +127,8 @@ class NlModelingManifestPostProcessingTest {
         Map<String, Object> out = NlModelingService.normalizePageToV4(page);
 
         List<Map<String, Object>> blocks = (List<Map<String, Object>>) out.get("blocks");
-        assertEquals("description", blocks.get(0).get("blockType"),
-                "an unknown 'detail' blockType on a detail page must be coerced to 'description'");
+        assertEquals("detail-section", blocks.get(0).get("blockType"));
+        assertEquals(List.of(Map.of("field", "name")), blocks.get(0).get("fields"));
     }
 
     @Test
@@ -347,7 +347,7 @@ class NlModelingManifestPostProcessingTest {
         JsonNode detailPage = pages.get(2);
         assertEquals("equipment_detail", detailPage.get("pageKey").asText());
         assertEquals("detail", detailPage.get("kind").asText());
-        assertEquals("form-section", detailPage.get("blocks").get(1).get("blockType").asText());
+        assertEquals("detail-section", detailPage.get("blocks").get(1).get("blockType").asText());
         assertTrue(detailPage.get("blocks").get(1).get("readOnly").asBoolean());
         assertEquals(2, detailPage.get("blocks").get(1).get("fields").size());
 
@@ -697,5 +697,32 @@ class NlModelingManifestPostProcessingTest {
         assertTrue(blocks.size() >= 2, "areas blocks must be hoisted into a flat blocks[]");
         assertEquals("toolbar", blocks.get(0).get("blockType").asText());
         assertEquals("table", blocks.get(1).get("blockType").asText());
+    }
+
+    @Test
+    void generatedCrudCommandsAndNestedButtonsShareTheModelPermissionWithoutReplacingOverrides() {
+        var edit = mutable("action", "edit");
+        var create = mutable("action", "create");
+        var special = mutable("action", "delete", "permissionCode", "domain.restricted");
+        var command = mutable("modelCode", "ticket", "type", "CREATE", "permissions", List.of());
+        var custom = mutable("modelCode", "ticket", "type", "update", "permissions", List.of("domain.manage"));
+        var page = mutable("modelCode", "ticket", "blocks", List.of(
+                Map.of("buttons", List.of(create)),
+                Map.of("columns", List.of(Map.of("buttons", List.of(edit, special))))));
+        NlModelingPermissionConformance.bindCrudPermissions(List.of(command, custom), List.of(page));
+        assertEquals(List.of("model.ticket.create"), command.get("permissions"));
+        assertEquals(List.of("domain.manage"), custom.get("permissions"));
+        assertEquals("model.ticket.create", create.get("permissionCode"));
+        assertEquals("model.ticket.update", edit.get("permissionCode"));
+        assertEquals("domain.restricted", special.get("permissionCode"));
+    }
+
+    @Test
+    void defaultPagesUseThePublishedBusinessName() {
+        var pages = NlModelingService.synthesizePages("sample",
+                List.of(mutable("code", "book", "displayName:zh-CN", "图书")), List.of(), List.of());
+        assertTrue(pages.stream().anyMatch(page -> "图书详情".equals(page.get("name:zh-CN"))));
+        assertTrue(pages.stream().allMatch(page -> page.get("name:zh-CN").equals(
+                ((Map<?, ?>) page.get("title")).get("zh-CN"))));
     }
 }

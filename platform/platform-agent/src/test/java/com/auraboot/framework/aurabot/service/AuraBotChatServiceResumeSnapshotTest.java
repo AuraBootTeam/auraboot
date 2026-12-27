@@ -595,6 +595,42 @@ class AuraBotChatServiceResumeSnapshotTest {
         verify(sink).onError(errorMessage, null);
     }
 
+    @Test
+    void resumedCatalogCannotGrantRevokedPermissionsOrContinueAnotherRelease() {
+        var service = newService();
+        var deployments = org.mockito.Mockito.mock(com.auraboot.framework.agent.service.AgentReleaseDeploymentService.class);
+        var permissions = org.mockito.Mockito.mock(com.auraboot.framework.permission.service.UserPermissionService.class);
+        ReflectionTestUtils.setField(service, "deployments", deployments);
+        ReflectionTestUtils.setField(service, "permissionService", permissions);
+        var principal = org.mockito.Mockito.mock(com.auraboot.framework.agent.identity.ExecutionPrincipal.class);
+        when(principal.tenantId()).thenReturn(12L);
+        when(principal.actorUserId()).thenReturn(34L);
+        when(principal.actorMemberId()).thenReturn(56L);
+        when(principal.deploymentPid()).thenReturn("deployment");
+        when(principal.agentReleasePid()).thenReturn("release");
+        var ctx = org.mockito.Mockito.mock(TurnContext.class);
+        when(ctx.tenantId()).thenReturn(12L);
+        when(ctx.executionUserId()).thenReturn(34L);
+        when(ctx.executionMemberId()).thenReturn(56L);
+        var snapshot = PendingToolSnapshot.builder().agentCode("seller").toolName("call")
+                .executionPrincipal(principal).extension(Map.of("filteredAgentCatalog", true)).build();
+        var tools = List.of(com.auraboot.framework.agent.provider.ToolDefinition.builder().toolName("call")
+                        .requiredPermissions(java.util.Set.of("activity.create")).build(),
+                com.auraboot.framework.agent.provider.ToolDefinition.builder().toolName("quote")
+                        .requiredPermissions(java.util.Set.of("quote.create")).build());
+        when(deployments.requireActive(12L, "seller")).thenReturn(
+                new com.auraboot.framework.agent.service.AgentReleaseDeploymentService.RuntimeBinding(
+                        "deployment", "release", "hash", 1, Map.of("agent_code", "seller"),
+                        Map.of(), List.of(), Map.of(), Map.of()));
+        when(permissions.hasPermission(12L, 34L, 56L, "activity.create")).thenReturn(true, false);
+        assertThat(service.currentAccess(ctx, snapshot, tools).permissions()).containsExactly("activity.create");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.currentAccess(ctx, snapshot, tools))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("revoked");
+        when(principal.agentReleasePid()).thenReturn("replaced");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.currentAccess(ctx, snapshot, tools))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("deployment changed");
+    }
+
     private AuraBotPendingContinuationService newService() {
         AuraBotPendingContinuationService service = new AuraBotPendingContinuationService(
                 llmProviderFactory,

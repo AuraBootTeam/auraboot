@@ -31,7 +31,13 @@ export function bindings(doc: CellGridReport) {
 }
 
 type Aggregate = Extract<Measure, { kind: 'aggregate' }>;
-export function aggregate(doc: CellGridReport, p: Point, field: string, op: Aggregate['op']) {
+export function aggregate(
+  doc: CellGridReport,
+  p: Point,
+  field: string,
+  op: Aggregate['op'],
+  groupMatch?: Aggregate['groupMatch'],
+) {
   const f = doc.datasets
     .find((d) => d.id === doc.layout.dataset)!
     .fields.find((f) => f.id === field)!;
@@ -40,13 +46,19 @@ export function aggregate(doc: CellGridReport, p: Point, field: string, op: Aggr
       m.kind === 'aggregate' &&
       m.dataset === doc.layout.dataset &&
       m.op === op &&
-      m.field === field,
+      m.field === field &&
+      JSON.stringify(m.groupMatch) === JSON.stringify(groupMatch),
   );
   if (!m) {
     m = {
       id: uid(),
       dataset: doc.layout.dataset,
-      label: f.label + ' · ' + op.toUpperCase(),
+      label:
+        f.label +
+        ' · ' +
+        op.toUpperCase() +
+        (groupMatch ? ' · ' + groupMatch.map((g) => g.value).join(' / ') : ''),
+      ...(groupMatch ? { groupMatch } : {}),
       kind: 'aggregate',
       field,
       op,

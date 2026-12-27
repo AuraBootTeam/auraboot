@@ -17,32 +17,61 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class RunLedger {
+    private final java.util.concurrent.atomic.AtomicLong lastTenant =
+            new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
+    @org.springframework.beans.factory.annotation.Value("${report.retention.hours:24}")
+    private int retentionHours = 24;
     private final JdbcTemplate db;
     private final RunSecurity security;
 
-    private static final String VIEW =
+    private static final String COLUMNS =
             """
 select r.id,j.id,r.report_pid,r.revision,j.state,j.stage,j.format,j.fence,j.failure,j.created_at,
 r.sealed_at,r.expires_at,r.digest,r.pages,j.byte_count,j.checksum,j.subscription_id,j.scheduled_at,j.delivered_at,r.revoked,
 cast(extract(epoch from (a.started_at-j.created_at))*1000 as bigint),
 cast(extract(epoch from (j.finished_at-a.started_at))*1000 as bigint)
+""";
+    private static final String FROM = """
 from ab_report_run r join ab_report_job j on j.tenant_id=r.tenant_id and j.run_id=r.id
 left join ab_report_attempt a on a.tenant_id=j.tenant_id and a.job_id=j.id and a.fence=1
 where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
 """;
+
+    private static final String VIEW = COLUMNS + FROM;
+    // Keep point lookups job-driven even when a generic plan underestimates owner fan-out.
+    // OFFSET 0 prevents flattening the correlated primary-key lookup into an owner-first join.
+    private static final String POINT = """
+from ab_report_job j
+cross join lateral (
+ select id,report_pid,revision,sealed_at,expires_at,digest,pages,revoked,scope_hash,request_body,
+        member_id,user_id,env_id
+ from ab_report_run where tenant_id=j.tenant_id and id=j.run_id offset 0
+) r
+left join ab_report_attempt a on a.tenant_id=j.tenant_id and a.job_id=j.id and a.fence=1
+where j.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
+""";
+    static final String DOWNLOAD = COLUMNS + ", r.scope_hash, r.request_body " + POINT + " and j.id=?";
 
     static Instant time(Timestamp t) {
         return t == null ? null : t.toInstant();
     }
 
     private List<View> views(String filter, Object... args) {
+        return lookup(VIEW, filter, args);
+    }
+
+    private List<View> lookup(String query, String filter, Object... args) {
         var a = actor();
         var values = new ArrayList<Object>(List.of(a.tenantId(), a.memberId(), a.userId(), env(a)));
         Collections.addAll(values, args);
         return db.query(
-                VIEW + " " + filter,
-                (r, i) ->
-                        new View(
+                query + " " + filter,
+                (r, i) -> view(r),
+                values.toArray());
+    }
+
+    private static View view(java.sql.ResultSet r) throws java.sql.SQLException {
+        return new View(
                                 r.getObject(1, UUID.class),
                                 r.getObject(2, UUID.class),
                                 r.getString(3),
@@ -62,8 +91,7 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
                                 r.getObject(17, UUID.class),
                                 time(r.getTimestamp(18)),
                                 time(r.getTimestamp(19)),
-                                r.getBoolean(20), r.getObject(21, Long.class), r.getObject(22, Long.class)),
-                values.toArray());
+                                r.getBoolean(20), r.getObject(21, Long.class), r.getObject(22, Long.class));
     }
 
     public List<View> history(String pid) {
@@ -71,7 +99,7 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
     }
 
     public View status(UUID job) {
-        var matches = views("and j.id=?", job);
+        var matches = lookup(COLUMNS + POINT, "and j.id=?", job);
         require(matches.size() == 1, 404, "NOT_FOUND");
         return matches.getFirst();
     }
@@ -256,7 +284,7 @@ order by r.sealed_at desc limit 1 for share of r
         db.update(
                 """
 insert into ab_report_run(tenant_id,member_id,user_id,env_id,id,report_pid,revision,request_key,fingerprint,scope_hash,request_body,expires_at)
-values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
+values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
 """,
                 t,
                 a.memberId(),
@@ -268,7 +296,8 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 key,
                 fingerprint,
                 scope,
-                body);
+                body,
+                retentionHours);
         db.update(
                 "insert into"
                     + " ab_report_job(tenant_id,id,run_id,format,request_key,subscription_id,scheduled_at)"
@@ -292,12 +321,22 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                                 + " id=?",
                         a.tenantId(),
                         v.runId());
-        var saved = row.get("scope_hash");
+        return validate(v, export, row.get("scope_hash"), (String) row.get("request_body"));
+    }
+
+    private Envelope validate(View v, boolean export, Object saved, String body) {
+        var a = actor();
         var input =
                 security.parse(
                         security.open(
-                                a.tenantId(), v.runId(), "input", (String) row.get("request_body")),
+                                a.tenantId(), v.runId(), "input", body),
                         Envelope.class);
+        authorize(v, export, saved, input);
+        return input;
+    }
+
+    private void authorize(View v, boolean export, Object saved, Envelope input) {
+        var a = actor();
         require(
                 security.sourceStamp(a.tenantId(), input.codes()).equals(input.sourceStamp()),
                 403,
@@ -306,7 +345,6 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 security.scope(input.input(), export, v.subscriptionId() != null).equals(saved),
                 403,
                 "SCOPE_CHANGED");
-        return input;
     }
 
     Seal read(long t, UUID run) {
@@ -391,19 +429,23 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
     @Transactional
     public View export(UUID run, String output, String token) {
         long t = actor().tenantId();
-        lock(t);
-        var v = status(run);
+        // Do not serialize policy reads or checkpoint decryption with worker claims.
+        var before = owned(run);
+        var v = before.job();
         require(v.runId().equals(run), 404, "NOT_FOUND");
-        access(v, true);
+        validate(v, true, before.scope(), before.body());
         require(v.state().equals("SUCCEEDED") && v.digest() != null, 409, "NOT_SEALED");
         String k = "e_" + key(token);
-        var found = views("and r.id=? and j.request_key=?", run, k);
+        var formats = read(t, run).formats();
+        lock(t);
+        require(before.equals(owned(run)), 409, "RESULT_CHANGED");
+        var found = lookup(COLUMNS + POINT, "and j.run_id=? and j.request_key=?", run, k);
         if (!found.isEmpty()) {
             require(found.getFirst().format().equals(output), 409, "IDEMPOTENCY_CONFLICT");
             return found.getFirst();
         }
         require(
-                read(t, run).formats().contains("json".equals(output) ? output : format(output)),
+                formats.contains("json".equals(output) ? output : format(output)),
                 403,
                 "FORMAT_DISABLED");
         quota(t);
@@ -419,22 +461,65 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
         return status(id);
     }
 
-    public File download(UUID id) {
-        var v = status(id);
-        access(v, true);
-        require("SUCCEEDED".equals(v.state()) && v.checksum() != null, 409, "NOT_READY");
-        long t = actor().tenantId();
-        var body =
-                db.queryForObject(
-                        "select artifact from ab_report_job where tenant_id=? and id=?",
-                        String.class,
-                        t,
-                        id);
-        var bytes = Base64.getDecoder().decode(security.open(t, id, v.format(), body));
-        require(hash(bytes).equals(v.checksum()), 410, "INTEGRITY");
-        access(status(id), true);
-        return new File(v.format(), bytes);
+    private record Snapshot(View job, String scope, String body) {}
+
+    // Fetch only the job and its seal here. The large column is read after the live check.
+    private Snapshot owned(UUID id) {
+        var a = actor();
+        var rows = db.query(DOWNLOAD, (r, i) ->
+                new Snapshot(view(r), r.getString("scope_hash"), r.getString("request_body")),
+                a.tenantId(), a.memberId(), a.userId(), env(a), id);
+        require(rows.size() == 1, 404, "NOT_FOUND");
+        var snapshot = rows.getFirst();
+        var job = snapshot.job();
+        require(!job.revoked() && job.expiresAt().isAfter(Instant.now()), 410, "EXPIRED");
+        return snapshot;
     }
+
+    private Snapshot snapshot(UUID id) {
+        var snapshot = owned(id);
+        var job = snapshot.job();
+        require("SUCCEEDED".equals(job.state()) && job.checksum() != null, 409, "NOT_READY");
+        return snapshot;
+    }
+
+    public File download(UUID id) {
+        long start = System.nanoTime();
+        var before = snapshot(id);
+        var v = before.job();
+        var input = validate(v, true, before.scope(), before.body());
+        long tenant = actor().tenantId();
+        long checked = System.nanoTime();
+        var artifact = db.execute((org.springframework.jdbc.core.ConnectionCallback<Artifact>) connection -> {
+            long acquired = System.nanoTime();
+            try (var statement = connection.prepareStatement(
+                    "select artifact from ab_report_job where tenant_id=? and id=? and state='SUCCEEDED' and checksum=?")) {
+                statement.setLong(1, tenant);
+                statement.setObject(2, id);
+                statement.setString(3, v.checksum());
+                try (var result = statement.executeQuery()) {
+                    require(result.next(), 410, "UNAVAILABLE");
+                    return new Artifact(acquired, result.getString(1));
+                }
+            }
+        });
+        long read = System.nanoTime();
+        var bytes = Base64.getDecoder().decode(security.open(tenant, id, v.format(), artifact.encrypted()));
+        require(v.bytes()!=null && bytes.length==v.bytes() && hash(bytes).equals(v.checksum()), 410, "INTEGRITY");
+        long verified = System.nanoTime();
+        // Reuse only this request's decoded envelope. Re-read ownership, expiry and live grants.
+        var after = snapshot(id);
+        require(before.equals(after), 409, "RESULT_CHANGED");
+        authorize(after.job(), true, after.scope(), input);
+        require(v.expiresAt().isAfter(Instant.now()), 410, "EXPIRED");
+        var diagnostic = DownloadTiming.measure(start, checked, artifact.acquired(), read, verified, System.nanoTime());
+        LOG.info("report.download job={} env={} revision={} bytes={} queueMs={} processingMs={} stages={}",
+                id, env(actor()), v.revision(), bytes.length, v.queueMs(), v.processingMs(), diagnostic.header());
+        return new File(v.format(), bytes, diagnostic);
+    }
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(RunLedger.class);
+    private record Artifact(long acquired, String encrypted) {}
 
     @Transactional
     public View cancel(UUID id, int fence) {
@@ -696,12 +781,14 @@ select * from ab_report_subscription s where not paused and next_at<=now() and
 
 and not exists(select 1 from ab_report_job j where j.tenant_id=s.tenant_id and j.subscription_id=s.id and j.finished_at is null)
 and (select count(*) from ab_report_job where tenant_id=s.tenant_id and finished_at is null)<32
-order by next_at limit 1 for update skip locked
-""");
+order by tenant_id<=?,tenant_id,next_at,id limit 1 for update skip locked
+""",
+                        lastTenant.get());
         if (due.isEmpty()) return false;
         var row = due.getFirst();
         long t = (Long) row.get("tenant_id");
         UUID id = (UUID) row.get("id");
+        lastTenant.set(t);
         Timestamp at = (Timestamp) row.get("next_at");
         lock(t);
         quota(t);

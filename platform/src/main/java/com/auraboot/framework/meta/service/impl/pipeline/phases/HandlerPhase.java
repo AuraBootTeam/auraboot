@@ -89,6 +89,9 @@ public class HandlerPhase implements CommandPhase {
     @Autowired(required = false)
     private com.auraboot.framework.plugin.pf4j.CommandHandlerTransactionGuard handlerTransactions;
 
+    @Autowired(required = false)
+    private com.auraboot.framework.meta.mapper.DataChangeLogMapper transitionHistory;
+
     private final ApplicationContext applicationContext;
     private final ExtensionRegistry extensionRegistry;
     private final ObjectMapper objectMapper;
@@ -791,6 +794,14 @@ public class HandlerPhase implements CommandPhase {
                             new com.auraboot.framework.plugin.pf4j.CommandDispatcherAccessorImpl(commandExecutor));
                 }
                 if (Boolean.TRUE.equals(pluginSettings.get(TenantProjectionAccessor.OPT_IN_HANDLER_PARAM))) {
+                    if (transitionHistory != null && tenantId != null && userId != null && userId > 0
+                            && !com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()
+                            && StringUtils.hasText(modelCode) && StringUtils.hasText(effectiveRecordId)) {
+                        CommandHandlerExtension.PriorTransition prior = (command, field, from, to) ->
+                                transitionHistory.independentTransition(tenantId, modelCode, effectiveRecordId,
+                                        userId, command, field, from, to);
+                        pluginSettings.put(CommandHandlerExtension.PriorTransition.KEY, prior);
+                    }
                     pluginSettings.put(CommandHandlerExtension.TENANT_PROJECTION_ACCESSOR_KEY,
                             new TenantProjectionAccessorImpl(tenantId,
                                     new BackgroundDataAccessorImpl(dynamicDataService)));

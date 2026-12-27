@@ -432,7 +432,7 @@ export const SmartNumberCard: React.FC<SmartNumberCardProps> = ({
           : undefined
       }
     >
-      <div className="flex h-full min-w-0 flex-col p-3 sm:p-4" style={{ containerType: 'inline-size' }}>
+      <div className="flex h-full min-w-0 flex-col justify-center p-3 sm:px-5 sm:py-3" style={{ containerType: 'inline-size' }}>
         <div className="flex min-w-0 items-center gap-2">
           <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{backgroundColor:color}} aria-hidden="true"/>
           <span className="block truncate text-sm font-medium text-text-2">{cardLabel}</span>

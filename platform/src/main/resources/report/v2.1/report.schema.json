@@ -1626,6 +1626,14 @@
               },
               "minItems": 1,
               "maxItems": 16
+            },
+            "groupMatch": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GroupMatch"
+              },
+              "minItems": 1,
+              "maxItems": 8
             }
           },
           "required": [
@@ -3374,6 +3382,9 @@
         },
         "stage": {
           "$ref": "#/$defs/ReportStage"
+        },
+        "workbookProof": {
+          "$ref": "#/$defs/WorkbookProof"
         }
       },
       "required": [
@@ -5531,6 +5542,214 @@
         "limit"
       ],
       "additionalProperties": false
+    },
+    "ImportCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "ref",
+        "content"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,5}$"
+        },
+        "content": {
+          "$ref": "#/$defs/Content"
+        },
+        "chart": {
+          "$ref": "#/$defs/GridChart"
+        },
+        "field": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "fieldType": {
+          "type": "string",
+          "enum": [
+            "integer",
+            "decimal"
+          ]
+        },
+        "original": {
+          "$ref": "#/$defs/DecimalText"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "formula": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "groupMatch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GroupMatch"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "appearance": {
+          "$ref": "#/$defs/Style"
+        },
+        "format": {
+          "$ref": "#/$defs/Format"
+        }
+      }
+    },
+    "ImportSheet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "dataset",
+        "page",
+        "headers",
+        "breaks",
+        "merges",
+        "checks"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        "dataset": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "page": {
+          "$ref": "#/$defs/Page"
+        },
+        "headers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "breaks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolId"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "merges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Merge"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportCheck"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "widths": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 0,
+          "maxItems": 1024
+        },
+        "heights": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        }
+      }
+    },
+    "WorkbookProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sheets",
+        "omissions"
+      ],
+      "properties": {
+        "sheets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportSheet"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "omissions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 0,
+          "maxItems": 1024
+        },
+        "archive": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "digest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "value"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/SymbolId"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192
+              }
+            }
+          },
+          "minItems": 0,
+          "maxItems": 128
+        }
+      }
+    },
+    "GroupMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "field",
+        "value"
+      ],
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
     }
   }
 }

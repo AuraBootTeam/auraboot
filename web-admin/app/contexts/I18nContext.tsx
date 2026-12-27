@@ -203,6 +203,11 @@ export function I18nProvider({ children, initialData = {}, initialLocale, fromHo
       text = current;
     }
 
+    // Generated detail links may use the detail alias for the standard view action.
+    if (text == null && key === 'common.button.detail') {
+      return translate('common.button.view', params, fallback);
+    }
+
     // 3. 如果仍未找到，返回 fallback 或 key 本身
     if (text === undefined || text === null) {
       if (

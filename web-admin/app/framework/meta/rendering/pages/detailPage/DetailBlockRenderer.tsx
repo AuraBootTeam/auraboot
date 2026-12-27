@@ -1,6 +1,8 @@
 import { RecordReport } from '../RecordReport';
 import { WorkspaceRecordSection } from '../detail/WorkspaceRecordSection';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { get } from '~/shared/services/http-client';
+import { ResultHelper } from '~/utils/type';
 import { BlockRenderer } from '@auraboot/runtime-kernel';
 import { getLocalizedText, DynamicField } from '~/routes/_shared/dynamic-route-utils';
 import { ContributedSubTableViewer as SubTableViewer, LazyContributedComponent } from '~/framework/extensions/contributed-components';
@@ -29,6 +31,28 @@ import { extractBlockDataRows, prepareDetailRuntimeBlock } from './detailBlockVa
 import { resolveSubTableDataSourceConfig } from './detailLayoutValues';
 import { DataPathTable } from './DataPathTable';
 import { detailSectionIsEmpty, detailSectionEmptyText } from './detailSectionEmpty';
+
+// A polymorphic link has no fixed refTarget. Resolve only the displayed pair
+// under the viewer's permissions and never fall back to its storage keys.
+function RelatedRecordLabel({ model, pid, children }: {
+  model: string;
+  pid: string;
+  children: (label: string) => React.ReactNode;
+}) {
+  const [label, setLabel] = useState('—');
+  useEffect(() => {
+    let active = true;
+    void get<Record<string, unknown>>(`/api/dynamic/${model}/${pid}`).then((response) => {
+      if (!active || !ResultHelper.isSuccess(response) || !response.data) return;
+      const data = response.data;
+      const key = Object.keys(data).find((k) => /^(?:[a-z0-9_]+_)?(?:name|title)$/.test(k));
+      const value = key && data[key];
+      if (typeof value === 'string' && value.trim()) setLabel(value);
+    }).catch(() => { /* Keep the placeholder for unavailable related records. */ });
+    return () => { active = false; };
+  }, [model, pid]);
+  return children(label);
+}
 
 /**
  * DetailBlockRenderer - renders a single block within the detail page
@@ -237,27 +261,44 @@ export function DetailBlockRenderer({
                   : { ...field, label: resolveModelFieldLabel(field.field) };
                 const enrichedField = enrichField ? enrichField(resolvedField) : resolvedField;
 
+                const renderValue = (value: unknown, displayValue?: unknown) => (
+                  <DynamicField
+                    field={enrichedField}
+                    value={value}
+                    displayValue={displayValue}
+                    onChange={() => {}}
+                    readOnly={true}
+                    locale={locale}
+                    getDictItems={getDictItems}
+                  />
+                );
+                const read = (key: string) => sectionRecord ? readDetailRecordField(sectionRecord, key) : undefined;
+                const base = field.field.replace(/_(model|id)$/, '');
+                const model = read(base + '_model');
+                const pid = read(base + '_id');
+                let content = renderValue(read(field.field), read(field.field + '_display'));
+                if (base !== field.field && typeof model === 'string' && /^[a-z][a-z0-9_]{0,127}$/.test(model)
+                    && typeof pid === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(pid)
+                    && block.fields?.some((other) => other.field === base + (field.field.endsWith('_id') ? '_model' : '_id'))) {
+                  if (field.field.endsWith('_model')) {
+                    const key = `model.${model}._meta.label`;
+                    const label = t(key);
+                    content = renderValue(label && label !== key ? label : locale.startsWith('zh') ? '关联记录' : 'Related record');
+                  } else {
+                    content = (
+                      <RelatedRecordLabel key={model + pid} model={model} pid={pid}>
+                        {(label) => renderValue(label)}
+                      </RelatedRecordLabel>
+                    );
+                  }
+                }
                 return (
                   <div
                     key={field.field}
                     data-testid={`form-field-${field.field}`}
                     className={`${isFullWidth ? 'md:col-span-full' : ''} min-w-0`}
                   >
-                    <DynamicField
-                      field={enrichedField}
-                      value={
-                        sectionRecord ? readDetailRecordField(sectionRecord, field.field) : undefined
-                      }
-                      displayValue={
-                        sectionRecord
-                          ? readDetailRecordField(sectionRecord, `${field.field}_display`)
-                          : undefined
-                      }
-                      onChange={() => {}}
-                      readOnly={true}
-                      locale={locale}
-                      getDictItems={getDictItems}
-                    />
+                    {content}
                   </div>
                 );
               })}

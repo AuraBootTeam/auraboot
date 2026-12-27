@@ -1,3 +1,4 @@
+import { usePermission } from '~/contexts/AuthContext';
 import { approvalDecisionFeedback } from './approvalDecisionFeedback';
 import { agentFetch } from '~/shared/services/application-capabilities';
 import { useApplicationCapabilities } from '~/contexts/ApplicationCapabilitiesContext';
@@ -644,14 +645,48 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
           timer = setTimeout(() => { void check(); }, 1000);
           return;
         }
-        if (sawRunning) {
+        // The SSE confirmation may arrive before the server releases its conversation lease.
+        // History has no actionable pendingTurnId and cannot replace this local decision.
+        const pendingDecision = () => stateRef.current.messages.some(message =>
+          message.pendingTurnId && (message.type === 'confirm_card' || message.type === 'skill_preview_card'));
+        const recovery = result.decision;
+        let restored = stateRef.current.messages;
+        if (sawRunning && !pendingDecision()) {
           // Only recover a remotely executing turn. Never overwrite a local streaming response.
           const history = await auraBotApi.getConversationMessages(conversationId);
           if (!current() || stateRef.current.isLoading) return;
+          if (pendingDecision()) { update('idle'); return; }
+          restored = history.flatMap(toSimpleMessages);
           dispatch({ type: 'hydrate_session', payload: {
             sessionId: stateRef.current.sessionId, conversationId,
-            messages: history.flatMap(toSimpleMessages), selectedAgentCode: stateRef.current.selectedAgentCode,
+            messages: restored, selectedAgentCode: stateRef.current.selectedAgentCode,
           } });
+        }
+        // Only restore a server-backed history. Never append an old receipt to a new live turn.
+        if (recovery && !stateRef.current.isLoading && !pendingDecision()
+            && restored.length && restored.every(m => m.id.startsWith('db-'))) {
+          const recovered: SimpleMessage = {
+            id: 'decision-' + conversationId, type: 'error', sender: 'system', timestamp: Date.now(),
+            content: recovery.status === 'denied'
+              ? (locale.startsWith('zh') ? '权限已变化，不能继续办理。' : 'Your access has changed.')
+              : (locale.startsWith('zh') ? '执行结果尚未核实，请先核对记录，勿重复提交。' : 'Verify the record before resubmitting.'),
+          };
+          if (recovery.status === 'pending') {
+            Object.assign(recovered, { type: 'confirm_card', pendingTurnId: recovery.pendingTurnId,
+              toolId: recovery.toolId, toolName: recovery.toolName, toolInput: recovery.input,
+              timestamp: Number(recovery.createdAt), content: '' });
+          } else if (recovery.status === 'created') {
+            if (restored.some(m => m.resultContract?.data?.recordPid === recovery.data.recordPid)) {
+              update('idle'); return;
+            }
+            recovered.type = 'result_contract';
+            recovered.sender = 'bot';
+            recovered.content = '';
+            recovered.timestamp = Number(recovery.createdAt);
+            recovered.resultContract = { outputType: 'structured_result', actionability: 'read_only',
+              status: 'success', skillCode: recovery.toolName, data: recovery.data };
+          }
+          dispatch({type: 'add_tool_message', payload: recovered});
         }
         update('idle');
       } catch {
@@ -660,7 +695,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
     };
     void check();
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
-  }, [state.currentConversationId, state.isLoading, agent, executionCheck]);
+  }, [state.currentConversationId, state.isLoading, agent, executionCheck, locale]);
 
   const refreshConversations = useCallback(async (expectedAgentCode?: string) => {
     const requestedSessionId = stateRef.current.sessionId;
@@ -809,9 +844,14 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
     dispatch({ type: 'toggle_knowledge_base', payload: kbPid });
   }, []);
 
+  const canReadKnowledge = usePermission('ai.knowledge.read');
   // Load knowledge bases when panel expands
   useEffect(() => {
     if (agent !== 'installed' || state.panelState !== 'expanded') return;
+    if (!canReadKnowledge) {
+      dispatch({ type: 'set_knowledge_bases', payload: [] });
+      return;
+    }
     const loadKbs = async () => {
       try {
         const res = await agentFetch('/api/ai/knowledge', { credentials: 'include' });
@@ -831,7 +871,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
  console.warn('[AuraBotProvider] previously-silent catch', error);      }
     };
     loadKbs();
-  }, [state.panelState, agent]);
+  }, [state.panelState, agent, canReadKnowledge]);
 
   // PageContext (manual override)
   const setPageContext = useCallback(
@@ -1187,6 +1227,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
   const confirmTool = useCallback(
     async (toolId: string) => {
       let decisionFailed = false;
+      let executionStarted = false;
       const failDecision = (error: string, traceId?: string, terminal = true) => {
         decisionFailed = true;
         const feedback = approvalDecisionFeedback(error);
@@ -1231,6 +1272,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
               dispatch({ type: 'append_message_content', payload: { id: botMsgId, chunk } });
             },
             onToolStart: (tid: string, tname: string, input: Record<string, any>) => {
+              if (tid === toolId) executionStarted = true;
               dispatch({
                 type: 'add_tool_message',
                 payload: {
@@ -1278,6 +1320,13 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
               pendingTurnId: string,
               extension?: Record<string, any>,
             ) => {
+              // Only supersede an unexecuted proposal. A later step may also need confirmation.
+              if (!executionStarted && !decisionFailed) {
+                decisionFailed = true;
+                dispatch({ type: 'update_tool_message', payload: { toolId, updates: {
+                  type: 'tool_cancelled', content: locale.startsWith('zh') ? '请核对新方案' : 'Review the revised proposal',
+                } } });
+              }
               // C-5 T7: route skill confirmations to SkillPreviewCard.
               const isSkill =
                 extension?._aurabot_skill === true ||
@@ -1347,7 +1396,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
         failDecision(error instanceof Error ? error.message : 'Execute failed');
       }
     },
-    [state.currentConversationId, state.sessionId, state.messages, locale, t],
+    [state.messages, locale, t],
   );
 
   // Cancellation is acknowledged only after the existing server decision path completes.

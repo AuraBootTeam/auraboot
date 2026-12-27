@@ -4,15 +4,8 @@ import {
   inputClass as input,
   useLabel,
 } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
-import {
-  askShared,
-  corrected,
-  decode,
-  period,
-  skill,
-  type Op,
-  type Selection,
-} from './questionPlan';
+import { askShared, corrected, period, skill, type Op, type Selection } from './questionPlan';
+import { resolveTerms, reviewProposal, type Term } from './businessTerms';
 import { refine } from './analysisDialog';
 import type { Plan, Result } from './exploration';
 
@@ -35,6 +28,10 @@ export function SharedQuestion({
     [needsTime, clarify] = useState(false);
   const [history, remember] = useState<{ question: string; selection: Selection }[]>([]);
   const [follow, continueFrom] = useState(false);
+  const [terms, setTerms] = useState<Term[]>([]);
+  const [alias, nameAlias] = useState('');
+  const [target, bind] = useState('');
+  const [trace, explain] = useState('');
   const previous = useRef<Plan['ds']['filters'] | undefined>(undefined);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), [p]);
@@ -50,10 +47,15 @@ export function SharedQuestion({
     warn('');
     previous.current = undefined;
     remember([]);
+    setTerms([]);
+    bind('');
+    nameAlias('');
+    explain('');
     continueFrom(false);
   }, [revision]);
   if (source.kind !== 'shared') return null;
   function manual() {
+    explain(t('手动指定', 'Manual selection'));
     let range;
     let required = issue === 'PERIOD';
     try {
@@ -63,6 +65,7 @@ export function SharedQuestion({
     }
     clarify(required || !!range);
     review({
+      restrict: follow ? history.at(-1)?.selection.restrict : undefined,
       axis: '',
       op: 'sum',
       field: '',
@@ -81,7 +84,10 @@ export function SharedQuestion({
     </option>
   ));
   function patch(update: Partial<Selection>) {
-    if (pending) review({ ...pending, ...update });
+    if (pending) {
+      explain(t('手动调整 · 请复核', 'Manually edited · review required'));
+      review({ ...pending, ...update });
+    }
     warn('');
   }
   async function operate(confirm: boolean) {
@@ -93,11 +99,14 @@ export function SharedQuestion({
     clear();
     try {
       if (confirm && pending) {
-        const next = corrected(p, pending, previous.current);
+        const confirmed = follow
+          ? pending
+          : { ...pending, clearPeriod: !pending.from, clearRestriction: !pending.restrict };
+        const next = corrected(p, confirmed, previous.current);
         const data = await askShared(next, controller.signal);
         if (!controller.signal.aborted) {
-          if (pending.from) previous.current = next.ds.filters.slice(-2);
-          else if (pending.clearPeriod) previous.current = undefined;
+          const count = (pending.from ? 2 : 0) + (pending.restrict ? 1 : 0);
+          previous.current = count ? next.ds.filters.slice(-count) : undefined;
           review(undefined);
           remember((old) => [...old.slice(-7), { question, selection: pending }]);
           continueFrom(true);
@@ -106,8 +115,11 @@ export function SharedQuestion({
       } else {
         review(undefined);
         const prior = follow ? history.at(-1)?.selection : undefined;
-        const edit = refine(p, question, prior);
+        const resolved = resolveTerms(p, question, terms);
+        const summary = resolved.used.map(([a, b]) => a + ' → ' + b).join(' · ');
+        const edit = refine(p, resolved.question, prior);
         if (edit) {
+          explain(t('按明确条件解析', 'Explicit conditions') + ' ' + summary);
           review(edit);
           clarify(!!edit.from);
           return;
@@ -117,7 +129,7 @@ export function SharedQuestion({
             action: 'interpret',
             question: prior
               ? [
-                  question,
+                  resolved.question,
                   t('上轮已确认分组与指标', 'Previous group and metric'),
                   fields.find((f) => f.id === prior.axis)?.label,
                   prior.op,
@@ -125,13 +137,29 @@ export function SharedQuestion({
                 ]
                   .join(' ')
                   .slice(0, 500)
-              : question,
+              : resolved.question,
             choices: names,
           },
           controller.signal,
         );
         if (controller.signal.aborted) return;
-        const { selected, clarify: required } = decode(p, question, r.proposal);
+        const {
+          selected,
+          clarify: required,
+          adjusted,
+        } = reviewProposal(p, resolved.question, r.proposal);
+        explain(
+          (adjusted
+            ? t('已按字段与问题纠正模型建议', 'Model suggestion corrected against the question')
+            : t('模型建议 · 请复核', 'Model suggestion · review required')) +
+            ' ' +
+            summary,
+        );
+        if (prior) {
+          selected.restrict = prior.restrict;
+          if (!selected.from && prior.from)
+            Object.assign(selected, { date: prior.date, from: prior.from, until: prior.until });
+        }
         review(selected);
         clarify(required || !!selected.from);
       }
@@ -153,6 +181,66 @@ export function SharedQuestion({
           {source.code} · v{source.version} · {t('按当前权限计算', 'Current access')}
         </span>
       </div>
+      <details>
+        <summary className="cursor-pointer">
+          {t('业务术语与追问示例', 'Terms and follow-up examples')}
+        </summary>
+        <p>
+          {t(
+            '本次会话有效。可追问「只看区域=North」「清除筛选」「不限时间」「取消排名」。',
+            'Session only. Try 只看区域=North, 清除筛选, 不限时间 or 取消排名.',
+          )}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <input
+            className={input + ' w-28'}
+            aria-label={t('业务术语', 'Business term')}
+            placeholder={t('例如回款额', 'Alias')}
+            maxLength={32}
+            value={alias}
+            onChange={(e) => nameAlias(e.target.value)}
+          />
+          <select
+            className={input}
+            aria-label={t('术语对应字段', 'Term field')}
+            value={target}
+            onChange={(e) => bind(e.target.value)}
+          >
+            <option value="">{t('选择字段', 'Choose field')}</option>
+            {options}
+          </select>
+          <button
+            className={btn}
+            type="button"
+            disabled={
+              !target ||
+              !alias.trim() ||
+              terms.length >= 30 ||
+              terms.some((x) => x.name === alias.trim())
+            }
+            onClick={() => {
+              setTerms([...terms, { name: alias.trim(), field: target }]);
+              nameAlias('');
+              review(undefined);
+            }}
+          >
+            {t('添加术语', 'Add term')}
+          </button>
+        </div>
+        {terms.map((term) => (
+          <button
+            type="button"
+            key={term.name}
+            className={btn}
+            onClick={() => {
+              setTerms(terms.filter((x) => x !== term));
+              review(undefined);
+            }}
+          >
+            {term.name} → {fields.find((f) => f.id === term.field)?.label} ×
+          </button>
+        ))}
+      </details>
       {history.length > 0 && (
         <div className="space-y-1">
           <label>
@@ -178,6 +266,7 @@ export function SharedQuestion({
                 key={i}
                 onClick={() => {
                   type(q);
+                  explain(t('历史口径', 'Previous settings'));
                   review(s);
                   clarify(!!s.from);
                   warn('');
@@ -248,6 +337,25 @@ export function SharedQuestion({
       )}
       {pending && (
         <div data-testid="shared-review" className="space-y-3">
+          <p className="font-medium">{trace}</p>
+          {!follow && !!previous.current?.length && (
+            <p>
+              {t(
+                '新问题将替换上次问数的时间与等值筛选。',
+                'A new question replaces the last question range and equality filter.',
+              )}
+            </p>
+          )}
+          {pending.restrict && (
+            <p>
+              {t('限定', 'Restrict')} ·{' '}
+              {fields.find((f) => f.id === pending.restrict?.field)?.label} ={' '}
+              {pending.restrict.value}
+            </p>
+          )}
+          {pending.clearRestriction && (
+            <p>{t('移除问数追加的等值筛选', 'Remove the last question equality filter')}</p>
+          )}
           <p>
             {t(
               '确认后替换当前分组与指标，新时间段替换上次问数范围，保留其他筛选。仅执行下列条件，不自动添加地区等值筛选。',
@@ -398,7 +506,7 @@ export function SharedQuestion({
               </label>
             ))}
           </div>
-          {previous.current && (
+          {previous.current?.some((f) => f.operator === 'ge') && (
             <button
               type="button"
               className={btn}

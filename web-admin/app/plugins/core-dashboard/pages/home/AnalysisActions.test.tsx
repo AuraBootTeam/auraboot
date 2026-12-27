@@ -110,3 +110,103 @@ it('keeps ambiguous contributions visible without an action or record link', asy
   expect(screen.queryByRole('link')).toBeNull();
   expect(screen.queryByText(/Create follow-up/)).toBeNull();
 });
+
+it('offers a scoped retry after a trace limit without rendering internal details', async () => {
+  vi.mocked(request)
+    .mockRejectedValueOnce(Object.assign(new Error('private'), { name: 'TRACE_INPUT_LIMIT' }))
+    .mockResolvedValueOnce([
+      { _readOnly: true, _source: 1, _row: 1, _evidence: 'MARGINAL', _impact: '183' },
+    ]);
+  const dataset = {
+    source: { kind: 'shared', code: 'orders', version: 1 },
+    fields: [],
+  } as unknown as Plan['ds'];
+  render(<RecordActions dataset={dataset} manage={false} />);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('128');
+  expect(alert.textContent).not.toContain('private');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry trace' }));
+  expect((await screen.findByTestId('trace-evidence')).textContent).toContain('do not sum');
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
+it('keeps the original group while narrowing an oversized result and clears stale evidence on restore', async () => {
+  const limit = Error('TRACE_OUTPUT_LIMIT');
+  vi.mocked(request)
+    .mockRejectedValueOnce(limit)
+    .mockResolvedValueOnce([
+      {
+        _source: 1,
+        _origin: 1,
+        _readOnly: true,
+        _evidence: 'MARGINAL',
+        _impact: '183',
+        _proof: {
+          inputs: 57,
+          selected: 57,
+          origins: 1,
+          effects: 2,
+          stages: [{ kind: 'unpivot', input: 57, output: 513, matched: -1 }],
+        },
+      },
+    ])
+    .mockRejectedValueOnce(limit);
+  const original = {
+    field: 'area',
+    operator: 'eq',
+    value: { kind: 'literal', value: 'North' },
+    missing: 'reject',
+  };
+  const dataset = {
+    source: { kind: 'shared', code: 'pivot', version: 7 },
+    fields: [{ id: 'series', label: 'Month', type: 'string' }],
+    filters: [original],
+  } as unknown as Plan['ds'];
+  render(<RecordActions dataset={dataset} manage={false} metric={{ field: 'paid', op: 'sum' }} />);
+  expect((await screen.findByRole('alert')).textContent).toContain('512');
+  fireEvent.change(screen.getByLabelText('Narrow field'), { target: { value: 'series' } });
+  fireEvent.change(screen.getByLabelText('Match value'), { target: { value: 'March' } });
+  fireEvent.click(screen.getByText('Narrow and retry'));
+  const proof = await screen.findByTestId('trace-proof');
+  expect(proof.textContent).toContain('Unpivot');
+  expect(proof.textContent).toContain('Distinct records 1');
+  expect(proof.textContent).not.toContain('366');
+  const payload = JSON.parse(String(vi.mocked(request).mock.calls[1][1]?.body));
+  expect(payload.dataset.filters).toEqual([
+    original,
+    {
+      field: 'series',
+      operator: 'eq',
+      missing: 'reject',
+      value: { kind: 'literal', value: 'March' },
+    },
+  ]);
+  expect(dataset.filters).toHaveLength(1);
+  fireEvent.click(screen.getByText('Restore scope'));
+  await screen.findByRole('alert');
+  expect(screen.queryByTestId('trace-proof')).toBeNull();
+});
+
+it('displays sealed, original, resolution and live amounts without browser arithmetic', async () => {
+  vi.mocked(request).mockResolvedValueOnce([
+    {
+      ...record,
+      _source: 1,
+      _followUp: 'acted',
+      _proof: { inputs: 1, selected: 1, origins: 1, effects: 1, stages: [] },
+      _instance: { run: 'test-run', position: '1/1/24', value: '400' },
+      _resolved: '325',
+      _verification: {
+        before: '400',
+        current: '310.000000000000000001',
+        delta: '-89.999999999999999999',
+      },
+    },
+  ]);
+  render(<FollowUpRecord reference="ref" manage />);
+  const panel = await screen.findByTestId('trace-verification');
+  expect(panel.textContent).toContain('At resolution 325');
+  expect(panel.textContent).toContain('-89.999999999999999999');
+  expect(screen.getByTestId('trace-proof').textContent).toContain('1/1/24');
+  expect(screen.queryByText(/Mark complete/)).toBeNull();
+});

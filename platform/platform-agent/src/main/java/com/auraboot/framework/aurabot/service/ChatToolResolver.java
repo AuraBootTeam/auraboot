@@ -36,6 +36,12 @@ import java.util.*;
 @Service
 public class ChatToolResolver {
 
+    @Autowired(required = false)
+    private com.auraboot.framework.agent.service.ModelWorkbookExport modelWorkbooks;
+
+    @Autowired(required = false)
+    private com.auraboot.framework.agent.service.AgentWorkbookExport reports;
+
     private static final int MAX_TOOLS = 15;
 
     /**
@@ -157,9 +163,23 @@ public class ChatToolResolver {
                 candidates = activation.getActivatedCandidates();
             }
 
+            if ("web".equals(channel) && modelCode != null && "export".equals(grounding.intent())
+                    && userMessage.contains("《") && reports != null) {
+                var report = reports.report(tenantId, userMessage);
+                return report == null ? new ResolvedTools(List.of(), "export", modelCode, true)
+                        : new ResolvedTools(List.of(convertToolDef(report)), "export", modelCode, false);
+            }
             var toolDefs = toolDiscoveryPort.discoverTools(
                     tenantId, candidates,
                     grounding.object(), grounding.intent(), MAX_TOOLS, channel);
+
+            if ("web".equals(channel) && modelCode != null && modelCode.equals(grounding.object())
+                    && "export".equals(grounding.intent()) && modelWorkbooks != null
+                    && toolDefs.stream().anyMatch(t -> ("list:" + modelCode).equals(t.code()))) {
+                var workbook = modelWorkbooks.discover(tenantId, modelCode);
+                return workbook == null ? new ResolvedTools(List.of(), "export", modelCode, true)
+                        : new ResolvedTools(List.of(convertToolDef(workbook)), "export", modelCode, false);
+            }
 
             List<LlmChatRequest.Tool> llmTools = new ArrayList<>(toolDefs.stream()
                     .map(this::convertToolDef)
@@ -169,6 +189,11 @@ public class ChatToolResolver {
 
             // Ensure safe platform tools are available (grounding may filter them out)
             ensurePlatformTools(llmTools);
+            // A list page has no editable form. Never treat staging a form as a saved record.
+            if ("web".equals(channel) && modelCode != null && modelCode.equals(grounding.object())
+                    && Set.of("create", "update", "delete").contains(String.valueOf(grounding.intent()))) {
+                llmTools.removeIf(t -> PLATFORM_FILL_FORM_TOOL.getName().equals(t.getName()));
+            }
 
             log.info("AuraBot D1: resolved {} tools via ToolDiscoveryPort", llmTools.size());
             return new ResolvedTools(llmTools, grounding.intent(), grounding.object(), grounding.readOnly());

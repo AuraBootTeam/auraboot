@@ -269,6 +269,15 @@ public interface CommandHandlerExtension extends ExtensionPoint {
     /** Well-known key for the authenticated user's stable public PID. */
     String CURRENT_USER_PID_KEY = "__currentUserPid";
 
+    /** Bound to the authenticated tenant, current target and reviewer. No actor IDs or snapshots leave the host. */
+    @FunctionalInterface
+    interface PriorTransition {
+        String KEY = "__priorTransition";
+
+        /** True only for one matching transition with a known, different actor. */
+        boolean byAnotherActor(String command, String field, String from, String to);
+    }
+
     String TENANT_ROLE_ASSIGNMENT_ACCESSOR_KEY = TenantRoleAssignmentAccessor.SETTINGS_KEY;
 
     /** Server-owned directory for resolving the authenticated actor's display name. */

@@ -234,6 +234,7 @@ export const SmartViewRenderer: React.FC<SmartViewRendererProps> = ({
       case 'form':
         return (
           <FormView
+            onSubmitSuccess={onDataRefresh}
             viewConfig={view.viewConfig}
             modelCode={view.modelCode}
             onOpenViewConfig={onOpenViewConfig}

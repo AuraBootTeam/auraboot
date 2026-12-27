@@ -163,7 +163,7 @@ export function validateGrid(grid: GridLayout) {
     if (cell.chart) validateChart(idx, cell.chart);
     const owner = idx.owner(cell.id);
     const p = owner.point(cell.id);
-    if (active.has(cell.id)) throw new GridError('CYCLE', 0, address(p));
+    if (active.has(cell.id)) throw new GridError('CYCLE', 0, owner.name + '!' + address(p));
     if (active.size >= 255) throw new GridError('LIMIT');
     active.add(cell.id);
     for (const side of ['left', 'top'] as const) {

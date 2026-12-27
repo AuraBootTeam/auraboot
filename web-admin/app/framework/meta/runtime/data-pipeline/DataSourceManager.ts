@@ -93,6 +93,8 @@ function existingFilters(
     filters: Array<{ fieldName: string; operator: string; value: unknown }>,
   ) =>
     filters.filter((filter) => {
+      // Unary predicates do not have a right-hand operand.
+      if (filter?.operator === 'IS_NULL' || filter?.operator === 'IS_NOT_NULL') return true;
       const filterValue = filter?.value;
       return !(
         filterValue === undefined ||

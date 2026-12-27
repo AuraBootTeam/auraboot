@@ -1,8 +1,6 @@
 package com.auraboot.framework.bi.controller;
 
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
-
-import com.auraboot.framework.bi.report.runtime.ReaderProjection;
 import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
 import com.auraboot.framework.bi.report.compiler.ResultLineage;
@@ -10,6 +8,7 @@ import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.bi.report.dataset.RunDrill;
 import com.auraboot.framework.bi.report.layout.PaperLayout;
 import com.auraboot.framework.bi.report.runtime.*;
+import com.auraboot.framework.bi.report.runtime.ReaderProjection;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.permission.annotation.RequirePermission;
 
@@ -174,6 +173,19 @@ public class ReportRuntimeController {
 
     private final RuntimeWorker worker;
     private final ReportPublications publications;
+    private final WorkbookArchive archives;
+
+    @PostMapping("/api/report-workbooks")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<WorkbookArchive.Receipt> archiveWorkbook(@RequestBody WorkbookArchive.Upload input) {
+        return ApiResponse.success(archives.store(input));
+    }
+
+    @GetMapping("/api/report-workbooks/mappings/{structure}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<List<WorkbookArchive.Mapping>>> workbookMappings(@PathVariable String structure) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(archives.mappings(structure)));
+    }
 
     public record LookupInput(Command report, DatasetEngine.Lookup query) {}
 
@@ -201,6 +213,20 @@ public class ReportRuntimeController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success(publications.embed(pid)));
+    }
+
+    @GetMapping("/api/report-library/page")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<ReportPublications.LibraryPage> libraryPage(
+            @RequestParam(defaultValue = "all") String section,
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "") String folder,
+            @RequestParam(defaultValue = "false") boolean period,
+            @RequestParam(defaultValue = "false") boolean currentOnly,
+            @RequestParam(defaultValue = "") String cursor,
+            @RequestParam(defaultValue = "24") int size) {
+        return ApiResponse.success(
+                publications.page(section, query, folder, period, currentOnly, cursor, size));
     }
 
     @GetMapping("/api/report-library")
@@ -330,7 +356,7 @@ public class ReportRuntimeController {
 
     @GetMapping("/api/report-artifacts/{id}/content")
     @RequirePermission(REPORT_EXPORT_EXECUTE)
-    public ResponseEntity<byte[]> download(@PathVariable UUID id) {
+    public ResponseEntity<org.springframework.core.io.ByteArrayResource> download(@PathVariable UUID id) {
         var file = ledger.download(id);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -338,14 +364,18 @@ public class ReportRuntimeController {
                         switch (file.format()) {
                             case "pdf" -> MediaType.APPLICATION_PDF;
                             case "json" -> MediaType.APPLICATION_JSON;
-                            case "xlsx" -> MediaType.parseMediaType(
-                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-                            default -> throw new IllegalArgumentException("Unsupported report output");
+                            case "xlsx" ->
+                                    MediaType.parseMediaType(
+                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                            default ->
+                                    throw new IllegalArgumentException("Unsupported report output");
                         })
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"report-" + id + "." + file.format() + "\"")
-                .body(file.bytes());
+                .header("Server-Timing", file.timing().header())
+                .header("X-Report-Job", id.toString())
+                .body(new org.springframework.core.io.ByteArrayResource(file.bytes(), "Report artifact"));
     }
 
     @PostMapping("/api/report-schedules/runtime")

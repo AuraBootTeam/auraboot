@@ -25,6 +25,16 @@ import java.util.*;
 @RequiredArgsConstructor
 public class GroundingService {
 
+    // Field values can themselves be aliases of unrelated models. Keep them for the model
+    // and tool arguments but exclude them from object matching.
+    // Stop at either delimiter so an unmatched opener cannot rescan subsequent openers.
+    private static final java.util.regex.Pattern FIELD_VALUE = java.util.regex.Pattern.compile(
+            "(?:为|是|[:：=]|\\b(?:is|named|called)\\b)\\s*+(?:「[^「」\\n]*+」|『[^『』\\n]*+』|“[^“”\\n]*+”|\"[^\"\\n]*+\")");
+
+    static String objectText(String message) {
+        return message == null ? null : FIELD_VALUE.matcher(message).replaceAll(" ");
+    }
+
     private final IntentParser intentParser;
     private final ObjectResolver objectResolver;
     private final RiskEvaluator riskEvaluator;
@@ -51,10 +61,15 @@ public class GroundingService {
         IntentParser.IntentResult intentResult = intentParser.parse(userMessage);
 
         // 2. Resolve object
-        ObjectResolver.ObjectResult objectResult = objectResolver.resolve(tenantId, userMessage);
+        ObjectResolver.ObjectResult objectResult = objectResolver.resolve(tenantId, objectText(userMessage));
 
-        // 3. Context fallback: if object not found, try pageModel
-        if (objectResult.getModelCode() == null && context != null && context.getPageModel() != null) {
+        // A current-page reference disambiguates shared display names (even during catalog cache TTL).
+        // A model code explicitly supplied by the user remains authoritative.
+        if (context != null && context.getPageModel() != null && !context.getPageModel().isBlank()
+                && (objectResult.getModelCode() == null || "fuzzy".equals(objectResult.getMatchType())
+                || "embedding".equals(objectResult.getMatchType())
+                || ("alias".equals(objectResult.getMatchType()) && userMessage != null
+                    && userMessage.matches("(?is).*(?:当前应用|本应用|当前页面|本页|this (?:page|app)|current (?:page|app)).*")))) {
             objectResult = new ObjectResolver.ObjectResult(context.getPageModel(), 0.60, "context", List.of());
         }
 

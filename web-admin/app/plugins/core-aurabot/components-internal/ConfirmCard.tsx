@@ -64,6 +64,7 @@ export function formatParamName(key: string, isZh: boolean): string {
 
 function hasTechnicalDescription(value: string): boolean {
   return (
+    /^Execute\s+.+\s+with \d+ argument\(s\)\.?$/i.test(value.trim()) ||
     /\b(?:cmd|nq|builtin)_[a-z0-9_]+\b/i.test(value) ||
     /\b[a-z][a-z0-9]*:[a-z][a-z0-9_]*\b/i.test(value) ||
     /\b[a-z][a-z0-9]*_[a-z][a-z0-9_]*\b/i.test(value)
@@ -118,13 +119,18 @@ export function ConfirmCard({
   const reviewStatus = isCommand && !isAnalyticsSuggestion
     ? metadataStatus !== 'ready' ? metadataStatus : tool?.modelCode ? fields.status : 'ready'
     : 'ready';
-  const displayName = isApproval
+  const workbook = /^xlsx[:_]/.test(actualToolName);
+  const displayName = workbook
+    ? t('ai.workbook.export', undefined, isZh ? '导出 Excel 工作簿' : 'Export Excel workbook')
+    : isApproval
     ? t('ai.approval.operation', undefined, isZh ? '审批业务操作' : 'Approve business operation')
     : isAnalyticsSuggestion
     ? isZh
       ? '保存建议版本'
       : 'Save suggestion version'
-    : tool?.toolName || formatToolDisplayName(toolName, isZh);
+    : isCommand && !tool?.toolName
+      ? isZh ? '确认业务操作' : 'Review action'
+      : tool?.toolName || formatToolDisplayName(toolName, isZh);
 
   // Filter input params for display
   const visibleParams = Object.entries(businessInput).filter(([key]) =>
@@ -132,7 +138,9 @@ export function ConfirmCard({
       ? ['title', 'content', 'executionIntent'].includes(key)
       : !EXCLUDED_KEYS.has(key),
   );
-  const safeDescription = isApproval
+  const safeDescription = workbook
+    ? t('ai.workbook.confirm', undefined, isZh ? '确认将报表导出为当前账号可下载的文件。' : 'Export the report for download by the current account.')
+    : isApproval
     ? t('ai.approval.reviewParameters', undefined, isZh ? '请核对以下参数。确认后执行本次操作，取消则不执行。' : 'Review the parameters. Confirm to execute this operation, or cancel to leave data unchanged.')
     : isAnalyticsSuggestion
     ? isZh
@@ -173,7 +181,11 @@ export function ConfirmCard({
               {visibleParams.map(([key, value]) => (
                 <div key={key} className="flex items-start gap-2 text-xs">
                   <span className="min-w-[60px] font-medium text-amber-600 dark:text-amber-400">
-                    {isAnalyticsSuggestion && key === 'executionIntent'
+                    {workbook && (key === 'filter' || key === 'filters')
+                      ? t('ai.workbook.filter', undefined, isZh ? '筛选条件' : 'Filter')
+                      : workbook && key === 'report'
+                        ? t('ai.workbook.report', undefined, isZh ? '报表名称' : 'Report')
+                        : isAnalyticsSuggestion && key === 'executionIntent'
                       ? isZh
                         ? '执行目标'
                         : 'Execution goal'
@@ -187,6 +199,13 @@ export function ConfirmCard({
                   <span className="break-all text-amber-700 dark:text-amber-300/70">
                     {isAnalyticsSuggestion && key === 'executionIntent'
                       ? String((value as { goal?: string })?.goal ?? '')
+                      : workbook && key === 'filters' && Array.isArray(value)
+                        ? value.map((condition, index) => (
+                            <span key={index} className="block">
+                              {index > 0 && (isZh ? '且 ' : 'AND ')}
+                              {String(condition).replace(' IN ', isZh ? ' 属于 ' : ' IN ').replaceAll('|', isZh ? ' 或 ' : ' OR ')}
+                            </span>
+                          ))
                       : typeof value === 'object'
                         ? JSON.stringify(value)
                         : String(fields.value(key, value, businessInput))}

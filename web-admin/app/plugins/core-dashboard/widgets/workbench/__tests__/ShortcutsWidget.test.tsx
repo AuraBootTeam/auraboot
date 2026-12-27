@@ -41,6 +41,20 @@ describe('ShortcutsWidget — redesign', () => {
     };
   });
 
+  it('supports explicitly visible platform tools without exposing their sibling routes', async () => {
+    rootLoaderData.value.menus.push({ name: '模型', path: '/meta/models', icon: 'Database' });
+    const { findAllByTestId } = render(<ShortcutsWidget shortcuts={[
+      { label: '模型', description: '定义业务对象', path: '/meta/models', icon: 'Database' },
+      { label: '字典', path: '/meta/dict', icon: 'Database' },
+      { label: '其他', path: '/meta/models/hidden', icon: 'Database' },
+      { label: '外链', path: '//example.com', icon: 'Database' },
+    ]} />);
+    const rows = await findAllByTestId('shortcut-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('定义业务对象');
+    expect(rows[0]).toHaveAttribute('href', '/meta/models');
+  });
+
   it('renders items in a vertical list (ul)', async () => {
     const { findByTestId } = render(<ShortcutsWidget />);
     const list = await findByTestId('shortcuts-list');
@@ -221,6 +235,13 @@ describe('ShortcutsWidget — whole rows only', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
+  });
+
+  it('does not truncate an auto-height grid after a narrow viewport transition', async () => {
+    giveTheListAHeight(66, 8);
+    const { findAllByTestId, queryByTestId } = render(<ShortcutsWidget className="h-auto" />);
+    expect(await findAllByTestId('shortcut-row')).toHaveLength(8);
+    expect(queryByTestId('shortcuts-more-button')).toBeNull();
   });
 
   it('shows only the whole rows that fit and counts the rest on the More control', async () => {

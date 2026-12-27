@@ -1350,7 +1350,16 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
             java.nio.file.Path tempFile;
             switch (format) {
                 case EXCEL:
-                    tempFile = exportAsExcel(data, exportFieldCodes, fileName, request.getIncludeHeader());
+                    Map<String, String> labels = new java.util.HashMap<>();
+                    if (request.isUseDisplayHeaders()) {
+                        for (NamedQueryField field : allFields) {
+                            String label = field.getDisplayName();
+                            if (label != null && !label.isBlank() && !label.startsWith("$i18n:")) {
+                                labels.put(field.getFieldCode(), label);
+                            }
+                        }
+                    }
+                    tempFile = exportAsExcel(data, exportFieldCodes, fileName, request.getIncludeHeader(), labels);
                     break;
                 case JSON:
                     tempFile = exportAsJson(data, exportFieldCodes, fileName);
@@ -1388,7 +1397,7 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
     }
 
     private java.nio.file.Path exportAsExcel(List<Map<String, Object>> data, List<String> fields,
-                                              String fileName, Boolean includeHeader) throws java.io.IOException {
+                                              String fileName, Boolean includeHeader, Map<String, String> labels) throws java.io.IOException {
         java.nio.file.Path tempFile = java.nio.file.Files.createTempFile(fileName, ".xlsx");
         try (org.apache.poi.xssf.usermodel.XSSFWorkbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook()) {
             org.apache.poi.xssf.usermodel.XSSFSheet sheet = workbook.createSheet("Data");
@@ -1415,7 +1424,7 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
 
                 for (int i = 0; i < fields.size(); i++) {
                     org.apache.poi.xssf.usermodel.XSSFCell cell = headerRow.createCell(i);
-                    cell.setCellValue(fields.get(i));
+                    cell.setCellValue(labels.getOrDefault(fields.get(i), fields.get(i)));
                     cell.setCellStyle(headerStyle);
                 }
             }

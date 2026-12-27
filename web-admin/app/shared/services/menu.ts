@@ -59,6 +59,7 @@ export function transformMenuForUI(menuData: MenuItem[]): any[] {
       item.extension?.navigationCustomized || item.extension?.extension?.navigationCustomized
         ? undefined
         : item.i18nKey || (item.code ? `menu.${item.code}` : undefined),
+    landingRole: item.extension?.landingRole ?? item.extension?.extension?.landingRole,
     opening: item.extension?.navigationOpening ?? item.extension?.extension?.navigationOpening,
     path: item.path,
     icon: item.icon,

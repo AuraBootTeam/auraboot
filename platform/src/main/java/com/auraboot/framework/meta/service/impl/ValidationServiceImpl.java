@@ -178,14 +178,12 @@ public class ValidationServiceImpl extends BaseMetaService implements Validation
             if (values.isEmpty()) continue;
             String table = target.getTargetTable();
             if (table == null || table.isBlank()) {
-                MetaModelDTO targetModel = metaModelService.findByCode(target.getTargetEntity());
-                if (targetModel == null || targetModel.getTableName() == null
-                        || targetModel.getTableName().isBlank()) {
+                table = metaModelService.findTableNameByCode(target.getTargetEntity());
+                if (table == null || table.isBlank()) {
                     log.warn("Reference field '{}' points at model '{}' without a resolvable table; "
                             + "skipping existence check", field.getCode(), target.getTargetEntity());
                     continue;
                 }
-                table = targetModel.getTableName();
             }
             boolean explicitIdentity = target.getValueField() != null && !target.getValueField().isBlank();
             String valueField = explicitIdentity
@@ -363,14 +361,12 @@ public class ValidationServiceImpl extends BaseMetaService implements Validation
         }
         String targetTable = refTarget.getTargetTable();
         if (targetTable == null || targetTable.isBlank()) {
-            MetaModelDTO targetModel = metaModelService.findByCode(targetEntity);
-            if (targetModel == null || targetModel.getTableName() == null
-                    || targetModel.getTableName().isBlank()) {
+            targetTable = metaModelService.findTableNameByCode(targetEntity);
+            if (targetTable == null || targetTable.isBlank()) {
                 log.warn("Reference field '{}' points at model '{}' without a resolvable table; "
                         + "skipping existence check", fieldDefinition.getCode(), targetEntity);
                 return;
             }
-            targetTable = targetModel.getTableName();
         }
         boolean explicitIdentity = refTarget.getValueField() != null && !refTarget.getValueField().isBlank();
         String valueField = explicitIdentity

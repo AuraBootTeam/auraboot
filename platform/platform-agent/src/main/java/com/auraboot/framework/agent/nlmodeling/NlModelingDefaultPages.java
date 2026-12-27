@@ -47,7 +47,7 @@ final class NlModelingDefaultPages {
                                                 Set<String> requiredCodes) {
         List<Map<String, Object>> fields = fields(fieldCodes, requiredCodes);
         Map<String, Object> section = map("id", "basic", "blockType", "form-section",
-                "title", map("zh-CN", "Basic Information", "en-US", "Basic Information"),
+                "title", map("zh-CN", "基本信息", "en-US", "Basic Information"),
                 "fields", fields, "area", "main");
         Map<String, Object> buttons = map("id", "buttons", "blockType", "form-buttons",
                 "area", "footer", "buttons", List.of(
@@ -66,9 +66,9 @@ final class NlModelingDefaultPages {
                         map("code", "edit", "action", "edit",
                                 "permissionCode", permission(model, "update"),
                                 "label", "$i18n:common.button.edit")));
-        Map<String, Object> section = map("id", "info", "blockType", "form-section",
+        Map<String, Object> section = map("id", "info", "blockType", "detail-section",
                 "area", "main", "readOnly", true,
-                "title", map("zh-CN", "Details", "en-US", "Details"),
+                "title", map("zh-CN", "详情", "en-US", "Details"),
                 "fields", fields(fieldCodes, Set.of()));
         return page(model, "detail", List.of(toolbar, section));
     }

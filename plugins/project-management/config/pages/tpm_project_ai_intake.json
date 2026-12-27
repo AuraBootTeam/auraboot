@@ -21,15 +21,15 @@
         "en": "Paste fictional notes to extract project, scope, budget, dates and risks. Leave unknown facts blank."
       },
       "examples": [
-        "虚构纪要：华辰制造 · 供应商对账升级。范围为台账导入、对账联调和交付培训。预算128000.50元，交付日期2026-11-20，开始日期未定。风险：客户测试环境未开放。"
+        "虚构纪要：华辰制造 · 供应商对账升级。范围为台账导入、对账联调和交付培训。预算128000.50元，交付日期2027-02-18，开始日期未定。风险：客户测试环境未开放。"
       ]
     },
     {
       "id": "outcome",
       "blockType": "form-section",
       "title": {
-        "zh-CN": "基本信息",
-        "en": "Project information"
+        "zh-CN": "客户与交付范围",
+        "en": "Customer and scope"
       },
       "fields": [
         {
@@ -229,7 +229,7 @@
       "en": "Edit project"
     },
     "pageDescription": {
-      "zh-CN": "让AI整理金额、日期和范围；客户与负责人由你选择，核对后保存。",
+      "zh-CN": "粘贴客户纪要，核对预算和交付日期，再选择客户与负责人。",
       "en": "Extract budget, dates and scope. Choose the customer and owner yourself, then review and save."
     },
     "footerNote": {
@@ -238,8 +238,8 @@
     },
     "formGuidance": {
       "title": {
-        "zh-CN": "从客户纪要到交付草稿",
-        "en": "From notes to a delivery draft"
+        "zh-CN": "交付前确认",
+        "en": "Review the delivery brief"
       },
       "description": {
         "zh-CN": "先选择客户与负责人，再整理和核对，最后正常保存。",

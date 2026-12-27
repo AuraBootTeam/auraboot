@@ -115,6 +115,15 @@ public interface DataAccessor extends RecordReadAccessor {
     }
 
     /**
+     * Match all exact filters and any of at most 100 values under normal read permissions.
+     * Empty optional means unsupported. An empty input matches no rows.
+     */
+    default Optional<List<Map<String, Object>>> queryMatchingAny(String modelCode,
+            Map<String, Object> exactFilters, String fieldName, List<String> values) {
+        return Optional.empty();
+    }
+
+    /**
      * Query records where a single field is in the provided value set.
      *
      * <p>The default implementation preserves binary/source compatibility for

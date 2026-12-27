@@ -221,6 +221,8 @@ export interface BlockConfig {
   table?: TableConfig;
   columns?: number | ColumnConfig[];
   rowActions?: ButtonConfig[];
+  /** Desktop data field after which row actions appear. Unknown fields keep the trailing position. */
+  rowActionsAfter?: string;
   dataSource?: string | DataSourceConfig;
   /** Business-only history reads an existing named source and never requests audit activities. */
   businessOnly?: boolean;
@@ -280,6 +282,8 @@ export interface PaginationRequestConfig {
 }
 
 export interface DataSourceConfig {
+  /** Detail pages skip this source unless the viewer has at least one listed permission. */
+  anyPermissionCodes?: string[];
   /** Opt in only for side-effect-free command projections in the same synchronous batch. */
   shareReadBatch?: boolean;
   /** For named queries and opt-in shareReadBatch API projections. Explicit reloads always request fresh rows. */
@@ -754,6 +758,8 @@ export interface RowExpansionConfig {
 }
 
 export interface TableConfig {
+  /** Stack labeled fields for flat, read-only list pages in narrow containers. */
+  mobileLayout?: 'cards';
   /** Render the block title and existing block buttons together above the rows. */
   showTitle?: boolean;
   /** Optional panel minimum height, including heading, for balanced master-detail layouts. */

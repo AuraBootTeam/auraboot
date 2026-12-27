@@ -11,8 +11,9 @@ const first = [{id:1,conversationId:51,seq:1,sender:'user',type:'text',content:'
 const completed = [...first,{id:2,conversationId:51,seq:2,sender:'assistant',type:'text',content:'Persisted final answer',createdAt:'2026-11-04T00:01:00Z'}];
 function Chat() {
  const c=useAuraBot();
- useEffect(()=>{c.setSelectedAgent('writer');},[c.setSelectedAgent]);
- useEffect(()=>{if(c.state.selectedAgentCode==='writer')void c.restoreAgentSession('writer');},[c.state.selectedAgentCode,c.restoreAgentSession]);
+ const {setSelectedAgent,restoreAgentSession,state:{selectedAgentCode}}=c;
+ useEffect(()=>{setSelectedAgent('writer');},[setSelectedAgent]);
+ useEffect(()=>{if(selectedAgentCode==='writer')void restoreAgentSession('writer');},[selectedAgentCode,restoreAgentSession]);
  return <><output data-testid="state">{JSON.stringify({ ...c.state,execution:c.executionState })}</output><button onClick={()=>c.sendMessage('Do not overlap')}>Send</button><button onClick={c.reloadExecutionState}>Reload status</button><button onClick={c.newSession}>New session</button></>;
 }
 beforeEach(()=>{
@@ -49,4 +50,51 @@ describe('executing conversation recovery',()=>{
   expect(screen.getByTestId('state')).not.toHaveTextContent('Persisted final answer');
   expect(screen.getByTestId('state')).toHaveTextContent('"currentConversationId":null');
  });
+
+ it.each([false,true])('keeps a live pending card after the last execution poll (skill=%s)',async(skill)=>{
+  vi.mocked(auraBotApi.getConversationExecution).mockResolvedValue({state:'idle'});
+  let release!: () => void;
+  const response = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(auraBotApi.chatStream).mockImplementationOnce(async (_request, callbacks)=>{
+   await response;
+   callbacks.onConfirmRequired?.('call-1',skill?'app:submit':'cmd_create','Review',{},'turn-1');
+   callbacks.onDone?.('');
+  });
+  render(<AuraBotProvider><Chat /></AuraBotProvider>);
+  await waitFor(()=>expect(screen.getByTestId('state')).toHaveTextContent('Persisted request'));
+  await waitFor(()=>expect(screen.getByTestId('state')).toHaveTextContent('"execution":"idle"'));
+  vi.mocked(auraBotApi.getConversationExecution).mockResolvedValueOnce({state:'running'});
+  fireEvent.click(screen.getByText('Send'));
+  await waitFor(()=>expect(screen.getByTestId('state')).toHaveTextContent('"isLoading":true'));
+  await act(async()=>{release();});
+  await waitFor(()=>expect(screen.getByTestId('state')).toHaveTextContent('"execution":"running"'));
+  await waitFor(()=>expect(screen.getByTestId('state')).toHaveTextContent('"execution":"idle"'),{timeout:2500});
+  expect(screen.getByTestId('state')).toHaveTextContent('"pendingTurnId":"turn-1"');
+  expect(auraBotApi.getConversationMessages).toHaveBeenCalledTimes(1);
+ });
+});
+
+describe('business decisions from server history', () => {
+  it('restores one pending command without submitting a chat turn', async () => {
+    vi.mocked(auraBotApi.getConversationExecution).mockResolvedValue({
+      state: 'idle',
+      decision: { status: 'pending', pendingTurnId: 'owned', toolId: 'action', toolName: 'cmd_create',
+        input: { quantity: 8 }, createdAt: 12 },
+    });
+    render(<AuraBotProvider><Chat /></AuraBotProvider>);
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('"pendingTurnId":"owned"'));
+    expect(screen.getByTestId('state')).toHaveTextContent('"quantity":8');
+    expect(auraBotApi.chatStream).not.toHaveBeenCalled();
+  });
+  it('recovers the verified record instead of an actionable card after response loss', async () => {
+    vi.mocked(auraBotApi.getConversationExecution).mockResolvedValue({
+      state: 'idle',
+      decision: { status: 'created', toolName: 'cmd_create',
+        data: { order_inserted: 1, recordPid: 'record' }, createdAt: 12 },
+    });
+    render(<AuraBotProvider><Chat /></AuraBotProvider>);
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('"recordPid":"record"'));
+    expect(screen.getByTestId('state')).not.toHaveTextContent('confirm_card');
+    expect(auraBotApi.chatStream).not.toHaveBeenCalled();
+  });
 });

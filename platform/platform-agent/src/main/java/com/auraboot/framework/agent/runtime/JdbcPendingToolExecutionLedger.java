@@ -101,6 +101,13 @@ public class JdbcPendingToolExecutionLedger implements PendingToolExecutionLedge
     }
 
     private PendingToolExecutionRecord loadRecord(Long tenantId, String executionKey) {
+        var found = lookup(tenantId, executionKey);
+        if (found == null) throw new IllegalStateException("Pending tool execution claim exists but record is unavailable");
+        return found;
+    }
+
+    @Override
+    public PendingToolExecutionRecord lookup(Long tenantId, String executionKey) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT status, outcome::text AS outcome
                   FROM ab_idempotency_record
@@ -108,9 +115,7 @@ public class JdbcPendingToolExecutionLedger implements PendingToolExecutionLedge
                    AND client_request_id = ?
                    AND expires_at > NOW()
                 """, tenantId, executionKey);
-        if (rows.isEmpty()) {
-            throw new IllegalStateException("Pending tool execution claim exists but record is unavailable");
-        }
+        if (rows.isEmpty()) return null;
         return parseRecord(executionKey, rows.get(0));
     }
 

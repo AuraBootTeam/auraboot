@@ -50,8 +50,15 @@ public class RuntimeWorker {
     private final ScheduledExecutorService pulse = Executors.newSingleThreadScheduledExecutor();
     private final Semaphore slots = new Semaphore(3);
 
+    private final ScheduledExecutorService wake = Executors.newSingleThreadScheduledExecutor();
+    private final Set<Ticket> submitted = ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.atomic.AtomicBoolean pending =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private long lastTenant = Long.MIN_VALUE;
+
     @PreDestroy
     void close() {
+        wake.shutdownNow();
         pool.shutdownNow();
         pulse.shutdownNow();
     }
@@ -64,70 +71,65 @@ public class RuntimeWorker {
         } catch (RuntimeException e) {
             log.warn("Report trigger deferred: {}", e.getClass().getSimpleName());
         }
-        if (slots.availablePermits() == 0) return;
-        for (var key :
-                db.query(
-                        """
-select tenant_id,id from (
- select tenant_id,id,ready_at,row_number() over(partition by tenant_id order by ready_at,id) as position
- from ab_report_job where (state in ('QUEUED','WAIT_RETRY') and ready_at<=now())
- or (state='RUNNING' and lease_until<=now())
-) due order by position,ready_at limit 12
-""",
-                        (r, n) -> new Ticket(r.getLong(1), r.getObject(2, UUID.class)))) {
-            if (launch(key) == null) break;
+        drain();
+    }
+
+    // Coalesce bursts. Never run discovery on the lease heartbeat executor.
+    private void signal(long delayMs) {
+        if (!pending.compareAndSet(false, true)) return;
+        try {
+            wake.schedule(
+                    () -> {
+                        pending.set(false);
+                        try {
+                            drain();
+                        } catch (RuntimeException e) {
+                            log.warn("Report discovery deferred: {}", e.getClass().getSimpleName());
+                        }
+                    },
+                    delayMs,
+                    TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException stopped) {
+            pending.set(false);
         }
     }
 
-    @Scheduled(fixedDelay = 60000, initialDelay = 30000)
-    public void expire() {
-        db.update(
-                """
-delete from ab_report_run where (tenant_id,id) in
-(select tenant_id,id from ab_report_run where expires_at<=now()-interval '7 days' limit 100)
-""");
-        db.update(
-                "update ab_report_subscription set request_body='' where next_at is null and"
-                        + " request_body<>''");
-        db.update(
-                "delete from ab_report_subscription s where next_at is null and"
-                    + " created_at<now()-interval '8 days' and not exists (select 1 from"
-                    + " ab_report_job j where j.tenant_id=s.tenant_id and j.subscription_id=s.id)");
-        for (var key :
-                db.query(
-                        "select tenant_id,id from ab_report_run where expires_at<=now() and not"
-                                + " revoked limit 100",
-                        (r, n) -> new Ticket(r.getLong(1), r.getObject(2, UUID.class)))) {
-            tx.executeWithoutResult(
-                    s -> {
-                        db.update(
-                                "update ab_report_run set"
-                                        + " revoked=true,request_body='',checkpoint=null where"
-                                        + " tenant_id=? and id=?",
-                                key.tenant(),
-                                key.id());
-                        db.update(
-                                "update ab_report_attempt set ended_at=now(),outcome='EXPIRED'"
-                                        + " where tenant_id=? and ended_at is null and job_id in"
-                                        + " (select id from ab_report_job where tenant_id=? and"
-                                        + " run_id=?)",
-                                key.tenant(),
-                                key.tenant(),
-                                key.id());
-                        db.update(
-                                "update ab_report_job set artifact=null,state=case when finished_at"
-                                        + " is null then 'FAILED' else state"
-                                        + " end,finished_at=coalesce(finished_at,now()) where"
-                                        + " tenant_id=? and run_id=?",
-                                key.tenant(),
-                                key.id());
-                    });
+    private synchronized void drain() {
+        if (slots.availablePermits() == 0 || pool.isShutdown()) return;
+        for (var key : candidates(lastTenant)) {
+            if (slots.availablePermits() == 0) break;
+            if (launch(key) != null) lastTenant = key.tenant();
         }
+    }
+
+    // Alternate tenants and interleave each tenant's interactive and scheduled queues.
+    // Discovery is advisory. claim() still fences competing nodes under the tenant lock.
+    List<Ticket> candidates(long cursor) {
+        return db.query(
+                """
+with busy as (
+ select tenant_id,count(*) as active from ab_report_job
+ where state='RUNNING' and lease_until>now() group by tenant_id
+), lanes as (
+ select tenant_id,id,ready_at,row_number() over(
+ partition by tenant_id,(subscription_id is null) order by ready_at,id) as turn
+ from ab_report_job where (state in ('QUEUED','WAIT_RETRY') and ready_at<=now())
+ or (state='RUNNING' and lease_until<=now())
+), due as (
+ select tenant_id,id,row_number() over(partition by tenant_id order by turn,ready_at,id) as position
+ from lanes
+)
+select tenant_id,id from due left join busy using(tenant_id)
+where position+coalesce(active,0)<=2
+order by position+coalesce(active,0),tenant_id<=?,tenant_id limit 12
+""",
+                (r, n) -> new Ticket(r.getLong(1), r.getObject(2, UUID.class)),
+                cursor);
     }
 
     // Best effort after ledger commit. Polling remains the fallback for busy workers.
     public void expedite(View job) {
-        if ("QUEUED".equals(job.state())) launch(new Ticket(actor().tenantId(), job.jobId()));
+        if ("QUEUED".equals(job.state())) signal(2);
     }
 
     public View preview(UUID id) {
@@ -149,12 +151,17 @@ delete from ab_report_run where (tenant_id,id) in
     }
 
     private Future<?> launch(Ticket ticket) {
-        if (!slots.tryAcquire()) return null;
+        if (!submitted.add(ticket)) return null;
+        if (!slots.tryAcquire()) {
+            submitted.remove(ticket);
+            return null;
+        }
         try {
             return pool.submit(
                     () -> {
+                        Lease lease = null;
                         try {
-                            var lease = claim(ticket);
+                            lease = claim(ticket);
                             if (lease != null) execute(lease);
                         } catch (Exception e) {
                             log.warn(
@@ -163,10 +170,13 @@ delete from ab_report_run where (tenant_id,id) in
                                     e.getClass().getSimpleName());
                         } finally {
                             MetaContext.clear();
+                            submitted.remove(ticket);
                             slots.release();
+                            if (lease != null) signal(0);
                         }
                     });
         } catch (RejectedExecutionException e) {
+            submitted.remove(ticket);
             slots.release();
             throw e;
         }

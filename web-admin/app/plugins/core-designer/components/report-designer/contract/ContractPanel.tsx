@@ -18,6 +18,8 @@ import { Coordinates } from './grid/coordinates';
 import { SharedPicker } from './SharedPicker';
 import { reportFrom } from './catalog';
 import { BlockEditor } from './BlockEditor';
+import { WorkbookComparison } from './grid/WorkbookComparison';
+import { compareWorkbook } from './grid/workbookProof';
 import { PublicationPanel } from './PublicationPanel';
 import { GridEditor } from './grid/GridEditor';
 import { GridSetup } from './grid/GridSetup';
@@ -368,6 +370,24 @@ export function ContractPanel({
   const [repairInputs, keepInputs] = useState<{ schema: string; params: string }>();
   const inputSchema = JSON.stringify([code, doc?.parameters, doc?.panel]);
   const [trialParams, setTrialParams] = useState<string>();
+  const imported =
+    doc?.layout.kind === 'cellGrid' && (doc as CellGridReport).workbookProof
+      ? (doc as CellGridReport)
+      : undefined;
+  const [verified, verify] = React.useState<{
+    doc?: CellGridReport;
+    code: string;
+    params?: string;
+  }>();
+  const structuralMismatch = React.useMemo(
+    () => imported && compareWorkbook(imported).some((d) => d.critical),
+    [imported],
+  );
+  const mismatch =
+    imported &&
+    (structuralMismatch ||
+      ((verified?.doc !== imported || verified.params !== trialParams || verified.code !== code) &&
+        imported.workbookProof!.sheets.some((s) => s.checks.some((c) => c.locked))));
   const [audit, setAudit] = useState<HTMLDivElement | null>(null);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<HTMLDivElement | null>(null);
@@ -613,15 +633,35 @@ export function ContractPanel({
             <OutputCheck {...output} />
           </div>
         )}
+        {!recover.entry && manage && imported && (
+          <WorkbookComparison
+            doc={imported}
+            code={code}
+            params={trialParams}
+            verify={(candidate) => verify({ doc: candidate, code, params: trialParams })}
+          />
+        )}
         {!recover.entry && manage && saved && initial.pid && revision && doc && (
           <PublicationPanel
-            blocked={!!output?.blocked || !quality.ready || !!recover.newer || conflict || busy}
+            blocked={
+              !!mismatch ||
+              !!output?.blocked ||
+              !quality.ready ||
+              !!recover.newer ||
+              conflict ||
+              busy
+            }
             status={
               recover.newer || conflict
                 ? text({ zh: '版本已变化，请先对比', en: 'Compare the newer revision first' })
-                : output?.blocked
-                  ? text({ zh: '请处理输出预检问题', en: 'Resolve output issues first' })
-                  : quality.status
+                : mismatch
+                  ? text({
+                      zh: '请先核对原始工作簿并解决关键差异',
+                      en: 'Resolve critical workbook differences first',
+                    })
+                  : output?.blocked
+                    ? text({ zh: '请处理输出预检问题', en: 'Resolve output issues first' })
+                    : quality.status
             }
             key={initial.pid + revision}
             pid={initial.pid}

@@ -1,0 +1,412 @@
+{
+  "oss": {
+    "final": {
+      "startTime": "2026-12-26T13:57:51.588Z",
+      "duration": 248066.201,
+      "expected": 11,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0,
+      "failures": [
+        "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal"
+      ]
+    },
+    "panel": {
+      "startTime": "2026-12-26T14:03:03.636Z",
+      "duration": 274031.486,
+      "expected": 11,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0,
+      "failures": [
+        "P1 C05 natural inbox delivery and retry from the same sealed snapshot"
+      ]
+    },
+    "revoked": {
+      "startTime": "2026-12-26T14:07:44.066Z",
+      "duration": 32362.601000000002,
+      "expected": 2,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": []
+    },
+    "serial": {
+      "startTime": "2026-12-26T14:10:11.766Z",
+      "duration": 368673.276,
+      "expected": 14,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": [],
+      "cases": [
+        [
+          "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox",
+          "passed",
+          11177
+        ],
+        [
+          "RT05 running cancellation, stale fences, retention and metadata invalidation",
+          "passed",
+          8240
+        ],
+        [
+          "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+          "passed",
+          5918
+        ],
+        [
+          "R09 publish, run as reader, roll back and withdraw a sealed report",
+          "passed",
+          7446
+        ],
+        [
+          "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+          "passed",
+          5476
+        ],
+        [
+          "PO04 task center limits history to authorized reports, owners and active subscriptions",
+          "passed",
+          7880
+        ],
+        [
+          "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+          "passed",
+          6001
+        ],
+        [
+          "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+          "passed",
+          86504
+        ],
+        [
+          "D01 D02 block from catalog to results, export and return",
+          "passed",
+          7727
+        ],
+        [
+          "D01 D02 cellGrid from catalog to results, export and return",
+          "passed",
+          8520
+        ],
+        [
+          "F04 fiscal period and mobile amount block",
+          "passed",
+          8602
+        ],
+        [
+          "F04 fiscal period and mobile amount cellGrid",
+          "passed",
+          7039
+        ],
+        [
+          "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "passed",
+          149961
+        ],
+        [
+          "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+          "passed",
+          46163
+        ]
+      ]
+    },
+    "concurrent": {
+      "startTime": "2026-12-26T14:29:00.608Z",
+      "duration": 349292.742,
+      "expected": 14,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": []
+    },
+    "pairedtest": {
+      "startTime": "2026-12-26T14:36:39.543Z",
+      "duration": 292956.544,
+      "expected": 14,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": [],
+      "cases": [
+        [
+          "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox",
+          "passed",
+          16737
+        ],
+        [
+          "RT05 running cancellation, stale fences, retention and metadata invalidation",
+          "passed",
+          7294
+        ],
+        [
+          "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+          "passed",
+          9588
+        ],
+        [
+          "R09 publish, run as reader, roll back and withdraw a sealed report",
+          "passed",
+          10768
+        ],
+        [
+          "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+          "passed",
+          10781
+        ],
+        [
+          "PO04 task center limits history to authorized reports, owners and active subscriptions",
+          "passed",
+          9403
+        ],
+        [
+          "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+          "passed",
+          7707
+        ],
+        [
+          "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+          "passed",
+          93938
+        ],
+        [
+          "D01 D02 block from catalog to results, export and return",
+          "passed",
+          6862
+        ],
+        [
+          "D01 D02 cellGrid from catalog to results, export and return",
+          "passed",
+          6125
+        ],
+        [
+          "F04 fiscal period and mobile amount block",
+          "passed",
+          4563
+        ],
+        [
+          "F04 fiscal period and mobile amount cellGrid",
+          "passed",
+          4987
+        ],
+        [
+          "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "passed",
+          77146
+        ],
+        [
+          "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+          "passed",
+          24888
+        ]
+      ]
+    }
+  },
+  "enterprise": {
+    "final": {
+      "startTime": "2026-12-26T13:59:09.531Z",
+      "duration": 227327.957,
+      "expected": 11,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0,
+      "failures": [
+        "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal"
+      ]
+    },
+    "panel": {
+      "startTime": "2026-12-26T14:03:03.636Z",
+      "duration": 275209.632,
+      "expected": 11,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0,
+      "failures": [
+        "P1 C05 natural inbox delivery and retry from the same sealed snapshot"
+      ]
+    },
+    "revoked": {
+      "startTime": "2026-12-26T14:07:44.068Z",
+      "duration": 33632.805,
+      "expected": 2,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": []
+    },
+    "serial": {
+      "startTime": "2026-12-26T14:16:21.847Z",
+      "duration": 360128.343,
+      "expected": 14,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": [],
+      "cases": [
+        [
+          "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox",
+          "passed",
+          20891
+        ],
+        [
+          "RT05 running cancellation, stale fences, retention and metadata invalidation",
+          "passed",
+          9375
+        ],
+        [
+          "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+          "passed",
+          8952
+        ],
+        [
+          "R09 publish, run as reader, roll back and withdraw a sealed report",
+          "passed",
+          17300
+        ],
+        [
+          "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+          "passed",
+          11277
+        ],
+        [
+          "PO04 task center limits history to authorized reports, owners and active subscriptions",
+          "passed",
+          10671
+        ],
+        [
+          "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+          "passed",
+          5409
+        ],
+        [
+          "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+          "passed",
+          100727
+        ],
+        [
+          "D01 D02 block from catalog to results, export and return",
+          "passed",
+          4981
+        ],
+        [
+          "D01 D02 cellGrid from catalog to results, export and return",
+          "passed",
+          6610
+        ],
+        [
+          "F04 fiscal period and mobile amount block",
+          "passed",
+          5542
+        ],
+        [
+          "F04 fiscal period and mobile amount cellGrid",
+          "passed",
+          5770
+        ],
+        [
+          "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "passed",
+          135975
+        ],
+        [
+          "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+          "passed",
+          15101
+        ]
+      ]
+    },
+    "concurrent": {
+      "startTime": "2026-12-26T14:29:00.611Z",
+      "duration": 347074.754,
+      "expected": 13,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0,
+      "failures": [
+        "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox"
+      ]
+    },
+    "pairedtest": {
+      "startTime": "2026-12-26T14:36:39.544Z",
+      "duration": 306119.45,
+      "expected": 14,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": [],
+      "cases": [
+        [
+          "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox",
+          "passed",
+          18743
+        ],
+        [
+          "RT05 running cancellation, stale fences, retention and metadata invalidation",
+          "passed",
+          7324
+        ],
+        [
+          "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+          "passed",
+          9696
+        ],
+        [
+          "R09 publish, run as reader, roll back and withdraw a sealed report",
+          "passed",
+          12836
+        ],
+        [
+          "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+          "passed",
+          9188
+        ],
+        [
+          "PO04 task center limits history to authorized reports, owners and active subscriptions",
+          "passed",
+          11969
+        ],
+        [
+          "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+          "passed",
+          9407
+        ],
+        [
+          "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+          "passed",
+          88878
+        ],
+        [
+          "D01 D02 block from catalog to results, export and return",
+          "passed",
+          7826
+        ],
+        [
+          "D01 D02 cellGrid from catalog to results, export and return",
+          "passed",
+          5812
+        ],
+        [
+          "F04 fiscal period and mobile amount block",
+          "passed",
+          4880
+        ],
+        [
+          "F04 fiscal period and mobile amount cellGrid",
+          "passed",
+          4839
+        ],
+        [
+          "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "passed",
+          94882
+        ],
+        [
+          "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+          "passed",
+          17172
+        ]
+      ]
+    }
+  }
+}

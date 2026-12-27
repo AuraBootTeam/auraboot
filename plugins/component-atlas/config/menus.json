@@ -4,7 +4,7 @@
     "name:zh-CN": "交付报价与分析",
     "name:en": "Quotation and analysis",
     "type": 0,
-    "orderNo": 49,
+    "orderNo": 3,
     "icon": "IconLayers",
     "visible": true
   },
@@ -16,6 +16,7 @@
     "type": 1,
     "path": "/p/atq_quote",
     "orderNo": 1,
+    "icon": "IconFileText",
     "visible": true
   },
   {
@@ -26,6 +27,7 @@
     "type": 1,
     "path": "/p/atq_line",
     "orderNo": 2,
+    "icon": "IconLayoutGrid",
     "visible": true
   },
   {
@@ -36,6 +38,7 @@
     "path": "/dashboards/view/atq_delivery_overview",
     "type": 1,
     "orderNo": 3,
+    "icon": "IconDashboard",
     "visible": true
   }
 ]

@@ -43,7 +43,7 @@ describe('dynamicService', () => {
   // ── findByPage ──────────────────────────────────────────────────────────────
 
   describe('findByPage', () => {
-    it('GETs /api/dynamic/:code/list with default page/size', async () => {
+    it('GETs /api/dynamic/:code/list using one-based pageNum and pageSize', async () => {
       const raw = { records: [{ id: 'r1' }], total: 1, page: 1, pageSize: 20, totalPages: 1 };
       getMock.mockResolvedValue(ok(raw));
 
@@ -73,6 +73,8 @@ describe('dynamicService', () => {
       });
 
       const params = getMock.mock.calls[0][1];
+      expect(params.pageNum).toBe('2');
+      expect(params.pageSize).toBe('10');
       expect(params.keyword).toBe('foo');
       expect(params.sortField).toBe('name');
       expect(params.sortOrder).toBe('asc');

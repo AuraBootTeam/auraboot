@@ -7566,6 +7566,32 @@
         },
         "type": "object"
       },
+      "ApiResponseLibraryPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseLineageGraph": {
         "properties": {
           "code": {
@@ -8376,6 +8402,31 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/CloudConfigResponse"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListColleague": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Colleague"
             },
             "type": [
               "array",
@@ -9442,31 +9493,6 @@
         },
         "type": "object"
       },
-      "ApiResponseListExplorationSource": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "context": {},
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/ExplorationSource"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "timestamp": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
       "ApiResponseListFieldAuditConfig": {
         "properties": {
           "code": {
@@ -10157,6 +10183,31 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListMapping": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
             },
             "type": [
               "array",
@@ -11383,31 +11434,6 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/ResourceReference"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "timestamp": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "ApiResponseListResponsibility": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "context": {},
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/Responsibility"
             },
             "type": [
               "array",
@@ -15759,6 +15785,32 @@
         },
         "type": "object"
       },
+      "ApiResponseReceipt": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Receipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseRecipe": {
         "properties": {
           "code": {
@@ -16435,6 +16487,32 @@
         },
         "type": "object"
       },
+      "ApiResponseResponsibilityPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponsibilityPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseResult": {
         "properties": {
           "code": {
@@ -16887,6 +16965,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RunDrillResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseRunProgress": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunProgress"
               },
               {
                 "type": "null"
@@ -17433,6 +17537,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SolutionInstallResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseSourcePage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourcePage"
               },
               {
                 "type": "null"
@@ -22757,6 +22887,20 @@
               "string",
               "null"
             ]
+          }
+        },
+        "type": "object"
+      },
+      "Colleague": {
+        "properties": {
+          "agent_code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -36559,6 +36703,35 @@
         },
         "type": "object"
       },
+      "LibraryItem": {
+        "properties": {
+          "favorite": {
+            "type": "boolean"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Reader"
+          },
+          "seen": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "LibraryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryItem"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Line": {
         "properties": {
           "boxes": {
@@ -36891,6 +37064,24 @@
           },
           "report": {
             "$ref": "#/components/schemas/Command"
+          }
+        },
+        "type": "object"
+      },
+      "Mapping": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "fieldType": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "tab": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -49380,6 +49571,18 @@
         },
         "type": "object"
       },
+      "Receipt": {
+        "properties": {
+          "archive": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ReceiptView": {
         "properties": {
           "appliedAt": {
@@ -51163,6 +51366,10 @@
           "delivery": {
             "$ref": "#/components/schemas/Delivery"
           },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "format": {
             "type": "string"
           },
@@ -52211,6 +52418,23 @@
             "type": "integer"
           },
           "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ResponsibilityPage": {
+        "properties": {
+          "assigned": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Responsibility"
+            },
+            "type": "array"
+          },
+          "next": {
             "type": "string"
           }
         },
@@ -54731,6 +54955,38 @@
             "type": "string"
           },
           "label": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RunProgress": {
+        "properties": {
+          "pauseRequested": {
+            "type": "boolean"
+          },
+          "runPid": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "RUNNING",
+              "QUEUED",
+              "COMPLETED",
+              "PARTIAL",
+              "WAITING_APPROVAL",
+              "WAITING_USER",
+              "BUDGET_EXCEEDED",
+              "FAILED",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "taskPid": {
             "type": "string"
           }
         },
@@ -57484,6 +57740,20 @@
         },
         "type": "object"
       },
+      "SourcePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExplorationSource"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SourceResource": {
         "properties": {
           "code": {
@@ -59990,6 +60260,24 @@
           "version": {
             "format": "int64",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Upload": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "file": {
+            "format": "byte",
+            "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "structure": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -68183,6 +68471,109 @@
         ]
       }
     },
+    "/api/agent/run/{runPid}/instruction": {
+      "post": {
+        "operationId": "addInstruction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "agent-runtime-controller"
+        ]
+      }
+    },
+    "/api/agent/run/{runPid}/pause": {
+      "post": {
+        "operationId": "pauseRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "agent-runtime-controller"
+        ]
+      }
+    },
+    "/api/agent/run/{runPid}/progress": {
+      "get": {
+        "operationId": "progress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRunProgress"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "agent-runtime-controller"
+        ]
+      }
+    },
     "/api/agent/run/{runPid}/resume": {
       "post": {
         "operationId": "resumeRun",
@@ -69249,6 +69640,26 @@
         },
         "tags": [
           "aura-bot-controller"
+        ]
+      }
+    },
+    "/api/ai/aurabot/colleagues": {
+      "get": {
+        "operationId": "listChatColleagues",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListColleague"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "chat-colleague-controller"
         ]
       }
     },
@@ -114291,7 +114702,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "format": "byte",
+                  "format": "binary",
                   "type": "string"
                 }
               }
@@ -114365,12 +114776,60 @@
     "/api/report-datasets/business": {
       "get": {
         "operationId": "businessSources",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListExplorationSource"
+                  "$ref": "#/components/schemas/ApiResponseSourcePage"
                 }
               }
             },
@@ -114415,12 +114874,60 @@
     "/api/report-datasets/explore/published": {
       "get": {
         "operationId": "explorationSources",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListExplorationSource"
+                  "$ref": "#/components/schemas/ApiResponseSourcePage"
                 }
               }
             },
@@ -116071,6 +116578,92 @@
         ]
       }
     },
+    "/api/report-library/page": {
+      "get": {
+        "operationId": "libraryPage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "currentOnly",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseLibraryPage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
     "/api/report-operations": {
       "get": {
         "operationId": "operations",
@@ -116455,12 +117048,42 @@
     "/api/report-portal/stewards/mine": {
       "get": {
         "operationId": "reportResponsibilities",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListResponsibility"
+                  "$ref": "#/components/schemas/ApiResponseResponsibilityPage"
                 }
               }
             },
@@ -117700,6 +118323,66 @@
         "summary": "Trigger immediate test delivery for a schedule",
         "tags": [
           "Report Schedules"
+        ]
+      }
+    },
+    "/api/report-workbooks": {
+      "post": {
+        "operationId": "archiveWorkbook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Upload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReceipt"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-workbooks/mappings/{structure}": {
+      "get": {
+        "operationId": "workbookMappings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "structure",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMapping"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
         ]
       }
     },
