@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { resolveCommandErrorMessage } from '../commandResponseErrors';
 
 describe('resolveCommandErrorMessage — string context reason key', () => {
+  it('explains revoked command access without exposing permission codes', () => {
+    const detail = 'Command permission denied: required one of inv.shipping.manage, inv.shipping.review';
+    const body = { code: '403', context: detail, message: 'Forbidden' };
+    expect(resolveCommandErrorMessage(body, 'inv:cancel_shipment', key => key, 'zh-CN'))
+      .toBe('当前账号没有执行此操作的权限。请刷新页面，或联系管理员核对岗位授权。');
+    expect(resolveCommandErrorMessage({ code: 403, context: { detail } }, 'inv:cancel_shipment', undefined, 'en-US'))
+      .toBe('Your account cannot perform this action. Refresh the page or ask an administrator to check your role.');
+    expect(resolveCommandErrorMessage(body, 'inv:cancel_shipment',
+      key => key === 'common.error.commandPermissionDenied' ? 'Check your access' : key))
+      .toBe('Check your access');
+  });
+
   it('localizes the deployed HTTP 400 string context rejection', () => {
     const response = { code: '35000', message: 'Bad parameter', data: null,
       context: 'Plugin handler execution failed: bom.error.dielectric_alias_target' };
