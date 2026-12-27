@@ -313,6 +313,16 @@ class IntentParserTest {
     }
 
     @Test
+    void unnamedRecordUsesPageRatherThanAnAliasInsideAnAssignment() {
+        String message = "请新建一条记录，课程名称为「项目管理」，学员姓名为赵宁。";
+        assertThat(GroundingService.implicitPageCreate("create", "alias", message)).isTrue();
+        assertThat(GroundingService.implicitPageCreate("create", "exact", message)).isFalse();
+        assertThat(GroundingService.implicitPageCreate("query", "alias", message)).isFalse();
+        assertThat(GroundingService.implicitPageCreate("create", "alias", "请新建学员，姓名为赵宁。")).isFalse();
+        assertThat(GroundingService.implicitPageCreate("create", "alias", "请新建记录，关联到学员。")).isFalse();
+    }
+
+    @Test
     void objectResolutionExcludesQuotedBusinessValuesButKeepsExplicitTargets() {
         assertThat(GroundingService.objectText("请新建一条记录，课程名称为「项目管理」，学员姓名为赵宁。"))
                 .doesNotContain("项目管理");
