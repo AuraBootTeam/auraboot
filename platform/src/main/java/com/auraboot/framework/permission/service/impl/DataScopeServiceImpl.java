@@ -25,6 +25,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.Collections;
@@ -116,7 +117,7 @@ public class DataScopeServiceImpl implements DataScopeService {
     // decision below still runs separately for every resource, action and record.
     private record GrantKey(Long tenant, Long user, Long member, Long role,
                             DigitalEmployeeSubject.Binding employee) {}
-    private record GrantMetadata(String defaultScope, List<RoleDataScope> scopes) {}
+    private record GrantMetadata(String defaultScope, List<? extends RoleDataScope> scopes) {}
 
     private record ReadSubject(Long tenant, Long user, Long member) {}
 
@@ -138,6 +139,15 @@ public class DataScopeServiceImpl implements DataScopeService {
 
     private GrantMetadata loadGrant(GrantKey key) {
         var actor = key.employee();
+        // Never memoize a writable transaction's grants across decisions. A revocation or
+        // scope edit earlier in this transaction must be visible to the next check.
+        if (actor == null && TransactionSynchronizationManager.isActualTransactionActive()
+                && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            var rows = roleDataScopeMapper.findHumanGrantScopes(key.tenant(), key.user(), key.member(), key.role());
+            if (rows.isEmpty() || rows.stream().anyMatch(row -> !key.role().equals(row.getOwnerId()))) return null;
+            return new GrantMetadata(rows.getFirst().getOwnerDefaultScope(),
+                    rows.stream().filter(row -> row.getId() != null).toList());
+        }
         var role = actor == null
                 ? roleMapper.findEffectiveGrantOwner(key.tenant(), key.user(), key.member(), key.role())
                 : roleMapper.findEmployeeGrantOwner(key.tenant(), key.user(), key.member(), key.role(),
