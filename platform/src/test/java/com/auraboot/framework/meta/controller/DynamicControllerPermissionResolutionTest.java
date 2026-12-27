@@ -2,6 +2,7 @@ package com.auraboot.framework.meta.controller;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.dto.ApiResponse;
+import com.auraboot.framework.meta.dto.ModelDefinition;
 import com.auraboot.framework.meta.dto.PageMetaResponse;
 import com.auraboot.framework.meta.dto.PageSchemaDTO;
 import com.auraboot.framework.meta.service.MetaModelService;
@@ -43,6 +44,23 @@ class DynamicControllerPermissionResolutionTest {
         if (MetaContext.exists()) {
             MetaContext.clear();
         }
+    }
+
+    @Test
+    void restrictedExportNeedsBothReadAndExportGrants() {
+        MetaContext.setContext(1L, 100L, "U-100", "tester");
+        var controller = new DynamicController();
+        setField(controller, "userPermissionService", userPermissionService);
+        var model = ModelDefinition.builder().code("customer")
+                .extension(Map.of("exportPolicy", Map.of("requireExportPermission", true))).build();
+        when(userPermissionService.hasPermission(100L, "model.customer.create")).thenReturn(false);
+        when(userPermissionService.hasPermission(100L, "model.customer.update")).thenReturn(false);
+        when(userPermissionService.hasPermission(100L, "model.customer.delete")).thenReturn(false);
+        when(userPermissionService.hasPermission(100L, "model.customer.read")).thenReturn(true);
+        when(userPermissionService.hasPermission(100L, "model.customer.export")).thenReturn(false, true);
+        assertThat(invokeResolvePermissions(controller, "customer-list", model).isCanExport()).isFalse();
+
+        assertThat(invokeResolvePermissions(controller, "customer-list", model).isCanExport()).isTrue();
     }
 
     @Test
@@ -98,7 +116,7 @@ class DynamicControllerPermissionResolutionTest {
         when(userPermissionService.hasPermission(100L, "model.customer.delete")).thenReturn(false);
         when(userPermissionService.hasPermission(100L, "model.customer.export")).thenReturn(false);
 
-        PageMetaResponse.Permissions permissions = invokeResolvePermissions(controller, "customer-list");
+        PageMetaResponse.Permissions permissions = invokeResolvePermissions(controller, "customer-list", ModelDefinition.builder().code("customer").build());
 
         assertThat(permissions.isCanCreate()).isTrue();
         assertThat(permissions.isCanUpdate()).isTrue();
@@ -196,11 +214,11 @@ class DynamicControllerPermissionResolutionTest {
     }
 
     private static PageMetaResponse.Permissions invokeResolvePermissions(
-            DynamicController controller, String pageKey) {
+            DynamicController controller, String pageKey, ModelDefinition model) {
         try {
-            Method method = DynamicController.class.getDeclaredMethod("resolvePermissions", String.class);
+            Method method = DynamicController.class.getDeclaredMethod("resolvePermissions", String.class, ModelDefinition.class);
             method.setAccessible(true);
-            return (PageMetaResponse.Permissions) method.invoke(controller, pageKey);
+            return (PageMetaResponse.Permissions) method.invoke(controller, pageKey, model);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtimeException) {

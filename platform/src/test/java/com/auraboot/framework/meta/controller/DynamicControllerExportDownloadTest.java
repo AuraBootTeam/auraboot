@@ -37,6 +37,19 @@ class DynamicControllerExportDownloadTest {
     Path tempDir;
 
     @Test
+    void explicitExportPolicyRejectsMissingActorBeforeCreatingAFile() {
+        DynamicController controller = new DynamicController();
+        MetaModelService models = mock(MetaModelService.class);
+        when(models.getModelDefinition("customer")).thenReturn(Optional.of(
+                ModelDefinition.builder().code("customer")
+                        .extension(Map.of("exportPolicy", Map.of("requireExportPermission", true))).build()));
+        ReflectionTestUtils.setField(controller, "metaModelService", models);
+        ReflectionTestUtils.setField(controller, "exportProfileResolver", new ExportProfileResolver(models));
+        assertThatThrownBy(() -> controller.exportData("customer", exportRequest("csv", List.of(), null)))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
+    @Test
     void exportDataParsesLowercaseCsvFormat() {
         DynamicController controller = new DynamicController();
         DynamicDataService dynamicDataService = mock(DynamicDataService.class);

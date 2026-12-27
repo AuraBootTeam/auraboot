@@ -23,6 +23,12 @@ import java.util.Set;
 public class ExportProfileResolver {
     private final MetaModelService metaModelService;
 
+    public static boolean requiresExportPermission(ModelDefinition model) {
+        Object policy = model.getExtension() == null ? null : model.getExtension().get("exportPolicy");
+        return policy instanceof Map<?, ?> options && options.containsKey("requireExportPermission")
+                && !Boolean.FALSE.equals(options.get("requireExportPermission"));
+    }
+
     public ExportProfile requireEnabled(String modelCode) {
         ModelDefinition model = metaModelService.getModelDefinition(modelCode)
                 .orElseThrow(() -> new BusinessException("Model not found: " + modelCode));
@@ -61,6 +67,7 @@ public class ExportProfileResolver {
                 .code(string(raw == null ? null : raw.get("code"), modelCode + ":default-export"))
                 .modelCode(modelCode)
                 .enabled(true)
+                .requireExportPermission(requiresExportPermission(model))
                 .scopes(Set.copyOf(scopes))
                 .formats(Set.copyOf(formats))
                 .fields(List.copyOf(fields))
