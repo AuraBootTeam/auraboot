@@ -82,6 +82,15 @@ public interface PermissionMapper extends BaseMapper<Permission> {
     @ResultMap("mybatis-plus_Permission")
     Permission findByCode(@Param("code") String code);
 
+    String LATEST_TENANT_DEFINITION = """
+        SELECT * FROM ab_permission
+        WHERE tenant_id = #{tenantId}
+          AND LOWER(code) = LOWER(#{code})
+          AND (deleted_flag = false OR deleted_flag IS NULL)
+        ORDER BY created_at DESC
+        LIMIT 1
+        """;
+
     /**
      * Tenant-scoped variant of {@link #findByCode(String)}: {@code findByCode} searches
      * across ALL tenants (newest first), so on a shared multi-tenant database a
@@ -90,17 +99,16 @@ public interface PermissionMapper extends BaseMapper<Permission> {
      * under-seeding the tenant and duplicating codes in the role's code list.
      * Seed paths must resolve candidates with this method instead.
      */
-    @Select("""
-        SELECT * FROM ab_permission
-        WHERE tenant_id = #{tenantId}
-          AND LOWER(code) = LOWER(#{code})
-          AND (deleted_flag = false OR deleted_flag IS NULL)
-        ORDER BY created_at DESC
-        LIMIT 1
-        """)
+    @Select(LATEST_TENANT_DEFINITION)
     @ResultMap("mybatis-plus_Permission")
     Permission findByTenantIdAndCode(@Param("tenantId") Long tenantId,
                                      @Param("code") String code);
+
+    /** JDBC changes and savepoint rollbacks do not invalidate MyBatis' local session cache. */
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    @Select(LATEST_TENANT_DEFINITION)
+    @ResultMap("mybatis-plus_Permission")
+    Permission findDeclaredWriteOwner(@Param("tenantId") Long tenantId, @Param("code") String code);
 
     /** Same tenant, deletion and newest-version rules as the single-code lookup. */
     @Select("""

@@ -165,15 +165,14 @@ public class BusinessCommandRecordAuthorization {
     public BusinessGrantDecision resolveDeclaredRootWriteOrNull(Long member, String code, String model,
                                                                Map<String,Object> record, String action) {
         if (code == null || code.isBlank()) throw new org.springframework.security.access.AccessDeniedException("Current command authority is unavailable");
-        return snapshots.withFreshReads(() -> {
-            var permission = snapshots.resolvePermissionDefinition(MetaContext.getCurrentTenantId(), code);
+        return snapshots.withDeclaredWriteOwner(MetaContext.getCurrentTenantId(), code, permission -> {
             if (permission == null) throw new org.springframework.security.access.AccessDeniedException("Current command permission is unavailable");
             if (DomainPermissionPolicy.permits(permission, model, action))
-                return resolveInternal(member, List.of(code), model, record, action);
+                return resolveInSnapshot(member, List.of(code), model, record, action, false);
             if (!("operation".equalsIgnoreCase(permission.getResourceType()) || "data".equalsIgnoreCase(permission.getResourceType()))
                     || !Objects.equals(model, permission.getResourceCode())
                     || !(action.equals(permission.getAction()) || "manage".equals(permission.getAction()))) return null;
-            return resolveInternal(member, List.of(code), model, record, action);
+            return resolveInSnapshot(member, List.of(code), model, record, action, false);
         });
     }
 
@@ -234,6 +233,17 @@ public class BusinessCommandRecordAuthorization {
     private BusinessGrantDecision resolveInternal(Long memberId, List<String> declaredPermissions,
                                                   String recordModel, Map<String, Object> record, String nativeAction,
                                                   boolean ordinaryModelAction) {
+        // A projection already has a fresh scope. Other decisions must never inherit one.
+        if (readProjection.get() != null)
+            return resolveInSnapshot(memberId, declaredPermissions, recordModel, record, nativeAction, ordinaryModelAction);
+        return snapshots.withFreshReads(() -> resolveInSnapshot(memberId, declaredPermissions, recordModel,
+                record, nativeAction, ordinaryModelAction));
+    }
+
+    /** The declared write owner check and its grant evaluation share one decision, including negative lookups. */
+    private BusinessGrantDecision resolveInSnapshot(Long memberId, List<String> declaredPermissions,
+                                                     String recordModel, Map<String, Object> record, String nativeAction,
+                                                     boolean ordinaryModelAction) {
         if (com.auraboot.framework.application.security.MachineDataAccessContext.isActive()
                 || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()
                 || !MetaContext.exists() || memberId == null
@@ -256,11 +266,9 @@ public class BusinessCommandRecordAuthorization {
                     || "meta.command.execute".equals(code))) {
             return decision(denied("A declared business permission is required", List.of()), memberId, recordModel, record, List.of());
         }
-        // The complete decision uses the same database snapshot, including membership and policy
-        // rows. Shared caches must not splice a stale grant into a freshly changed scope.
-        var projection=readProjection.get();
-        if(projection!=null) { projection.verify();return evaluateSnapshot(memberId,declaredPermissions,recordModel,record,nativeAction,ordinaryModelAction); }
-        return snapshots.withFreshReads(() -> evaluateSnapshot(memberId, declaredPermissions, recordModel, record, nativeAction, ordinaryModelAction));
+        var projection = readProjection.get();
+        if (projection != null) projection.verify();
+        return evaluateSnapshot(memberId, declaredPermissions, recordModel, record, nativeAction, ordinaryModelAction);
     }
 
     private BusinessGrantDecision evaluateSnapshot(Long member, List<String> codes, String model, Map<String, Object> record,
