@@ -1,3 +1,4 @@
+import { probeIssuedLinks } from './report-tenant-probe';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import {
@@ -293,6 +294,7 @@ export const checkAnnualFE07DispatchAnAnnualBudgetRemind =
       ).toContainText('48.25');
       await expect(archive.getByRole('row').filter({ hasText: '西区' })).toContainText('-201.75');
       await archive.screenshot({ path: test.info().outputPath('generation.png') });
+      if (annual) await probeIssuedLinks(page, browser, [{ path: entryApi, data: send('OPEN') }]);
       const otherCurrency = orderEntry(reportCode, true).policy.currency === 'USD' ? 'CNY' : 'USD';
       await publishRevision(2, 3, otherCurrency);
       expect((await distribute()).archives).toEqual([]);
@@ -300,6 +302,7 @@ export const checkAnnualFE07DispatchAnAnnualBudgetRemind =
         action: 'WITHDRAW',
         expected: 3,
       });
+      expect((await client.post(entryApi, { data: send('OPEN') })).ok()).toBeFalsy();
       await publishRevision(4, 4);
       expect((await distribute()).archives).toEqual([]);
     } finally {

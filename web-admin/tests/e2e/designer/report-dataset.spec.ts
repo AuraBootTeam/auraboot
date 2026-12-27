@@ -1116,6 +1116,10 @@ for (const kind of ['block', 'cellGrid'] as const) {
     'I05 sealed ' + kind + ' contribution, source correction and inbox verification',
     checkI05SealedKindContributionSourceCorrectionAnd(kind),
   );
+  test(
+    'I15 inventory ' + kind + ' joined contribution, count sheet correction and reconciliation',
+    checkI05SealedKindContributionSourceCorrectionAnd(kind, true),
+  );
 }
 
 test(

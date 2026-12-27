@@ -1,4 +1,5 @@
-import { test, expect, type Locator } from '@playwright/test';
+import { probeIssuedLinks } from './report-tenant-probe';
+import { test, expect, type APIRequestContext, type Locator } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import {
   type Scenario,
@@ -537,11 +538,100 @@ sys.stdout.buffer.write(o.getvalue())`,
   }
 };
 
+// Both logical sources use the real fixture model. Batch identity separates the
+// warehouse register from the count sheets, even for the same warehouse key.
+async function inventoryReplay(request: APIRequestContext, document: ReturnType<typeof block>) {
+  const code = id();
+  const area = 'e2et_order_remark';
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_remark: ' Central ',
+    e2et_order_amount: 300,
+    e2et_order_urgent: false,
+    e2et_order_status: 'draft',
+    e2et_order_type: 'normal',
+  });
+  const stock = structuredClone(document);
+  stock.title = '库存盘点 ' + code;
+  const register = stock.datasets[0];
+  register.grain = [area];
+  const counts = structuredClone(register);
+  counts.id = 'counts';
+  counts.filters.push({
+    ...counts.filters[0],
+    field: area,
+    value: { kind: 'literal', value: ' Central ' },
+  });
+  register.filters[0].value.value = code;
+  stock.datasets.push(counts);
+  stock.measures.push({ ...stock.measures[0], id: 'quantity', dataset: 'counts', label: '实盘' });
+  const recipe = {
+    document: stock,
+    joins: [
+      {
+        dataset: 'counts',
+        keys: [{ master: area, detail: area }],
+        unique: true,
+        rejectOrphans: true,
+        fillZero: false,
+      },
+    ],
+    steps: [
+      { kind: 'clean', field: area, op: 'trim' },
+      {
+        kind: 'group',
+        keys: [area],
+        metrics: [{ id: 'stock', op: 'sum', field: 'quantity', label: '库存' }],
+      },
+    ],
+  };
+  const shape = await post(request, catalogApi + '/preflight', recipe);
+  await post(request, catalogApi, { code, expected: 0, action: 'PUBLISH', recipe });
+  return async (total: string, client?: APIRequestContext) => {
+    const path = client ? '/api/report-portal/explore/follow-up' : '/api/report-portal/follow-up';
+    const rows = await post(client ?? request, path, {
+      action: 'LIST',
+      page: 1,
+      dataset: {
+        source: { kind: 'shared', code, version: 1 },
+        fields: shape.fields,
+        grain: shape.grain,
+        filters: [{ field: area, operator: 'eq', value: { kind: 'literal', value: 'Central' } }],
+        _trace: { field: 'stock', op: 'sum' },
+      },
+    });
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row._proof).toMatchObject({ origins: 2, effects: 2, selected: 1 });
+      expect(row).toMatchObject({ _total: total, _readOnly: true, _evidence: 'MARGINAL' });
+      expect(row).not.toHaveProperty('pid');
+    }
+    expect(rows[0]._origin).not.toEqual(rows[1]._origin);
+  };
+}
+
 export const checkI05SealedKindContributionSourceCorrectionAnd =
-  (kind: string): Scenario =>
-  async ({ request, page }, info) => {
+  (kind: string, inventory = false): Scenario =>
+  async ({ request, page, browser }, info) => {
     test.setTimeout(150000);
-    const { code, area, document } = await anomalyOrders(request, true);
+    const { code, area, document } = await anomalyOrders(request, true, inventory);
+    const replay = inventory ? await inventoryReplay(request, document) : undefined;
+    if (replay) {
+      await replay('400');
+      const explorer = await actor(
+        page,
+        browser,
+        ['model.e2et_order.read', 'e2et.order.read', 'report.analysis.explore'],
+        'all',
+        false,
+      );
+      try {
+        expect(explorer.permissions).not.toContain('report.definition.manage');
+        await replay('400', explorer.page.request);
+      } finally {
+        await explorer.context.close();
+      }
+    }
     const checked = (await (await request.get(catalogApi + '/' + code + '/1/check')).json()).data;
     const doc = structuredClone(document);
     doc.datasets = [
@@ -689,6 +779,8 @@ export const checkI05SealedKindContributionSourceCorrectionAnd =
     await expect(original).toContainText('400');
     await follow.screenshot({ path: info.outputPath('verified.png') });
     const [record] = await post(request, path, { pid: task, action: 'OPEN' });
+    await probeIssuedLinks(page, browser, [{ path, data: { pid: task, action: 'OPEN' } }]);
+    await replay?.('325');
     expect(record._resolved).toBe('325');
     expect(record._verification).toEqual({ before: '400', current: '325', delta: '-75' });
     expect(record._instance).toEqual(source._instance);

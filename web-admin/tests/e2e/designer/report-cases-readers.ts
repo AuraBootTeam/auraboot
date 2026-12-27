@@ -1,3 +1,4 @@
+import { probeIssuedLinks } from './report-tenant-probe';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import {
@@ -538,6 +539,11 @@ export const checkP1B01SharedRecipeThroughAgentD04: Scenario = async (
         }
       }
     }
+    await probeIssuedLinks(
+      page,
+      browser,
+      runs.map(({ run }) => ({ path: '/api/report-runs/' + run + '/pages/1' })),
+    );
     const changed = structuredClone(recipe);
     changed.steps[1].metrics![0].id = 'netSales';
     await post(request, catalogApi, { code, expected: 1, action: 'PUBLISH', recipe: changed });

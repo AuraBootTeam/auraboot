@@ -797,6 +797,7 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
     marks = charts.first().locator('[data-mark] rect');
   await expect(marks).toHaveCount(3, { timeout: 15000 });
   await expect(dashboard.getByRole('button', { name: 'West' })).toBeVisible();
+  await charts.first().scrollIntoViewIfNeeded();
   const a = (await marks.first().boundingBox())!,
     b = (await marks.nth(1).boundingBox())!;
   await page.mouse.move(a.x + 2, a.y + a.height - 3);

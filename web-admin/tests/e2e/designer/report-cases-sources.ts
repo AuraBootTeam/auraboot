@@ -1,7 +1,5 @@
-import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
-import { openAsRole } from '../rbac/rbac-helpers';
+import { inOtherTenant } from './report-tenant-probe';
 import { test, expect } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
 import {
   type Scenario,
   id,
@@ -483,18 +481,7 @@ export const checkR06IdenticalReportCodesInDistinctTenants: Scenario = async ({
     'e2et_order_amount',
   );
   const first = await save(request, code, doc);
-  const account = await provisionOwnedTenantUser(page, id());
-  const session = await openAsRole(browser, account.email, account.password, 'zh-CN');
-  try {
-    const other = session.page.request;
-    const space = await post(other, '/api/tenant-selection/process', {
-      action: 'create',
-      clientRequestId: randomUUID(),
-      tenantName: id(),
-      displayName: 'Reports',
-    });
-    expect(space.status).toBe('success');
-    await other.post('/_action/switch-space', { form: { tenantId: String(space.tenantId) } });
+  await inOtherTenant(page, browser, async (other) => {
     const second = await save(other, code, doc);
     expect(second.pid).not.toBe(first.pid);
     const scope = '/api/report-portal/stewards?query=';
@@ -580,9 +567,7 @@ export const checkR06IdenticalReportCodesInDistinctTenants: Scenario = async ({
     }
     expect((await (await other.get('/api/report-library?pid=' + pid)).json()).data).toEqual([]);
     expect((await (await other.get('/api/report-runs?pid=' + pid)).json()).data).toEqual([]);
-  } finally {
-    await session.context.close();
-  }
+  });
 };
 
 export const checkR06SemanticTotalsRecomputeAVGDistinctAnd: Scenario = async ({

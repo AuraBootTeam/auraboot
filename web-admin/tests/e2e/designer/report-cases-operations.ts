@@ -1,3 +1,4 @@
+import { probeIssuedLinks } from './report-tenant-probe';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -818,7 +819,7 @@ export const checkG08SevenBusinessDaysHistoricalReplayReceipt: Scenario = async 
 };
 
 export const checkG07ImportedTwoSheetWorkbookMapsBusiness: Scenario = async (
-  { page, request },
+  { page, request, browser },
   info,
 ) => {
   test.setTimeout(280000);
@@ -851,6 +852,7 @@ export const checkG07ImportedTwoSheetWorkbookMapsBusiness: Scenario = async (
   const ds = doc.datasets[0];
   ds.filters = ds.filters.slice(0, 1);
   ds.grain = [area, date, amount];
+  ds.fields[1].label = 'Gross';
   const summaries = ['weighted', 'closing'].map((op) => ({
     id: op,
     label: op,
@@ -872,7 +874,7 @@ w=Workbook()
 a=w.active
 a.title='Source'
 b=w.create_sheet('Balance')
-for s,lines in [(a,[['SourceHeader','Value'],['Gross',0],['Weighted',0],['Closing',0]]),(b,[['BalanceHeader','Value'],['Budget',100],['Variance','=Source!B2-B2'],['Last','=Source!B4']])]:
+for s,lines in [(a,[['SourceHeader','Actual'],['Gross',25],['Weighted',25],['Closing',25]]),(b,[['BalanceHeader','Actual'],['Budget','=120'],['Variance','=Source!B2-B2'],['Last','=Source!B4']])]:
  for line in lines:s.append(line)
  s.print_title_rows='1:1'
  s.column_dimensions['A'].width=32
@@ -905,19 +907,22 @@ sys.stdout.buffer.write(out.getvalue())`,
     .getByLabel(/目标格|Target cell/)
     .first()
     .fill('A2');
-  await apply.click();
-  await expect(migration.getByRole('alert')).toContainText('Source!A2');
+  await expect(apply).toBeDisabled();
+  await expect(bindings).toContainText('Source!B2');
   await bindings
     .getByLabel(/目标格|Target cell/)
     .first()
     .fill('B2');
+  // Pin the original to January. February below must still evaluate the live period.
+  await bindings.locator('details summary').click();
+  const dates = bindings.getByTestId('locked-input').locator('input');
+  await dates.nth(0).fill('2024-01-01');
+  await dates.nth(1).fill('2024-01-31');
   await apply.click();
   const tabs = page.getByTestId('workbook');
   await tabs.getByRole('tab', { name: 'Balance' }).click();
   await page.locator('[data-slot="B2"]').click();
-  const bar = page.getByLabel(/公式栏|Formula bar/);
-  await bar.fill('120');
-  await bar.press('Enter');
+  await expect(page.getByLabel(/公式栏|Formula bar/)).toHaveValue('=120');
   await tabs.getByRole('tab', { name: 'Source' }).click();
   await command(page, /重新编译|Recompile/).click();
   await command(page, /保存报表|Save report/).click({ timeout: 20000 });
@@ -962,6 +967,8 @@ sys.stdout.buffer.write(out.getvalue())`,
   await zone.selectOption('America/New_York');
   await asset.getByRole('link').click();
   const run = await sealBlock(page);
+  await expect(page).toHaveURL(new RegExp('/reports/view/' + pid));
+  const february = page.url();
   expect(run.pages).toBe(4);
   await page.getByRole('button', { name: /纸面排版|Paper layout/ }).click();
   const { result, root } = await outputs(page, run, 'crossG07');
@@ -1008,6 +1015,32 @@ sys.stdout.buffer.write(out.getvalue())`,
     await expect(anchor).toHaveValue(day);
   }
   expect(pdf(await (await request.get(root + '/print')).body())).toEqual(result.print);
+  await probeIssuedLinks(page, browser, [{ path: root + '/print' }]);
+  const consumer = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read', 'report.export.execute'],
+    'all',
+    false,
+  );
+  try {
+    expect(consumer.permissions).not.toContain('report.definition.manage');
+    const client = consumer.page.request;
+    expect((await client.get(definition)).ok()).toBeFalsy();
+    await consumer.page.goto(february);
+    const sealed = await sealBlock(consumer.page);
+    const link = '/api/report-runs/' + sealed.runId + '/print';
+    const file = await client.get(link);
+    expect(file.ok()).toBeTruthy();
+    expect(pdf(await file.body())).toEqual(result.print);
+    await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
+    for (const res of [await request.get(root + '/print'), await client.get(link)]) {
+      expect([403, 404, 409, 410]).toContain(res.status());
+      expect((await res.json()).data).toBeFalsy();
+    }
+  } finally {
+    await consumer.context.close();
+  }
   writeFileSync(info.outputPath('workbook.json'), JSON.stringify({ expected, pages: run.pages }));
 };
 

@@ -1,3 +1,4 @@
+import { probeIssuedLinks } from './report-tenant-probe';
 import { scoreQuestions } from './report-i03';
 import { beginSegment } from './report-e08';
 import { test, expect } from '@playwright/test';
@@ -500,6 +501,7 @@ export const checkP1C05GeneratedChartCapacitiesAndPublished: Scenario = async ({
 export const checkP1C05CrossExpansionNestedOrdersConsecutive: Scenario = async ({
   request,
   page,
+  browser,
 }) => {
   test.setTimeout(270000);
   const { outputs, release, revise, read, pdf } = await import('./report-output-c05');
@@ -601,6 +603,7 @@ export const checkP1C05CrossExpansionNestedOrdersConsecutive: Scenario = async (
   const repeated = await request.get(history + '/print');
   expect(repeated.status()).toBe(200);
   expect(pdf(await repeated.body())).toEqual(original);
+  await probeIssuedLinks(page, browser, [{ path: history + '/print' }]);
   writeFileSync(test.info().outputPath('reprint.pdf'), await repeated.body());
   await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 2 });
   expect([403, 404, 409, 410]).toContain((await request.get(history + '/print')).status());
