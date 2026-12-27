@@ -312,6 +312,7 @@ export const blockSchema: z.ZodType<any> = z
     table: tableConfigSchema.optional(),
     columns: z.union([z.number(), z.array(columnSchema)]).optional(),
     rowActions: z.array(buttonSchema).optional(),
+    rowActionsAfter: z.string().min(1).optional(),
     dataSource: z.union([z.string(), dataSourceConfigSchema]).optional(),
     tabs: z.union([z.array(listTabConfigSchema), z.array(detailTabConfigSchema)]).optional(),
     subTable: subTableConfigSchema.optional(),

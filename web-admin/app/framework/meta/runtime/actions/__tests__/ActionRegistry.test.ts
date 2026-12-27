@@ -553,6 +553,25 @@ describe('ActionRegistry command.execute inputFields (command-form sugar)', () =
     });
   });
 
+  it('prefills only opted-in, unambiguous values and preserves explicit defaults', async () => {
+    const props = { selectOnlyOption: true };
+    const options = [{ label: 'One', value: 'one' }];
+    window.addEventListener('dialog:form', (event) => {
+      const detail = (event as CustomEvent).detail;
+      detail.onSubmit(detail.defaults);
+    }, { once: true });
+    const today = new Date().toLocaleDateString('sv-SE');
+    await expect(promptInputForm([
+      { field: 'one', type: 'select', props, options },
+      { field: 'manual', type: 'select', options },
+      { field: 'blocked', type: 'select', props, options: [{ ...options[0], disabled: true }] },
+      { field: 'many', type: 'select', props, options: [...options, { label: 'Two', value: 'two' }] },
+      { field: 'day', type: 'date', props: { defaultToToday: true } },
+      { field: 'prior', type: 'date', props: { defaultToToday: true }, defaultValue: '2026-01-20' },
+      { field: 'blank', type: 'date' },
+    ], 'Defaults')).resolves.toEqual({ one: 'one', day: today, prior: '2026-01-20' });
+  });
+
   it('normalizes DSL field types, loads dictionary options, and resolves row defaults', async () => {
     const fetchResult = vi.fn().mockResolvedValue({
       code: '0',

@@ -79,3 +79,29 @@ describe('TableBlockRenderer — row-action record alias (per-row gating)', () =
    expect(screen.getByText('<script>unsafe</script>')).toBeTruthy();expect(screen.getByText('Supplier notice')).toBeTruthy();
    expect(container.querySelector('script')).toBeNull();
  });
+
+describe('row action placement', () => {
+  it.each([
+    ['status', 1],
+    ['missing', 2],
+    [undefined, 2],
+  ] as const)('aligns header and cells with anchor %s', (rowActionsAfter, index) => {
+    const block = tableBlock("row.status === 'active'", 'archive');
+    block.rowActionsAfter = rowActionsAfter;
+    block.columns = [
+      { field: 'status', label: 'Status' },
+      { field: 'pid', label: 'Reference' },
+    ];
+    const { container } = render(
+      <TableBlockRenderer block={block} runtime={makeRuntime({ rows: ROWS })} />,
+    );
+    const headers = container.querySelectorAll('thead th');
+    expect(headers).toHaveLength(3);
+    expect(headers[index].getAttribute('data-testid')).toBeNull();
+    const first = screen.getByTestId('table-row-r1');
+    const last = screen.getByTestId('table-row-r2');
+    expect(first.children[index].contains(screen.getByTestId('row-action-archive'))).toBe(true);
+    expect(last.children[index].textContent).toBe('');
+    expect(last.children).toHaveLength(3);
+  });
+});

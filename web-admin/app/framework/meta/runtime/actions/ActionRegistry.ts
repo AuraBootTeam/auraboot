@@ -1154,6 +1154,17 @@ export async function promptInputForm(
       } else {
         defaults[field.field] = resolvedDefaultValue;
       }
+    } else if (field.type === 'date' && field.props?.defaultToToday === true) {
+      const now = new Date();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      defaults[field.field] = `${now.getFullYear()}-${month}-${day}`;
+    } else if (field.type === 'select' && field.props?.selectOnlyOption === true) {
+      const choices = fieldOptions[field.field] ?? [];
+      const only = choices.length === 1 ? choices[0] : undefined;
+      if (only && !only.disabled && only.value != null && String(only.value).trim()) {
+        defaults[field.field] = only.value;
+      }
     } else if (field.type === 'grouped-multiselect' && field.props?.defaultValuesField) {
       const groupField = field.props.groupField || 'group';
       const valuesField = field.props.valuesField || 'values';
