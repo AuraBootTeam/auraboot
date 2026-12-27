@@ -140,6 +140,7 @@ try {
           await page.waitForTimeout(850);
           if (!await page.locator('#sc_name').isEditable()) throw new Error('Form not editable');
           sample.form = await finish(await page.evaluate(() => window.elapsed));
+          sample.form.editable = true;
           sample.form.route = await page.evaluate(() => window.createRoute);
           continue;
         }

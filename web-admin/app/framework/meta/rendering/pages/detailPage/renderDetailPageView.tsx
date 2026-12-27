@@ -252,7 +252,7 @@ export function renderDetailPageView({
     ? (activeDetailTab?.tab.blocks ?? []).filter(block =>
         asideBlockIds.has(block.id) && (!block.permissionCode || hasPermission(block.permissionCode)))
     : [];
-  const asideGroups = Array.isArray(schema.extension?.detailAsideGroups)
+  const asideGroups: (typeof visibleAside)[] = Array.isArray(schema.extension?.detailAsideGroups)
     ? schema.extension.detailAsideGroups.map((ids: string[]) => visibleAside.filter(block => ids.includes(block.id)))
     : visibleAside.map(block => [block]);
   const compactWorkspaceDetail = workspace && schema.extension?.detailWorkspaceDensity === 'compact';

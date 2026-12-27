@@ -204,7 +204,7 @@ A warm server serves a fresh Chromium context per page. Discard one warmup. Requ
 
 The list target remains 250 ms. The dedicated regression ceiling allows for host variance. Each list operation requires one model read without COUNT. Missing instrumentation, HTTP errors and missing samples fail the run. Keep runtime results separate from the CI bundle gate. Review foreground SQL alongside raw reads and background polls in the sample file.
 
-The per-sample downstream ceilings are 760,000 B for home, 1,050,000 B for list and 60,000 B for create. Require a single successful form initialization API, editable name, quantity, price and submit controls, and no foreground writes. Keep the 850 ms follow-up window for late work. Report canceled streams separately and fail on cancellation. The runner observes commits through the React development hook and total task duration through CDP. These measurements include test instrumentation.
+The per-sample downstream ceilings are 760,000 B for home, 1,050,000 B for list and 60,000 B for create. Require a single successful form initialization API, editable name, quantity, price and submit controls, and no foreground writes. Keep the 850 ms follow-up window for late work. Keep the raw cancellation count. An aborted create-route fetch requires exactly one successful server response, one matching browser request with HTTP 200, a nonempty decoder chunk, observed end of stream and an editable form. Any other cancellation fails. The probe wraps the existing reader without cloning or consuming a second copy. A router implementation change may require updating the probe. The runner observes commits through the React development hook and total task duration through CDP. These measurements include test instrumentation.
 
 The isolated HTTP/1 meter counts bytes written by the BFF socket including HTTP framing and compressed bodies. It separates Chromium responses (including icons and worker traffic) from Node loopbacks. This excludes TLS, TCP and open streams. Playwright counts initiated requests, including a notification stream. Totals need not agree. Never preload this probe on a shared service. Its exclusive log contains timing and category only. PostgreSQL counters cover top-level statements on a dedicated database. They retain raw reads, DML calls, named worker estimates and query IDs. WITH statements are grouped with reads, including writable CTEs. The foreground estimate cannot prove the absence of writes by itself. Check the command path, persisted records, application traces and the SQL fingerprints together. A statistics reset or eviction invalidates the window.
 
@@ -217,6 +217,29 @@ Home and dynamic pages use the authenticated shell. Dashboard readers get the re
 The server checks a locale hint against the current tenant's resolved immutable dictionary on every shell request. Replacement, eviction or a different instance causes a full response. Node retains at most eight candidates, with no user, role, page decision or dashboard cached in them. Compact document encoding requires a matching client build. A missing or invalid browser dictionary must recover from the full response.
 
 Keep business rows, exact totals, search results and random pagination anchors outside the metadata cache. Default list reads use the next-row probe. Request an exact total explicitly when needed. PostgreSQL remains the default search path. Evaluate Elasticsearch separately for relevance and complex discovery with explicit authorization, indexing lag and deletion semantics. No search service is required by this deployment.
+
+### Create and shell verification on a 100,000-row PostgreSQL fixture
+
+The historical M0 rerun and the merged P0-95 run used client hints to count bytes. The newer socket meter also includes browser requests without those hints. Use the request and SQL columns across runs. Compare wire bytes only with the same meter. SQL columns below are median estimated foreground reads. A list visit also writes one recent visit. New forms have no foreground writes.
+
+| Scenario | M0 requests / reads | P0-95 requests / reads | Candidate requests / reads | Candidate HTTP bytes P95 |
+| --- | ---: | ---: | ---: | ---: |
+| Cold home | 228 / 139 | 129 / 6 | 106 / 6 | 721,882 |
+| Cold list | 311 / 216 | 182 / 12 | 149 / 12 | 937,190 |
+| Search | 3 / 84 | 1 / 3 | 1 / 3 | 1,757 |
+| Next page | 3 / 84 | 1 / 3 | 1 / 3 | 1,764 |
+| Switch to 100 rows | 3 / 84 | 1 / 3 | 1 / 3 | 3,790 |
+| First create | 49 / 159 | 30 / 32 | 18 / 4 | 56,390 |
+
+The 22 measured cold contexts per route on 28133f2d6 followed one warmup. DOM P95 was 466 ms for home and 485 ms for the list. Both exceeded the dedicated limits on the shared host. Search, next, previous, switch to 100 and create measured 76, 79.3, 45.2, 52.2 and 111.7 ms respectively. One create request reported a browser abort with decoder EOF and successful initialization. Keep the latency failure visible when reviewing structural savings. A separate 50-pair direct Spring control reduced the repeated list shell from 293,775 to 43,194 decoded bytes with a valid dictionary hint. The fixed HTML control excludes SSR, authentication and upstream calls. Independent P95 values cannot be subtracted to derive component cost.
+
+The production entry graph contains 90 home files (444,050 compressed bytes) and 134 list files (631,807 compressed bytes). These graph budgets exclude document, icons, API traffic and late imports. Keep CSS and locale variants in the deployed artifact checks. Shared input components and shell fragments are grouped by lifetime. Defer dialog hosts, heavy controls and optional panels until needed.
+
+The form resolver owns a weak map per mounted form and input set. Changing the model, fields, translator or locale replaces it. Visibility, permissions and errors are evaluated live. Synthetic coverage exercises 100 and 300 field descriptors, 50 and 100 column lists, and hidden detail blocks. It does not establish browser P95 for those sizes. In 30 list/create/back cycles, listeners stabilized at 534 and retained heap moved from about 14 to 15 MB after collection. Repeat the loop for suspected retention.
+
+On the isolated clone, disabling an already authenticated account rejected shell, menu and identity reads. Restoring the account permitted access. Session revocation invalidated the prior token. Menu order changes and restoration appeared on the following reads. A foreign dictionary hint returned a complete dictionary. Keep transactional, generation and tenant tests alongside these checks.
+
+The report preparation poll performs one nonlocking existence check when capacity is available. The original claim transaction enforces concurrency limits and lease ownership. In a 30-second idle window the report and advisory-lock query group fell from 360 calls to 57. Other workers retain independent retry and scheduling rules. Never suppress those tasks to improve foreground measurements.
 
 ### Historical paired experiment
 

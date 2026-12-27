@@ -72,6 +72,14 @@ test('cold and interaction gate rejects partial, slow, duplicate and uninstrumen
   for (const changes of [{ api: 2 }, { bytes: 60001 }, { bytes: undefined }, { requests: 21 }, { canceled: 1 },
     { sql: { ...form.sql, foregroundWrites: 1 } }, { sql: { ...form.sql, foreground: 6 } }])
     assert.throws(() => run({ form: { ...form, ...changes } }));
+  const completed = { ...form, canceled: 1, canceledTypes: ['fetch-create-route'], editable: true,
+    route: { requests: 1, status: 200, chunks: 1, eof: true },
+    wire: [{ client: true, kind: 'router', bytes: 653, status: 200 }] };
+  assert.equal(run({ form: completed }).form.canceled, 20);
+  for (const changes of [{ canceled: 2 }, { canceledTypes: ['fetch'] }, { editable: false }, { wire: [] },
+    { wire: [...completed.wire, ...completed.wire] }, { wire: [{ ...completed.wire[0], status: 500 }] },
+    ...[{ requests: 2 }, { status: 403 }, { chunks: 0 }, { eof: false }].map(r => ({ route: { ...completed.route, ...r } }))])
+    assert.throws(() => run({ form: { ...completed, ...changes } }));
   assert.throws(() => run({ next: undefined }));
   assert.throws(() => run({ list: undefined }));
   assert.throws(() => run({ home: { ...sample.home, ms: 300 } }));
