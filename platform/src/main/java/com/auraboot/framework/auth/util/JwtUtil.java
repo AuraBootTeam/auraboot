@@ -2,22 +2,24 @@ package com.auraboot.framework.auth.util;
 
 import com.auraboot.framework.auth.dto.CustomUserDetails;
 import com.auraboot.framework.auth.dto.SessionTokenContext;
-import io.jsonwebtoken.Claims;
 import com.auraboot.framework.common.util.UlidGenerator;
-import io.jsonwebtoken.Header;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jose.crypto.MACVerifier;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import java.text.ParseException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
-import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.Clock;
-import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -64,8 +66,8 @@ public class JwtUtil {
     private String previousKid;
 
     private Clock clock = Clock.systemUTC();
-    private SecretKey currentKey;
-    private SecretKey previousKey; // null when not in rotation
+    private byte[] currentKey;
+    private byte[] previousKey; // null when not in rotation
 
     @PostConstruct
     void validateConfiguration() {
@@ -88,11 +90,11 @@ public class JwtUtil {
         }
 
         if (sessionLifetimeSeconds <= 0) throw new IllegalStateException("Session lifetime must be positive");
-        currentKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        currentKey = secret.getBytes(StandardCharsets.UTF_8);
 
         if (previousSecret != null && !previousSecret.isBlank()) {
             validateKeyLength(previousSecret, "security.jwt.previous-secret");
-            previousKey = Keys.hmacShaKeyFor(previousSecret.getBytes(StandardCharsets.UTF_8));
+            previousKey = previousSecret.getBytes(StandardCharsets.UTF_8);
             log.info("JWT key rotation active: current kid={}, previous kid={}", kid, previousKid);
         } else {
             previousKey = null;
@@ -112,8 +114,7 @@ public class JwtUtil {
      * Resolve the signing key for verification based on the token's kid header.
      * Tokens without kid are treated as current key (backward compatible with pre-rotation tokens).
      */
-    SecretKey resolveSigningKey(String token) {
-        String tokenKid = parseKidFromHeader(token);
+    private byte[] resolveSigningKey(String tokenKid) {
 
         // No kid in token — legacy token, verify with current key
         if (tokenKid == null) {
@@ -125,7 +126,7 @@ public class JwtUtil {
         if (previousKey != null && tokenKid.equals(previousKid)) {
             return previousKey;
         }
-        throw new io.jsonwebtoken.security.SignatureException("Unknown kid: " + tokenKid);
+        throw new InvalidSignature("Unknown kid");
     }
 
     /**
@@ -134,59 +135,82 @@ public class JwtUtil {
      * a tampered kid simply causes signature verification to fail.
      */
     static String parseKidFromHeader(String token) {
-        int firstDot = token.indexOf('.');
-        if (firstDot <= 0) {
-            return null;
-        }
         try {
-            String headerJson = new String(
-                Base64.getUrlDecoder().decode(token.substring(0, firstDot)),
-                StandardCharsets.UTF_8);
-            // Minimal JSON parsing for {"...","kid":"value","..."}
-            int kidIdx = headerJson.indexOf("\"kid\"");
-            if (kidIdx < 0) {
-                return null;
-            }
-            int colonIdx = headerJson.indexOf(':', kidIdx + 5);
-            if (colonIdx < 0) {
-                return null;
-            }
-            int quoteStart = headerJson.indexOf('"', colonIdx + 1);
-            if (quoteStart < 0) {
-                return null;
-            }
-            int quoteEnd = headerJson.indexOf('"', quoteStart + 1);
-            if (quoteEnd < 0) {
-                return null;
-            }
-            return headerJson.substring(quoteStart + 1, quoteEnd);
-        } catch (IllegalArgumentException e) {
-            // Malformed Base64
+            return SignedJWT.parse(token).getHeader().getKeyID();
+        } catch (ParseException | IllegalArgumentException e) {
             return null;
         }
     }
 
-    private Claims extractAllClaims(String token) {
-        SecretKey key = resolveSigningKey(token);
-        return Jwts.parser()
-                .clock(() -> Date.from(clock.instant()))
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+    public static class TokenException extends RuntimeException {
+        TokenException(String message) { super(message); }
+        TokenException(String message, Exception cause) { super(message, cause); }
     }
 
-    public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
-        final Claims claims = extractAllClaims(token);
+    public static final class ExpiredToken extends IllegalArgumentException {
+        public ExpiredToken() { super("Token expired"); }
+    }
+
+    public static final class InvalidSignature extends TokenException {
+        InvalidSignature(String message) { super(message); }
+    }
+
+    // Match the algorithm previously selected by JJWT for the configured key length.
+    private static JWSAlgorithm algorithm(byte[] key) {
+        if (key.length >= 64) return JWSAlgorithm.HS512;
+        if (key.length >= 48) return JWSAlgorithm.HS384;
+        return JWSAlgorithm.HS256;
+    }
+
+    private JWTClaimsSet extractAllClaims(String token) {
+        try {
+            SignedJWT signed = SignedJWT.parse(token);
+            JWSHeader header = signed.getHeader();
+            byte[] key = resolveSigningKey(header.getKeyID());
+            if (!algorithm(key).equals(header.getAlgorithm()) || !header.isBase64URLEncodePayload()
+                    || header.getCustomParams().containsKey("zip") || !signed.verify(new MACVerifier(key))) {
+                throw new InvalidSignature("Invalid signed session token");
+            }
+            JWTClaimsSet claims = signed.getJWTClaimsSet();
+            Instant now = clock.instant();
+            if (claims.getExpirationTime() == null || claims.getSubject() == null) {
+                throw new TokenException("Missing required session claims");
+            }
+            Instant expiry = claims.getExpirationTime().toInstant();
+            if (!expiry.isAfter(now)) throw new ExpiredToken();
+            if (claims.getNotBeforeTime() != null && now.isBefore(claims.getNotBeforeTime().toInstant())) {
+                throw new TokenException("Session token is not yet valid");
+            }
+            return claims;
+        } catch (ParseException | JOSEException e) {
+            throw new TokenException("Invalid session token", e);
+        }
+    }
+
+    private String sign(Map<String, Object> claims, String subject, Instant issued, Instant expires) {
+        JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder();
+        claims.forEach(builder::claim);
+        SignedJWT signed = new SignedJWT(new JWSHeader.Builder(algorithm(currentKey)).keyID(kid).build(),
+                builder.subject(subject).issueTime(Date.from(issued)).expirationTime(Date.from(expires)).build());
+        try {
+            signed.sign(new MACSigner(currentKey));
+            return signed.serialize();
+        } catch (JOSEException e) {
+            throw new TokenException("Unable to sign session token", e);
+        }
+    }
+
+    public <T> T extractClaim(String token, Function<JWTClaimsSet, T> claimsResolver) {
+        final JWTClaimsSet claims = extractAllClaims(token);
         return claimsResolver.apply(claims);
     }
 
     public Date extractExpiration(String token) {
-        return extractClaim(token, Claims::getExpiration);
+        return extractClaim(token, JWTClaimsSet::getExpirationTime);
     }
 
     public String extractIdentifier(String token) {
-        return extractClaim(token, Claims::getSubject);
+        return extractClaim(token, JWTClaimsSet::getSubject);
     }
 
     public String extractUserPid(String token) {
@@ -195,14 +219,14 @@ public class JwtUtil {
 
     public Long extractTenantId(String token) {
         return extractClaim(token, claims -> {
-            Object tenantId = claims.get("tenantId");
+            Object tenantId = claims.getClaim("tenantId");
             return tenantId != null ? Long.valueOf(tenantId.toString()) : null;
         });
     }
 
     public Long extractMemberId(String token) {
         return extractClaim(token, claims -> {
-            Object memberId = claims.get("memberId");
+            Object memberId = claims.getClaim("memberId");
             return memberId != null ? Long.valueOf(memberId.toString()) : null;
         });
     }
@@ -224,7 +248,7 @@ public class JwtUtil {
     }
 
     public boolean extractImpersonation(String token) {
-        return extractClaim(token, claims -> Boolean.TRUE.equals(claims.get("impersonation", Boolean.class)));
+        return extractClaim(token, claims -> Boolean.TRUE.equals(claims.getClaim("impersonation")));
     }
 
     public Long extractOperatorUserId(String token) {
@@ -250,14 +274,14 @@ public class JwtUtil {
 
     private Long extractLongClaim(String token, String name) {
         return extractClaim(token, claims -> {
-            Object value = claims.get(name);
+            Object value = claims.getClaim(name);
             return value == null ? null : Long.valueOf(value.toString());
         });
     }
 
     private String extractStringClaim(String token, String name) {
         return extractClaim(token, claims -> {
-            Object value = claims.get(name);
+            Object value = claims.getClaim(name);
             return value == null ? null : value.toString();
         });
     }
@@ -267,7 +291,7 @@ public class JwtUtil {
      */
     public int extractSecurityVersion(String token) {
         return extractClaim(token, claims -> {
-            Object sv = claims.get("sv");
+            Object sv = claims.getClaim("sv");
             return sv != null ? Integer.parseInt(sv.toString()) : 0;
         });
     }
@@ -278,8 +302,8 @@ public class JwtUtil {
 
     /** Preserve the authenticated login deadline when changing execution context. */
     public String inheritSessionLifetime(String newToken, String previousToken) {
-        Claims previous = extractAllClaims(previousToken);
-        Map<String, Object> next = new HashMap<>(extractAllClaims(newToken));
+        JWTClaimsSet previous = extractAllClaims(previousToken);
+        Map<String, Object> next = new HashMap<>(extractAllClaims(newToken).getClaims());
         if (!previous.getSubject().equals(next.get("sub"))) {
             throw new IllegalArgumentException("Session subject mismatch");
         }
@@ -289,20 +313,20 @@ public class JwtUtil {
 
     /** Verification rejects expired tokens; renewal never revives one. */
     public String renewSessionToken(String token, String sessionPid) {
-        Claims previous = extractAllClaims(token);
-        if (!previous.getExpiration().toInstant().isAfter(clock.instant())) throw new IllegalArgumentException("Token expired");
-        if (previous.get("scope") != null) throw new IllegalArgumentException("Scoped tokens cannot renew login sessions");
-        Map<String, Object> claims = new HashMap<>(previous);
+        JWTClaimsSet previous = extractAllClaims(token);
+        if (!previous.getExpirationTime().toInstant().isAfter(clock.instant())) throw new IllegalArgumentException("Token expired");
+        if (previous.getClaim("scope") != null) throw new IllegalArgumentException("Scoped tokens cannot renew login sessions");
+        Map<String, Object> claims = new HashMap<>(previous.getClaims());
         copyLifetime(previous, claims);
         claims.put("sid", sessionPid);
         return createToken(claims, previous.getSubject());
     }
 
-    private void copyLifetime(Claims previous, Map<String, Object> next) {
-        Object started = previous.get("auth_time");
-        long origin = started == null ? previous.getIssuedAt().toInstant().getEpochSecond()
+    private void copyLifetime(JWTClaimsSet previous, Map<String, Object> next) {
+        Object started = previous.getClaim("auth_time");
+        long origin = started == null ? previous.getIssueTime().toInstant().getEpochSecond()
                 : Long.parseLong(started.toString());
-        Object deadline = previous.get("session_exp");
+        Object deadline = previous.getClaim("session_exp");
         next.put("auth_time", origin);
         next.put("session_exp", deadline == null ? origin + sessionLifetimeSeconds
                 : Long.parseLong(deadline.toString()));
@@ -317,17 +341,8 @@ public class JwtUtil {
         if (!deadline.isAfter(now)) throw new IllegalArgumentException("Absolute session deadline reached");
         Instant tokenExpiry = now.plusSeconds(expiration);
         if (tokenExpiry.isAfter(deadline)) tokenExpiry = deadline;
-        return Jwts.builder()
-                .header().keyId(kid).and()
-                .claims(claims)
-                .subject(subjectByUserPid)
-                // Unique per issuance so two tokens minted in the same second
-                // still differ while sharing a revocable server-side session.
-                .id(java.util.UUID.randomUUID().toString())
-                .issuedAt(Date.from(clock.instant()))
-                .expiration(Date.from(tokenExpiry))
-                .signWith(currentKey)
-                .compact();
+        claims.put("jti", java.util.UUID.randomUUID().toString());
+        return sign(claims, subjectByUserPid, now, tokenExpiry);
     }
 
     /**
@@ -339,7 +354,7 @@ public class JwtUtil {
      */
     public String extractScope(String token) {
         return extractClaim(token, claims -> {
-            Object scope = claims.get("scope");
+            Object scope = claims.getClaim("scope");
             return scope != null ? scope.toString() : null;
         });
     }
@@ -362,14 +377,8 @@ public class JwtUtil {
             claims.putAll(extraClaims);
         }
         claims.put("scope", scope);
-        return Jwts.builder()
-                .header().keyId(kid).and()
-                .claims(claims)
-                .subject(subject)
-                .issuedAt(Date.from(clock.instant()))
-                .expiration(Date.from(Instant.now().plusSeconds(ttlSeconds)))
-                .signWith(currentKey)
-                .compact();
+        Instant now = clock.instant();
+        return sign(claims, subject, now, now.plusSeconds(ttlSeconds));
     }
 
     public String generateTokenWithTenantId(UserDetails userDetails, String userPid, Long tenantId) {
@@ -448,7 +457,7 @@ public class JwtUtil {
     }
 
     private Boolean isTokenExpired(String token) {
-        return extractExpiration(token).before(Date.from(Instant.now()));
+        return extractExpiration(token).before(Date.from(clock.instant()));
     }
 
     /** Visible for testing — returns the current kid. */

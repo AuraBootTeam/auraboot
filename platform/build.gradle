@@ -278,7 +278,6 @@ ext {
     commonsTextVersion = '1.15.0'
     log4jVersion = '2.25.5'
     sentryVersion = '8.62.0'
-    jwtVersion = '0.13.0'
     mybatisPlusVersion = '3.5.18'
     lombokVersion = '1.18.48'
     aspectjVersion = '1.9.25.1'
@@ -377,9 +376,7 @@ dependencies {
     implementation 'com.fasterxml.jackson.core:jackson-core'
 
     // JWT
-    implementation 'io.jsonwebtoken:jjwt-api'
-    runtimeOnly 'io.jsonwebtoken:jjwt-impl'
-    runtimeOnly 'io.jsonwebtoken:jjwt-jackson'
+    implementation 'com.nimbusds:nimbus-jose-jwt:10.10'
 
     // Sentry
     implementation 'io.sentry:sentry-spring-boot-4-starter'

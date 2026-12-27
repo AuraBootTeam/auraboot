@@ -104,7 +104,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             jwt = authorizationHeader.substring(7);
             try {
                 userPid = jwtUtil.extractIdentifier(jwt);
-            } catch (io.jsonwebtoken.ExpiredJwtException e) {
+            } catch (JwtUtil.ExpiredToken e) {
                 ApiResponse<?> apiResponse = ApiResponse.errorWithContext(ResponseCode.ExpiredAuthorizationHeader, request.getRequestURI());
                 log.debug("Expired JWT token, url: {}", request.getRequestURI());
                 reject(request, response, apiResponse);
