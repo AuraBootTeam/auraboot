@@ -232,7 +232,11 @@ public class DynamicController {
     }
 
     public record UpdatedWindow(List<Map<String, Object>> records, Long total, boolean hasMore,
-                                String afterPid, java.time.Instant afterUpdatedAt) {}
+                                String afterPid, java.time.Instant afterUpdatedAt) {
+        public UpdatedWindow {
+            records = PublicRecordSanitizer.sanitizeRecords(records);
+        }
+    }
 
     @GetMapping("/{pageKey}/updated-window")
     @Operation(summary = "Continue the default updated_at DESC, pid ASC order without an offset")
@@ -256,7 +260,7 @@ public class DynamicController {
                 .keysetContinuation(afterPid == null ? null : new DynamicQueryRequest.KeysetContinuation(
                         "updated_at", "DESC", afterUpdatedAt == null ? null : java.sql.Timestamp.from(afterUpdatedAt), afterPid))
                 .build();
-        var result = PublicRecordSanitizer.sanitizePage(dynamicDataService.list(model, query));
+        var result = dynamicDataService.list(model, query);
         var rows = result.getRecords();
         boolean more = rows.size() > pageSize;
         String pid = null;
@@ -1516,7 +1520,11 @@ public class DynamicController {
             List<com.auraboot.framework.meta.dto.DictDataResult> dictionaries, InitialRows initialRows) {}
 
     public record InitialRows(String model, String fields, String sortField, String sortOrder,
-                              PaginationResult<Map<String,Object>> result) {}
+                              PaginationResult<Map<String,Object>> result) {
+        public InitialRows {
+            result = PublicRecordSanitizer.sanitizePage(result);
+        }
+    }
 
     // The caller explicitly checks model.read before this internal call. Use the
     // same list path for record filtering, masking and public record sanitization.
@@ -1562,7 +1570,7 @@ public class DynamicController {
             }
             var query = DynamicQueryRequest.builder().countMode(mode).pageNum(1).pageSize(20).listFields(fields)
                     .sortFields(parseSortFields(null, field, direction)).build();
-            var result = readModelPage(model, query);
+            var result = dynamicDataService.list(model, query);
             return result == null ? null : new InitialRows(model, fields, field, direction, result);
         }
         return null;
@@ -1718,16 +1726,17 @@ public class DynamicController {
         if (fields == null || fields.isEmpty()) {
             return;
         }
-        Map<String, List<Map<String, Object>>> resolved = new java.util.HashMap<>();
-        for (com.auraboot.framework.meta.dto.MetaFieldDTO field : fields) {
-            String dictCode = field.getDictCode();
-            if (dictCode == null || dictCode.isBlank() || field.getOptions() != null) {
-                continue;
-            }
+        var byDictionary = fields.stream()
+                .filter(field -> field.getOptions() == null && field.getDictCode() != null && !field.getDictCode().isBlank())
+                .collect(java.util.stream.Collectors.groupingBy(
+                        com.auraboot.framework.meta.dto.MetaFieldDTO::getDictCode,
+                        LinkedHashMap::new, java.util.stream.Collectors.toList()));
+        for (var group : byDictionary.entrySet()) {
+            String dictCode = group.getKey();
             try {
-                List<Map<String, Object>> options = resolved.computeIfAbsent(dictCode, this::resolveDictItems);
+                var options = resolveDictItems(dictCode);
                 if (!options.isEmpty()) {
-                    field.setOptions(options);
+                    group.getValue().forEach(field -> field.setOptions(options));
                 }
             } catch (Exception e) {
                 log.debug("Dict option resolution failed for {}: {}", logSafe(dictCode), logSafe(e.getMessage()));

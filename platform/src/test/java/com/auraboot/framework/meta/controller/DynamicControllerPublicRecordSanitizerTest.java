@@ -110,6 +110,14 @@ class DynamicControllerPublicRecordSanitizerTest {
     }
 
     @Test
+    void initialRowsRemoveInternalIdentifiersWithoutMutatingServiceRecords() {
+        var raw = PaginationResult.of(List.of(row(1L, "p1")), 1L, 1, 20);
+        var initial = new DynamicController.InitialRows("order", "pid", "pid", "asc", raw);
+        assertPublicRecord(initial.result().getRecords().getFirst(), "p1");
+        assertThat(raw.getRecords().getFirst()).containsKey("id");
+    }
+
+    @Test
     void updatedWindowUsesLastVisibleMicrosecondAnchorAndHidesLookahead() {
         var controller = controller();
         var time = java.time.Instant.parse("2026-01-01T01:02:03.123456Z");
