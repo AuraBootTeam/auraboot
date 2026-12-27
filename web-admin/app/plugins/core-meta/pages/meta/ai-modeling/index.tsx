@@ -342,7 +342,7 @@ export default function AiModelingPage() {
         {step === 'deploy' && (
           <DeployStep
             applyResult={applyResult}
-            modelCode={result?.resources?.models?.[0]?.code}
+            models={result?.resources?.models}
             onReset={handleReset}
             t={t}
           />
@@ -649,15 +649,16 @@ function PreviewStep({
 
 function DeployStep({
   applyResult,
-  modelCode,
+  models = [],
   onReset,
   t,
 }: {
   applyResult: any;
-  modelCode?: string;
+  models?: Array<Record<string, unknown> & {code: string}>;
   onReset: () => void;
   t: (key: string) => string;
 }) {
+  const { locale } = useI18n();
   const success = applyResult?.data?.success;
 
   return (
@@ -673,14 +674,15 @@ function DeployStep({
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
             {t('nlModeling.deploySuccessHint')}
           </p>
-          {modelCode && (
+          {models.map((model, index) => model.code && (
             <a
-              href={`/p/${modelCode}`}
+              key={model.code} href={`/p/${model.code}`}
               className="mt-4 text-sm text-indigo-600 hover:underline dark:text-indigo-400"
             >
               {t('nlModeling.goToModule')}
+              {models.length > 1 && ` · ${resourceLabel(model, locale) || index + 1}`}
             </a>
-          )}
+          ))}
         </>
       ) : (
         <>
@@ -718,13 +720,7 @@ function ResourceBadge({ label, count }: { label: string; count: number }) {
   );
 }
 
-function ResourcePreview({ data, title }: { data: Record<string, unknown>[]; title: string }) {
-  const text = useSmartText();
-  const { locale } = useI18n();
-  if (!data?.length) {
-    return <p className="py-8 text-center text-sm text-gray-500">{text({ 'zh-CN': '暂无内容', 'en-US': 'No resources' })}</p>;
-  }
-  const label = (item: Record<string, unknown>) => {
+function resourceLabel(item: Record<string, unknown>, locale: string) {
     const lang = locale.startsWith('zh') ? 'zh-CN' : 'en';
     for (const key of ['displayName', 'name', 'title', 'label', 'value']) {
       const field = item[key];
@@ -733,12 +729,19 @@ function ResourcePreview({ data, title }: { data: Record<string, unknown>[]; tit
       if (typeof value === 'string' && value && !value.startsWith('$i18n:') && !value.includes('_')) return value;
     }
     return null;
-  };
+  }
+
+function ResourcePreview({ data, title }: { data: Record<string, unknown>[]; title: string }) {
+  const text = useSmartText();
+  const { locale } = useI18n();
+  if (!data?.length) {
+    return <p className="py-8 text-center text-sm text-gray-500">{text({ 'zh-CN': '暂无内容', 'en-US': 'No resources' })}</p>;
+  }
   return (
     <ol className="divide-y divide-gray-100 text-sm dark:divide-gray-700">
       {data.map((item, idx) => (
         <li key={idx} className="flex items-center justify-between gap-3 py-3">
-          <span className="font-medium">{label(item) || `${title} ${idx + 1}`}</span>
+          <span className="font-medium">{resourceLabel(item, locale) || `${title} ${idx + 1}`}</span>
           {item.required === true && (
             <span className="text-xs text-amber-800">{text({ 'zh-CN': '必填', 'en-US': 'Required' })}</span>
           )}

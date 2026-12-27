@@ -1,5 +1,10 @@
 package com.auraboot.framework.agent.nlmodeling;
 
+import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.agent.dto.LlmChatRequest;
+import com.auraboot.framework.agent.dto.LlmChatResponse;
+import com.auraboot.framework.agent.provider.LlmProvider;
+import com.auraboot.framework.agent.provider.LlmProviderFactory;
 import com.auraboot.framework.agent.nlmodeling.dto.NlModelingRequest;
 import com.auraboot.framework.agent.nlmodeling.dto.NlModelingResponse;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -14,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Pure unit tests for the deterministic conformance post-processing in
@@ -26,6 +32,38 @@ class NlModelingManifestPostProcessingTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final NlModelingService service = new NlModelingService(null, null, mapper);
+
+    @Test
+    void regenerateTruncatedPreviewOnlyOnceAndIncludeBothCallsInUsage() throws Exception {
+        var factory = mock(LlmProviderFactory.class);
+        var provider = mock(LlmProvider.class);
+        when(factory.resolveConfig(any(), isNull())).thenReturn(LlmProviderFactory.ProviderConfig.builder()
+                .providerCode("test").defaultModel("configured").build());
+        when(factory.getProvider("test")).thenReturn(provider);
+        var budgets = new ArrayList<Integer>();
+        when(provider.chat(any(), isNull(), isNull())).thenAnswer(call -> {
+            budgets.add(call.<LlmChatRequest>getArgument(0).getMaxTokens());
+            boolean first = budgets.size() == 1;
+            String text = first ? "{" : """
+                    {"pluginCode":"work","resources":{"models":[{"code":"work_item"}]}}
+                    """;
+            return LlmChatResponse.builder().stopReason(first ? "max_tokens" : "end_turn")
+                    .inputTokens(120).outputTokens(first ? 8192 : 9000)
+                    .content(List.of(LlmChatResponse.ContentBlock.builder().type("text").text(text).build())).build();
+        });
+        NlModelingResponse result;
+        MetaContext.setContext(10L, 11L, "human", "test");
+        try {
+            result = new NlModelingService(factory, null, mapper)
+                    .generate(NlModelingRequest.builder().description("Work items").build());
+        } finally {
+            MetaContext.clear();
+        }
+        assertEquals(List.of(8192, 16384), budgets);
+        assertEquals("work", result.getPluginCode());
+        assertEquals(240, result.getTokenUsage().getInputTokens());
+        assertEquals(17192, result.getTokenUsage().getOutputTokens());
+    }
 
     private static Map<String, Object> mutable(Object... kv) {
         Map<String, Object> m = new HashMap<>();
@@ -724,5 +762,46 @@ class NlModelingManifestPostProcessingTest {
         assertTrue(pages.stream().anyMatch(page -> "图书详情".equals(page.get("name:zh-CN"))));
         assertTrue(pages.stream().allMatch(page -> page.get("name:zh-CN").equals(
                 ((Map<?, ?>) page.get("title")).get("zh-CN"))));
+    }
+
+    @Test
+    void compactGenerationUsesOnlyBoundFieldsAndCommandsOnEachPage() {
+        var resources = NlModelingResponse.Resources.builder()
+                .models(List.of(mutable("code", "device", "displayName:zh-CN", "设备"),
+                        mutable("code", "work", "displayName:zh-CN", "工单")))
+                .bindings(List.of(mutable("modelCode","device","fieldCode","serial","required",true),
+                        mutable("modelCode","work","fieldCode","device_ref"),
+                        mutable("modelCode","work","fieldCode","hidden_cost","visible",false)))
+                .commands(List.of(mutable("modelCode","device","code","test:create_device","type","create")))
+                .pages(List.of()).menus(List.of()).build();
+        var result = NlModelingResponse.builder().pluginCode("test").resources(resources).build();
+        NlModelingService.completeBoundPages(result, NlModelingRequest.Options.builder().build());
+        assertNull(result.getValidationErrors());
+        assertEquals(2, resources.getMenus().size());
+        assertEquals(5, resources.getPages().size());
+        var device = resources.getPages().stream().filter(p -> "device".equals(p.get("modelCode"))).toList();
+        var work = resources.getPages().stream().filter(p -> "work".equals(p.get("modelCode"))).toList();
+        assertTrue(device.toString().contains("test:create_device"));
+        assertTrue(device.toString().contains("required=true"));
+        assertFalse(device.toString().contains("device_ref"));
+        assertFalse(device.toString().contains("delete_device"));
+        assertTrue(work.toString().contains("device_ref"));
+        assertFalse(work.toString().contains("serial"));
+        assertFalse(work.toString().contains("hidden_cost"));
+        assertFalse(work.toString().contains("create"));
+        assertEquals(1, resources.getCommands().size());
+    }
+
+    @Test
+    void compactGenerationRejectsUnboundModelsRatherThanGuessingMembership() {
+        var resources = NlModelingResponse.Resources.builder()
+                .models(List.of(mutable("code","a"), mutable("code","b")))
+                .bindings(List.of()).pages(List.of()).menus(List.of()).commands(List.of()).build();
+        var result = NlModelingResponse.builder().pluginCode("test").resources(resources).build();
+        NlModelingService.completeBoundPages(result, NlModelingRequest.Options.builder().generatePages(false).build());
+        assertNull(result.getValidationErrors());
+        NlModelingService.completeBoundPages(result, NlModelingRequest.Options.builder().build());
+        assertFalse(result.getValidationErrors().isEmpty());
+        assertTrue(resources.getPages().isEmpty());
     }
 }

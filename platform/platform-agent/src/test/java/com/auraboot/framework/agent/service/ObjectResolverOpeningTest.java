@@ -10,6 +10,26 @@ import static org.mockito.Mockito.*;
 
 class ObjectResolverOpeningTest {
     @Test
+    void freshPageDisambiguatesCachedNameWithoutOverridingAnExplicitCode() {
+        var mapper = mock(DynamicDataMapper.class);
+        when(mapper.selectByQuery(anyString(), anyMap())).thenAnswer(call -> {
+            String sql = call.getArgument(0);
+            Map<String, Object> args = call.getArgument(1);
+            if (sql.contains("is_current")) {
+                assertThat(sql).contains("status = 'published'", "NOT deleted_flag", "tenant_id = #{params.tenantId}");
+                return args.equals(Map.of("tenantId", 1L, "page", "new_asset", "label", "设备档案"))
+                        ? List.of(Map.of("code", "new_asset")) : List.of();
+            }
+            return sql.contains("ab_meta_model")
+                    ? List.of(Map.of("code", "old_asset", "display_name", "设备档案")) : List.of();
+        });
+        var resolver = new ObjectResolver(mapper);
+        assertThat(resolver.resolve(1L, "新增设备档案", "new_asset").getModelCode()).isEqualTo("new_asset");
+        assertThat(resolver.resolve(1L, "新增设备档案", "job").getModelCode()).isEqualTo("old_asset");
+        assertThat(resolver.resolve(1L, "新增 old_asset", "new_asset").getModelCode()).isEqualTo("old_asset");
+    }
+
+    @Test
     void tenantModelNamesStayInTheirOwnCache() {
         DynamicDataMapper mapper = mock(DynamicDataMapper.class);
         when(mapper.selectByQueryWithoutTenant(anyString(), anyMap())).thenReturn(List.of());

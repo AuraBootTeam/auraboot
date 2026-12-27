@@ -5,6 +5,13 @@ export interface Suggestion {
   prompt: string;
 }
 
+const pageGuide: Suggestion = {
+  icon: '🧭',
+  label: 'Explore this page',
+  labelZh: '了解本页',
+  prompt: '请用中文简要介绍当前对象，尽量控制在 300 字内，省略系统字段。列出本页直接关联，按“来源对象 → 目标对象”逐行说明，若有状态列出可选值。最后说明我有权办理的业务动作和当前状态限制。只依据发布定义和我的权限，不查记录、不执行操作，不展示内部编码。',
+};
+
 const CONTEXT_SUGGESTIONS: Record<string, Suggestion[]> = {
   // PCBA Procurement
   'list:pe_procurement_comparison': [
@@ -82,6 +89,7 @@ const CONTEXT_SUGGESTIONS: Record<string, Suggestion[]> = {
 
   // Wildcard fallbacks
   'detail:*': [
+    pageGuide,
     { icon: '📊', label: 'Summarize', labelZh: '总结记录', prompt: '总结这条记录的关键信息' },
     {
       icon: '✏️',
@@ -97,6 +105,7 @@ const CONTEXT_SUGGESTIONS: Record<string, Suggestion[]> = {
     },
   ],
   'list:*': [
+    pageGuide,
     {
       icon: '📊',
       label: 'Data analysis',

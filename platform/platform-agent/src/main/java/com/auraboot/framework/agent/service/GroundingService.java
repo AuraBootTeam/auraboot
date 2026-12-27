@@ -61,7 +61,8 @@ public class GroundingService {
         IntentParser.IntentResult intentResult = intentParser.parse(userMessage);
 
         // 2. Resolve object
-        ObjectResolver.ObjectResult objectResult = objectResolver.resolve(tenantId, objectText(userMessage));
+        ObjectResolver.ObjectResult objectResult = objectResolver.resolve(tenantId, objectText(userMessage),
+                context == null ? null : context.getPageModel());
 
         // A current-page reference disambiguates shared display names (even during catalog cache TTL).
         // A model code explicitly supplied by the user remains authoritative.
