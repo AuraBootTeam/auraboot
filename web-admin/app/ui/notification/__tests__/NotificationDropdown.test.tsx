@@ -80,3 +80,19 @@ it('presents separate counts without double-counting pending work as unread mess
   expect(screen.getByTestId('inbox-badge')).toHaveTextContent('7');
   expect(onMarkAllRead).not.toHaveBeenCalled();
 });
+
+it('recovers missed notifications without reopening the dropdown', async () => {
+  http.fetchResult.mockReset()
+    .mockResolvedValueOnce({ code: '0', data: { records: [], total: 0 } })
+    .mockResolvedValueOnce({ code: '0', data: { records: [notification], total: 1 } });
+  const { unmount } = render(
+    <MemoryRouter><NotificationDropdown unreadCount={0} onMarkAllRead={vi.fn()} /></MemoryRouter>,
+  );
+  fireEvent.click(screen.getByTestId('notification-bell'));
+  await waitFor(() => expect(http.fetchResult).toHaveBeenCalledOnce());
+  fireEvent(window, new CustomEvent('aura:sse-connected'));
+  expect(await screen.findByText(notification.title)).toBeVisible();
+  unmount();
+  window.dispatchEvent(new CustomEvent('aura:sse-connected'));
+  expect(http.fetchResult).toHaveBeenCalledTimes(2);
+});

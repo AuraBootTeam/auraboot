@@ -56,6 +56,7 @@ export function useSSE({
   useEffect(() => {
     if (!enabled) return;
 
+    let offline = navigator.onLine === false;
     disposed.current = false;
     retryCount.current = 0;
 
@@ -81,7 +82,7 @@ export function useSSE({
     }
 
     function connect() {
-      if (disposed.current || document.visibilityState === 'hidden') return;
+      if (disposed.current || offline || document.visibilityState === 'hidden') return;
       close();
 
       const es = new EventSource(url);
@@ -132,7 +133,7 @@ export function useSSE({
     }
 
     function scheduleReconnect() {
-      if (disposed.current || retryTimer.current) return;
+      if (disposed.current || offline || retryTimer.current) return;
       if (retryCount.current >= maxRetries) {
         console.warn(`[SSE] Giving up after ${maxRetries} retries: ${url}`);
         return;
@@ -145,34 +146,47 @@ export function useSSE({
       }, delay);
     }
 
-    function onVisibilityChange() {
-      if (document.visibilityState === 'visible') {
-        // Tab became visible — reconnect if not connected
-        if (!esRef.current && !retryTimer.current) {
-          retryCount.current = 0;
-          connect();
-        }
-      } else {
-        // Tab hidden — disconnect to free browser connection slot
-        close();
-        if (retryTimer.current) {
-          clearTimeout(retryTimer.current);
-          retryTimer.current = null;
-        }
+    function suspend() {
+      close();
+      if (retryTimer.current) {
+        clearTimeout(retryTimer.current);
+        retryTimer.current = null;
       }
     }
 
+    function resume() {
+      if (disposed.current || offline || document.visibilityState !== 'visible' || esRef.current) return;
+      suspend();
+      retryCount.current = 0;
+      connect();
+    }
+
+    function onOffline() {
+      offline = true;
+      suspend();
+    }
+
+    function onOnline() {
+      offline = false;
+      resume();
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === 'visible') resume();
+      else suspend();
+    }
+
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibilityChange);
     connect();
 
     return () => {
       disposed.current = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      close();
-      if (retryTimer.current) {
-        clearTimeout(retryTimer.current);
-        retryTimer.current = null;
-      }
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+      suspend();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, enabled, connectionKey]);

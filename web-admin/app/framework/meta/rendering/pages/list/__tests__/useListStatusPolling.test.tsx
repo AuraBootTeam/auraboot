@@ -106,3 +106,28 @@ describe('opt-in list status polling', () => {
     }
   });
 });
+
+it('refreshes the current applied query once per reconnect only on opted-in lists', () => {
+  const connected = (connectionId: number) =>
+    window.dispatchEvent(new CustomEvent('aura:sse-connected', { detail: { connectionId } }));
+  const props = { ...input(), schema: { extension: { refreshOnReconnect: true } } };
+  const { rerender, unmount } = renderHook(useListStatusPolling, { initialProps: props });
+  connected(1);
+  expect(props.loadDataRef.current).not.toHaveBeenCalled();
+  const current = vi.fn(async () => {});
+  rerender({ ...props, loadDataRef: { current } });
+  window.dispatchEvent(new Event('offline'));
+  connected(2);
+  connected(2);
+  expect(current).toHaveBeenCalledExactlyOnceWith({ background: true });
+  connected(3);
+  expect(current).toHaveBeenCalledTimes(2);
+  rerender({ ...props, skipListData: true });
+  connected(4);
+  rerender({ ...props, schema: { extension: { refreshOnReconnect: false } } });
+  connected(5);
+  unmount();
+  connected(6);
+  expect(props.loadDataRef.current).not.toHaveBeenCalled();
+  expect(current).toHaveBeenCalledTimes(2);
+});

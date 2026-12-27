@@ -158,8 +158,12 @@ export function NotificationDropdown({
     setOpen((prev) => !prev);
   }, []);
   useEffect(() => {
-    if (open) void fetchLatest();
-    else {
+    if (open) {
+      void fetchLatest();
+      const refresh = () => void fetchLatest();
+      window.addEventListener('aura:sse-connected', refresh);
+      return () => window.removeEventListener('aura:sse-connected', refresh);
+    } else {
       generation.current++;
       setLoading(false);
     }
