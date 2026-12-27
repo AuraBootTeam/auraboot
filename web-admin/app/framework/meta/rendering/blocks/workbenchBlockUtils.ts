@@ -3,7 +3,7 @@ import {
   snapshotCommandInputValue as snapshotActionValue,
 } from '~/framework/meta/runtime/actions/commandInputSource';
 import { mergeCommandInputPayload } from '~/framework/meta/utils/commandInputPayload';
-import { createPromptSubmissionFeedback } from '~/framework/meta/runtime/actions/promptSubmissionFeedback';
+import { createPromptSubmissionFeedback, deviceCaptureMessage } from '~/framework/meta/runtime/actions/promptSubmissionFeedback';
 import { commandExecutionError } from '~/framework/meta/utils/commandExecutionError';
 import { useEffect, useState } from 'react';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
@@ -674,9 +674,7 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
         // can refresh the affected views; skip success actions and error reloads.
         submissionFeedback.completeResult(result);
         if (submissionFeedback.requestId === undefined) {
-          const message = runtime.getContext().locale?.toLowerCase().startsWith('zh')
-            ? '已暂存本机，请勿重复提交。请在 PDA 作业回执中核对结果。'
-            : 'Saved on this device. Do not submit again. Check your PDA receipt for the result.';
+          const message = deviceCaptureMessage(runtime.getContext().locale);
           showCommandFeedback(runtime, {}, 'pendingMessage', 'info', message);
         }
         return;

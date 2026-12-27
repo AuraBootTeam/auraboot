@@ -199,3 +199,9 @@ export function createPromptSubmissionFeedback(
   };
   return channel;
 }
+
+export function deviceCaptureMessage(locale?: string): string {
+  return locale?.toLowerCase().startsWith('zh')
+    ? '已暂存本机，请勿重复提交。联网后用原账号核对作业状态。'
+    : 'Saved on this device. Do not submit again. Reconnect with the same account to check task status.';
+}
