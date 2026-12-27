@@ -35,6 +35,35 @@ describe('PDA replay scheduling boundary', () => {
     });
   });
 
+  it.each([true, false])('refreshes receipt views once only after acknowledgement (%s)', async (ack) => {
+    window.history.replaceState({}, '', '/inventory/pda-receive');
+    const records = ['first', 'second'].map(id => ({
+      entry_pid: 'queue-' + id, queued_at: new Date().toISOString(), kind: 'pick',
+      command_code: 'inv:confirm_warehouse_in', target_pid: id, create_key: id, row_version: 1,
+      payload: { $pda: { clientRequestId: id, targetRecordPid: id, payload: {}, expectedVersion: 1 } },
+    }));
+    fetchResult.mockImplementation(async (url: string) => {
+      if (url.endsWith('/list')) return { code: '0', data: { records } };
+      return { code: !ack && url.endsWith('/inv:pda_mark_replayed') ? '503' : '0', data: null };
+    });
+    const changes = vi.fn();
+    const { subscribeNamedQueryChanges } = await import('~/shared/services/namedQueryChanges');
+    const unsubscribe = subscribeNamedQueryChanges(changes);
+    try {
+      const replay = await import('../offlineReplay');
+      replay.startPdaOfflineShell(operator);
+      await replay.replayNow('route-entry');
+      expect(fetchResult).toHaveBeenCalledTimes(5);
+      expect(changes).toHaveBeenCalledTimes(ack ? 1 : 0);
+      if (ack) expect(changes).toHaveBeenCalledWith(new Set([
+        'inv_pda_queue_view', 'inv_pda_home_summary', 'inv_pda_task_home',
+        'inv_pda_receive_view', 'inv_arrival_putaway_lines',
+      ]));
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('defers startup and reconnect reads for one minute after a queue throttle', async () => {
     window.history.replaceState({}, '', '/inventory/pda-tasks');
     const replay = await import('../offlineReplay');
@@ -339,7 +368,7 @@ describe('PDA replay scheduling boundary', () => {
       expect(changes).toHaveBeenCalledTimes(marker ? 1 : 0);
       if (marker) {
         const codes = ['inv_pda_queue_view', 'inv_pda_home_summary'];
-        if (marker === 'inv:pda_mark_replayed') codes.push('inv_pda_task_home');
+        if (marker === 'inv:pda_mark_replayed') codes.push('inv_pda_task_home', 'inv_pda_putaway_view', 'inv_pda_location_lookup');
         expect(changes).toHaveBeenCalledWith(new Set(codes));
       }
     } finally {
