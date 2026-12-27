@@ -25,6 +25,7 @@ import { useI18n } from '~/contexts/I18nContext';
 import type { FormFillTarget, FormFillField, FormFillResult, FormFillReview } from '~/framework/meta/rendering/formFill';
 import { isExplicitFormFillRequest } from '~/framework/meta/rendering/formFillIntent';
 import { bindFormFillRegister } from '../formFillBackend';
+import { currentListScope } from '~/framework/meta/listScope';
 import type { PageContext } from '../hooks/usePageContext';
 import {
   auraBotApi,
@@ -985,7 +986,9 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
             sessionId: state.sessionId,
             message: content,
             agentCode: state.selectedAgentCode,
-            pageContext: state.pageContext,
+            pageContext: state.pageContext.pageType === 'list'
+              ? { ...state.pageContext, kind: 'list', listScope: currentListScope(state.pageContext.modelCode) }
+              : state.pageContext,
             // Phase B.1: server-side persistence wiring.
             conversationId,
             clientMsgId: userMsgId,

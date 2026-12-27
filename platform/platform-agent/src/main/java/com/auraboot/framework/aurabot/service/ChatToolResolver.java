@@ -99,8 +99,13 @@ public class ChatToolResolver {
             String intent,
             String object,
             boolean isReadOnly,
-            String pagePid
+            String pagePid,
+            Map<String, Object> listScope
     ) {
+        public ResolvedTools(List<LlmChatRequest.Tool> tools, String intent, String object, boolean isReadOnly, String pagePid) {
+            this(tools, intent, object, isReadOnly, pagePid, null);
+        }
+
         public ResolvedTools(List<LlmChatRequest.Tool> tools, String intent, String object, boolean isReadOnly) {
             this(tools, intent, object, isReadOnly, null);
         }
@@ -343,6 +348,48 @@ public class ChatToolResolver {
      * tools remain the primary path and SQL cannot bypass their safer contracts.
      * chat-bi is always present (universal data-query primitive, never removed).
      */
+    private static Map<String, Object> setSchema(boolean bound) {
+        var string = Map.of("type", "string");
+        var path = Map.of("type", "array", "items", string, "maxItems", 3);
+        var filter = Map.of("type", "object", "properties", Map.of(
+                "level", Map.of("type", "integer"), "field", string, "value", string,
+                "op", Map.of("type", "string", "enum", List.of("eq", "ne", "in", "gt", "ge", "lt", "le", "days"))),
+                "required", List.of("level", "field", "op", "value"), "additionalProperties", false);
+        var rule = Map.of("type", "object", "properties", Map.of("path", path,
+                "match", Map.of("type", "string", "enum", List.of("any", "none")),
+                "filters", Map.of("type", "array", "items", filter, "maxItems", 6)),
+                "required", List.of("path", "match", "filters"), "additionalProperties", false);
+        var props = new LinkedHashMap<String, Object>();
+        props.put("inspect", path);
+        props.put("rules", Map.of("type", "array", "items", rule, "maxItems", 5));
+        if (bound) {
+            props.put("page", string);
+            props.put("scope", Map.of("type", "object"));
+        }
+        return Map.of("type", "object", "properties", props, "additionalProperties", false);
+    }
+
+    private static final LlmChatRequest.Tool FILTER_SET = LlmChatRequest.Tool.builder()
+            .name("platform_filter_set").inputSchema(setSchema(false))
+            .description("Filter the current authorized list/selection by related records, including exclusions. "
+                    + "ALWAYS start with inspect:[] to discover exact paths, then inspect ONE branch at a time. "
+                    + "Each inspect is a single ordered path, NEVER a list of independent relations. "
+                    + "Each branch has a single witness. All conditions on a shared prefix bind the SAME row. "
+                    + "Then send rules only. Each rule matches any or none of the paths satisfying ALL filters together. "
+                    + "path excludes root; level 0=root, 1=first hop, 2=second, 3=third. Use exact business labels. "
+                    + "For existence of any related row set filters:[]; for no related row match=none and filters:[]. "
+                    + "Never use a placeholder or blank value. in uses comma separated labels, days is rolling past N days. "
+                    + "For no recent event use match=none with BOTH event type and date filters on the timeline. "
+                    + "Return ONE final query covering ALL criteria, not one call per condition. No SQL, IDs or codes.").build();
+
+    ResolvedTools bindList(ResolvedTools resolved, Map<String, Object> scope) {
+        var tools = new ArrayList<>(resolved.tools());
+        tools.removeIf(tool -> PLATFORM_EXECUTE_SQL_TOOL.getName().equals(tool.getName()));
+        tools.add(FILTER_SET);
+        cacheSyntheticPlatformTool(FILTER_SET, "platform.filter_set", true, "L0");
+        return new ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly(), null, scope);
+    }
+
     private static final Map<String, Object> PATH_SCHEMA = Map.of("type", "array",
             "items", Map.of("type", "string"), "minItems", 1, "maxItems", 3);
     private static final Map<String, Object> BOUND_SCHEMA = Map.of("type", "object", "properties",
@@ -459,7 +506,7 @@ public class ChatToolResolver {
         discoveredAgentToolByName.put(key, AgentToolDefinition.builder()
                 .name(providerToolCode)
                 .description(tool.getDescription())
-                .inputSchema(tool == RELATED ? BOUND_SCHEMA : tool.getInputSchema())
+                .inputSchema(tool == RELATED ? BOUND_SCHEMA : tool == FILTER_SET ? setSchema(true) : tool.getInputSchema())
                 .toolType("platform")
                 .sourceCode(providerToolCode)
                 .riskLevel(riskLevel)

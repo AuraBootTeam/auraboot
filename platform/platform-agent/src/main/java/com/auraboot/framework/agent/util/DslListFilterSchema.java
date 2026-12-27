@@ -24,6 +24,10 @@ public final class DslListFilterSchema {
                 + "AND (m.is_current = TRUE OR m.is_current IS NULL) "
                 + "AND (f.is_current = TRUE OR f.is_current IS NULL) ORDER BY b.field_order",
                 Map.of("tenantId", tenantId, "modelCode", modelCode));
+        return forFields(rows);
+    }
+
+    public static Map<String, Object> forFields(List<Map<String, Object>> rows) {
         List<String> codes = new java.util.ArrayList<>(List.of("pid", "id", "created_at", "updated_at"));
         List<String> descriptions = new java.util.ArrayList<>();
         for (Map<String, Object> row : rows) {

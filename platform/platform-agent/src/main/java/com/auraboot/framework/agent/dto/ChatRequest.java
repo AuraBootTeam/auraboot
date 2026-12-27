@@ -95,6 +95,7 @@ public class ChatRequest {
         private String modelCode;
         /** Current record PID */
         private String recordPid;
+        private Map<String, Object> listScope;
         /** Field:value pairs of the current record */
         private Map<String, Object> recordData;
         /** Navigation breadcrumb */

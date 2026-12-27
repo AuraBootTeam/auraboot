@@ -538,6 +538,12 @@ public class AuraBotChatService {
         ChatToolResolver.ResolvedTools effectiveResolved = tools == resolved.tools()
                 ? resolved
                 : new ChatToolResolver.ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly(), resolved.pagePid());
+        if ("web".equals(ctx.channel()) && pageCtx != null && "list".equals(pageCtx.getKind())
+                && pageCtx.getListScope() != null && recordPid == null && modelCode != null
+                && !tools.isEmpty() && !"export".equals(resolved.intent()) && formSkill == null) {
+            effectiveResolved = chatToolResolver.bindList(effectiveResolved, pageCtx.getListScope());
+            tools = effectiveResolved.tools();
+        }
         String effectiveModelCode = firstNonBlank(modelCode, effectiveResolved.object());
         aiTraceService.endSpan(resolveSpan, buildResolveToolsSpanOutput(tools), "success");
 
@@ -572,6 +578,17 @@ public class AuraBotChatService {
         }
         if ("web".equals(ctx.channel()) && pageGuide != null && request.getFormFill() == null) {
             systemPrompt += pageGuide.prompt(modelCode, recordPid);
+            if (effectiveResolved.listScope() != null) {
+                systemPrompt += """
+                        For cross-object list membership (which rows have or lack related records), use ONLY platform_filter_set.
+                        Start with inspect:[] then inspect each independent path separately to discover exact field labels and dictionary choices before filtering. Use one rule
+                        per independent relationship; put conditions on the SAME record in the SAME rule, including child paths.
+                        For timelines use the exact published timeline caption. Never substitute a list, BI or SQL for a missing
+                        path. If the named target is missing, never filter an intermediate record by a similar name.
+                        Explain that verification is unavailable. Clarify ambiguous business definitions before execution. Never omit
+                        requested criteria. An absence is ONLY within visible records. For unrelated tasks use normal tools.
+                        """;
+            }
         }
         // PR-77 Phase 3: prepend User Soul Profile grounding section (plan §5.5) so
         // the LLM sees the derived "about this user" block before any other context.

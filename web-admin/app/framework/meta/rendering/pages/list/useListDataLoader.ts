@@ -13,6 +13,7 @@ import {
   type ViewType,
 } from '~/framework/smart/types/savedView';
 import { isImplicitSavedView } from '~/framework/smart/utils/savedViewPersistence';
+import { registerListScope } from '~/framework/meta/listScope';
 import { buildApiEndpoint } from '~/routes/_shared/dynamic-route-utils';
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
@@ -29,6 +30,8 @@ import type { DynamicEntity } from './listPageTypes';
 import { type ListSortFilterQuery } from './listViewConfig';
 
 interface ListDataLoaderInput {
+  explicitSelectedIds?: string[];
+  allMatchingExcludedIds?: string[];
   allMatchingSelected: boolean;
   locale: string;
   rememberSubmittedFilters: (filters: Record<string, any>) => void;
@@ -93,6 +96,8 @@ export function useListDataLoader({
   readApiRequest,
   clearApiReadFailure,
   loadDataSeqRef,
+  explicitSelectedIds,
+  allMatchingExcludedIds,
   allMatchingSelected,
   schema,
   skipListData,
@@ -132,6 +137,16 @@ export function useListDataLoader({
   listSchemaFieldNameSet,
   pendingSavedViewFiltersRef,
 }: ListDataLoaderInput, late: { filterBlock?: { fields?: FieldConfig[] } }) {
+  const submitted = React.useRef<{ filters: unknown; keyword: string } | null>(null);
+  React.useEffect(() => registerListScope(model => {
+    if (model !== (schema.modelCode || tableName)) return undefined;
+    if (!submitted.current || listExtensions) return null;
+    return {
+      ...submitted.current,
+      selected: allMatchingSelected ? [] : explicitSelectedIds ?? [],
+      excluded: allMatchingSelected ? allMatchingExcludedIds ?? [] : [],
+    };
+  }), [schema.modelCode, tableName, listExtensions, allMatchingSelected, explicitSelectedIds, allMatchingExcludedIds]);
   const metadata = React.useContext(ListMetadataContext);
   const projection = React.useMemo(
     () => !namedQueryCode && !listExtensions && !auditUserDisplayFields && activeViewType === 'table'
@@ -145,6 +160,7 @@ export function useListDataLoader({
     async (params?: ListLoadDataParams) => {
       // Claim the newest slot before doing anything; an older invocation that
       // resolves later must not touch table state (see loadDataSeqRef).
+      submitted.current = null;
       const requestId = ++loadDataSeqRef.current;
       // Sibling flows below share the stale-response guard name against the
       // canonical loadData sequence (PD-012).
@@ -293,6 +309,10 @@ export function useListDataLoader({
         }
 
         if (ResultHelper.isSuccess(result) && result.data) {
+          if (!isApiDatasource && !namedQueryCode && !request.queryParams.viewId) {
+            const { filters, keyword } = request.queryParams;
+            submitted.current = { filters: filters ?? [], keyword: String(keyword ?? '') };
+          }
           // Handle both paginated ({ records, total, current }) and flat array responses
           const responseData = result.data;
           if (Array.isArray(responseData)) {

@@ -373,3 +373,18 @@ describe('related record evidence', () => {
     expect(screen.getByTestId('related-unavailable')).toBeVisible();
   });
 });
+
+it('shows the full population and the business conditions without exposing discovery metadata', () => {
+  const receipt = { ...baseContract, skillCode: 'platform.filter_set',
+    data: { outcome: 'set_result', scope: '当前筛选', scanned: 23, count: 1, conditions: '维修中',
+      coverage: '当前成员可见', rows: ['循环泵'] } };
+  const view = render(<ResultContractView contract={receipt} />);
+  const card = screen.getByTestId('set-evidence');
+  expect(card).toHaveTextContent('1 / 23');
+  fireEvent.click(card.querySelector('summary')!);
+  expect(screen.getByText('循环泵')).toBeVisible();
+  expect(card).toHaveTextContent('当前成员可见');
+  view.rerender(<ResultContractView contract={{ ...receipt, data: { outcome: 'definitions' } }} />);
+  expect(screen.queryByTestId('related-unavailable')).toBeNull();
+  expect(screen.queryByTestId('set-evidence')).toBeNull();
+});

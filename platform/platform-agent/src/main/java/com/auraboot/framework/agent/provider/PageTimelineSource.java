@@ -64,12 +64,21 @@ class PageTimelineSource {
     }
 
     Set<String> ids(Source source, String anchor) {
+        return ids(source, anchor, 20, false);
+    }
+
+    Set<String> completeIds(Source source, String anchor) {
+        return ids(source, anchor, 100, true);
+    }
+
+    private Set<String> ids(Source source, String anchor, int size, boolean exact) {
         var request = new NamedQueryTestRequest();
         request.setParameters(Map.of("objectId", anchor));
-        request.setSize(20);
+        request.setSize(size);
         request.setTimeoutSeconds(5);
         var result = queries.executeQuery(source.query(), request);
-        if (result == null || result.getRecords() == null || result.getRecords().size() > 20) {
+        if (result == null || result.getRecords() == null || result.getRecords().size() > size
+                || exact && (result.getTotal() == null || result.getTotal() != result.getRecords().size())) {
             throw RelatedRecordQuery.unavailable();
         }
         Set<String> ids = new LinkedHashSet<>();
