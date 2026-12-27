@@ -274,6 +274,16 @@ public class StepLoopService {
         return selected.isEmpty() ? visible : selected;
     }
 
+    // Once a planned detail read has its receipt, let the model summarize without
+    // reusing that tool for another step's record. Keep mixed workflows unchanged.
+    static boolean detailReceiptReady(List<AgentToolDefinition> visible, String planned,
+                                      List<Map<String, Object>> calls, ObjectMapper mapper) {
+        return planned != null && planned.startsWith("get:") && visible.size() == 1
+                && planned.equals(visible.get(0).getName())
+                && calls.stream().anyMatch(call -> planned.equals(call.get("tool"))
+                        && call.get("output") instanceof String raw && ToolResultOutcome.isSuccess(raw, mapper));
+    }
+
     private List<LlmChatRequest.Tool> modelTools(List<AgentToolDefinition> tools) {
         return tools.stream().map(t -> {
             var tool = LlmChatRequest.Tool.builder().name(t.getName())
@@ -589,7 +599,10 @@ public class StepLoopService {
                 boolean reachedFinalAnswer = false;
                 for (int toolTurn = 0; toolTurn < 5; toolTurn++) {
                     var visible = stepTools(window.visible(step.getToolCode()), step.getToolCode());
-                    List<LlmChatRequest.Tool> llmTools = window.expose(modelTools(visible));
+                    boolean summarize = plan.size() > 1 && detailReceiptReady(visible, step.getToolCode(),
+                            toolCallLog.subList(firstCall, toolCallLog.size()), objectMapper);
+                    if (summarize) visible = List.of();
+                    List<LlmChatRequest.Tool> llmTools = summarize ? List.of() : window.expose(modelTools(visible));
 
                     LlmChatRequest request = LlmChatRequest.builder()
                             .model(model)

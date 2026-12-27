@@ -30,6 +30,20 @@ import static org.mockito.Mockito.when;
 
 @DisplayName("StepLoopService durable workflow checkpoints")
 class StepLoopServiceCheckpointTest {
+    @Test
+    void detailSummaryRequiresThisStepsSuccessfulReceipt() {
+        var tool = com.auraboot.framework.agent.dto.AgentToolDefinition.builder().name("get:lead").build();
+        var mapper = new ObjectMapper();
+        var visible = List.of(tool);
+        List<Map<String, Object>> calls = List.of(Map.of("tool", "get:lead", "output", "{\"success\":true}"));
+        org.junit.jupiter.api.Assertions.assertTrue(StepLoopService.detailReceiptReady(visible, "get:lead", calls, mapper));
+        org.junit.jupiter.api.Assertions.assertFalse(StepLoopService.detailReceiptReady(visible, "get:lead", List.of(), mapper));
+        org.junit.jupiter.api.Assertions.assertFalse(StepLoopService.detailReceiptReady(visible, "get:lead",
+                List.of(Map.of("tool", "get:lead", "output", "{\"success\":false}")), mapper));
+        org.junit.jupiter.api.Assertions.assertFalse(StepLoopService.detailReceiptReady(visible, "get:lead",
+                List.of(Map.of("tool", "get:other", "output", "{\"success\":true}")), mapper));
+    }
+
     @org.junit.jupiter.api.Test
     void detailOnlyReviewLimitsEachStepToItsOwnAuthorizedReceipt() {
         var lead = com.auraboot.framework.agent.dto.AgentToolDefinition.builder().name("get:lead").build();

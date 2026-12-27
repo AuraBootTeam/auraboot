@@ -1844,7 +1844,19 @@ public class NlModelingService {
                 }
             }
         }
-        return NlModelingDefaultPages.create(pluginCode, model, fieldCodes, requiredCodes);
+        var defaults = NlModelingDefaultPages.create(pluginCode, model, fieldCodes, requiredCodes);
+        if (models.get(0).get("displayName:zh-CN") instanceof String label && !label.isBlank()) {
+            for (var page : defaults) {
+                String title = label + switch (String.valueOf(page.get("kind"))) {
+                    case "list" -> "列表";
+                    case "form" -> "表单";
+                    default -> "详情";
+                };
+                page.put("name:zh-CN", title);
+                page.put("title", Map.of("zh-CN", title, "en", page.get("name:en")));
+            }
+        }
+        return defaults;
     }
 
     /**

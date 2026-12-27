@@ -47,7 +47,7 @@ final class NlModelingDefaultPages {
                                                 Set<String> requiredCodes) {
         List<Map<String, Object>> fields = fields(fieldCodes, requiredCodes);
         Map<String, Object> section = map("id", "basic", "blockType", "form-section",
-                "title", map("zh-CN", "Basic Information", "en-US", "Basic Information"),
+                "title", map("zh-CN", "基本信息", "en-US", "Basic Information"),
                 "fields", fields, "area", "main");
         Map<String, Object> buttons = map("id", "buttons", "blockType", "form-buttons",
                 "area", "footer", "buttons", List.of(

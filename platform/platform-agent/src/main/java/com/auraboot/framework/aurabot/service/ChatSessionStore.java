@@ -101,6 +101,7 @@ public class ChatSessionStore implements PendingToolStore, ChatMessageTapeStore 
     private final StringRedisTemplate redisTemplate;
     private final PendingToolExecutionLedger executionLedger;
     private final boolean redisAvailable;
+    @Autowired(required = false) private ConversationDecisionRecovery recovery;
 
     @Autowired
     public ChatSessionStore(ObjectMapper objectMapper,
@@ -134,6 +135,7 @@ public class ChatSessionStore implements PendingToolStore, ChatMessageTapeStore 
                 String json = objectMapper.writeValueAsString(pendingTool);
                 PendingTtl ttl = resolvePendingTtl(pendingTool);
                 redisTemplate.opsForValue().set(key, json, ttl.value(), ttl.unit());
+                if (recovery != null) recovery.index(turnId, pendingTool);
                 log.debug("Stored pending tool [{}] for turn [{}] in Redis (TTL={} {})",
                         LogSanitizer.safe(pendingTool.getToolId()), LogSanitizer.safe(turnId),
                         ttl.value(), ttl.unit());
@@ -156,6 +158,11 @@ public class ChatSessionStore implements PendingToolStore, ChatMessageTapeStore 
 
     @Override
     public PendingToolStore.Routing peekRouting(String turnId, Long tenantId, Long userId) {
+        var snapshot = peekForOwner(turnId, tenantId, userId);
+        return snapshot == null ? null : new PendingToolStore.Routing(snapshot.getConversationId(), snapshot.getChannel());
+    }
+
+    PendingToolSnapshot peekForOwner(String turnId, Long tenantId, Long userId) {
         PendingToolSnapshot snapshot;
         if (redisAvailable) {
             try {
@@ -164,7 +171,7 @@ public class ChatSessionStore implements PendingToolStore, ChatMessageTapeStore 
             } catch (Exception e) { throw pendingStoreUnavailable("read pending routing from Redis", e); }
         } else snapshot = inMemoryFallback.get(turnId);
         if (snapshot == null || isExpired(snapshot) || !ownerMatches(snapshot, tenantId, userId)) return null;
-        return new PendingToolStore.Routing(snapshot.getConversationId(), snapshot.getChannel());
+        return snapshot;
     }
 
     /**

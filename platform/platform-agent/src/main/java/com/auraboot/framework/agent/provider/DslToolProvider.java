@@ -338,6 +338,11 @@ public class DslToolProvider implements ToolProvider {
                     propertySchema.put("minLength", 1);
                 }
             }
+            if (executionConfig.get("handlerParams") instanceof Map<?,?> params
+                    && params.get("quantityGap") instanceof Map<?,?> gap && fieldCode.equals(gap.get("demand"))) {
+                propertySchema.put("description", "Original total quantity explicitly requested by the user, before deducting available stock.");
+                if (!required.contains(fieldCode)) required.add(fieldCode);
+            }
             properties.put(fieldCode, propertySchema);
         }
         return objectSchema(properties, required);

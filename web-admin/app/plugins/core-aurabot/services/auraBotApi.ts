@@ -211,7 +211,12 @@ export const auraBotApi = {
     return result.data;
   },
 
-  async getConversationExecution(conversationId: number): Promise<{ state: 'idle' | 'running'; startedAt?: string; phase?: string }> {
+  async getConversationExecution(conversationId: number): Promise<{ state: 'idle' | 'running'; startedAt?: string; phase?: string;
+    decision?:
+      | { status: 'pending'; pendingTurnId: string; toolId: string; toolName: string; input: Record<string, unknown>; createdAt: number }
+      | { status: 'created'; toolName: string; data: Record<string, unknown>; createdAt: number }
+      | { status: 'unverified' | 'denied' };
+  }> {
     const response = await agentFetch(`${API_BASE_URL}/conversations/${conversationId}/execution`, { method: 'get', credentials: 'include' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
