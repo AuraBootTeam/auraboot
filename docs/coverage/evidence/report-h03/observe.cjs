@@ -11,6 +11,7 @@ const slots = ["oss", "ossC", "enterprise", "enterpriseC"];
 const db = new Client({
   host: "localhost",
   database: "postgres",
+  port: Number(profiles.oss.PG_PORT ?? 5432),
   user: profiles.oss.PG_USER,
 });
 const names = slots.map((slot) => {
@@ -34,10 +35,21 @@ const query = `select datname,
  where d.datname=any($1) and (query like 'WITH principal AS%' or query like 'with refs as%' or
  query like 'select r.id,j.id,r.report_pid%' or query like 'select artifact from ab_report_job where tenant_id=%')
  group by 1,2`;
+function cpu() {
+  const ticks = os.cpus().map((c) => c.times);
+  return {
+    idle: ticks.reduce((n, c) => n + c.idle, 0),
+    total: ticks.reduce(
+      (n, c) => n + Object.values(c).reduce((a, b) => a + b, 0),
+      0,
+    ),
+  };
+}
 async function main() {
+  let previous = cpu();
   await db.connect();
   try {
-    for (let i = 0; i < 750; i++) {
+    for (let i = 0; i < 1200; i++) {
       const at = Date.now();
       const { rows: connections } = await db.query(
         `select datname,count(*)::int connections,
@@ -51,6 +63,21 @@ async function main() {
         cores: os.cpus().length,
         connections,
       };
+      if (process.env.H03_EXCLUSIVE) {
+        const {
+          rows: [info],
+        } = await db.query(
+          "select count(*)::int foreign_sessions from pg_stat_activity where backend_type='client backend' and not(datname=any($1)) and pid<>pg_backend_pid()",
+          [names],
+        );
+        const now = cpu();
+        if (now.total > previous.total)
+          row.busy =
+            1 - (now.idle - previous.idle) / (now.total - previous.total);
+        previous = now;
+        row.foreign = info.foreign_sessions;
+        assert.equal(row.foreign, 0, "unrelated session on private cluster");
+      }
       if (i % 6 === 0) row.sql = (await db.query(query, [names])).rows;
       fs.appendFileSync(dir + "/database.jsonl", JSON.stringify(row) + "\n");
       if (fs.existsSync(dir + "/stop-observer")) break;

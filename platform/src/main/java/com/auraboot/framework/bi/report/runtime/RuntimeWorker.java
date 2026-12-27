@@ -75,7 +75,7 @@ public class RuntimeWorker {
     }
 
     // Coalesce bursts. Never run discovery on the lease heartbeat executor.
-    private void signal() {
+    private void signal(long delayMs) {
         if (!pending.compareAndSet(false, true)) return;
         try {
             wake.schedule(
@@ -87,7 +87,7 @@ public class RuntimeWorker {
                             log.warn("Report discovery deferred: {}", e.getClass().getSimpleName());
                         }
                     },
-                    10,
+                    delayMs,
                     TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException stopped) {
             pending.set(false);
@@ -129,7 +129,7 @@ order by position+coalesce(active,0),tenant_id<=?,tenant_id limit 12
 
     // Best effort after ledger commit. Polling remains the fallback for busy workers.
     public void expedite(View job) {
-        if ("QUEUED".equals(job.state())) signal();
+        if ("QUEUED".equals(job.state())) signal(2);
     }
 
     public View preview(UUID id) {
@@ -172,7 +172,7 @@ order by position+coalesce(active,0),tenant_id<=?,tenant_id limit 12
                             MetaContext.clear();
                             submitted.remove(ticket);
                             slots.release();
-                            if (lease != null) signal();
+                            if (lease != null) signal(0);
                         }
                     });
         } catch (RejectedExecutionException e) {

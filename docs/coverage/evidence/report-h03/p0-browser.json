@@ -1,0 +1,244 @@
+{
+  "oss": {
+    "product": {
+      "startTime": "2026-12-27T01:57:44.684Z",
+      "duration": 271999.729,
+      "expected": 13,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0,
+      "failures": [
+        "G08 seven business days, historical replay, receipt retention and fenced cleanup"
+      ]
+    },
+    "tenant": {
+      "startTime": "2026-12-27T02:02:17.747Z",
+      "duration": 1107.0900000000001,
+      "expected": 0,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0,
+      "failures": [
+        "G05 tenant subscription delivers while another tenant exports"
+      ]
+    },
+    "final": {
+      "startTime": "2026-12-27T02:03:36.276Z",
+      "duration": 238607.82,
+      "expected": 14,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": [],
+      "cases": [
+        [
+          "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox",
+          "passed",
+          9708
+        ],
+        [
+          "RT05 running cancellation, stale fences, retention and metadata invalidation",
+          "passed",
+          5474
+        ],
+        [
+          "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+          "passed",
+          8047
+        ],
+        [
+          "R09 publish, run as reader, roll back and withdraw a sealed report",
+          "passed",
+          8728
+        ],
+        [
+          "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+          "passed",
+          7691
+        ],
+        [
+          "PO04 task center limits history to authorized reports, owners and active subscriptions",
+          "passed",
+          7843
+        ],
+        [
+          "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+          "passed",
+          4984
+        ],
+        [
+          "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+          "passed",
+          117931
+        ],
+        [
+          "D01 D02 block from catalog to results, export and return",
+          "passed",
+          3963
+        ],
+        [
+          "D01 D02 cellGrid from catalog to results, export and return",
+          "passed",
+          3955
+        ],
+        [
+          "F04 fiscal period and mobile amount block",
+          "passed",
+          3806
+        ],
+        [
+          "F04 fiscal period and mobile amount cellGrid",
+          "passed",
+          4650
+        ],
+        [
+          "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "passed",
+          39787
+        ],
+        [
+          "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+          "passed",
+          10900
+        ]
+      ]
+    },
+    "pair": {
+      "startTime": "2026-12-27T02:04:33.735Z",
+      "duration": 14470.659,
+      "expected": 1,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": [],
+      "cases": [
+        [
+          "G05 tenant subscription delivers while another tenant exports",
+          "passed",
+          13347
+        ]
+      ]
+    }
+  },
+  "enterprise": {
+    "product": {
+      "startTime": "2026-12-27T01:57:44.684Z",
+      "duration": 270646.139,
+      "expected": 13,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0,
+      "failures": [
+        "G08 seven business days, historical replay, receipt retention and fenced cleanup"
+      ]
+    },
+    "tenant": {
+      "startTime": "2026-12-27T02:02:19.669Z",
+      "duration": 1078.381,
+      "expected": 0,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0,
+      "failures": [
+        "G05 tenant subscription delivers while another tenant exports"
+      ]
+    },
+    "final": {
+      "startTime": "2026-12-27T02:03:36.276Z",
+      "duration": 238069.99599999998,
+      "expected": 14,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": [],
+      "cases": [
+        [
+          "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox",
+          "passed",
+          9796
+        ],
+        [
+          "RT05 running cancellation, stale fences, retention and metadata invalidation",
+          "passed",
+          5562
+        ],
+        [
+          "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+          "passed",
+          6413
+        ],
+        [
+          "R09 publish, run as reader, roll back and withdraw a sealed report",
+          "passed",
+          8563
+        ],
+        [
+          "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+          "passed",
+          8204
+        ],
+        [
+          "PO04 task center limits history to authorized reports, owners and active subscriptions",
+          "passed",
+          7849
+        ],
+        [
+          "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+          "passed",
+          5022
+        ],
+        [
+          "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+          "passed",
+          118374
+        ],
+        [
+          "D01 D02 block from catalog to results, export and return",
+          "passed",
+          3918
+        ],
+        [
+          "D01 D02 cellGrid from catalog to results, export and return",
+          "passed",
+          4085
+        ],
+        [
+          "F04 fiscal period and mobile amount block",
+          "passed",
+          4749
+        ],
+        [
+          "F04 fiscal period and mobile amount cellGrid",
+          "passed",
+          5513
+        ],
+        [
+          "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "passed",
+          36887
+        ],
+        [
+          "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+          "passed",
+          11933
+        ]
+      ]
+    },
+    "pair": {
+      "startTime": "2026-12-27T02:04:53.542Z",
+      "duration": 13733.01,
+      "expected": 1,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "failures": [],
+      "cases": [
+        [
+          "G05 tenant subscription delivers while another tenant exports",
+          "passed",
+          12750
+        ]
+      ]
+    }
+  }
+}

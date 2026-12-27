@@ -65,7 +65,9 @@ public class RunSecurity {
 
     // Capture grants and policy revisions, never business facts. Narrow role queries to the
     // effective member.
-    private static final String POLICY =
+    // Hash the ordered, complete grant rows on the server. Avoid building and transporting a
+    // second JSONB tree for hundreds of grants. No shared or cross-request decision cache.
+    static final String POLICY =
             """
 WITH principal AS (
 SELECT m.tenant_id t,m.id m,m.user_id u,m.employee_id,m.permissions,m.updated_at,u.security_version
@@ -83,7 +85,7 @@ AND (a.expiry_date IS NULL OR a.expiry_date>=current_date)
 )
 SELECT jsonb_build_array(p,
 (SELECT jsonb_agg(r ORDER BY r.id) FROM roles r),
-(SELECT jsonb_agg(g ORDER BY g.id) FROM ab_role_permission g JOIN roles r ON g.role_id=r.id WHERE g.tenant_id=p.t AND NOT g.deleted_flag
+(SELECT encode(sha256(convert_to(json_agg(g ORDER BY g.id)::text,'UTF8')),'hex') FROM ab_role_permission g JOIN roles r ON g.role_id=r.id WHERE g.tenant_id=p.t AND NOT g.deleted_flag
 AND (g.effective_date IS NULL OR g.effective_date<=current_date) AND (g.expiry_date IS NULL OR g.expiry_date>=current_date)),
 (SELECT jsonb_agg(s ORDER BY s.id) FROM ab_role_data_scope s JOIN roles r ON s.role_id=r.id WHERE s.tenant_id=p.t),
 (SELECT jsonb_agg(s ORDER BY s.id) FROM ab_team_member s WHERE s.tenant_id=p.t AND s.user_id=p.u),
