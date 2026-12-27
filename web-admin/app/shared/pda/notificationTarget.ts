@@ -1,4 +1,7 @@
-/** Always reopen the current authorized queue. Historical assignments may no longer be actionable. */
+import { fetchResult } from '~/shared/services/http-client';
+import { ResultHelper } from '~/utils/type';
+
+/** Never interpret an assignment history ID as a warehouse document ID. */
 export function pdaNotificationTarget(sourceType?: string | null): string | undefined {
   switch (sourceType) {
     case 'wms_kit_recovery':
@@ -18,4 +21,25 @@ export function pdaNotificationTarget(sourceType?: string | null): string | unde
     default:
       return undefined;
   }
+}
+
+export async function resolveWarehouseTarget(
+  sourceType: string | null,
+  notificationId: number,
+  queue: string,
+): Promise<string> {
+  if (sourceType !== 'wms_handoff_hold' && sourceType !== 'wms_handoff_due') return queue;
+  try {
+    const result = await fetchResult<{ holdPid?: string }>(
+      `/api/notifications/${encodeURIComponent(notificationId)}/warehouse-hold`,
+      { method: 'get' },
+    );
+    const pid = result.data?.holdPid;
+    if (ResultHelper.isSuccess(result) && typeof pid === 'string' && /^[0-9A-Z]{26}$/.test(pid)) {
+      return '/p/inv_inventory_hold/view/' + pid;
+    }
+  } catch {
+    // Offline, unavailable, and historical assignments retain their authorized queue.
+  }
+  return queue;
 }
