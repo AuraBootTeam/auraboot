@@ -1,3 +1,4 @@
+import { redirectDocument } from 'react-router';
 import { fetchResult } from '~/shared/services/http-client';
 
 export async function resolveDynamicPageAccessError(
@@ -5,6 +6,7 @@ export async function resolveDynamicPageAccessError(
   token: string | null,
   pageKey: string,
   menuPath = `/p/${pageKey}`,
+  verifySession = false,
 ): Promise<string | null> {
   if (!token) return null;
 
@@ -19,8 +21,19 @@ export async function resolveDynamicPageAccessError(
     request,
   );
 
-  if (String(menuResult.code) === '403') {
+  if (String(menuResult.code) === '403' || menuResult.httpStatus === 403) {
     return menuResult.message || menuResult.desc || 'Access denied';
+  }
+
+  // A child-only navigation has no separate root identity check. On an
+  // expired session or an indeterminate response run the full document guards.
+  const status = menuResult.httpStatus;
+  const resolved = status && status >= 400
+    ? status === 404
+    : String(menuResult.code) === '404' || (String(menuResult.code) === '0' && menuResult.success !== false);
+  if (verifySession && !resolved) {
+    const url = new URL(request.url);
+    throw redirectDocument(url.pathname + url.search);
   }
 
   // Dynamic pages do not have to be mounted as menus. Only an explicit 403

@@ -1,3 +1,4 @@
+import { navigateToShowcaseListViaMenu } from './helpers/showcase-navigation';
 import { expandFormSections } from '../helpers/index';
 /**
  * D8 — Validation E2E for the `showcase_all_fields` plugin.
@@ -38,54 +39,27 @@ import {
 
 const MODEL_CODE = 'showcase_all_fields';
 const PAGE_KEY = 'showcase_all_fields_list';
-const LIST_URL = `/p/${MODEL_CODE}`;
 const FORM_NEW_URL_RE = new RegExp(`/p/${MODEL_CODE}/new(?:$|\\?)`);
 
 const createdPids: string[] = [];
+const activatedPids = new Set<string>();
 let defaultTableView: DefaultTableViewState | null = null;
 
 async function deleteRecord(request: APIRequestContext, pid: string): Promise<void> {
-  await request
-    .post('/api/meta/commands/execute/sc:delete_showcase', {
-      data: { operationType: 'delete', targetRecordPid: pid },
-    })
-    .catch(() => null);
-}
-
-/**
- * Sidebar nav reproduction (kept private to this file to avoid coupling to
- * runtime-rendering-e2e.spec.ts helpers).
- */
-async function navigateToShowcaseListViaMenu(page: Page): Promise<void> {
-  await page.goto('/dashboards', { waitUntil: 'domcontentloaded' }).catch(() => {});
-  await page.evaluate(() => localStorage.removeItem('sidebar-collapsed'));
-  await page.reload({ waitUntil: 'domcontentloaded' });
-
-  const parent = page
-    .locator('button, [role="menuitem"]', {
-      hasText: /字段展示|能力展示|Field Showcase|Showcase|menu\.sc_root/i,
-    })
-    .first();
-  await parent.waitFor({ state: 'visible', timeout: 10_000 });
-  await parent.evaluate((el: HTMLElement) => el.click());
-
-  const listResp = page.waitForResponse(
-    (r) => r.url().includes(`/api/dynamic/${MODEL_CODE}/list`) && r.status() === 200,
-    { timeout: 15_000 },
-  );
-
-  const leaf = page.locator(`a[href="${LIST_URL}"], a[href*="${LIST_URL}"]`).first();
-  await leaf.waitFor({ state: 'attached', timeout: 5_000 });
-  await leaf.evaluate((el: HTMLElement) => el.click());
-  await listResp;
-
-  await expect(page).toHaveURL(new RegExp(`${LIST_URL}(?:$|\\?)`), { timeout: 10_000 });
-  await expect(
-    page.locator('[data-testid="dynamic-list"] table, [data-testid="dynamic-list"]').first(),
-  ).toBeVisible({ timeout: 15_000 });
-
-  // Development errors must fail the test
-  await expect(page.locator('vite-error-overlay')).toHaveCount(0);
+  // The delete command rejects active records. Restore the conditional-field
+  // fixture even if the visibility assertion failed after activation.
+  if (activatedPids.delete(pid)) {
+    const reset = await request.post('/api/meta/commands/execute/sc:update_showcase', {
+      data: { operationType: 'update', targetRecordPid: pid, payload: { sc_status: 'draft' } },
+    });
+    expect(reset.ok()).toBe(true);
+    expect((await reset.json()).code).toBe('0');
+  }
+  const deleted = await request.post('/api/meta/commands/execute/sc:delete_showcase', {
+    data: { operationType: 'delete', targetRecordPid: pid },
+  });
+  expect(deleted.ok()).toBe(true);
+  expect((await deleted.json()).code).toBe('0');
 }
 
 async function openCreateForm(page: Page): Promise<void> {
@@ -291,18 +265,10 @@ test.describe('D8 — showcase_all_fields validation runtime', () => {
       .locator('[data-testid="field-sc_advanced_settings"]')
       .first();
 
-    // The default visibility must be hidden (or not in DOM) since default
-    // value is "draft" via autoSetFields. We accept either: (a) wrapper not in
-    // DOM, or (b) wrapper in DOM but hidden via display:none / aria-hidden.
-    const initiallyVisible = await advancedFieldWrapper
-      .isVisible({ timeout: 2_000 })
-      .catch(() => false);
-    expect(
-      initiallyVisible,
-      'sc_advanced_settings should be hidden when sc_status defaults to draft',
-    ).toBe(false);
+    await expect(advancedFieldWrapper).toBeHidden();
 
     // ---- Step 3: API-update sc_status to 'active' on our seeded record ----
+    activatedPids.add(pid!);
     const updResp = await request.post('/api/meta/commands/execute/sc:update_showcase', {
       data: {
         operationType: 'update',
@@ -377,48 +343,8 @@ test.describe('D8 — showcase_all_fields validation runtime', () => {
       timeout: 10_000,
     });
 
-    // Now sc_status === 'active' → sc_advanced_settings should render.
-    const enumsHeader = page.locator('text=/枚举与选择|Enums & Selection/i').first();
-    await enumsHeader.scrollIntoViewIfNeeded({ timeout: 3_000 }).catch(() => null);
-
-    // Diagnostic: capture the displayed status text and any visible test-id
-    // adjacent to sc_advanced_settings.
-    const liveStatusText = await page
-      .locator('[data-testid="field-sc_status"]')
-      .first()
-      .innerText()
-      .catch(() => '');
-    const advCount = await advancedFieldWrapper.count();
-
-    // Strict contract assertion. If this fails, the platform's runtime
-    // visibleWhen evaluator does not re-execute when the form's record
-    // context updates from initial-record load — a real gap to fix in
-    // RuntimeFieldRenderer (the useMemo deps array references `context`
-    // by identity, but runtime.getContext() may return the same object
-    // across renders even when its `record` property mutates).
-    if (advCount === 0) {
-      test.info().annotations.push({
-        type: 'gap',
-        description:
-          `RuntimeFieldRenderer visibleWhen NOT re-evaluated on edit form. ` +
-          `Backend record sc_status='active' (verified via /list keyword search). ` +
-          `Form widget displays 状态='${liveStatusText}'. ` +
-          `Expected: sc_advanced_settings field visible. Actual: not in DOM. ` +
-          `Root cause: useMemo([context]) does not detect record-property mutation; ` +
-          `runtime.getContext() likely returns a stable reference across initial-load. ` +
-          `Fix path: depend on context.record (or a derived primitive) directly, ` +
-          `OR ensure runtime emits a new context object whenever record loads.`,
-      });
-    }
-    expect(
-      advCount,
-      'sc_advanced_settings must render when record.sc_status === "active". ' +
-        'See annotations[type=gap] for diagnosed root cause and fix path.',
-    ).toBeGreaterThan(0);
-
-    // The two-state contract:
-    //   - draft (default on create form) → sc_advanced_settings hidden  ✓
-    //   - active (after API update + reload via edit) → sc_advanced_settings visible
+    await expandFormSections(page);
+    await expect(advancedFieldWrapper).toBeVisible({ timeout: 8_000 });
   });
 
   // -----------------------------------------------------------------------

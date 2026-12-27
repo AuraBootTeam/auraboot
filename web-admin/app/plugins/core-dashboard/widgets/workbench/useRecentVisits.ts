@@ -59,6 +59,9 @@ export async function fetchRecentVisits(limit = 10, scope?: object): Promise<Rec
  * then fires a background API call for cross-device sync.
  */
 export function recordVisit(visit: Omit<RecentVisit, 'visitedAt'>) {
+  // A create action cannot reopen a saved record. Pageview telemetry is separate.
+  if (/^\/p\/[a-zA-Z0-9_-]+\/new\/?$/.test(visit.path)) return;
+
   // Optimistic localStorage update
   try {
     const existing = getRecentVisits(MAX_ITEMS);

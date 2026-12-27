@@ -218,6 +218,7 @@ export class DataSourceManager {
   private apiReadScopes = new Map<string, string>();
   /** DataSource ID → modelCode mapping for real-time data sync */
   private dataSourceModelCodes = new Map<string, string>();
+  private modelListeners = new Set<(model: string) => void>();
 
   constructor(context: ExpressionContext) {
     this.baseContext = context;
@@ -1313,15 +1314,19 @@ export class DataSourceManager {
     this.cleanupDependency(id);
   }
 
-  /**
-   * 清理所有数据源
-   */
+  // Inline sources can mount after the page (conditional fields or later wizard steps).
+  onModelRegistered(listener: (model: string) => void) {
+    this.modelListeners.add(listener);
+    return () => this.modelListeners.delete(listener);
+  }
+
   /**
    * Register a data source with its associated modelCode for real-time sync.
    */
   registerWithModel(id: string, config: DataSourceConfig, modelCode: string): void {
     this.register(id, config);
     this.dataSourceModelCodes.set(id, modelCode);
+    this.modelListeners.forEach(listener => listener(modelCode));
   }
 
   /**

@@ -38,6 +38,9 @@ function worker() {
 describe('service worker document navigation boundary', () => {
   it.each([
     ['/api/auth/me', 'GET'],
+    ['/p/orders/new.data?_routes=routes%2Fnew', 'GET'],
+    ['/home.data', 'GET'],
+    ['/p/orders.data', 'POST'],
     ['/api/commerce/merchant/stores/store/product-types', 'GET'],
     ['/api/meta/commands/execute/cmc:create_product', 'POST'],
     ['/api/meta/commands/execute/inv:pda_queue_offline', 'POST'],

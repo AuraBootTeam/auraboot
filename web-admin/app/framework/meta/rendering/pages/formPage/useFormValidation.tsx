@@ -1,9 +1,5 @@
-import { useCallback } from 'react';
+import { use, useCallback, useMemo } from 'react';
 import { collectFormSections } from '~/framework/meta/schemas/formSections';
-import {
-  structuredJsonConfigurationError,
-  structuredJsonError,
-} from '~/framework/smart/schema/structured-json';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { evaluateCondition } from '~/framework/meta/runtime/expression/evaluator';
 import { scrollToFormField } from '~/framework/meta/rendering/pages/form/scrollToFormField';
@@ -34,6 +30,9 @@ type UseFormValidationArgs = Pick<
   > &
   Pick<ReturnType<typeof useFormMetadata>, 'modelFields'>;
 
+// Cache module code only. Validation remains synchronous for wizard and submit.
+let structuredModule: Promise<typeof import('~/framework/smart/schema/structured-json')> | undefined;
+
 type ValidateForm = (stepBlocks?: readonly unknown[]) => FormValidationResult;
 
 export function useFormValidation({
@@ -49,6 +48,11 @@ export function useFormValidation({
   kindCapabilities,
   showErrorToast,
 }: UseFormValidationArgs) {
+  const needsStructured = useMemo(() => collectFormSections(schema?.blocks)
+    .some(section => section.fields.some(field => field.props?.mode === 'structured')), [schema?.blocks]);
+  const structured = needsStructured
+    ? use(structuredModule ??= import('~/framework/smart/schema/structured-json'))
+    : undefined;
   const validateFormBeforeSubmit = useCallback<ValidateForm>(
     (stepBlocks) => {
       if (!schema?.blocks) {
@@ -98,11 +102,12 @@ export function useFormValidation({
             continue;
           }
           if (rawField.props?.mode === 'structured') {
+            if (!structured) throw new Error('Missing structured field validator');
             const schema = rawField.props.structuredSchema;
             const structuredError =
-              structuredJsonConfigurationError(schema, locale) ||
+              structured.structuredJsonConfigurationError(schema, locale) ||
               (value !== undefined && value !== null && value !== ''
-                ? structuredJsonError(value, schema, locale)
+                ? structured.structuredJsonError(value, schema, locale)
                 : undefined);
             if (structuredError) {
               nextFieldErrors[rawField.field] = structuredError;
@@ -244,6 +249,7 @@ export function useFormValidation({
     },
     [
       schema,
+      structured,
       pageContext,
       modelFields,
       t,

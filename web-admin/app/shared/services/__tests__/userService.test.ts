@@ -178,12 +178,12 @@ describe('fetchUserInfo', () => {
     fetchSpy.mockRestore();
   });
 
-  it('requires server confirmation of the exact translation bundle before reuse', async () => {
+  it.each(['/home', '/p/orders', '/p/orders/new'])('requires server confirmation of the exact translation bundle on %s', async path => {
     getTokenMock.mockResolvedValue(TOKEN);
-    const request = new Request('http://localhost/home', { headers: { cookie: 'locale=tag-test' } });
+    const request = new Request('http://localhost' + path, { headers: { cookie: 'locale=tag-' + path.split('/').at(-1) } });
     const respond = (pid: string, messageTag: string, messages?: object) => {
       const shell = { navigation: { identity: { user: { pid } }, menus: [] }, messages };
-      fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: { shell, messageTag, dashboard: {} } }));
+      fetchSpy.mockResolvedValueOnce(Response.json({ code: '0', data: path === '/home' ? { shell, messageTag, dashboard: {} } : { ...shell, messageTag } }));
       return fetchUserInfo(request, true);
     };
     vi.stubGlobal('window', undefined);

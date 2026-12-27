@@ -1,3 +1,4 @@
+import { navigateToShowcaseListViaMenu } from './helpers/showcase-navigation';
 import { expandFormSections } from '../helpers/index';
 /**
  * Phase 6 — Runtime rendering E2E for the `showcase_all_fields` plugin pages.
@@ -22,7 +23,7 @@ import { expandFormSections } from '../helpers/index';
  * `test.skip(...)` and a reason — never silently skipped.
  */
 
-import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
+import { test, expect, type APIRequestContext } from '@playwright/test';
 import {
   createDefaultTableView,
   restoreDefaultTableView,
@@ -35,7 +36,6 @@ import {
 
 const MODEL_CODE = 'showcase_all_fields';
 const PAGE_KEY = 'showcase_all_fields_list';
-const LIST_URL = `/p/${MODEL_CODE}`;
 const FORM_NEW_URL_RE = new RegExp(`/p/${MODEL_CODE}/new(?:$|\\?)`);
 const DETAIL_URL_RE = new RegExp(`/p/${MODEL_CODE}/view/[^/?#]+`);
 
@@ -87,52 +87,6 @@ async function deleteRecord(request: APIRequestContext, pid: string): Promise<vo
       data: { operationType: 'delete', targetRecordPid: pid },
     })
     .catch(() => null);
-}
-
-/**
- * Navigate to the showcase list page by clicking through the sidebar menu.
- * Menu hierarchy (per plugins/showcase/config/menus.json):
- *   "字段展示" (sc_root) → "全字段类型" (sc_all_fields) → /p/showcase_all_fields
- */
-async function navigateToShowcaseListViaMenu(page: Page): Promise<void> {
-  await page.goto('/dashboards', { waitUntil: 'domcontentloaded' }).catch(() => {});
-
-  // Force sidebar expanded so leaf links render in the DOM.
-  await page.evaluate(() => localStorage.removeItem('sidebar-collapsed'));
-  await page.reload({ waitUntil: 'domcontentloaded' });
-
-  // Expand the "字段展示" parent (i18n: Field Showcase / menu.sc_root fallback).
-  const parent = page
-    .locator('button, [role="menuitem"]', {
-      hasText: /字段展示|能力展示|Field Showcase|Showcase|menu\.sc_root/i,
-    })
-    .first();
-  await parent.waitFor({ state: 'visible', timeout: 10_000 });
-  await parent.evaluate((el: HTMLElement) => el.click());
-
-  // Wait for the list dataset response.
-  const listResp = page.waitForResponse(
-    (r) => r.url().includes(`/api/dynamic/${MODEL_CODE}/list`) && r.status() === 200,
-    { timeout: 15_000 },
-  );
-
-  // Click the "全字段类型" leaf via its href.
-  const leaf = page.locator(`a[href="${LIST_URL}"], a[href*="${LIST_URL}"]`).first();
-  await leaf.waitFor({ state: 'attached', timeout: 5_000 });
-  await leaf.evaluate((el: HTMLElement) => el.click());
-
-  await listResp;
-
-  // Confirm we landed on the list route and the table block rendered.
-  await expect(page).toHaveURL(new RegExp(`${LIST_URL}(?:$|\\?)`), { timeout: 10_000 });
-  // The runtime list page renders inside [data-testid="dynamic-list"]; the
-  // tbody contains the data rows once the list response settles.
-  await expect(page.locator('[data-testid="dynamic-list"] table tbody tr').first()).toBeVisible({
-    timeout: 15_000,
-  });
-
-  // A development error must fail the journey.
-  await expect(page.locator('vite-error-overlay')).toHaveCount(0);
 }
 
 // ---------------------------------------------------------------------------
@@ -188,6 +142,7 @@ test.describe('Phase 6 — showcase_all_fields runtime rendering', () => {
 
     // Step 1: navigate via sidebar menu.
     await navigateToShowcaseListViaMenu(page);
+    await expect(page.getByTestId('table-row-0')).toBeVisible({ timeout: 15_000 });
 
     // Step 2: assert ≥1 visible row.
     const rows = page.locator('[data-testid="dynamic-list"] table tbody tr');
@@ -310,6 +265,7 @@ test.describe('Phase 6 — showcase_all_fields runtime rendering', () => {
     createdPids.push(pid);
 
     await navigateToShowcaseListViaMenu(page);
+    await expect(page.getByTestId('table-row-0')).toBeVisible({ timeout: 15_000 });
 
     // The toolbar block emits a primary "create" button. Try the stable testid
     // first; fall back to localized text.
@@ -339,6 +295,7 @@ test.describe('Phase 6 — showcase_all_fields runtime rendering', () => {
     createdPids.push(seedPid);
 
     await navigateToShowcaseListViaMenu(page);
+    await expect(page.getByTestId('table-row-0')).toBeVisible({ timeout: 15_000 });
 
     // Open the create form via the toolbar (NOT page.goto).
     const createBtn = page
@@ -585,6 +542,7 @@ test.describe('Phase 6 — showcase_all_fields runtime rendering', () => {
     const seedCode: string = seedRow.sc_code ?? '';
 
     await navigateToShowcaseListViaMenu(page);
+    await expect(page.getByTestId('table-row-0')).toBeVisible({ timeout: 15_000 });
 
     // Search for the row so it's on page 1.
     const keywordInput = page

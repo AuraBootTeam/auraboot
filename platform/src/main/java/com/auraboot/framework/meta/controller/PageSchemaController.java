@@ -467,6 +467,8 @@ public class PageSchemaController {
      * @return 页面配置
      */
     @GetMapping({"/key/{pageKey}", "/page-key/{pageKey}"})
+    // Share the version clock for the page baseline, localized title and CRUD bindings.
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     @Operation(summary = "根据页面键获取Schema",
                description = "统一运行态页面获取端点。仅返回已发布基线，并在存在 active authoring release 时解析不可变快照。")
     @RequirePermission(MetaPermission.PAGE_SCHEMA_READ)

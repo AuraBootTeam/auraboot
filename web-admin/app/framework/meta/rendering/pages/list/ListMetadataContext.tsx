@@ -1,5 +1,5 @@
 import React, { createContext, useMemo } from 'react';
-import type { InitialListPage } from '~/framework/meta/hooks/useSchemaLoader';
+import type { InitialPage } from '~/framework/meta/hooks/useSchemaLoader';
 import { useUser } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { internalRequest } from '~/shared/services/http-client/internal-api';
@@ -21,7 +21,7 @@ async function read(model: string, token?: string | null) {
 export function listInitialization(
   model: string,
   token?: string | null,
-  initial?: InitialListPage,
+  initial?: InitialPage,
 ) {
   const seed = initial?.page?.modelCode === model ? initial : undefined;
   let rows = seed?.initialRows;
@@ -61,7 +61,7 @@ export function listInitialization(
     initialViews: async (pageKey: string, includePins: boolean) => {
       const separate = () =>
         savedViewService.initialViews({ modelCode: model, pageKey }, includePins);
-      if (seed?.settings && firstView && seed.page?.pageKey === pageKey) {
+      if (seed?.settings?.views && firstView && seed.page?.pageKey === pageKey) {
         firstView = false;
         const { settings } = savedViewService.projectInitial(seed.settings);
         return includePins ? settings : { ...settings, pins: [] };
@@ -85,7 +85,7 @@ export function ListMetadataProvider({
   initial,
   children,
 }: React.PropsWithChildren<{
-  initial?: InitialListPage;
+  initial?: InitialPage;
   model?: string;
   token?: string | null;
 }>) {

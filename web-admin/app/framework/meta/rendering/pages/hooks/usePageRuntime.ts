@@ -29,6 +29,8 @@ import { useContributionRegistry } from '~/framework/extensions/use-contribution
 export interface UsePageRuntimeOptions {
   /** Page-owned loader, separate from user-editable expression context. */
   loadData?: (params?: any) => Promise<void>;
+  /** New records only subscribe once a matching source can be reloaded. */
+  waitForSyncSource?: boolean;
   /** Auth token */
   token?: string;
   /** Additional expression context (e.g., filters, form data) */
@@ -218,7 +220,7 @@ export function usePageRuntime(
     return codes;
   }, [schema]);
 
-  useDataSync(dataSourceManager, modelCodes);
+  useDataSync(dataSourceManager, modelCodes, options?.waitForSyncSource);
 
   return {
     runtime: disableRuntime ? null : contributedRuntime,
