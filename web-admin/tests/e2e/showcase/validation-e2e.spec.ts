@@ -42,14 +42,24 @@ const PAGE_KEY = 'showcase_all_fields_list';
 const FORM_NEW_URL_RE = new RegExp(`/p/${MODEL_CODE}/new(?:$|\\?)`);
 
 const createdPids: string[] = [];
+const activatedPids = new Set<string>();
 let defaultTableView: DefaultTableViewState | null = null;
 
 async function deleteRecord(request: APIRequestContext, pid: string): Promise<void> {
-  await request
-    .post('/api/meta/commands/execute/sc:delete_showcase', {
-      data: { operationType: 'delete', targetRecordPid: pid },
-    })
-    .catch(() => null);
+  // The delete command rejects active records. Restore the conditional-field
+  // fixture even if the visibility assertion failed after activation.
+  if (activatedPids.delete(pid)) {
+    const reset = await request.post('/api/meta/commands/execute/sc:update_showcase', {
+      data: { operationType: 'update', targetRecordPid: pid, payload: { sc_status: 'draft' } },
+    });
+    expect(reset.ok()).toBe(true);
+    expect((await reset.json()).code).toBe('0');
+  }
+  const deleted = await request.post('/api/meta/commands/execute/sc:delete_showcase', {
+    data: { operationType: 'delete', targetRecordPid: pid },
+  });
+  expect(deleted.ok()).toBe(true);
+  expect((await deleted.json()).code).toBe('0');
 }
 
 async function openCreateForm(page: Page): Promise<void> {
@@ -258,6 +268,7 @@ test.describe('D8 — showcase_all_fields validation runtime', () => {
     await expect(advancedFieldWrapper).toBeHidden();
 
     // ---- Step 3: API-update sc_status to 'active' on our seeded record ----
+    activatedPids.add(pid!);
     const updResp = await request.post('/api/meta/commands/execute/sc:update_showcase', {
       data: {
         operationType: 'update',
