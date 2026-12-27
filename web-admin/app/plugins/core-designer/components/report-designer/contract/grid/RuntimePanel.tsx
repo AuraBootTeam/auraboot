@@ -1,6 +1,5 @@
 import { ReadingAnalysis } from '../ReadingAnalysis';
 import { ReaderFile, available } from './DownloadDiagnostics';
-export { verifyExport } from './DownloadDiagnostics';
 import { Expiry, remaining } from '../Expiry';
 import { ReadingMode } from '../ReaderTools';
 import { awaitSeal } from '../awaitSeal';
@@ -14,74 +13,27 @@ import { ChartArea } from '../charts/Board';
 import { useBus } from '../panel/Panel';
 import { LiveAnalysis, type Inspect } from './AnalysisPanel';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Archive, Inbox, RefreshCw } from 'lucide-react';
+import { Archive, RefreshCw } from 'lucide-react';
 import { usePermission } from '~/contexts/AuthContext';
 import { request } from '../../services/reportDesignerService';
-import { buttonClass, inputClass, useLabel } from './GridSetup';
+import { buttonClass, useLabel } from './GridSetup';
 
-type Attempt = { number: number; startedAt: string; endedAt?: string; outcome?: string };
-function timings(job: Task, t: (zh: string, en: string) => string) {
-  return job.queueMs != null && job.processingMs != null ? (
-    <span data-testid="export-timing">
-      {' '}
-      · {t('排队', 'Queued')} {job.queueMs} ms · {t('处理（含重试）', 'Processing incl. retries')}{' '}
-      {job.processingMs} ms
-    </span>
-  ) : null;
-}
-type Task = {
-  checksum?: string;
-  queueMs?: number;
-  processingMs?: number;
-  runId: string;
-  jobId: string;
-  revision: number;
-  state: string;
-  stage: string;
-  format: string;
-  attempts: number;
-  createdAt: string;
-  expiresAt: string;
-  sealedAt?: string;
-  digest?: string;
-  pages?: number;
-  bytes?: number;
-  revoked: boolean;
-  subscriptionId?: string;
-  deliveredAt?: string;
-  error?: string;
-};
-type Delivery = {
-  available: boolean;
-  departments: string[];
-  entries: { channel: string; job_id: string; next_at?: string; state: string; attempts: number }[];
-};
-type Schedule = {
-  channel: string;
-  department?: string;
-  weekdaysOnly: boolean;
-  holidays: string[];
-  upstreams: string[];
-  catchUp: boolean;
-  waiting: boolean;
-  id: string;
-  format: string;
-  zone: string;
-  nextAt?: string;
-  paused: boolean;
-  cron?: string;
-};
-const api = '/api/report-runs',
-  schedules = '/api/report-schedules/runtime';
-const post = <T,>(url: string, body?: unknown) =>
-  request<T>(url, {
-    method: 'POST',
-    headers: { 'Idempotency-Key': crypto.randomUUID() },
-    body: JSON.stringify(body),
-  });
-const pending = (j: Task) => ['RUNNING', 'QUEUED', 'WAIT_RETRY'].includes(j.state);
-const stamp = (v: string) => new Date(v).toLocaleString();
-
+import {
+  type Task,
+  type Schedule,
+  type Delivery,
+  type Attempt,
+  type RunInput,
+  stamp,
+  timings,
+  api,
+  schedules,
+  pending,
+  post,
+} from './runTasks';
+import { SubscriptionInbox, useSubscriptionForm } from './SubscriptionInbox';
+import { RunHistory } from './RunHistory';
+export { verifyExport } from './DownloadDiagnostics';
 const live = async () => true;
 export function RuntimePanel(props: Parameters<typeof RuntimeContent>[0]) {
   return (
@@ -102,13 +54,7 @@ function RuntimeContent({
   jobs?: boolean;
   conditions?: string;
   reader?: 'ready' | 'route' | 'missing';
-  input: {
-    publication?: number;
-    pid: string;
-    revision: number;
-    parameters: unknown;
-    options: unknown;
-  };
+  input: RunInput;
   render: (plan: Plan, inspect?: Inspect[]) => ReactNode;
 }) {
   const t = useLabel();
@@ -117,9 +63,9 @@ function RuntimeContent({
   const subscribe =
     usePermission('report.schedule.manage') && exportable && permissions?.schedule !== false;
   const rotation = useState({ index: 0, paused: false });
-  const [delivery, details] = useState<Delivery>(),
-    [channel, sendVia] = useState('INBOX'),
-    [department, assign] = useState('');
+  const [delivery, details] = useState<Delivery>();
+  const form = useSubscriptionForm();
+  const { depend } = form;
   const [open, toggle] = useState(!!openJobs);
   const [audit, inspect] = useState<{ id: string; list: Attempt[] }>();
   const [jobs, setJobs] = useState<Task[]>([]);
@@ -187,17 +133,6 @@ function RuntimeContent({
     };
   }, [open, queued, exportable, shown]);
   useSealedAccess(result?.job.runId);
-  const [format, setFormat] = useState('pdf');
-  const [time, setTime] = useState('08:00');
-  const [zone, setZone] = useState(
-    Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai',
-  );
-  const [workdays, weekdays] = useState(false),
-    [dates, exclude] = useState(''),
-    [upstreams, depend] = useState<string[]>([]),
-    [backlog, catchUp] = useState(false);
-  const holidays = dates.split(/[,，\s]+/).filter(Boolean);
-  const [once, setOnce] = useState(false);
   const serial = useRef(0);
   const sealing = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => sealing.current?.abort(), [input.pid, input.revision, input.publication]);
@@ -231,7 +166,7 @@ function RuntimeContent({
     show((old) =>
       old && list.some((j) => j.jobId === old.job.jobId && available(j)) ? old : undefined,
     );
-  }, [suffix, subscribe, input.publication]);
+  }, [suffix, subscribe, input.publication, depend]);
   useEffect(() => {
     if (!open) return;
     const invalidate = () => {
@@ -296,7 +231,6 @@ function RuntimeContent({
       historical: shown?.job.runId !== job.runId || shown.historical,
     });
   }
-  const [hour, minute] = time.split(':').map(Number);
   const outputs = (j: Task) =>
     exportable && (
       <>
@@ -584,420 +518,26 @@ function RuntimeContent({
             </div>
             {previewPanel}
             {subscribe && (
-              <section data-subscribe className="rounded-lg border p-3">
-                <h4 className="flex gap-2 font-semibold">
-                  <Inbox size={18} />
-                  {t('订阅到我的收件箱', 'My subscription inbox')}
-                </h4>
-                <div className="my-2 flex flex-wrap items-center gap-2">
-                  {delivery?.available && (
-                    <>
-                      <label>
-                        {t('到达提醒', 'Delivery notice')}{' '}
-                        <select
-                          className={inputClass}
-                          value={channel}
-                          onChange={(e) => sendVia(e.target.value)}
-                        >
-                          <option value="INBOX">{t('仅站内', 'Inbox only')}</option>
-                          <option value="EMAIL">{t('邮件', 'Email')}</option>
-                          <option value="WECOM">{t('企业微信', 'WeCom')}</option>
-                        </select>
-                      </label>
-                      {channel !== 'INBOX' && (
-                        <span>
-                          {t(
-                            '仅发送登录入口，按当前账号授权读取',
-                            'Authenticated link only, using your data permissions',
-                          )}
-                        </span>
-                      )}
-                      {delivery.departments.length > 0 && (
-                        <select
-                          aria-label={t('限定所属部门', 'Require department')}
-                          className={inputClass}
-                          value={department}
-                          onChange={(e) => assign(e.target.value)}
-                        >
-                          <option value="">{t('不限部门', 'Any department')}</option>
-                          {delivery.departments.map((d) => (
-                            <option key={d}>{d}</option>
-                          ))}
-                        </select>
-                      )}
-                    </>
-                  )}
-                  <select
-                    aria-label={t('订阅频率', 'Frequency')}
-                    className={inputClass}
-                    value={once ? 'once' : 'daily'}
-                    onChange={(e) => setOnce(e.target.value === 'once')}
-                  >
-                    <option value="daily">{t('每天', 'Daily')}</option>
-                    <option value="once">{t('立即投递一次', 'Deliver once now')}</option>
-                  </select>
-                  {!once && (
-                    <>
-                      <input
-                        aria-label={t('订阅时间', 'Schedule time')}
-                        className={inputClass}
-                        type="time"
-                        value={time}
-                        onChange={(e) => setTime(e.target.value)}
-                      />
-                      {time && (
-                        <button
-                          type="button"
-                          className="text-sm text-blue-700 underline"
-                          onClick={() =>
-                            setTime(time.slice(0, 3) + String((minute + 7) % 60).padStart(2, '0'))
-                          }
-                        >
-                          {t('错峰到本小时其他分钟', 'Stagger within this hour')}
-                        </button>
-                      )}
-                      <input
-                        className={inputClass}
-                        aria-label={t('时区', 'Time zone')}
-                        value={zone}
-                        onChange={(e) => setZone(e.target.value)}
-                      />
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={workdays}
-                          onChange={(e) => weekdays(e.target.checked)}
-                        />{' '}
-                        {t('仅周一至周五', 'Weekdays only')}
-                      </label>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={backlog}
-                          onChange={(e) => catchUp(e.target.checked)}
-                        />{' '}
-                        {t('补齐近 24 小时', 'Catch up 24 hours')}
-                      </label>
-                      <input
-                        className={inputClass}
-                        value={dates}
-                        onChange={(e) => exclude(e.target.value)}
-                        aria-label={t('跳过日期', 'Skip dates')}
-                        placeholder={t(
-                          '跳过日期，YYYY-MM-DD 逗号分隔',
-                          'Exclude YYYY-MM-DD, comma separated',
-                        )}
-                      />
-                    </>
-                  )}
-                  {plans.some((s) => s.nextAt) && (
-                    <fieldset
-                      data-testid="schedule-dependencies"
-                      className="max-h-48 w-full overflow-y-auto rounded border p-2"
-                    >
-                      <legend>
-                        {t('上游任务全部交付后执行', 'Run after all deliveries')} ·{' '}
-                        {upstreams.length}
-                        /8
-                      </legend>
-                      {plans
-                        .filter((s) => s.nextAt)
-                        .map((s) => (
-                          <label className="flex items-center gap-2 py-1" key={s.id}>
-                            <input
-                              type="checkbox"
-                              checked={upstreams.includes(s.id)}
-                              disabled={upstreams.length >= 8 && !upstreams.includes(s.id)}
-                              onChange={(e) =>
-                                depend(
-                                  e.target.checked
-                                    ? [...upstreams, s.id]
-                                    : upstreams.filter((id) => id !== s.id),
-                                )
-                              }
-                            />
-                            {s.format.toUpperCase()} · {s.zone} ·{' '}
-                            {new Date(s.nextAt!).toLocaleString()} · {s.id.slice(0, 8)}
-                          </label>
-                        ))}
-                    </fieldset>
-                  )}
-                  <select
-                    className={inputClass}
-                    aria-label={t('订阅格式', 'Subscription format')}
-                    value={format}
-                    onChange={(e) => setFormat(e.target.value)}
-                  >
-                    <option value="pdf">PDF</option>
-                    <option value="xlsx">Excel</option>
-                  </select>
-                  <button
-                    className={buttonClass}
-                    disabled={blocked || ctx?.invalid || (!once && !time)}
-                    onClick={() =>
-                      act(() =>
-                        post(schedules, {
-                          input,
-                          format,
-                          zone,
-                          channel: delivery?.available ? channel : 'INBOX',
-                          department: department || undefined,
-                          upstreams,
-                          ...(once
-                            ? { firstAt: new Date().toISOString() }
-                            : {
-                                weekdaysOnly: workdays,
-                                holidays,
-                                catchUp: backlog,
-                                cron: '0 ' + minute + ' ' + hour + ' * * *',
-                              }),
-                        }),
-                      )
-                    }
-                  >
-                    {t('创建订阅', 'Subscribe')}
-                  </button>
-                </div>
-                {delivery?.entries.slice(0, 10).map((d) => (
-                  <p
-                    key={d.job_id}
-                    data-testid="dispatch-status"
-                    role={['FAILED', 'DENIED'].includes(d.state) ? 'alert' : undefined}
-                    className="py-1 text-sm break-all [&[role=alert]]:text-red-700"
-                  >
-                    {d.channel === 'EMAIL' ? t('邮件', 'Email') : t('企业微信', 'WeCom')} ·{' '}
-                    {t('交付键', 'Delivery key')} {d.job_id} ·{' '}
-                    {d.state === 'ACCEPTED'
-                      ? t('网关已接收，未确认阅读', 'Gateway accepted, reading unconfirmed')
-                      : d.state === 'FAILED'
-                        ? t('投递失败', 'Failed')
-                        : d.state === 'DENIED'
-                          ? t('授权失效', 'Denied')
-                          : t('待投递', 'Pending')}{' '}
-                    · {t('尝试', 'Attempts')} {d.attempts}
-                    {d.state === 'RETRY' && d.next_at && (
-                      <>
-                        {' '}
-                        · {t('预计重试', 'Next retry')} {new Date(d.next_at).toLocaleString()}
-                      </>
-                    )}
-                    {d.state === 'FAILED' &&
-                      (d.attempts === 3 ? (
-                        <button
-                          type="button"
-                          className="ml-2 underline"
-                          disabled={busy}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                t(
-                                  '确认按原交付键补发一次？',
-                                  'Retry once with the same delivery key?',
-                                ),
-                              )
-                            )
-                              void act(
-                                () => post('/api/report-portal/tasks/' + d.job_id + '/retry'),
-                                true,
-                              );
-                          }}
-                        >
-                          {t('按原交付键补发', 'Retry with the same key')}
-                        </button>
-                      ) : (
-                        t(' · 请核查接收端', ' · Check receiver')
-                      ))}
-                    {d.state === 'DENIED' &&
-                      t(' · 请核查订阅和权限', ' · Check subscription and access')}
-                  </p>
-                ))}
-                {plans
-                  .filter((s) => s.nextAt)
-                  .map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex flex-wrap items-center gap-2"
-                      data-testid="subscription"
-                    >
-                      <span>{s.id.slice(0, 8)}</span>
-                      {s.weekdaysOnly && <span>{t('工作日', 'Weekdays')}</span>}
-                      {s.holidays?.length > 0 && (
-                        <span>
-                          {t('跳过', 'Skip')} {s.holidays.join(', ')}
-                        </span>
-                      )}
-                      {s.catchUp && <span>{t('补齐遗漏', 'Catch up')}</span>}
-                      {s.upstreams?.length > 0 && (
-                        <span>
-                          {s.waiting ? t('等待上游', 'Waiting') : t('依赖', 'Depends on')}{' '}
-                          {s.upstreams.map((id) => id.slice(0, 8)).join(' · ')}
-                        </span>
-                      )}
-                      <button
-                        className={buttonClass}
-                        disabled={s.waiting}
-                        onClick={() => act(() => post(schedules + '/' + s.id + '/compensate'))}
-                      >
-                        {t('立即补跑', 'Run make-up')}
-                      </button>
-                      {s.format.toUpperCase()} · {s.zone} ·{' '}
-                      {new Date(s.nextAt!).toLocaleString(undefined, { timeZone: s.zone })}
-                      <button
-                        className={buttonClass}
-                        onClick={() =>
-                          act(() => post(schedules + '/' + s.id + '/pause?paused=' + !s.paused))
-                        }
-                      >
-                        {s.paused
-                          ? t('恢复订阅', 'Resume subscription')
-                          : t('暂停订阅', 'Pause subscription')}
-                      </button>
-                      <button
-                        className={buttonClass}
-                        onClick={() => {
-                          if (window.confirm(t('停止后续投递？', 'Stop future deliveries?')))
-                            void act(() => request(schedules + '/' + s.id, { method: 'DELETE' }));
-                        }}
-                      >
-                        {t('取消订阅', 'Unsubscribe')}
-                      </button>
-                    </div>
-                  ))}
-              </section>
+              <SubscriptionInbox
+                form={form}
+                input={input}
+                delivery={delivery}
+                plans={plans}
+                act={act}
+                blocked={blocked || !!ctx?.invalid}
+                busy={busy}
+              />
             )}
-            <div className="max-h-96 divide-y overflow-auto" data-testid="run-history">
-              {!jobs.length && (
-                <p className="p-2 text-slate-500">{t('暂无运行记录', 'No runs yet')}</p>
-              )}
-              {jobs.map((j) => (
-                <div
-                  key={j.jobId}
-                  data-job={j.jobId}
-                  className="flex flex-wrap items-center justify-between gap-2 py-3"
-                >
-                  <div>
-                    <b>
-                      {j.subscriptionId ? t('收件箱 · ', 'Inbox · ') : ''}
-                      {j.format === 'view' ? t('预览', 'Preview') : j.format.toUpperCase()} · v
-                      {j.revision}
-                    </b>
-                    <time className="ml-3 text-slate-600">{stamp(j.createdAt)}</time>
-                    <div className="mt-1 text-xs text-slate-600">
-                      {!available(j)
-                        ? j.revoked && remaining(j.expiresAt) > 0
-                          ? t('已撤销', 'Revoked')
-                          : t('已过期', 'Expired')
-                        : j.deliveredAt
-                          ? t('已送达', 'Delivered')
-                          : labels[j.state]}{' '}
-                      · {t('执行次数 ', 'Attempts ')}
-                      {j.attempts}
-                      {timings(j, t)}
-                      {j.sealedAt && ' · ' + t('封存于 ', 'Sealed ') + stamp(j.sealedAt)}{' '}
-                      {j.bytes && ' · ' + Math.ceil(j.bytes / 1024) + ' KB'}
-                      {j.error && (
-                        <span className="text-red-700">
-                          {' '}
-                          ·{' '}
-                          {j.error === 'REVISION_CHANGED'
-                            ? t('版本已变更，请重新订阅', 'Revision changed. Subscribe again.')
-                            : unavailable}
-                        </span>
-                      )}
-                    </div>
-                    {audit?.id === j.jobId && (
-                      <div
-                        className="mt-2 rounded bg-slate-50 p-2 text-xs leading-6"
-                        data-testid="attempts"
-                      >
-                        <div>
-                          <Expiry value={j.expiresAt} />
-                        </div>
-                        {j.digest && (
-                          <div>
-                            {t('封存摘要', 'Snapshot digest')} <code>{j.digest.slice(0, 16)}</code>
-                          </div>
-                        )}
-                        {audit.list.map((a) => (
-                          <div key={a.number}>
-                            #{a.number}　{stamp(a.startedAt)} →{' '}
-                            {a.endedAt ? stamp(a.endedAt) : t('执行中', 'Running')} ·{' '}
-                            {a.outcome === 'SUCCEEDED'
-                              ? t('成功', 'Completed')
-                              : a.outcome === 'LEASE_LOST'
-                                ? t('租约中断', 'Lease lost')
-                                : a.endedAt
-                                  ? t('已停止', 'Stopped')
-                                  : t('等待结果', 'Pending')}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      className={buttonClass}
-                      onClick={() =>
-                        audit?.id === j.jobId
-                          ? inspect(undefined)
-                          : act(async () =>
-                              inspect({
-                                id: j.jobId,
-                                list: await request<Attempt[]>(
-                                  '/api/report-jobs/' + j.jobId + '/attempts',
-                                ),
-                              }),
-                            )
-                      }
-                    >
-                      {audit?.id === j.jobId
-                        ? t('收起详情', 'Hide details')
-                        : t('执行详情', 'Run details')}
-                    </button>
-                    {available(j) && pending(j) && (
-                      <button
-                        className={buttonClass}
-                        onClick={() =>
-                          act(() =>
-                            post('/api/report-jobs/' + j.jobId + '/cancel?fence=' + j.attempts),
-                          )
-                        }
-                      >
-                        {t('取消任务', 'Cancel job')}
-                      </button>
-                    )}
-                    {available(j) && j.state === 'SUCCEEDED' && (
-                      <>
-                        {j.format === 'view' && (
-                          <button className={buttonClass} onClick={() => act(() => preview(j))}>
-                            {t('查看封存', 'View snapshot')}
-                          </button>
-                        )}
-                        {j.bytes && exportable && <ReaderFile key={j.jobId} job={j} history />}
-                        {j.runId === j.jobId && (
-                          <button
-                            className={buttonClass}
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  t(
-                                    '撤销本次封存及全部关联文件？',
-                                    'Revoke this snapshot and its files?',
-                                  ),
-                                )
-                              )
-                                void act(() => post(api + '/' + j.runId + '/revoke'));
-                            }}
-                          >
-                            {t('撤销结果', 'Revoke result')}
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <RunHistory
+              jobs={jobs}
+              labels={labels}
+              unavailable={unavailable}
+              audit={audit}
+              inspect={inspect}
+              act={act}
+              preview={preview}
+              exportable={exportable}
+            />
           </fieldset>
         )}
       </details>

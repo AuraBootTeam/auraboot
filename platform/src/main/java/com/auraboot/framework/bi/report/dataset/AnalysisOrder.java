@@ -6,7 +6,22 @@ import java.math.BigDecimal;
 import java.util.*;
 
 /** Presentation only. Keep the entire authorized population for totals and derived metrics. */
-record AnalysisOrder(List<String> axes, String measure, boolean ascending, int top) {
+public record AnalysisOrder(List<String> axes, String measure, boolean ascending, int top) {
+    public static final int MAX_TOP = 10000;
+
+    public static boolean valid(String sort, int limit) {
+        return limit >= 0 && limit <= MAX_TOP && Set.of("source", "asc", "desc").contains(Objects.toString(sort, ""));
+    }
+
+    /** A source-order request with a limit is a descending ranking. */
+    public static boolean matches(JsonNode root, List<String> axes, String sort, int limit, String rank) {
+        if (!valid(sort, limit)) return false;
+        if (limit == 0 && "source".equals(sort)) return !root.has("analysisOrder");
+        var actual = root.path("analysisOrder");
+        return actual.path("direction").asText().equals("asc".equals(sort) ? "asc" : "desc")
+                && from(root).equals(new AnalysisOrder(axes, rank, "asc".equals(sort), limit));
+    }
+
     static AnalysisOrder from(JsonNode root) {
         var order = root.path("analysisOrder");
         return new AnalysisOrder(DatasetValues.names(order.path("axes"), null),

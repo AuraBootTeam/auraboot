@@ -7,7 +7,7 @@ import { tabs } from './workbook';
 import type { Instance } from '../MatrixPreview';
 
 type Parsed = Awaited<ReturnType<typeof importWorkbook>>;
-const normalize = (s: string) =>
+export const normalizeCaption = (s: string) =>
   s
     .normalize('NFKC')
     .toLowerCase()
@@ -77,7 +77,9 @@ function grouping(idx: Coordinates, fields: Field[]) {
   };
   const matches = (value: string) =>
     fields.filter(
-      (f) => normalize(value) === normalize(f.label) || normalize(value) === normalize(f.id),
+      (f) =>
+        normalizeCaption(value) === normalizeCaption(f.label) ||
+        normalizeCaption(value) === normalizeCaption(f.id),
     );
   const anchors = new Map<string, string>();
   for (const m of idx.grid.merges) {
@@ -112,7 +114,7 @@ function grouping(idx: Coordinates, fields: Field[]) {
         value: text(r, col) || anchors.get(r + ',' + col) || '',
       }));
       groups.set(cell.id, {
-        title: normalize(h.title),
+        title: normalizeCaption(h.title),
         keys,
         invalid: h.invalid || keys.length > 8 || keys.some((k) => !k.value || k.value.length > 512),
       });
@@ -144,7 +146,7 @@ export function suggest(result: Parsed, shared: SharedMapping[] = []) {
       if (cell.content.kind !== 'number') continue;
       const { r, c } = idx.point(id);
       const titles = [idx.get({ r, c: c - 1 }), idx.get({ r: r - 1, c })]
-        .flatMap((x) => (x?.content.kind === 'text' ? [normalize(x.content.text)] : []))
+        .flatMap((x) => (x?.content.kind === 'text' ? [normalizeCaption(x.content.text)] : []))
         .filter(Boolean);
       const group = grouped.get(id);
       if (group?.invalid) {
@@ -156,7 +158,7 @@ export function suggest(result: Parsed, shared: SharedMapping[] = []) {
       const candidates = fields.filter((f) =>
         prev?.field
           ? f.id === prev.field
-          : titles.includes(normalize(f.label)) || titles.includes(normalize(f.id)),
+          : titles.includes(normalizeCaption(f.label)) || titles.includes(normalizeCaption(f.id)),
       );
       const f = candidates[0];
       if (!f) {
@@ -165,7 +167,9 @@ export function suggest(result: Parsed, shared: SharedMapping[] = []) {
       }
       if (
         candidates.length !== 1 ||
-        fields.some((other) => other !== f && normalize(other.label) === normalize(f.label))
+        fields.some(
+          (other) => other !== f && normalizeCaption(other.label) === normalizeCaption(f.label),
+        )
       ) {
         issues.push({ at, reason: 'duplicate' });
         continue;

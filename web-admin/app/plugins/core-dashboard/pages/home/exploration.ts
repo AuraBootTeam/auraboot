@@ -1,3 +1,5 @@
+import { dimensions, ordering, MAX_TOP, sorts } from './analysisOrder';
+export { dimensions, ranked } from './analysisOrder';
 import { z } from 'zod';
 import {
   blank,
@@ -79,9 +81,9 @@ const schema = z.object({
     )
     .min(1)
     .max(8),
-  sort: z.enum(['source', 'asc', 'desc']),
+  sort: z.enum(sorts),
   rank: name.optional(),
-  top: z.number().int().min(0).max(10000),
+  top: z.number().int().min(0).max(MAX_TOP),
   view: z.enum(['table', 'bar', 'line']),
 });
 export type Plan = Omit<z.infer<typeof schema>, 'ds' | 'measures'> & {
@@ -97,9 +99,6 @@ export type Result = {
 };
 export function start(title: string, ds: Dataset): Plan {
   return { title, ds, rows: [], columns: [], measures: [], sort: 'source', top: 0, view: 'table' };
-}
-export function dimensions(p: Plan) {
-  return [...p.rows, ...p.columns];
 }
 export function plan(input: unknown): Plan {
   const p = schema.parse(input);
@@ -136,15 +135,6 @@ export function plan(input: unknown): Plan {
 // All execution paths rank after aggregation, retaining population totals.
 export function execution(p: Plan) {
   return block(plan(p), true);
-}
-function ordering(p: Plan): BlockReport['analysisOrder'] {
-  if (!p.top && p.sort === 'source') return;
-  return {
-    axes: dimensions(p),
-    measure: p.rank ?? p.measures[0].id,
-    direction: p.sort === 'asc' ? 'asc' : 'desc',
-    top: p.top,
-  };
 }
 
 export function block(p: Plan, report = false): BlockReport {
@@ -250,17 +240,6 @@ export type DisplayPlan = Pick<Plan, 'top' | 'sort' | 'rank' | 'view' | 'rows' |
   ds: { fields: { id: string; label: string }[] };
   measures: { id: string; label: string; format: { kind: string; scale?: number } }[];
 };
-export function ranked(p: DisplayPlan, groups: Group[]) {
-  const id = p.rank ?? p.measures[0].id;
-  if (!p.top && p.sort === 'source') return groups;
-  return [...groups]
-    .sort((a, b) => {
-      const x = a.values[id],
-        y = b.values[id];
-      return x == null ? Number(y != null) : y == null ? -1 : p.sort === 'asc' ? x - y : y - x;
-    })
-    .slice(0, p.top || groups.length);
-}
 export function pivot(groups: Group[], offset: number) {
   const rows = new Map<string, Group['key']>(),
     cols = new Map<string, Group['key']>(),
