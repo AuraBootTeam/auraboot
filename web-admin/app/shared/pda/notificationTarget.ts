@@ -7,6 +7,8 @@ export function pdaNotificationTarget(sourceType?: string | null): string | unde
       return '/inventory/transfer-dispatch';
     case 'wms_handoff_transfer_receive':
       return '/inventory/transfer-receive';
+    case 'wms_handoff_hold':
+      return '/inventory/inventory-holds';
     case 'wms_handoff_return':
       return '/inventory/return-inspections';
     case 'wms_handoff_issue_post':
