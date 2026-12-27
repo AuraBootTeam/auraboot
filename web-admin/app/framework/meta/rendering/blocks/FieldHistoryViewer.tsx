@@ -40,10 +40,17 @@ export const FieldHistoryViewer: React.FC<FieldHistoryViewerProps> = ({
   recordPid,
   token,
   locale = 'zh-CN',
+  t,
   compact = false,
   units,
   fields,
 }) => {
+  function labelFor(entry: FieldChangeLog) {
+    const key = `model.${modelCode}.${entry.fieldCode}.label`;
+    const label = t?.(key);
+    return label && label !== key ? label : entry.fieldLabel || entry.fieldCode;
+  }
+
   const [changes, setChanges] = useState<FieldChangeLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -137,9 +144,9 @@ export const FieldHistoryViewer: React.FC<FieldHistoryViewerProps> = ({
 
             {/* Change entries */}
             <div className="rounded-card bg-subtle divide-y divide-border border border-border">
-              {group.entries.map((entry) => (
+              {group.entries.map((entry, index) => (
                 <div
-                  key={entry.id}
+                  key={entry.id ?? `${entry.fieldCode}-${index}`}
                   className={compact ? 'flex items-start gap-2 px-2 py-2 text-xs' : 'flex items-start gap-3 px-3 py-2 text-sm'}
                   data-testid={`field-history-entry-${entry.id}`}
                   data-field-code={entry.fieldCode}
@@ -147,7 +154,7 @@ export const FieldHistoryViewer: React.FC<FieldHistoryViewerProps> = ({
                   {!compact && <ChangeTypeBadge type={entry.changeType} locale={locale} />}
                   <div className="min-w-0 flex-1">
                     <span className="text-text-2 font-medium">
-                      {entry.fieldLabel || entry.fieldCode}
+                      {labelFor(entry)}
                     </span>
                     <div className="text-text-2 mt-0.5 flex items-center gap-1.5 text-xs">
                       {entry.changeType.toLowerCase() === 'added' ? (

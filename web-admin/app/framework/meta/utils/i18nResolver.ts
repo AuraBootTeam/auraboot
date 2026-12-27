@@ -528,7 +528,7 @@ export function resolveExtensionDisplayName(
 ): string {
   if (typeof configuredLabel === 'string' && configuredLabel.trim()) return configuredLabel.trim();
   if (extension) {
-    const localized = extension[`displayName:${locale}`];
+    const localized = extension[`displayName:${locale}`] ?? extension[`displayName:${locale.split('-')[0]}`];
     if (typeof localized === 'string' && localized) return localized;
     const generic = extension.displayName;
     if (typeof generic === 'string' && generic) return generic;

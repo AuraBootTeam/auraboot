@@ -28,6 +28,17 @@ describe('field history API contract and business feedback', () => {
     expect(history).toHaveTextContent('仓库管理员');
     expect(history).not.toHaveTextContent('inv:update_lot');
   });
+  it('resolves translated labels without changing recorded values', async () => {
+    request.mockResolvedValue({ code: '0', desc: 'OK', data: [
+      { id: 1, fieldCode: 'progress', fieldLabel: '交付进度', oldValue: '68', newValue: '72', changeType: 'modified', actorName: 'Alex', changedAt: '2026-10-14T09:00:00Z' },
+    ] });
+    render(<FieldHistoryViewer modelCode="orders" recordPid={pid} locale="en-US"
+      t={key => key === 'model.orders.progress.label' ? 'Delivery progress' : key} />);
+    const history = await screen.findByTestId('field-history');
+    expect(history).toHaveTextContent('Delivery progress');
+    expect(history).not.toHaveTextContent('交付进度');
+    expect(history).toHaveTextContent('72');
+  });
   it('keeps compact history scoped to declared business fields', async () => {
     request.mockResolvedValue({ code: '0', desc: 'OK', data: [
       { id: 1, fieldCode: 'progress', fieldLabel: 'Progress', oldValue: '60', newValue: '68', changeType: 'modified', actorName: 'Alex', changedAt: '2026-10-14T09:00:00Z' },

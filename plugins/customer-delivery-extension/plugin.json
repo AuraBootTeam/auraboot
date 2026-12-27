@@ -18,6 +18,7 @@
     }
   ],
   "resourceDirs": {
+    "dicts": "config/dicts.json",
     "pageContributions": "config/page-contributions.json",
     "pages": "config/pages",
     "menus": "config/menus.json"

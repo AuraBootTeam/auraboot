@@ -77,7 +77,7 @@
         "config": {
           "title": {
             "zh-CN": "报价合计",
-            "en": "报价合计"
+            "en": "Total quote"
           },
           "dataSource": {
             "type": "aggregate",
@@ -126,7 +126,7 @@
         "config": {
           "title": {
             "zh-CN": "交付事项",
-            "en": "交付事项"
+            "en": "Delivery items"
           },
           "dataSource": {
             "type": "aggregate",
@@ -170,7 +170,7 @@
         "config": {
           "title": {
             "zh-CN": "计划投入（人日）",
-            "en": "计划投入（人日）"
+            "en": "Planned person-days"
           },
           "dataSource": {
             "type": "aggregate",
@@ -214,7 +214,7 @@
         "config": {
           "title": {
             "zh-CN": "各类交付 · 报价占比",
-            "en": "各类交付 · 报价占比"
+            "en": "Quote by category"
           },
           "dataSource": {
             "type": "aggregate",
@@ -268,7 +268,7 @@
         "config": {
           "title": {
             "zh-CN": "交付事项 · 报价比较",
-            "en": "交付事项 · 报价比较"
+            "en": "Quote by deliverable"
           },
           "dataSource": {
             "type": "aggregate",
@@ -318,7 +318,7 @@
         "config": {
           "title": {
             "zh-CN": "投入与单价 · 交付结构",
-            "en": "投入与单价 · 交付结构"
+            "en": "Effort and daily rate"
           },
           "dataSource": {
             "type": "aggregate",
@@ -390,7 +390,7 @@
         "config": {
           "title": {
             "zh-CN": "类别投入 · 人日分配",
-            "en": "类别投入 · 人日分配"
+            "en": "Effort by category"
           },
           "dataSource": {
             "type": "aggregate",
@@ -475,28 +475,28 @@
                 "field": "atq_item",
                 "label": {
                   "zh-CN": "交付事项",
-                  "en": "交付事项"
+                  "en": "Delivery items"
                 }
               },
               {
                 "field": "atq_category",
                 "label": {
                   "zh-CN": "交付类别",
-                  "en": "交付类别"
+                  "en": "Category"
                 }
               },
               {
                 "field": "atq_assignee",
                 "label": {
                   "zh-CN": "责任人",
-                  "en": "责任人"
+                  "en": "Owner"
                 }
               },
               {
                 "field": "effort",
                 "label": {
                   "zh-CN": "投入（人日）",
-                  "en": "投入（人日）"
+                  "en": "Effort (days)"
                 },
                 "align": "right"
               },
@@ -504,7 +504,7 @@
                 "field": "amount",
                 "label": {
                   "zh-CN": "报价金额（元）",
-                  "en": "报价金额（元）"
+                  "en": "Amount (CNY)"
                 },
                 "format": "currency",
                 "currency": "CNY",

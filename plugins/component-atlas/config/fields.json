@@ -2,7 +2,7 @@
   {
     "code": "atq_name",
     "displayName:zh-CN": "报价主题",
-    "displayName:en": "报价主题",
+    "displayName:en": "Quote title",
     "dataType": "string",
     "constraints": {
       "required": true
@@ -15,7 +15,7 @@
   {
     "code": "atq_customer",
     "displayName:zh-CN": "客户",
-    "displayName:en": "客户",
+    "displayName:en": "Customer",
     "dataType": "reference",
     "constraints": {
       "required": true
@@ -59,7 +59,7 @@
   {
     "code": "atq_owner",
     "displayName:zh-CN": "交付负责人",
-    "displayName:en": "交付负责人",
+    "displayName:en": "Delivery lead",
     "dataType": "string",
     "constraints": {
       "required": true
@@ -72,7 +72,7 @@
   {
     "code": "atq_date",
     "displayName:zh-CN": "报价日期",
-    "displayName:en": "报价日期",
+    "displayName:en": "Quote date",
     "dataType": "date",
     "constraints": {
       "required": true
@@ -85,7 +85,7 @@
   {
     "code": "atq_due",
     "displayName:zh-CN": "交付日期",
-    "displayName:en": "交付日期",
+    "displayName:en": "Delivery date",
     "dataType": "date",
     "constraints": {
       "required": false
@@ -98,7 +98,7 @@
   {
     "code": "atq_budget",
     "displayName:zh-CN": "预算上限（元）",
-    "displayName:en": "预算上限（元）",
+    "displayName:en": "Budget limit (CNY)",
     "dataType": "decimal",
     "constraints": {
       "required": true,
@@ -117,7 +117,7 @@
   {
     "code": "atq_phase",
     "displayName:zh-CN": "当前阶段",
-    "displayName:en": "当前阶段",
+    "displayName:en": "Current stage",
     "dataType": "string",
     "constraints": {
       "required": false
@@ -130,7 +130,7 @@
   {
     "code": "atq_scope",
     "displayName:zh-CN": "交付范围与验收要求",
-    "displayName:en": "交付范围与验收要求",
+    "displayName:en": "Scope and acceptance criteria",
     "dataType": "text",
     "constraints": {
       "required": false
@@ -143,7 +143,7 @@
   {
     "code": "atq_notes",
     "displayName:zh-CN": "商务与交付说明",
-    "displayName:en": "商务与交付说明",
+    "displayName:en": "Delivery terms",
     "dataType": "text",
     "constraints": {
       "required": false
@@ -156,7 +156,7 @@
   {
     "code": "atq_quote_id",
     "displayName:zh-CN": "所属报价单",
-    "displayName:en": "所属报价单",
+    "displayName:en": "Quote",
     "dataType": "reference",
     "constraints": {
       "required": true
@@ -178,7 +178,7 @@
   {
     "code": "atq_item",
     "displayName:zh-CN": "交付事项",
-    "displayName:en": "交付事项",
+    "displayName:en": "Deliverable",
     "dataType": "string",
     "constraints": {
       "required": true
@@ -191,7 +191,7 @@
   {
     "code": "atq_category",
     "displayName:zh-CN": "交付类别",
-    "displayName:en": "交付类别",
+    "displayName:en": "Category",
     "dataType": "string",
     "constraints": {
       "required": true
@@ -204,7 +204,7 @@
   {
     "code": "atq_quantity",
     "displayName:zh-CN": "数量",
-    "displayName:en": "数量",
+    "displayName:en": "Quantity",
     "dataType": "integer",
     "constraints": {
       "required": true,
@@ -218,7 +218,7 @@
   {
     "code": "atq_unit",
     "displayName:zh-CN": "单位",
-    "displayName:en": "单位",
+    "displayName:en": "Unit",
     "dataType": "string",
     "constraints": {
       "required": false
@@ -231,7 +231,7 @@
   {
     "code": "atq_unit_price",
     "displayName:zh-CN": "参考单价（元）",
-    "displayName:en": "参考单价（元）",
+    "displayName:en": "Unit price (CNY)",
     "dataType": "decimal",
     "constraints": {
       "required": false,
@@ -250,7 +250,7 @@
   {
     "code": "atq_amount",
     "displayName:zh-CN": "报价金额（元）",
-    "displayName:en": "报价金额（元）",
+    "displayName:en": "Amount (CNY)",
     "dataType": "decimal",
     "constraints": {
       "required": true,
@@ -269,7 +269,7 @@
   {
     "code": "atq_assignee",
     "displayName:zh-CN": "责任人",
-    "displayName:en": "责任人",
+    "displayName:en": "Owner",
     "dataType": "string",
     "constraints": {
       "required": false
@@ -282,7 +282,7 @@
   {
     "code": "atq_deadline",
     "displayName:zh-CN": "完成日期",
-    "displayName:en": "完成日期",
+    "displayName:en": "Due date",
     "dataType": "date",
     "constraints": {
       "required": false
@@ -295,7 +295,7 @@
   {
     "code": "atq_lead",
     "displayName:zh-CN": "项目经理",
-    "displayName:en": "项目经理",
+    "displayName:en": "Project manager",
     "dataType": "string",
     "extension": {
       "renderComponent": "memberpicker"
@@ -308,7 +308,7 @@
   {
     "code": "atq_organization",
     "displayName:zh-CN": "交付组织",
-    "displayName:en": "交付组织",
+    "displayName:en": "Delivery team",
     "dataType": "string",
     "extension": {
       "renderComponent": "organizationselect"
@@ -321,7 +321,7 @@
   {
     "code": "atq_services",
     "displayName:zh-CN": "服务模块",
-    "displayName:en": "服务模块",
+    "displayName:en": "Services",
     "dataType": "json",
     "extension": {
       "renderComponent": "multiselect"
@@ -334,7 +334,7 @@
   {
     "code": "atq_region",
     "displayName:zh-CN": "实施区域",
-    "displayName:en": "实施区域",
+    "displayName:en": "Region",
     "dataType": "json",
     "extension": {
       "renderComponent": "cascadeselect"
@@ -347,7 +347,7 @@
   {
     "code": "atq_domain",
     "displayName:zh-CN": "业务领域",
-    "displayName:en": "业务领域",
+    "displayName:en": "Business area",
     "dataType": "string",
     "extension": {
       "renderComponent": "treeselect"
@@ -360,7 +360,7 @@
   {
     "code": "atq_priority",
     "displayName:zh-CN": "交付优先级",
-    "displayName:en": "交付优先级",
+    "displayName:en": "Priority",
     "dataType": "string",
     "extension": {
       "renderComponent": "radio"
@@ -386,7 +386,7 @@
   {
     "code": "atq_confidence",
     "displayName:zh-CN": "方案成熟度",
-    "displayName:en": "方案成熟度",
+    "displayName:en": "Readiness",
     "dataType": "integer",
     "extension": {
       "renderComponent": "rating"
@@ -399,7 +399,7 @@
   {
     "code": "atq_remote",
     "displayName:zh-CN": "支持远程交付",
-    "displayName:en": "支持远程交付",
+    "displayName:en": "Remote delivery available",
     "dataType": "boolean",
     "extension": {
       "renderComponent": "switch"
@@ -412,7 +412,7 @@
   {
     "code": "atq_confirmed",
     "displayName:zh-CN": "客户已确认范围",
-    "displayName:en": "客户已确认范围",
+    "displayName:en": "Customer confirmed scope",
     "dataType": "boolean",
     "extension": {
       "renderComponent": "checkbox"
@@ -425,7 +425,7 @@
   {
     "code": "atq_window",
     "displayName:zh-CN": "现场实施窗口",
-    "displayName:en": "现场实施窗口",
+    "displayName:en": "On-site dates",
     "dataType": "json",
     "extension": {
       "renderComponent": "daterange"
@@ -438,7 +438,7 @@
   {
     "code": "atq_brief",
     "displayName:zh-CN": "方案与验收说明",
-    "displayName:en": "方案与验收说明",
+    "displayName:en": "Plan and acceptance",
     "dataType": "text",
     "extension": {
       "renderComponent": "richtext"
@@ -451,7 +451,7 @@
   {
     "code": "atq_files",
     "displayName:zh-CN": "交付附件",
-    "displayName:en": "交付附件",
+    "displayName:en": "Files",
     "dataType": "json",
     "extension": {
       "renderComponent": "upload"
@@ -464,7 +464,7 @@
   {
     "code": "atq_color",
     "displayName:zh-CN": "项目标识色",
-    "displayName:en": "项目标识色",
+    "displayName:en": "Project color",
     "dataType": "string",
     "extension": {
       "renderComponent": "colorpicker"
@@ -477,7 +477,7 @@
   {
     "code": "atq_start",
     "displayName:zh-CN": "计划开始",
-    "displayName:en": "计划开始",
+    "displayName:en": "Start date",
     "dataType": "date",
     "feature": {
       "searchable": false,
@@ -487,7 +487,7 @@
   {
     "code": "atq_status",
     "displayName:zh-CN": "执行状态",
-    "displayName:en": "执行状态",
+    "displayName:en": "Status",
     "dataType": "string",
     "feature": {
       "searchable": true,
@@ -497,7 +497,7 @@
   {
     "code": "atq_parent",
     "displayName:zh-CN": "上级交付事项",
-    "displayName:en": "上级交付事项",
+    "displayName:en": "Parent item",
     "dataType": "reference",
     "feature": {
       "searchable": false,
@@ -516,7 +516,7 @@
   {
     "code": "atq_image",
     "displayName:zh-CN": "成果封面",
-    "displayName:en": "成果封面",
+    "displayName:en": "Cover image",
     "dataType": "file",
     "feature": {
       "searchable": true,
@@ -526,7 +526,7 @@
   {
     "code": "atq_line_progress",
     "displayName:zh-CN": "完成度",
-    "displayName:en": "完成度",
+    "displayName:en": "Progress",
     "dataType": "integer",
     "feature": {
       "searchable": false,

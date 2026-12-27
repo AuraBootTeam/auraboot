@@ -115,6 +115,10 @@
           "width": 120,
           "presentation": {
             "kind": "member"
+          },
+          "label": {
+            "zh-CN": "负责人",
+            "en": "Owner"
           }
         },
         {
@@ -122,6 +126,10 @@
           "width": 125,
           "presentation": {
             "kind": "progress"
+          },
+          "label": {
+            "zh-CN": "交付进度",
+            "en": "Delivery progress"
           }
         },
         {
@@ -144,6 +152,10 @@
           "width": 150,
           "presentation": {
             "kind": "currency"
+          },
+          "label": {
+            "zh-CN": "项目预算",
+            "en": "Budget"
           }
         },
         {
