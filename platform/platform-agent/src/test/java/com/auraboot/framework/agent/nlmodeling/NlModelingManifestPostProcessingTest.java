@@ -716,4 +716,13 @@ class NlModelingManifestPostProcessingTest {
         assertEquals("model.ticket.update", edit.get("permissionCode"));
         assertEquals("domain.restricted", special.get("permissionCode"));
     }
+
+    @Test
+    void defaultPagesUseThePublishedBusinessName() {
+        var pages = NlModelingService.synthesizePages("sample",
+                List.of(mutable("code", "book", "displayName:zh-CN", "图书")), List.of(), List.of());
+        assertTrue(pages.stream().anyMatch(page -> "图书详情".equals(page.get("name:zh-CN"))));
+        assertTrue(pages.stream().allMatch(page -> page.get("name:zh-CN").equals(
+                ((Map<?, ?>) page.get("title")).get("zh-CN"))));
+    }
 }

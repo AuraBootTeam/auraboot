@@ -22,6 +22,9 @@ public class AuraBotConversationController {
     private final AuraBotConversationService conversationService;
     private final com.auraboot.framework.conversation.WebConversationTurnCoordinator webTurns;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.auraboot.framework.aurabot.service.ConversationDecisionRecovery recovery;
+
     @GetMapping
     public ApiResponse<List<AuraBotConversationItem>> listConversations() {
         return ApiResponse.success(conversationService.listConversations(
@@ -58,7 +61,13 @@ public class AuraBotConversationController {
     @GetMapping("/{conversationId}/execution")
     public ApiResponse<java.util.Map<String,Object>> execution(@PathVariable Long conversationId) {
         conversationService.assertMember(conversationId, MetaContext.getCurrentTenantId(), currentHumanMemberId());
-        return ApiResponse.success(webTurns.status(MetaContext.getCurrentTenantId(), conversationId));
+        var status = new java.util.LinkedHashMap<>(webTurns.status(MetaContext.getCurrentTenantId(), conversationId));
+        if (recovery != null && "idle".equals(status.get("state"))) {
+            var decision = recovery.read(MetaContext.getCurrentTenantId(), MetaContext.getCurrentUserId(),
+                    currentHumanMemberId(), conversationId);
+            if (!decision.isEmpty()) status.put("decision", decision);
+        }
+        return ApiResponse.success(status);
     }
 
     // Phase B.1 deletion: POST /{id}/messages/user and POST /{id}/messages/assistant

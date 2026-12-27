@@ -73,3 +73,28 @@ describe('executing conversation recovery',()=>{
   expect(auraBotApi.getConversationMessages).toHaveBeenCalledTimes(1);
  });
 });
+
+describe('business decisions from server history', () => {
+  it('restores one pending command without submitting a chat turn', async () => {
+    vi.mocked(auraBotApi.getConversationExecution).mockResolvedValue({
+      state: 'idle',
+      decision: { status: 'pending', pendingTurnId: 'owned', toolId: 'action', toolName: 'cmd_create',
+        input: { quantity: 8 }, createdAt: 12 },
+    });
+    render(<AuraBotProvider><Chat /></AuraBotProvider>);
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('"pendingTurnId":"owned"'));
+    expect(screen.getByTestId('state')).toHaveTextContent('"quantity":8');
+    expect(auraBotApi.chatStream).not.toHaveBeenCalled();
+  });
+  it('recovers the verified record instead of an actionable card after response loss', async () => {
+    vi.mocked(auraBotApi.getConversationExecution).mockResolvedValue({
+      state: 'idle',
+      decision: { status: 'created', toolName: 'cmd_create',
+        data: { order_inserted: 1, recordPid: 'record' }, createdAt: 12 },
+    });
+    render(<AuraBotProvider><Chat /></AuraBotProvider>);
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('"recordPid":"record"'));
+    expect(screen.getByTestId('state')).not.toHaveTextContent('confirm_card');
+    expect(auraBotApi.chatStream).not.toHaveBeenCalled();
+  });
+});

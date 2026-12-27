@@ -52,6 +52,18 @@
         "displayName:en": "Proposed supplier"
       },
       {
+        "code": "srd_demand",
+        "dataType": "integer",
+        "constraints": {
+          "required": false
+        },
+        "feature": {
+          "searchable": true
+        },
+        "displayName:zh-CN": "需求总量",
+        "displayName:en": "Total demand before subtracting available stock"
+      },
+      {
         "code": "srd_qty",
         "dataType": "integer",
         "constraints": {
@@ -100,6 +112,7 @@
           "srd_title",
           "srd_product",
           "srd_supplier",
+          "srd_demand",
           "srd_qty",
           "srd_reason"
         ],
@@ -110,7 +123,20 @@
           }
         },
         "displayName:zh-CN": "新建采购申请草稿",
-        "displayName:en": "Create purchase request draft"
+        "displayName:en": "Create purchase request draft",
+        "handlerParams": {
+          "transactionIsolation": "serializable",
+          "quantityGap": {
+            "source": "inv_balance",
+            "match": "inv_bal_product_name",
+            "available": "inv_bal_available_qty",
+            "item": "srd_product",
+            "demand": "srd_demand",
+            "quantity": "srd_qty",
+            "reason": "srd_reason",
+            "businessKey": "srd_title"
+          }
+        }
       }
     ],
     "bindings": [],
