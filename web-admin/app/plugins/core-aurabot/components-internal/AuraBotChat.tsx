@@ -211,6 +211,8 @@ function MessageBubble({
   // ResultContract — structured Skill/tool output (PR-11). Renders via the
   // renderHint-dispatching ResultContractView; see spec §3.4.
   if (message.type === 'result_contract' && message.resultContract) {
+    if (/^platform[.:_]filter_set$/.test(message.resultContract.skillCode || '') &&
+        message.resultContract.data?.outcome === 'definitions') return null;
     return (
       <div className="mb-3 flex justify-start">
         <div className="max-w-[88%] min-w-0 rounded-2xl rounded-bl-md bg-white px-3 py-2 shadow-sm dark:bg-gray-700">
@@ -228,7 +230,7 @@ function MessageBubble({
   if (message.type === 'tool_result') {
     if (canonicalListResult) return null;
     // The canonical receipt owns the related rows and their visibility boundary.
-    if (/^platform[.:_]related_records$/.test(message.toolName || '') && message.toolSuccess === true)
+    if (/^platform[.:_](?:related_records|filter_set)$/.test(message.toolName || '') && message.toolSuccess === true)
       return null;
     // The verified workbook receipt owns the only download link.
     if (/^xlsx[:_]/.test(message.toolName || '') && message.toolSuccess === true

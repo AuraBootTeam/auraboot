@@ -220,8 +220,21 @@ export function ResultContractView({
   narrativePending,
 }: ResultContractViewProps) {
   const text = useSmartText();
-  if (/^platform[.:_]related_records$/.test(contract.skillCode || '')) {
+  if (/^platform[.:_](?:related_records|filter_set)$/.test(contract.skillCode || '')) {
     const data = contract.data;
+    if (data?.outcome === 'definitions') return null;
+    if (contract.status === 'success' && data?.outcome === 'set_result' && Array.isArray(data.rows)) {
+      return (
+        <details className="max-w-full text-sm" data-testid="set-evidence">
+          <summary className="cursor-pointer break-words">{String(data.scope)} · {String(data.count)} / {String(data.scanned)}</summary>
+          <div className="max-h-72 overflow-y-auto break-words text-xs">
+            <p>{String(data.conditions)}</p>
+            <p>{String(data.coverage)}</p>
+            {(data.rows as string[]).map((label, index) => <div key={index}>{label}</div>)}
+          </div>
+        </details>
+      );
+    }
     if (contract.status !== 'success' || data?.outcome !== 'visible_records' || !Array.isArray(data.route)
         || !Array.isArray(data.rows)) {
       return (

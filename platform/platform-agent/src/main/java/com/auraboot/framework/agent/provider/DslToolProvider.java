@@ -389,8 +389,12 @@ public class DslToolProvider implements ToolProvider {
     public record ExportField(String code, String type, Map<String, Object> choices) {}
 
     public Map<String, QueryCondition> dictionaryFilters(Long tenant, String model, List<String> fields) {
+        return dictionaryFilters(loadModelFieldInfo(tenant, model), fields);
+    }
+
+    private Map<String, QueryCondition> dictionaryFilters(Map<String, FieldSchemaInfo> definitions, List<String> fields) {
         Map<String, QueryCondition> filters = new LinkedHashMap<>();
-        for (var entry : loadModelFieldInfo(tenant, model).entrySet()) {
+        for (var entry : definitions.entrySet()) {
             var field = entry.getValue();
             if (!fields.isEmpty() && !fields.contains(entry.getKey())) continue;
             if (field.label() == null || field.label().isBlank()) continue;
@@ -409,8 +413,11 @@ public class DslToolProvider implements ToolProvider {
         properties.put("pageNum", Map.of("type", "integer", "minimum", 1));
         properties.put("pageSize", Map.of("type", "integer", "minimum", 1, "maximum", 1000));
         properties.put("keyword", Map.of("type", "string"));
-        var filters = new LinkedHashMap<>(com.auraboot.framework.agent.util.DslListFilterSchema.forModel(dynamicDataMapper, tenantId, modelCode));
-        var choices = dictionaryFilters(tenantId, modelCode, List.of());
+        var definitions = loadModelFieldInfo(tenantId, modelCode);
+        var rows = definitions.entrySet().stream().map(e -> Map.<String, Object>of(
+                "code", e.getKey(), "data_type", e.getValue().dataType())).toList();
+        var filters = new LinkedHashMap<>(com.auraboot.framework.agent.util.DslListFilterSchema.forFields(rows));
+        var choices = dictionaryFilters(definitions, List.of());
         if (!choices.isEmpty()) {
             var hints = choices.entrySet().stream().map(e -> e.getKey() + " => "
                     + e.getValue().getFieldName() + " EQ " + e.getValue().getValue()).toList();

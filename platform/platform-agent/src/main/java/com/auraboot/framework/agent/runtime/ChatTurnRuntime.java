@@ -755,6 +755,19 @@ public class ChatTurnRuntime {
                     runtimeState = reduceRuntimeState(callbacks, runtimeState, AgentRuntimeEvent.toolResultRecorded(
                             round, toolId, toolName, result));
                     lastRuntimeState = runtimeState;
+                    if ("platform_filter_set".equals(toolName)
+                            && (!success || !"definitions".equals(result.get("outcome")))) {
+                        String note = success && "set_result".equals(result.get("outcome"))
+                                ? String.valueOf(result.get("summary"))
+                                : "当前无法完整核实筛选范围、关联条件或访问权限。请核对业务口径或缩小列表范围，不能据此认定没有记录。";
+                        spec.sink().onTextChunk(note);
+                        spec.sink().onDone(note, spec.traceId());
+                        if (success && "set_result".equals(result.get("outcome"))) {
+                            reduceRuntimeState(callbacks, runtimeState, AgentRuntimeEvent.turnCompleted(round));
+                            return new TurnOutcome.Success(note, Map.of());
+                        }
+                        return new TurnOutcome.Interrupted(note, "set_query_unverified");
+                    }
                     // Never widen an unavailable relationship to a whole-model list.
                     if ("platform_related_records".equals(toolName)
                             && (!success || !"visible_records".equals(result.get("outcome")))) {

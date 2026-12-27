@@ -3,6 +3,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { insights } from './insights.mjs';
+import { sets } from './sets.mjs';
 import { awareness } from './awareness.mjs';
 
 const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
@@ -389,6 +390,18 @@ async function register(
 ) {
   assert.match(model, /^demo_check_[a-z0-9_]+$/);
   const prefix = model.slice(0, -7);
+  const tenant = String(accounts.admin.tenantId);
+  assert.match(tenant, /^\d+$/);
+  const definitions = JSON.parse(
+    read(
+      `select coalesce(json_agg(json_build_object('name',name,'models',allowed_models::json)), '[]') from ab_agent_definition where tenant_id=${tenant} and status='active'`,
+    ),
+  );
+  assert.deepEqual(
+    definitions.filter((d) => d.name === name).map((d) => d.models),
+    [[model]],
+    'Set inspectionColleague to the published colleague for inspectionModel before creating records',
+  );
   const page = await login('admin');
   await page.goto('/p/' + model);
   await page.getByText(/巡检/).first().waitFor({ timeout: 15000 });
@@ -413,8 +426,15 @@ async function register(
   await detail.getByText(asset, { exact: true }).first().waitFor({ timeout: 12000 });
   await expect(detail.locator('body')).toContainText('李明');
   await capture(detail, 'S4-detail');
+  await detail.close();
   await page.reload();
-  await page.getByText(asset, { exact: true }).first().waitFor({ timeout: 12000 });
+  // Rehearsals can fill multiple pages. Find this receipt's record through the real list.
+  const search = page.getByTestId('list-search-input');
+  await search.fill(asset, { timeout: 20000 });
+  await search.press('Enter');
+  await expect(page.locator('tbody').getByText(asset, { exact: true })).toBeVisible({
+    timeout: 20000,
+  });
   await capture(page, 'S4-list');
   assert.equal(
     read(
@@ -1477,7 +1497,9 @@ async function resume() {
   assert.equal(proof.data.decision?.status, 'created');
   assert.equal(proof.data.decision.data.recordPid, detail.url().split('/').at(-1));
   assert.equal(await recovered.getByTestId('created-record').count(), 1);
-  await expect(recovered.getByTestId('aurabot-panel')).not.toContainText(/LLM request failed|Connection reset/);
+  await expect(recovered.getByTestId('aurabot-panel')).not.toContainText(
+    /LLM request failed|Connection reset/,
+  );
   await capture(recovered, 'S9-receipt');
   await capture(detail, 'S9-detail');
   await expect(recovered.getByTestId('aurabot-confirm-card')).toHaveCount(0);
@@ -1582,6 +1604,7 @@ async function sufficient() {
 }
 
 const scenarios = {
+  ...sets({ config, tenant, output, login, read, capture, requestTurn, originHeaders }),
   ...insights({
     config,
     tenant,

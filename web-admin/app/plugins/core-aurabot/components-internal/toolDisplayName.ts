@@ -7,7 +7,7 @@
  * result cards so the raw command code never reappears after approval.
  */
 export function formatToolDisplayName(name: string, isZh: boolean): string {
-  if (/^platform[.:_]related_records$/.test(name)) {
+  if (/^platform[.:_](?:related_records|filter_set)$/.test(name)) {
     return isZh ? '查询关联明细' : 'Read related records';
   }
   if (/^platform[.:_]resolve_reference$/.test(name)) {

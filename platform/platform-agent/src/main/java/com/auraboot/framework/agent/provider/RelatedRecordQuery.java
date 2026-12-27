@@ -106,6 +106,7 @@ public class RelatedRecordQuery {
                 var condition = QueryCondition.builder().fieldName(join).operator(QueryCondition.Operator.IN)
                         .values(new ArrayList<>(byKey.keySet())).build();
                 var result = data.list(next.model(), DynamicQueryRequest.builder().pageNum(1).pageSize(LIMIT)
+                        .countMode(DynamicQueryRequest.CountMode.exact)
                         .conditions(List.of(condition)).build());
                 if (result == null || result.getRecords() == null || result.getTotal() == null) throw unavailable();
                 partial |= result.getTotal() > result.getRecords().size();
@@ -160,7 +161,7 @@ public class RelatedRecordQuery {
         return result;
     }
 
-    private Node node(Long tenant, String code) {
+    Node node(Long tenant, String code) {
         if (!permissions.canAction(MetaContext.getCurrentMemberId(), code, "read")) throw unavailable();
         var allowed = guide.visibleFields(code);
         if (!allowed.contains("pid")) throw unavailable();

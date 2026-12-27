@@ -1,0 +1,86 @@
+package com.auraboot.framework.aurabot.service;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Turn-local coverage. Discovery of separate branches must not silently produce a partial final query. */
+final class SetPlanCoverage {
+    private final Set<String> branches = new LinkedHashSet<>();
+    private final Set<String> explicitChoices = new LinkedHashSet<>();
+    private final Set<String> requestedObjects = new LinkedHashSet<>();
+    private boolean started;
+
+    boolean allows(String name) {
+        return !started || "platform_filter_set".equals(name);
+    }
+
+    void observe(Map<String, Object> input, Map<String, Object> result, String question) {
+        started = true;
+        if (!"definitions".equals(result.get("outcome")) || question == null) return;
+        // A missing edge (including an invisible target) cannot be replaced with
+        // a similarly named field on a nearer object.
+        if (input.get("inspect") instanceof List<?> inspected) {
+            for (Object step : inspected) {
+                String name = label(step);
+                if (name.length() >= 2 && question.contains(name)) requestedObjects.add(name);
+            }
+        }
+        if (result.get("level") instanceof Number n && n.intValue() > 0
+                && input.get("inspect") instanceof List<?> path && !path.isEmpty()) {
+            branches.add(label(path.getFirst()));
+        }
+        if (result.get("timelines") instanceof List<?> options) {
+            var mentioned = options.stream().map(String::valueOf).filter(question::contains).toList();
+            if (mentioned.size() == 1) branches.add(mentioned.getFirst());
+        }
+        if (result.get("fields") instanceof Map<?, ?> fields) {
+            for (Object field : fields.values()) {
+                if (!(field instanceof java.util.Collection<?> options)) continue;
+                for (Object choice : options) {
+                    if (choice instanceof String text && text.length() >= 2 && question.contains(text)) {
+                        explicitChoices.add(text);
+                    }
+                }
+            }
+        }
+    }
+
+    private static String label(Object token) {
+        return String.valueOf(token).split("（", 2)[0];
+    }
+
+    Map<String, Object> correction(Object requested) {
+        if (!(requested instanceof List<?> rules)) return null;
+        var missing = new LinkedHashSet<>(branches);
+        var objects = new LinkedHashSet<>(requestedObjects);
+        var values = new LinkedHashSet<>(explicitChoices);
+        for (Object raw : rules) {
+            if (!(raw instanceof Map<?, ?> rule)) continue;
+            if (rule.get("path") instanceof List<?> path && !path.isEmpty()) {
+                missing.remove(label(path.getFirst()));
+                path.forEach(step -> objects.remove(label(step)));
+            }
+            if (rule.get("filters") instanceof List<?> filters) {
+                for (Object item : filters) {
+                    if (item instanceof Map<?, ?> filter && filter.get("value") instanceof String value) {
+                        if (value.isBlank()) return Map.of("success", true, "outcome", "definitions",
+                                "instruction", "Blank predicate rejected. For plain existence or absence use filters:[] "
+                                        + "and match:any or match:none respectively. No placeholder predicates.");
+                        for (String part : value.split("[,，]")) values.remove(part.strip());
+                    }
+                }
+            }
+        }
+        if (!objects.isEmpty()) return Map.of("success", true, "outcome", "definitions",
+                "missingObjects", List.copyOf(objects), "instruction",
+                "No records queried. A requested object is missing. Never substitute a different object or field. "
+                        + "If there is no visible route, explain that the condition cannot be verified and stop.");
+        if (missing.isEmpty() && values.isEmpty()) return null;
+        return Map.of("success", true, "outcome", "definitions", "missingBranches", missing.stream().toList(),
+                "missingChoices", values.stream().toList(), "instruction",
+                "No records queried. Submit all required branches and values together in ONE rules array. "
+                        + "Use match=none for exclusions, days for rolling dates. If unclear ask the user.");
+    }
+}

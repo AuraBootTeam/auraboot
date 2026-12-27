@@ -43396,6 +43396,10 @@
           "kind": {
             "type": "string"
           },
+          "listScope": {
+            "additionalProperties": {},
+            "type": "object"
+          },
           "modelCode": {
             "type": "string"
           },

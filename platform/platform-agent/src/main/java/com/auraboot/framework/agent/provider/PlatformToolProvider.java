@@ -48,6 +48,7 @@ public class PlatformToolProvider implements ToolProvider {
 
     private final com.auraboot.framework.meta.service.ModelReferenceLookupService referenceLookup;
     private final RelatedRecordQuery relatedRecords;
+    private final RelatedSetQuery relatedSets;
     private final DynamicDataMapper dynamicDataMapper;
     private final MetaModelService metaModelService;
     private final AiModelSuggestionService aiModelSuggestionService;
@@ -200,6 +201,7 @@ public class PlatformToolProvider implements ToolProvider {
             Map<String, Object> result = switch (toolCode) {
                 case "platform.execute_sql"    -> executeSql(params, tenantId);
                 case "platform.list_models"    -> listModels(params);
+                case "platform.filter_set" -> relatedSets.execute(tenantId, params);
                 case "platform.related_records" -> relatedRecords.execute(tenantId, params);
                 case "platform.resolve_reference" -> referenceLookup.resolve(getStringParam(params, "modelCode"),
                         getStringParam(params, "fieldCode"), getStringParam(params, "displayValue"));
