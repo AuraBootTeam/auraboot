@@ -319,4 +319,14 @@ class IntentParserTest {
         assertThat(GroundingService.objectText("新建项目，名称为“客户管理”")).contains("项目").doesNotContain("客户");
         assertThat(GroundingService.objectText("查询《各仓库库存金额》")).contains("各仓库库存金额");
     }
+
+    @Test
+    void objectResolutionPreservesUnclosedValuesAndStillRecognizesLaterAssignments() {
+        for (String opener : java.util.List.of("「", "『", "“")) {
+            String unfinished = ("名称为" + opener).repeat(20_000);
+            assertThat(GroundingService.objectText(unfinished)).isEqualTo(unfinished);
+        }
+        assertThat(GroundingService.objectText("项目名称为「未闭合，课程是『项目管理』，客户 named \"CRM\""))
+                .contains("项目名称为「未闭合").doesNotContain("项目管理", "CRM");
+    }
 }

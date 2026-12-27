@@ -27,9 +27,12 @@ public class GroundingService {
 
     // Field values can themselves be aliases of unrelated models. Keep them for the model
     // and tool arguments but exclude them from object matching.
+    // Stop at either delimiter so an unmatched opener cannot rescan subsequent openers.
+    private static final java.util.regex.Pattern FIELD_VALUE = java.util.regex.Pattern.compile(
+            "(?:为|是|[:：=]|\\b(?:is|named|called)\\b)\\s*+(?:「[^「」\\n]*+」|『[^『』\\n]*+』|“[^“”\\n]*+”|\"[^\"\\n]*+\")");
+
     static String objectText(String message) {
-        return message == null ? null : message.replaceAll(
-                "(?:为|是|[:：=]|\\b(?:is|named|called)\\b)\\s*(?:「[^」\\n]*」|『[^』\\n]*』|“[^”\\n]*”|\"[^\"\\n]*\")", " ");
+        return message == null ? null : FIELD_VALUE.matcher(message).replaceAll(" ");
     }
 
     private final IntentParser intentParser;
