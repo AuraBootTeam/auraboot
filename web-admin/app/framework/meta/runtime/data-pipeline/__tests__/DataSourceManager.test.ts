@@ -1225,6 +1225,30 @@ describe('DataSourceManager', () => {
     expect(params).not.toHaveProperty('bom_std_reason_code');
   });
 
+  it.each([false, true])('preserves unary null checks in dynamic filters (encoded=%s)', async (encoded) => {
+    mockedFetchResult.mockResolvedValueOnce({
+      code: '0',
+      data: { records: [], total: 0, current: 1, pageSize: 20 },
+    } as any);
+    const manager = new DataSourceManager(createExpressionContext({} as any));
+    const filters = [
+      { fieldName: 'seal', operator: 'IS_NOT_NULL' },
+      { fieldName: 'removed_at', operator: 'IS_NULL', value: null },
+      { fieldName: 'barcode', operator: 'EQ', value: '' },
+    ];
+    manager.register('packages', {
+      type: 'api',
+      endpoint: '/api/dynamic/packages/list',
+      method: 'get',
+      adaptor: 'table',
+      autoFetch: false,
+      params: { filters: encoded ? JSON.stringify(filters) : filters },
+    });
+    await manager.fetch('packages');
+    const params = mockedFetchResult.mock.calls.at(-1)?.[1]?.params as Record<string, any>;
+    expect(JSON.parse(params.filters)).toEqual(filters.slice(0, 2));
+  });
+
   it('skips blank optional filter-array entries after expression evaluation', async () => {
     mockedFetchResult.mockResolvedValueOnce({
       code: '0',
