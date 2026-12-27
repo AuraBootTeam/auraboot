@@ -106,14 +106,14 @@ class AuraBotChatToolRuntimeAdapter {
                         null,
                         trace != null ? trace.getTraceId() : null,
                         objectMapper),
-                callbacks(ctx, modelCode, sessionId, contextBundle, envelope, userMessage));
+                callbacks(ctx, modelCode, sessionId, contextBundle, envelope, userMessage, resolved.pagePid()));
     }
 
     private ChatTurnRuntime.ChatToolLoopCallbacks callbacks(TurnContext ctx,
                                                             String modelCode,
                                                             String sessionId,
                                                             AgentContextBundle contextBundle,
-                                                            ExecutionEnvelope envelope, String sourceText) {
+                                                            ExecutionEnvelope envelope, String sourceText, String pagePid) {
         return new ChatTurnRuntime.ChatToolLoopCallbacks() {
             @Override
             public Object beforeProviderCall(ChatTurnRuntime.ChatToolLoopRound round, LlmChatRequest request) {
@@ -170,9 +170,16 @@ class AuraBotChatToolRuntimeAdapter {
                             .findFirst().orElseThrow();
                     FormFillContract.validate(definition.getParameterSchema(), call.input() != null ? call.input() : Map.of(), sourceText);
                 }
+                Map<String, Object> input = call.input() != null ? call.input() : Map.of();
+                if ("platform_related_records".equals(call.toolName())) {
+                    if (pagePid == null || modelCode == null || !(input.get("path") instanceof List<?>) || !input.keySet().equals(java.util.Set.of("path"))) {
+                        return unavailableToolResult(call.toolName());
+                    }
+                    input = Map.of("path", input.get("path"), "page", modelCode, "anchor", pagePid);
+                }
                 return chatToolExecutor.execute(
                         call.toolName(),
-                        call.input() != null ? call.input() : Map.of(),
+                        input,
                         modelCode,
                         effectiveRunPid(ctx),
                         ctx != null ? ctx.taskPid() : null,

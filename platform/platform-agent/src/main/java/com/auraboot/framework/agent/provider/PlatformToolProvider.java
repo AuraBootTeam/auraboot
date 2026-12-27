@@ -47,6 +47,7 @@ public class PlatformToolProvider implements ToolProvider {
     private static final int MAX_QUERY_ROWS = 100;
 
     private final com.auraboot.framework.meta.service.ModelReferenceLookupService referenceLookup;
+    private final RelatedRecordQuery relatedRecords;
     private final DynamicDataMapper dynamicDataMapper;
     private final MetaModelService metaModelService;
     private final AiModelSuggestionService aiModelSuggestionService;
@@ -199,6 +200,7 @@ public class PlatformToolProvider implements ToolProvider {
             Map<String, Object> result = switch (toolCode) {
                 case "platform.execute_sql"    -> executeSql(params, tenantId);
                 case "platform.list_models"    -> listModels(params);
+                case "platform.related_records" -> relatedRecords.execute(tenantId, params);
                 case "platform.resolve_reference" -> referenceLookup.resolve(getStringParam(params, "modelCode"),
                         getStringParam(params, "fieldCode"), getStringParam(params, "displayValue"));
                 case "platform.model_suggest"  -> modelSuggest(params);

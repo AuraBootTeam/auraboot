@@ -537,7 +537,7 @@ public class AuraBotChatService {
         }
         ChatToolResolver.ResolvedTools effectiveResolved = tools == resolved.tools()
                 ? resolved
-                : new ChatToolResolver.ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly());
+                : new ChatToolResolver.ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly(), resolved.pagePid());
         String effectiveModelCode = firstNonBlank(modelCode, effectiveResolved.object());
         aiTraceService.endSpan(resolveSpan, buildResolveToolsSpanOutput(tools), "success");
 

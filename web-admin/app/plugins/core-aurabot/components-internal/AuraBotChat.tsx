@@ -227,6 +227,9 @@ function MessageBubble({
   // Tool result — any result with records array gets a chart card; others get collapsible table
   if (message.type === 'tool_result') {
     if (canonicalListResult) return null;
+    // The canonical receipt owns the related rows and their visibility boundary.
+    if (/^platform[.:_]related_records$/.test(message.toolName || '') && message.toolSuccess === true)
+      return null;
     // The verified workbook receipt owns the only download link.
     if (/^xlsx[:_]/.test(message.toolName || '') && message.toolSuccess === true
         && message.toolResult?.format === 'xlsx') return null;

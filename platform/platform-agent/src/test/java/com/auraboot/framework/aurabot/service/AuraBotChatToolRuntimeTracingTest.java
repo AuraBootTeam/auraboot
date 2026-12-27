@@ -26,7 +26,7 @@ class AuraBotChatToolRuntimeTracingTest {
             List.of(), List.of(), List.of());
     private ChatTurnRuntime.ChatToolLoopCallbacks callbacks() {
         return ReflectionTestUtils.invokeMethod(adapter, "callbacks", null, null, "session", null,
-                ExecutionEnvelope.readOnlyCatalog(), "source");
+                ExecutionEnvelope.readOnlyCatalog(), "source", null);
     }
     @Test void recordsActualModelUsageWithoutInventingCost() {
         when(traces.startSpan(eq(trace), isNull(), eq("generation"), eq("llm_round_1"), any())).thenReturn(generation);

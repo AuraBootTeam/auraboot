@@ -2,6 +2,7 @@ import { chromium, expect } from '@playwright/test';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { insights } from './insights.mjs';
 import { awareness } from './awareness.mjs';
 
 const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
@@ -1398,7 +1399,7 @@ async function suspended(page, turn, title) {
   ]);
   const card = page.getByTestId('aurabot-confirm-card');
   await expect(card).toHaveCount(1, { timeout: 12000 });
-  await expect(card).toContainText(title);
+  await expect(card).toContainText(title, { timeout: 30000 });
   await expect(card.getByTestId('aurabot-confirm-approve')).toBeEnabled({ timeout: 12000 });
   assert.equal(draftCount(title), 0);
 }
@@ -1476,6 +1477,7 @@ async function resume() {
   assert.equal(proof.data.decision?.status, 'created');
   assert.equal(proof.data.decision.data.recordPid, detail.url().split('/').at(-1));
   assert.equal(await recovered.getByTestId('created-record').count(), 1);
+  await expect(recovered.getByTestId('aurabot-panel')).not.toContainText(/LLM request failed|Connection reset/);
   await capture(recovered, 'S9-receipt');
   await capture(detail, 'S9-detail');
   await expect(recovered.getByTestId('aurabot-confirm-card')).toHaveCount(0);
@@ -1580,6 +1582,18 @@ async function sufficient() {
 }
 
 const scenarios = {
+  ...insights({
+    config,
+    tenant,
+    output,
+    account,
+    login,
+    read,
+    capture,
+    openDefault,
+    requestTurn,
+    originHeaders,
+  }),
   ...awareness({
     config,
     tenant,

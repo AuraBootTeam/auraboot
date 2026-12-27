@@ -220,6 +220,43 @@ export function ResultContractView({
   narrativePending,
 }: ResultContractViewProps) {
   const text = useSmartText();
+  if (/^platform[.:_]related_records$/.test(contract.skillCode || '')) {
+    const data = contract.data;
+    if (contract.status !== 'success' || data?.outcome !== 'visible_records' || !Array.isArray(data.route)
+        || !Array.isArray(data.rows)) {
+      return (
+        <div role="status" data-testid="related-unavailable">
+          {data?.outcome === 'clarify'
+            ? text({ 'zh-CN': '请先确认关联字段', 'en-US': 'Choose a relationship first' })
+            : text({ 'zh-CN': '无法核实关联，请检查业务定义和权限', 'en-US': 'Check the relationship and access' })}
+        </div>
+      );
+    }
+    const rows = data.rows as Array<Record<string, unknown>>;
+    return (
+      <details className="max-w-full text-sm" data-testid="related-evidence">
+        <summary className="cursor-pointer break-words">
+          {data.route.join(' → ')}
+          <span className="mt-1 block text-xs text-gray-600 dark:text-gray-300">
+            {text({ 'zh-CN': '当前可见明细', 'en-US': 'Visible rows' })} · {rows.length}
+            {data.partial === true && text({ 'zh-CN': ' · 部分结果', 'en-US': ' · Partial results' })}
+          </span>
+        </summary>
+        <div className="max-h-72 overflow-y-auto">
+          {rows.map((row, index) => (
+            <dl className="mt-2 border-t pt-2 text-xs" key={index}>
+              {Object.entries(row).map(([key, value]) => (
+                <div className="flex flex-wrap justify-between gap-1 py-0.5" key={key}>
+                  <dt className="text-gray-500">{key}</dt>
+                  <dd className="break-all">{String(value ?? '—')}</dd>
+                </div>
+              ))}
+            </dl>
+          ))}
+        </div>
+      </details>
+    );
+  }
   // Older persisted previews were incorrectly emitted as failed execution results.
   // Keep their diagnostic bytes inspectable without inventing a current execution status.
   if (
