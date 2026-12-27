@@ -75,6 +75,10 @@ class RunLedgerPostgresTest {
                         + " values(1,?,?,'pdf','base')",
                 id,
                 id);
+        try (var input = getClass().getResourceAsStream(
+                "/db/migration/core/V20261228020000__report_conditions.sql")) {
+            db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
         first =
                 new RuntimeWorker(
                         db,
@@ -93,6 +97,32 @@ class RunLedgerPostgresTest {
                         null,
                         null,
                         null);
+    }
+
+    @Test
+    void manifestOnlyPrunesDeliveredFilesAndRejectsChangedCandidates() {
+        db.update("""
+                insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,
+                fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,keep_files,channel)
+                values(1,1,1,0,?,'test','s','f',1,'s','e','pdf','UTC','0 0 8 * * *',now(),1,'INBOX')
+                """, id);
+        db.update("""
+                insert into ab_report_job(tenant_id,id,run_id,format,request_key,subscription_id,scheduled_at,state,
+                finished_at,delivered_at,byte_count,artifact,checksum)
+                select 1,gen_random_uuid(),?,'pdf',i::text,?,now()-i*interval '1 hour','SUCCEEDED',
+                now(),now(),120,'payload',i::text from generate_series(1,4) i
+                """,id,id);
+        var service = new ReportRetention(db,24,7,100,false);
+        var firstList = service.prune(1,0,null);
+        assertEquals(3,firstList.files().size());
+        assertTrue(service.prune(1,1,null).files().isEmpty());
+        db.update("update ab_report_subscription set keep_files=3");
+        assertThrows(Problem.class,()->service.prune(1,0,firstList.token()));
+        var next=service.prune(1,0,null);
+        assertEquals(1,next.files().size());
+        assertTrue(service.prune(1,0,next.token()).applied());
+        assertEquals(3,db.queryForObject("select count(artifact) from ab_report_job",Integer.class));
+        assertTrue(service.prune(1,0,null).files().isEmpty());
     }
 
     @Test

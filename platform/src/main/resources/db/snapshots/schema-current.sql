@@ -16821,6 +16821,27 @@ CREATE TABLE public.ab_report_analysis_draft (
 
 
 --
+-- Name: ab_report_annotation; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_annotation (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    report_pid text NOT NULL,
+    revision integer NOT NULL,
+    publication integer NOT NULL,
+    id uuid NOT NULL,
+    member_id bigint NOT NULL,
+    page integer NOT NULL,
+    kind text NOT NULL,
+    content text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ab_report_annotation_kind_check CHECK ((kind = ANY (ARRAY['NOTE'::text, 'CONCLUSION'::text]))),
+    CONSTRAINT ab_report_annotation_page_check CHECK ((page > 0))
+);
+
+
+--
 -- Name: ab_report_attempt; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -17034,6 +17055,8 @@ CREATE TABLE public.ab_report_job (
     artifact text,
     checksum character varying(64),
     byte_count bigint,
+    opened_at timestamp with time zone,
+    observation text,
     CONSTRAINT ab_report_job_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying, 'view'::character varying, 'json'::character varying])::text[]))),
     CONSTRAINT ab_report_job_state_check CHECK (((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'RUNNING'::character varying, 'WAIT_RETRY'::character varying, 'SUCCEEDED'::character varying, 'FAILED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
@@ -17284,8 +17307,10 @@ CREATE TABLE public.ab_report_subscription (
     catch_up boolean DEFAULT false NOT NULL,
     channel character varying(10) DEFAULT 'INBOX'::character varying NOT NULL,
     department character varying(26),
+    keep_files integer,
     CONSTRAINT ab_report_subscription_channel_check CHECK (((channel)::text = ANY ((ARRAY['INBOX'::character varying, 'EMAIL'::character varying, 'WECOM'::character varying])::text[]))),
     CONSTRAINT ab_report_subscription_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying])::text[]))),
+    CONSTRAINT ab_report_subscription_keep_files_check CHECK ((keep_files = ANY (ARRAY[1, 3]))),
     CONSTRAINT ab_report_upstreams_valid CHECK (((cardinality(upstream_ids) <= 8) AND (array_position(upstream_ids, NULL::uuid) IS NULL) AND (NOT (id = ANY (upstream_ids)))))
 );
 
@@ -25401,6 +25426,14 @@ ALTER TABLE ONLY public.ab_report_analysis_draft
 
 
 --
+-- Name: ab_report_annotation ab_report_annotation_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_annotation
+    ADD CONSTRAINT ab_report_annotation_pkey PRIMARY KEY (tenant_id, id);
+
+
+--
 -- Name: ab_report_attempt ab_report_attempt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -32212,6 +32245,13 @@ CREATE INDEX idx_record_comment_parent ON public.ab_record_comment USING btree (
 --
 
 CREATE INDEX idx_record_comment_record ON public.ab_record_comment USING btree (tenant_id, model_code, record_pid, created_at DESC);
+
+
+--
+-- Name: idx_report_annotation_thread; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_report_annotation_thread ON public.ab_report_annotation USING btree (tenant_id, env_id, report_pid, publication, revision, created_at DESC);
 
 
 --

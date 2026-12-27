@@ -60,6 +60,18 @@ const schema = z.object({
     ),
     orderBy: z.array(z.object({ field: name, direction: z.enum(['asc', 'desc']) })),
   }),
+  buckets: z
+    .array(
+      z.object({
+        field: name,
+        label: name.optional(),
+        members: z.array(z.string().min(1).max(256)).min(1).max(256),
+      }),
+    )
+    .max(64)
+    .optional(),
+  remainder: name.optional(),
+  levels: z.array(name).max(10).optional(),
   rows: z.array(name),
   columns: z.array(name),
   measures: z
@@ -120,6 +132,23 @@ export function plan(input: unknown): Plan {
     ].some((f) => !fields.has(f))
   )
     throw Error('AXES');
+  const text = new Set(p.ds.fields.filter((f) => f.type === 'string').map((f) => f.id));
+  if (p.remainder && (!p.top || axes.some((a) => !text.has(a)))) throw Error('REMAINDER');
+  const levels = p.levels ?? [];
+  if (
+    levels.some((f) => !fields.has(f) || axes.includes(f)) ||
+    new Set(levels).size !== levels.length
+  )
+    throw Error('LEVELS');
+  const used = new Set<string>();
+  for (const r of p.buckets ?? []) {
+    if (!text.has(r.field) || new Set(r.members).size !== r.members.length) throw Error('MEMBERS');
+    for (const m of r.label ? r.members : [null]) {
+      const k = JSON.stringify([r.field, m]);
+      if (used.has(k)) throw Error('OVERLAPPING_GROUPS');
+      used.add(k);
+    }
+  }
   const doc = { ...blank(p.title, p.ds), measures: p.measures };
   for (const m of p.measures) {
     if (
@@ -138,7 +167,7 @@ export function execution(p: Plan) {
 }
 
 export function block(p: Plan, report = false): BlockReport {
-  const order = report && ordering(p);
+  const order = (report || p.remainder) && ordering(p);
   const base = {
     id: 'analysis',
     dataset: p.ds.id,
@@ -149,6 +178,7 @@ export function block(p: Plan, report = false): BlockReport {
   return {
     ...blank(p.title, p.ds),
     ...(order ? { analysisOrder: order } : {}),
+    ...(p.buckets?.length ? { analysisBuckets: p.buckets } : {}),
     measures: p.measures,
     layout: {
       kind: 'block',
@@ -176,6 +206,7 @@ export function grid(p: Plan) {
     layout = doc.layout;
   const order = ordering(p);
   if (order) doc.analysisOrder = order;
+  if (p.buckets?.length) doc.analysisBuckets = p.buckets;
   doc.measures = p.measures;
   layout.repeatHeaderRows = 1;
   let parent: string | undefined;
@@ -214,22 +245,34 @@ export function grid(p: Plan) {
 export function drill(p: Plan, g: Group): Plan {
   const axes = dimensions(p);
   if (g.key.length !== axes.length || g.key.includes(null)) throw Error('EMPTY_KEY');
-  const filters = [
-    ...p.ds.filters,
-    ...axes.map(
-      (field, i) =>
-        ({
-          field,
-          operator: 'eq',
-          missing: 'reject',
-          value: { kind: 'literal', value: g.key[i]! },
-        }) as const,
-    ),
-  ];
+  if (p.remainder && g.key.every((k) => k === p.remainder)) throw Error('REMAINDER');
+  const filters = [...p.ds.filters];
+  let buckets = [...(p.buckets ?? [])];
+  for (const [i, field] of axes.entries()) {
+    const member = g.key[i]!;
+    const group = buckets.find((r) => r.field === field && r.label && r.label === member);
+    if (group) {
+      const allowed = buckets.find((r) => r.field === field && !r.label);
+      const members = group.members.filter((v) => !allowed || allowed.members.includes(v));
+      if (!members.length) throw Error('EMPTY_KEY');
+      buckets = buckets.filter((r) => r.field !== field);
+      buckets.push({ field, members });
+    } else {
+      filters.push({
+        field,
+        operator: 'eq',
+        missing: 'reject',
+        value: { kind: 'literal', value: member },
+      });
+    }
+  }
   return {
     ...p,
     ds: { ...p.ds, filters },
-    rows: p.ds.grain,
+    buckets,
+    remainder: undefined,
+    levels: p.levels?.slice(1),
+    rows: p.levels?.length ? [p.levels[0]] : p.ds.grain,
     columns: [],
     top: 0,
     sort: 'source',

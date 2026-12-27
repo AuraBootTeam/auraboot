@@ -1,3 +1,4 @@
+import { TeamSections } from './TeamSections';
 import { OutputCheck } from './OutputCheck';
 import { inspectOutput } from './outputPolicy';
 import { Dialogue } from './Dialogue';
@@ -500,20 +501,35 @@ export function ContractPanel({
         )}
         <div className="flex flex-wrap items-center gap-2 empty:hidden [&>details[open]]:basis-full [&>div:has(details[open])]:basis-full">
           {manage && !recover.entry && doc && (
-            <BatchBindings
-              key={JSON.stringify([doc, code, trialParams])}
-              doc={doc}
-              code={code}
-              params={trialParams}
-              disabled={
-                editing || busy || conflict || !!recover.newer || reading || !recover.online
-              }
-              apply={(next) => {
-                journal.replace(record(journal.log, doc, next, 'repair'));
-                edit(next);
-                remount((g) => g + 1);
-              }}
-            />
+            <>
+              <TeamSections
+                key={'team' + JSON.stringify([doc, code, trialParams])}
+                doc={doc}
+                disabled={
+                  editing || busy || conflict || !!recover.newer || reading || !recover.online
+                }
+                apply={(next) => {
+                  journal.replace(record(journal.log, doc, next, 'repair'));
+                  edit(next);
+                  remount((g) => g + 1);
+                }}
+              />
+              <BatchBindings
+                locate={locate}
+                key={JSON.stringify([doc, code, trialParams])}
+                doc={doc}
+                code={code}
+                params={trialParams}
+                disabled={
+                  editing || busy || conflict || !!recover.newer || reading || !recover.online
+                }
+                apply={(next) => {
+                  journal.replace(record(journal.log, doc, next, 'repair'));
+                  edit(next);
+                  remount((g) => g + 1);
+                }}
+              />
+            </>
           )}
           {manage && !recover.entry && doc && (
             <QualityPanel

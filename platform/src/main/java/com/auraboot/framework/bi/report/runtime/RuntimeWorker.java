@@ -315,8 +315,7 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
                             && env(a) == (long) row.get("env_id"),
                     403,
                     "IDENTITY");
-            MetaContext.runWithSnapshot(
-                    a, () -> perform(l, envelope.input(), row.get("digest") != null));
+            MetaContext.runWithSnapshot(a, () -> perform(l, envelope, row.get("digest") != null));
         } catch (Exception e) {
             boolean retry = retryable(e);
             String code = failureCode(e, retry);
@@ -360,7 +359,10 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
             require(!ReportAudit.assess(mode, audit.reads(), rules).blocked(), 422, "DATA_QUALITY");
     }
 
-    private void perform(Lease l, Command c, boolean sealed) {
+    private void perform(Lease l, Envelope envelope, boolean sealed) {
+        var c = envelope.input();
+        var policy = envelope.policy();
+        String observed = null;
         long t = l.job().tenant();
         UUID id = l.job().id();
         boolean file = !l.format().equals("view");
@@ -495,6 +497,8 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
             stage(l, "RENDER");
             var freeze = ledger.read(t, l.run());
             analysisHash = freeze.analysisHash();
+            if (l.subscription() && policy != null && policy.rule() != null)
+                observed = MetricWatch.value(freeze, policy.cell());
             require(freeze.formats().contains(l.format()), 403, "FORMAT_DISABLED");
             try {
                 String mark =
@@ -544,17 +548,25 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
                 artifact,
                 checksum,
                 count,
+                policy,
+                observed,
                 () -> {
                     if (executed != null) usage.exportedHash(c.pid(), executed, id, l.format());
                 });
     }
 
     void publish(Lease l, String artifact, String checksum, Long count) {
-        publish(l, artifact, checksum, count, () -> {});
+        publish(l, artifact, checksum, count, null, null, () -> {});
     }
 
     private void publish(
-            Lease l, String artifact, String checksum, Long count, Runnable onSuccess) {
+            Lease l,
+            String artifact,
+            String checksum,
+            Long count,
+            Policy policy,
+            String observed,
+            Runnable onSuccess) {
         tx.executeWithoutResult(
                 s -> {
                     var live =
@@ -565,6 +577,20 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
                                     l.job().tenant(),
                                     l.run());
                     require(live.size() == 1, 410, "EXPIRED");
+                    if (l.subscription()
+                            && policy != null
+                            && policy.rule() != null
+                            && !matches(l, policy, observed)) {
+                        require(
+                                update(
+                                                l,
+                                                "state='CANCELLED',stage='CONDITION_SKIPPED',finished_at=now(),lease_until=null")
+                                        == 1,
+                                409,
+                                "FENCE");
+                        finish(l, "CONDITION_SKIPPED");
+                        return;
+                    }
                     require(
                             update(
                                             l,
@@ -590,5 +616,42 @@ where j.tenant_id=? and j.id=? and s.channel<>'INBOX' on conflict do nothing
                     finish(l, "SUCCEEDED");
                     onSuccess.run();
                 });
+    }
+
+    private boolean matches(Lease lease, Policy policy, String raw) {
+        var t = lease.job().tenant();
+        var id = lease.job().id();
+        var history =
+                db.queryForList(
+                        """
+select j.id,j.observation,not r.revoked and r.expires_at>now() and r.scope_hash=current_run.scope_hash
+and r.revision=current_run.revision usable
+from ab_report_job target join ab_report_run current_run on current_run.tenant_id=target.tenant_id and current_run.id=target.run_id
+join ab_report_job j on j.tenant_id=target.tenant_id and j.subscription_id=target.subscription_id and j.scheduled_at<target.scheduled_at
+join ab_report_run r on r.tenant_id=j.tenant_id and r.id=j.run_id
+where target.tenant_id=? and target.id=? order by j.scheduled_at desc limit 1
+""",
+                        t,
+                        id);
+        MetricWatch.Observation old = null;
+        if (!history.isEmpty()) {
+            var h = history.getFirst();
+            if (Boolean.TRUE.equals(h.get("usable"))
+                    && h.get("observation") instanceof String encrypted)
+                old =
+                        security.parse(
+                                security.open(t, (UUID) h.get("id"), "signal", encrypted),
+                                MetricWatch.Observation.class);
+        }
+        var result = MetricWatch.evaluate(policy, raw, old);
+        require(
+                update(
+                                lease,
+                                "observation=?",
+                                security.protect(t, id, "signal", security.encode(result)))
+                        == 1,
+                409,
+                "FENCE");
+        return result.triggered();
     }
 }

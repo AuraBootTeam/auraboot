@@ -2365,6 +2365,21 @@
         },
         "type": "object"
       },
+      "Annotation": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "page": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Announcement": {
         "properties": {
           "content": {
@@ -8494,6 +8509,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListComment": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Comment"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListConditionFragmentDTO": {
         "properties": {
           "code": {
@@ -12674,6 +12714,32 @@
         },
         "type": "object"
       },
+      "ApiResponseManifest": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Manifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseMapLongBoolean": {
         "properties": {
           "code": {
@@ -13796,6 +13862,32 @@
           "context": {},
           "data": {
             "type": "null"
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseObservation": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Observation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "message": {
             "type": "string"
@@ -21428,44 +21520,20 @@
       },
       "Candidate": {
         "properties": {
-          "actionSourceKind": {
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "checksum": {
             "type": "string"
           },
-          "adapterCode": {
+          "job": {
+            "format": "uuid",
             "type": "string"
           },
-          "available": {
-            "type": "boolean"
-          },
-          "code": {
-            "type": "string"
-          },
-          "externalMethod": {
-            "type": "string"
-          },
-          "fingerprint": {
-            "type": "string"
-          },
-          "internalMethod": {
-            "type": "string"
-          },
-          "internalPath": {
-            "type": "string"
-          },
-          "localizedDisplayNames": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object"
-          },
-          "name": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "targetRequired": {
-            "type": "boolean"
+          "keep": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -23330,6 +23398,28 @@
         },
         "type": "object"
       },
+      "Comment": {
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "page": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "CommonBindingConfig": {
         "properties": {
           "editable": {
@@ -24016,6 +24106,14 @@
                 "$ref": "#/components/schemas/NotNode"
               }
             ]
+          }
+        },
+        "type": "object"
+      },
+      "Confirm": {
+        "properties": {
+          "token": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -27421,6 +27519,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "opened": {
+            "format": "date-time",
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -27429,6 +27531,9 @@
             "type": "string"
           },
           "retryable": {
+            "type": "boolean"
+          },
+          "watched": {
             "type": "boolean"
           }
         },
@@ -28768,6 +28873,9 @@
       },
       "Dispatch": {
         "properties": {
+          "controlTotal": {
+            "type": "string"
+          },
           "dataset": {
             "type": "string"
           },
@@ -33249,6 +33357,17 @@
         },
         "type": "object"
       },
+      "Follow": {
+        "properties": {
+          "phase": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "FollowUp": {
         "properties": {
           "action": {
@@ -37207,6 +37326,23 @@
           },
           "report": {
             "$ref": "#/components/schemas/Command"
+          }
+        },
+        "type": "object"
+      },
+      "Manifest": {
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "type": "array"
+          },
+          "token": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -41954,6 +42090,36 @@
         },
         "type": "object"
       },
+      "Observation": {
+        "properties": {
+          "cell": {
+            "type": "string"
+          },
+          "current": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "prior": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "streak": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "triggered": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "ObserveChangeSetRequest": {
         "properties": {
           "interactionContext": {
@@ -45391,7 +45557,13 @@
           "assigned": {
             "type": "boolean"
           },
+          "controlTotal": {
+            "type": "string"
+          },
           "dataset": {
+            "type": "string"
+          },
+          "difference": {
             "type": "string"
           },
           "due": {
@@ -48414,40 +48586,25 @@
       },
       "Policy": {
         "properties": {
-          "automaticReminderLimit": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "defaultDefinitionPid": {
+          "cell": {
             "type": "string"
           },
-          "forceApproval": {
-            "type": "boolean"
-          },
-          "lateWindowMinutes": {
+          "keep": {
             "format": "int32",
             "type": "integer"
           },
-          "quietEnd": {
+          "limit": {
             "type": "string"
           },
-          "quietStart": {
+          "rule": {
             "type": "string"
           },
-          "reminderAt": {
-            "type": "string"
-          },
-          "reminderDedupeMinutes": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "revision": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "securityRevision": {
-            "format": "int32",
-            "type": "integer"
+          "workdays": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -49005,6 +49162,12 @@
           },
           "intent": {
             "$ref": "#/components/schemas/ReaderIntent"
+          },
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "mode": {
             "type": "string"
@@ -55894,6 +56057,9 @@
           },
           "input": {
             "$ref": "#/components/schemas/Command"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
           },
           "upstreams": {
             "items": {
@@ -116784,6 +116950,118 @@
         ]
       }
     },
+    "/api/report-jobs/{id}/discussion": {
+      "post": {
+        "operationId": "reportDiscussion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Annotation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListComment"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-jobs/{id}/follow": {
+      "post": {
+        "operationId": "followReportSignal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Follow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseObservation"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-jobs/{id}/observation": {
+      "get": {
+        "operationId": "reportObservation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseObservation"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
     "/api/report-library": {
       "get": {
         "operationId": "catalog",
@@ -117253,6 +117531,36 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListMapStringObject"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
+    "/api/report-portal/retention": {
+      "post": {
+        "operationId": "pruneReportFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseManifest"
                 }
               }
             },

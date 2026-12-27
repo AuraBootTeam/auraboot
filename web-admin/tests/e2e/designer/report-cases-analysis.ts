@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
+  regionView,
   type Scenario,
   id,
   post,
@@ -797,5 +798,79 @@ export const checkR5SharedDatasetPinsTheRevisionAnd: Scenario = async ({
   } finally {
     await analyst.context.close();
     await denied.context.close();
+  }
+};
+
+export const checkI09Partitions: Scenario = async ({ page, request }, info) => {
+  const code = await exploreOrders(request);
+  for (const [region, value] of [
+    ['East', 17],
+    ['West', 15],
+    ['Outside', 500],
+  ] as const) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_amount: value,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  await regionView(page, code, code);
+  const result = page.getByTestId('explore-result');
+  await expect(result).toContainText('Outside');
+  const panel = page.getByTestId('explore-segments');
+  await panel.locator('summary').click();
+  await panel.getByLabel(/成员字段|Member field/).selectOption('e2et_order_remark');
+  await panel.getByLabel(/分组名称|Group name/).fill('Coast');
+  const input = panel.getByLabel(/原始成员|Original members/);
+  await input.fill('East,West');
+  await command(page, /添加规则|Add rule/).click();
+  await panel.getByLabel(/规则类型|Rule type/).selectOption('set');
+  await input.fill('North,South,East,West');
+  await command(page, /添加规则|Add rule/).click();
+  await panel.getByLabel(/下钻顺序|Drill path/).selectOption('e2et_order_status');
+  const run = command(page, /运行分析|Run analysis/);
+  await run.click();
+  await expect(result).not.toContainText('Outside');
+  await result
+    .getByRole('row')
+    .filter({ hasText: 'Coast' })
+    .getByRole('button', { name: /^32(\.00)?$/ })
+    .click();
+  await expect(result).toContainText('draft');
+  await command(page, /返回汇总|Back to summary/).click();
+  await expect(result).toContainText('Coast');
+  await page.getByLabel('Top N').fill('1');
+  const other = panel.getByRole('checkbox');
+  await other.check();
+  await command(page, /撤销分析操作|Undo analysis change/).click();
+  await expect(other).not.toBeChecked();
+  await command(page, /重做分析操作|Redo analysis change/).click();
+  await expect(other).toBeChecked();
+  await run.click();
+  const rows = result.getByRole('row');
+  await expect(rows.filter({ hasText: 'South' })).toContainText('50');
+  await expect(rows.filter({ hasText: /其他|Other/ })).toContainText('72');
+  await expect(result).toContainText('122');
+  await result.screenshot({ path: info.outputPath('partitions.png') });
+  for (const label of [/生成区块报表|Create Block/, /生成自由表格|Create CellGrid/]) {
+    await command(page, label).click();
+    await page.getByTestId('confirm-conversion').click({ timeout: 15000 });
+    const link = page.getByRole('link', { name: /打开生成结果|Open result/ });
+    await expect(link).toBeVisible();
+    const pid = (await link.getAttribute('href'))!.split('/').pop();
+    const dsl = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+    expect(dsl.analysisBuckets).toHaveLength(2);
+    const paper = await post(request, '/api/report-definitions/paper', {
+      trial: { code, dsl, parameters: {} },
+      options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
+    });
+    const amounts = paper.pages.flatMap((p: { lines: { boxes: { raw: unknown }[] }[] }) =>
+      p.lines.flatMap((l) => l.boxes.map((b) => Number(b.raw))),
+    );
+    expect(amounts).toEqual(expect.arrayContaining([50, 72]));
+    expect(amounts).not.toContain(500);
   }
 };
