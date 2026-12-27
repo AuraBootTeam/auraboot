@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: a5839475f84e1900312735d651577d50324b56c3b3ff2d4ecffa9e347295b880
+ * Contract SHA-256: 0700bb8b941cccc3dc352479c1ecfd247a7e5ed002271beed7a5e5f3f7e68776
  */
 export interface paths {
     "/api/activities": {
@@ -3194,6 +3194,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["streamChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/aurabot/colleagues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listChatColleagues"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -28320,6 +28336,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListColleague: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Colleague"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListCommandDefinitionDTO: {
             code?: string;
             context?: unknown;
@@ -32973,6 +32997,11 @@ export interface components {
             permission?: string | null;
             principalPid?: string | null;
             principalType?: string | null;
+        };
+        Colleague: {
+            agent_code?: string;
+            name?: string;
+            status?: string;
         };
         CollectRequest: {
             events?: components["schemas"]["BehaviorEventInput"][];
@@ -51556,6 +51585,26 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream;charset=UTF-8": components["schemas"]["SseEmitter"];
+                };
+            };
+        };
+    };
+    listChatColleagues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListColleague"];
                 };
             };
         };

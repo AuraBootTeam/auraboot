@@ -27,6 +27,26 @@ const baseContract: ResultContract = {
 };
 
 describe('ResultContractView', () => {
+  it('only links an unambiguous inserted record', () => {
+    const recordPid = '01MATK9N4Q4EZWD11VAR17S4SW';
+    const receipt = { ...baseContract, skillCode: 'cmd_orders_create', data: { recordPid, orders_inserted: 1 } };
+    const view = render(<ResultContractView contract={receipt} />);
+    expect(screen.getByTestId('created-record')).toHaveAttribute('href', '/p/orders/view/' + recordPid);
+    view.rerender(<ResultContractView contract={{ ...receipt, data: { ...receipt.data, lines_inserted: 1 } }} />);
+    expect(screen.queryByTestId('created-record')).toBeNull();
+  });
+
+  it('requires a matching private export URL before rendering a download', () => {
+    const exportTaskPid = '01MATK9N4Q4EZWD11VAR17S4SW';
+    const downloadUrl = '/api/meta/named-queries/export-tasks/' + exportTaskPid + '/download';
+    const receipt = { ...baseContract, skillCode: 'xlsx_inventory',
+      data: { exportTaskPid, downloadUrl, rows: 2, format: 'xlsx', success: true } };
+    const view = render(<ResultContractView contract={receipt} />);
+    expect(screen.getByTestId('workbook-download')).toHaveAttribute('href', downloadUrl);
+    view.rerender(<ResultContractView contract={{ ...receipt, data: { ...receipt.data, downloadUrl: '//other.example/download' } }} />);
+    expect(screen.queryByTestId('workbook-download')).toBeNull();
+  });
+
   it('keeps raw command receipts and fetched records behind explicit execution details', () => {
     render(<ResultContractView contract={{ ...baseContract, skillCode: 'cmd_tpm_create_task', renderHint: 'card',
       data: { recordPid: 'private-record', tpm_task_inserted: 1 } }} />);

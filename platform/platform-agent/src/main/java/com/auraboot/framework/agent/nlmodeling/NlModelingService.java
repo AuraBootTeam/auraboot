@@ -320,6 +320,7 @@ public class NlModelingService {
                     "pages": [...],
                     "menus": [...],
                     "i18n": [...],
+                    "dicts": [...],
                     "permissions": [...]
                   }
                 }
@@ -362,7 +363,11 @@ public class NlModelingService {
                 }
                 ```
                 - Field code must be snake_case
-                - For ENUM fields, dictCode is required (but dict creation is out of scope here — just reference the code)
+                - For a closed set of options use ENUM, set dictCode and include the matching static dictionary
+                  in resources.dicts. Keep it through refinements. Use plugin-prefixed dictionary codes. Example:
+                  {"code":"module_result","name":"Result","name:zh-CN":"结果","dictType":"static",
+                  "items":[{"value":"normal","label":"Normal","label:zh-CN":"正常","sortNo":10,"status":"enabled"}]}.
+                - For detail pages use a detail-section block with fields: [{"field":"<code>","colSpan":6}].
                 - REFERENCE fields need an extension with refModelCode
 
                 ### Model-Field Binding (bindings)
@@ -529,7 +534,9 @@ public class NlModelingService {
                   "code": "model.<model_code>.read",
                   "name:zh-CN": "<Chinese name>",
                   "name:en": "<English name>",
-                  "type": "dynamic",
+                  "resourceType": "model",
+                  "resourceCode": "<model_code>",
+                  "action": "read",
                   "description": "Read access to <model>"
                 }
                 ```
@@ -549,7 +556,7 @@ public class NlModelingService {
                 1. Field codes should NOT include the model code as prefix (e.g., use "name" not "customer_name")
                 2. Every ENTITY model MUST have bindings for all its fields
                 3. Generate bilingual displayNames (zh-CN and en) for ALL resources
-                4. For ENUM fields, use a dictCode like "<model_code>_<field_code>" (the dict will be created separately)
+                4. For ENUM fields, use a dictCode like "<model_code>_<field_code>" and supply its complete dictionary in resources.dicts
                 5. Generate a parent menu (type=0) to group all child page menus
                 6. The permissions array can be empty — model.* permissions are auto-created on model publish
                 7. ALWAYS emit the full operable set for EVERY model — these are REQUIRED, never optional:
@@ -649,6 +656,7 @@ public class NlModelingService {
                     .pages(safeList(resourcesMap, "pages"))
                     .menus(safeList(resourcesMap, "menus"))
                     .i18n(safeList(resourcesMap, "i18n"))
+                    .dicts(safeList(resourcesMap, "dicts"))
                     .permissions(safeList(resourcesMap, "permissions"))
                     .build();
 
@@ -897,7 +905,7 @@ public class NlModelingService {
                 Map<String, Object> perm = new LinkedHashMap<>();
                 perm.put("code", permCode);
                 perm.put("name:zh-CN", label + " - " + action);
-                perm.put("resourceType", "dynamic");
+                perm.put("resourceType", "model");
                 perm.put("resourceCode", modelCode);
                 perm.put("action", action);
                 result.add(perm);
@@ -1411,6 +1419,11 @@ public class NlModelingService {
             // Coerce an unknown blockType to a valid one (the LLM confuses page kind with blockType,
             // e.g. emits blockType:"detail") so the page passes S-PAGE-BLOCK-TYPE.
             coerceBlockType(block, pageKind);
+            // A description renders static copy. A field-backed record needs a detail section.
+            if ("detail".equals(pageKind) && block.get("fields") instanceof List<?> fields && !fields.isEmpty()
+                    && Set.of("description", "form-section").contains(block.get("blockType"))) {
+                block.put("blockType", "detail-section");
+            }
             if (!(block.get("id") instanceof String id) || id.isBlank()) {
                 String blockType = block.get("blockType") instanceof String bt && !bt.isBlank()
                         ? bt : "block";

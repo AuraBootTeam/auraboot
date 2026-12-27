@@ -1,3 +1,4 @@
+import { usePermission } from '~/contexts/AuthContext';
 import { approvalDecisionFeedback } from './approvalDecisionFeedback';
 import { agentFetch } from '~/shared/services/application-capabilities';
 import { useApplicationCapabilities } from '~/contexts/ApplicationCapabilitiesContext';
@@ -809,9 +810,14 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
     dispatch({ type: 'toggle_knowledge_base', payload: kbPid });
   }, []);
 
+  const canReadKnowledge = usePermission('ai.knowledge.read');
   // Load knowledge bases when panel expands
   useEffect(() => {
     if (agent !== 'installed' || state.panelState !== 'expanded') return;
+    if (!canReadKnowledge) {
+      dispatch({ type: 'set_knowledge_bases', payload: [] });
+      return;
+    }
     const loadKbs = async () => {
       try {
         const res = await agentFetch('/api/ai/knowledge', { credentials: 'include' });
@@ -831,7 +837,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
  console.warn('[AuraBotProvider] previously-silent catch', error);      }
     };
     loadKbs();
-  }, [state.panelState, agent]);
+  }, [state.panelState, agent, canReadKnowledge]);
 
   // PageContext (manual override)
   const setPageContext = useCallback(
@@ -1347,7 +1353,7 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
         failDecision(error instanceof Error ? error.message : 'Execute failed');
       }
     },
-    [state.currentConversationId, state.sessionId, state.messages, locale, t],
+    [state.messages, locale, t],
   );
 
   // Cancellation is acknowledged only after the existing server decision path completes.

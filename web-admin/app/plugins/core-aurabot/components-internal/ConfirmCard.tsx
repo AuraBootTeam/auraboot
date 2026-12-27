@@ -118,7 +118,10 @@ export function ConfirmCard({
   const reviewStatus = isCommand && !isAnalyticsSuggestion
     ? metadataStatus !== 'ready' ? metadataStatus : tool?.modelCode ? fields.status : 'ready'
     : 'ready';
-  const displayName = isApproval
+  const workbook = /^xlsx[:_]/.test(actualToolName);
+  const displayName = workbook
+    ? t('ai.workbook.export', undefined, isZh ? '导出 Excel 工作簿' : 'Export Excel workbook')
+    : isApproval
     ? t('ai.approval.operation', undefined, isZh ? '审批业务操作' : 'Approve business operation')
     : isAnalyticsSuggestion
     ? isZh
@@ -132,7 +135,9 @@ export function ConfirmCard({
       ? ['title', 'content', 'executionIntent'].includes(key)
       : !EXCLUDED_KEYS.has(key),
   );
-  const safeDescription = isApproval
+  const safeDescription = workbook
+    ? t('ai.workbook.confirm', undefined, isZh ? '确认将报表导出为当前账号可下载的文件。' : 'Export the report for download by the current account.')
+    : isApproval
     ? t('ai.approval.reviewParameters', undefined, isZh ? '请核对以下参数。确认后执行本次操作，取消则不执行。' : 'Review the parameters. Confirm to execute this operation, or cancel to leave data unchanged.')
     : isAnalyticsSuggestion
     ? isZh
