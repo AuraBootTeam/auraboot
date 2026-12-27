@@ -372,7 +372,7 @@ public class ActionRecorder {
             row.put("command_signature", fidelityGrader.commandSignature(toolCode, input));
             row.put("actual_effects", objectMapper.writeValueAsString(effectNames(effects)));
 
-            if (success && toolDef != null && AgentWorkbookExport.TYPE.equals(toolDef.getToolType())) {
+            if (success && toolDef != null && AgentWorkbookExport.isWorkbook(toolDef.getToolType())) {
                 row.put("artifact_refs", objectMapper.writeValueAsString(List.of(Map.of(
                         "type", "export", "format", "xlsx", "exportTaskPid", providerResult.get("exportTaskPid")))));
                 row.put("reversal_mode", "irreversible");

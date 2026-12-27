@@ -40,6 +40,15 @@ describe('I18nContext missing-key warnings', () => {
     });
   });
 
+  it('uses the localized view label for generated detail actions', () => {
+    render(
+      <I18nProvider initialData={{ 'common.button.view': '查看' }} initialLocale="zh-CN">
+        <TranslationProbe i18nKey="common.button.detail" />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId('translation')).toHaveTextContent('查看');
+  });
+
   it('publishes the initial default UI locale for subsequent BFF business requests', async () => {
     document.cookie = 'locale=;path=/;max-age=0';
     render(

@@ -299,12 +299,21 @@ public class AuraBotChatService {
      * Replaces the old static TOOL_HINT constant with dynamic guidance.
      */
     private String buildToolHint(ChatToolResolver.ResolvedTools resolved) {
-        if (resolved == null || resolved.tools().isEmpty()) return "";
+        if (resolved == null) return "";
+        if (resolved.tools().isEmpty()) {
+            return "export".equals(resolved.intent())
+                    ? "\nExcel export is unavailable for this account or model. Explain this limitation. Never fabricate files or links." : "";
+        }
 
         StringBuilder hint = new StringBuilder();
         hint.append("\n\nYou have access to tools. Follow this strategy:\n");
 
+        hint.append("- Use business labels. Do not display internal field codes, tool names or record IDs unless explicitly requested.\n");
+        if ("export".equals(resolved.intent()) && resolved.tools().stream().anyMatch(t -> t.getName().startsWith("xlsx_"))) {
+            return hint + "Use the workbook tool only when it supports the complete request. Include every condition. For published reports use the exact title and never silently ignore extra filters. Ask for clarification otherwise. The application displays the download card. Only summarize the filter and row count, without links.";
+        }
         if (resolved.isReadOnly()) {
+            hint.append("- For list queries apply explicit dictionary criteria in filters before pagination. Use EQ with the stored value.\n");
             hint.append("- Choose filters from the declared field type, never from a field name or suffix. Call platform_resolve_reference only for a declared REFERENCE type when resolving a display label, then filter with its returned storedValue. Never substitute legacy text or project-name prefixes for a relationship. If relationship resolution fails, ask for clarification.\n");
             hint.append("- For a STRING identifier or code, use the declared scalar field with an EQ filter directly; do not resolve it as a relationship. A successful exact match in current business records is sufficient: do not repeat a fuzzy search or reference resolution to reconcile outdated memory. Ask for clarification when the actual result is ambiguous.\n");
             hint.append("- Honor the current request's output contract over the layout of remembered answers. Preserve requested field names, delimiters and line boundaries exactly, including empty-query results.\n");
@@ -325,6 +334,9 @@ public class AuraBotChatService {
                 hint.append("- platform_execute_sql is not available in this context. Use only the listed domain tools.\n");
             }
         } else {
+            if ("create".equals(resolved.intent()) && resolved.tools().stream().noneMatch(t -> t.getName().startsWith("cmd_"))) {
+                return hint + "No creation command is available here. Explain the access limitation. Do not call other tools, suggest manual creation or claim success. Ask the user to contact an administrator.";
+            }
             hint.append("- The user wants to MODIFY data. Use the cmd_* tools to execute the operation.\n");
             hint.append("- Describe what you will do BEFORE calling the tool.\n");
         }
@@ -680,7 +692,7 @@ public class AuraBotChatService {
 
         String rendered = promptTemplateService.render(tenantId, "aurabot_chat", vars);
         if (rendered != null && !rendered.isBlank()) {
-            String prompt = hasTools ? rendered + toolHint : rendered;
+            String prompt = rendered + toolHint;
             if (!contextSection.isBlank()) {
                 prompt += "\n\n" + contextSection;
             }
@@ -695,9 +707,7 @@ public class AuraBotChatService {
 
         // Fallback: build inline system prompt
         StringBuilder sb = new StringBuilder(DEFAULT_SYSTEM_PROMPT);
-        if (hasTools) {
-            sb.append(toolHint);
-        }
+        sb.append(toolHint);
         if (!contextSection.isBlank()) {
             sb.append("\n\n").append(contextSection);
         }

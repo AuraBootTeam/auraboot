@@ -71,4 +71,29 @@ class AgentWorkbookExportTest {
                 new ByteArrayInputStream(new byte[]{0,1}), 2, ".xlsx"));
         assertThatThrownBy(() -> service.verify("xlsx:balance", "task")).isInstanceOf(IOException.class);
     }
+
+    @Test void publishedReportsRequireUniqueTitlesAndReadPermissionOnEverySourceAtConfirmation() {
+        MetaContext.setContext(1L, 2L, "u2", "test");
+        var q = new NamedQuery(1L, "regional_sales", "Regional sales",
+                "SELECT a.name FROM mt_account a JOIN mt_orders o ON o.account_id = a.pid WHERE o.tenant_id = #{params.tenantId}");
+        q.setStatus("published");
+        when(queries.findByTitlePattern("Regional sales")).thenReturn(java.util.List.of(q));
+        when(permissions.hasPermission(2L, MetaPermission.QUERY_READ)).thenReturn(true);
+        when(permissions.hasPermission(2L, "model.account.read")).thenReturn(true);
+        assertThat(service.report(1L, "《Regional sales》")).isNull();
+        when(permissions.hasPermission(2L, "model.orders.read")).thenReturn(true);
+        var def = service.report(1L, "《Regional sales》");
+        assertThat(def.requiresConfirmation()).isTrue();
+        var tool = AgentToolDefinition.builder().name("xlsx_regional_sales").sourceCode(def.sourceCode())
+                .toolType(def.toolType()).build();
+        Map<String,Object> input = Map.of("report", "Regional sales");
+        assertThat(service.allowed(1L, tool, input)).isTrue();
+        assertThat(service.allowed(1L, tool, Map.of("report", "Regional sales", "sql", "ignored"))).isFalse();
+        when(permissions.hasPermission(2L, "model.account.read")).thenReturn(false);
+        assertThat(service.allowed(1L, tool, input)).isFalse();
+        when(permissions.hasPermission(2L, "model.account.read")).thenReturn(true);
+        when(queries.findByTitlePattern("Regional sales")).thenReturn(java.util.List.of(q,q));
+        assertThat(service.report(1L, "《Regional sales》")).isNull();
+        verifyNoInteractions(exports);
+    }
 }

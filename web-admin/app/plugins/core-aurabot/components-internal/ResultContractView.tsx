@@ -256,10 +256,16 @@ export function ResultContractView({
     const task = receipt?.exportTaskPid;
     const rows = receipt?.rows;
     const href = receipt?.downloadUrl;
+    const model = receipt?.modelCode;
+    const modelReceipt = typeof model === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,52}$/.test(model)
+      && (contract.skillCode === 'xlsx_model_' + model || contract.skillCode === 'xlsx_model:' + model);
+    const expectedUrl = modelReceipt
+      ? `/api/dynamic/${model}/exports/${task}/download`
+      : model === undefined ? `/api/meta/named-queries/export-tasks/${task}/download` : null;
     if (contract.status !== 'success' || receipt?.success !== true || receipt.format !== 'xlsx'
         || typeof task !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(task)
         || typeof rows !== 'number' || !Number.isSafeInteger(rows) || rows < 0
-        || typeof href !== 'string' || href !== `/api/meta/named-queries/export-tasks/${task}/download`) {
+        || typeof href !== 'string' || href !== expectedUrl) {
       return <p role="alert">{text({ 'zh-CN': '无法核实工作簿，请检查导出任务。', 'en-US': 'Unable to verify this workbook. Check the export task.' })}</p>;
     }
     return (

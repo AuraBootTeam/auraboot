@@ -11,6 +11,8 @@ import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.meta.service.NamedQueryService;
 import com.auraboot.framework.meta.service.QueryCommandParams;
 import com.auraboot.framework.permission.constants.MetaPermission;
+import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.meta.dto.QueryCondition;
 import com.auraboot.framework.permission.service.UserPermissionService;
 import com.auraboot.framework.agent.runtime.policy.RiskScale;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -142,8 +144,8 @@ public class DslToolProvider implements ToolProvider {
                 if (term != null && !ToolDefinition.builder().toolCode(PREFIX_CMD + code).toolName(displayName)
                         .description(description).modelCode((String) row.get("model_code")).build().matches(term)) continue;
                 Map<String, Object> executionConfig = parseExecutionConfig(row.get("execution_config"));
-                List<String> requiredPermissions = extractPermissions(executionConfig.get("permissions"));
-                if (!hasAnyDeclaredPermission(ctx.getUserId(), executionConfig.get("permissions"))) {
+                List<String> requiredPermissions = commandPermissions((String) row.get("model_code"), executionConfig);
+                if (!hasAnyDeclaredPermission(ctx.getUserId(), requiredPermissions)) {
                     continue;
                 }
                 boolean readQuery = isReadQueryCommand(code, executionConfig, row.get("cmd_risk_level"));
@@ -317,6 +319,9 @@ public class DslToolProvider implements ToolProvider {
                     propertySchema.put("description", "Full model code of the related record, including any suffix. Match its reference target exactly.");
                 }
             }
+            if (info != null && info.label() != null && !info.label().isBlank()) {
+                propertySchema.put("title", info.label());
+            }
             boolean generated = executionConfig.get("autoSetFields") instanceof Map<?, ?> defaults
                     && defaults.get(fieldCode) instanceof Map<?, ?> rule
                     && rule.get("strategy") instanceof String strategy
@@ -360,12 +365,53 @@ public class DslToolProvider implements ToolProvider {
         return objectSchema(properties, List.of());
     }
 
+    /** Only unambiguous business labels can be used for typed export conditions. */
+    public Map<String, ExportField> exportFields(Long tenant, String model, List<String> fields) {
+        Map<String, ExportField> result = new LinkedHashMap<>();
+        for (var entry : loadModelFieldInfo(tenant, model).entrySet()) {
+            var field = entry.getValue();
+            if (!fields.isEmpty() && !fields.contains(entry.getKey())) continue;
+            if (field.label() == null || field.label().isBlank() || field.target() != null) continue;
+            String type = field.dataType().toLowerCase(Locale.ROOT);
+            if (field.choices().isEmpty() && !Set.of("string", "text", "date", "integer", "int", "decimal", "number").contains(type)) continue;
+            if (field.choices().size() != new java.util.HashSet<>(field.choices().values()).size()) return Map.of();
+            if (result.putIfAbsent(field.label(), new ExportField(entry.getKey(), type, field.choices())) != null
+                    || result.size() > 128) return Map.of();
+        }
+        return result;
+    }
+
+    public record ExportField(String code, String type, Map<String, Object> choices) {}
+
+    public Map<String, QueryCondition> dictionaryFilters(Long tenant, String model, List<String> fields) {
+        Map<String, QueryCondition> filters = new LinkedHashMap<>();
+        for (var entry : loadModelFieldInfo(tenant, model).entrySet()) {
+            var field = entry.getValue();
+            if (!fields.isEmpty() && !fields.contains(entry.getKey())) continue;
+            if (field.label() == null || field.label().isBlank()) continue;
+            for (var choice : field.choices().entrySet()) {
+                String label = field.label() + " = " + choice.getValue();
+                var filter = QueryCondition.builder().fieldName(entry.getKey())
+                        .operator(QueryCondition.Operator.EQ).value(choice.getKey()).build();
+                if (filters.putIfAbsent(label, filter) != null || filters.size() > 128) return Map.of();
+            }
+        }
+        return filters;
+    }
+
     private Map<String, Object> listParameterSchema(Long tenantId, String modelCode) {
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put("pageNum", Map.of("type", "integer", "minimum", 1));
         properties.put("pageSize", Map.of("type", "integer", "minimum", 1, "maximum", 1000));
         properties.put("keyword", Map.of("type", "string"));
-        properties.put("filters", com.auraboot.framework.agent.util.DslListFilterSchema.forModel(dynamicDataMapper, tenantId, modelCode));
+        var filters = new LinkedHashMap<>(com.auraboot.framework.agent.util.DslListFilterSchema.forModel(dynamicDataMapper, tenantId, modelCode));
+        var choices = dictionaryFilters(tenantId, modelCode, List.of());
+        if (!choices.isEmpty()) {
+            var hints = choices.entrySet().stream().map(e -> e.getKey() + " => "
+                    + e.getValue().getFieldName() + " EQ " + e.getValue().getValue()).toList();
+            filters.put("description", filters.get("description") + " Apply matching filters on the server: " + hints);
+        }
+        properties.put("filters", filters);
         return objectSchema(properties, List.of());
     }
 
@@ -412,6 +458,15 @@ public class DslToolProvider implements ToolProvider {
                 && !map.isEmpty();
     }
 
+    // Generated CRUD commands inherit model permissions even without a custom permission list.
+    private List<String> commandPermissions(String model, Map<String, Object> config) {
+        var explicit = extractPermissions(config.get("permissions"));
+        String op = String.valueOf(config.get("type")).toLowerCase(Locale.ROOT);
+        if (!explicit.isEmpty() || model == null || model.isBlank()
+                || !Set.of("create", "update", "delete").contains(op)) return explicit;
+        return List.of("model." + model + "." + op);
+    }
+
     private boolean hasAnyDeclaredPermission(Long userId, Object rawPermissions) {
         if (userId == null) {
             return true;
@@ -456,7 +511,9 @@ public class DslToolProvider implements ToolProvider {
             // Only complete, bounded single-select dictionaries can constrain an input.
             // Never publish a subset as the set of valid choices.
             String sql = """
-                    SELECT f.code, f.data_type, b.required, b.editable, f.ref_target::text AS target_ref,
+                    SELECT f.code, f.data_type, coalesce(f.extension::jsonb->>'displayName',
+                           f.extension::jsonb->'extension'->>'displayName') AS field_label,
+                           b.required, b.editable, f.ref_target::text AS target_ref,
                       (SELECT CASE WHEN count(*) BETWEEN 1 AND 32
                                    THEN jsonb_object_agg(options.value, options.label)::text END
                        FROM (
@@ -473,6 +530,7 @@ public class DslToolProvider implements ToolProvider {
                     LEFT JOIN ab_meta_field_dict_binding fd ON fd.field_id=f.id AND fd.tenant_id=m.tenant_id
                         AND NOT fd.deleted_flag
                     WHERE m.tenant_id = #{params.tenantId} AND m.code = #{params.modelCode}
+                      AND m.status='published'
                       AND (m.deleted_flag = FALSE OR m.deleted_flag IS NULL)
                       AND (f.deleted_flag = FALSE OR f.deleted_flag IS NULL)
                       AND (b.deleted_flag = FALSE OR b.deleted_flag IS NULL)
@@ -490,7 +548,7 @@ public class DslToolProvider implements ToolProvider {
                         Boolean.TRUE.equals(row.get("required")),
                         !Boolean.FALSE.equals(row.get("editable")),
                         parseMap(row.get("choices")),
-                        parseMap(row.get("target_ref")).get("targetEntity") instanceof String target ? target : null));
+                        parseMap(row.get("target_ref")).get("targetEntity") instanceof String target ? target : null, (String) row.get("field_label")));
             }
             return result;
         } catch (Exception e) {
@@ -535,7 +593,7 @@ public class DslToolProvider implements ToolProvider {
     }
 
     private record FieldSchemaInfo(String dataType, boolean required, boolean editable,
-                                   Map<String, Object> choices, String target) {}
+                                   Map<String, Object> choices, String target, String label) {}
 
     @Override
     public ProviderExecutionResult execute(Long tenantId, String toolCode, Map<String, Object> params) {
@@ -573,6 +631,12 @@ public class DslToolProvider implements ToolProvider {
         if (command != null) {
             String modelCode = (String) command.get("model_code");
             Map<String, Object> executionConfig = parseExecutionConfig(command.get("execution_config"));
+            var required = commandPermissions(modelCode, executionConfig);
+            if (!required.isEmpty() && extractPermissions(executionConfig.get("permissions")).isEmpty()
+                    && (!MetaContext.exists() || MetaContext.getCurrentUserId() == null
+                    || !hasAnyDeclaredPermission(MetaContext.getCurrentUserId(), required))) {
+                throw new SecurityException("Model operation is not permitted");
+            }
             if (isReadQueryCommand(commandCode, executionConfig, command.get("cmd_risk_level"))
                     && modelCode != null && !modelCode.isBlank()) {
                 if (isDetailQueryCommand(commandCode, params)) {

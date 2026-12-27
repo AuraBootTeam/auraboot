@@ -171,7 +171,16 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
         boolean success = Boolean.TRUE.equals(result.get("success"));
 
         sink.onToolResult(toolId, result, success);
-        LlmChatRequest.ContentBlock toolResultBlock = LlmMessageTapeSupport.buildToolResultBlock(objectMapper, toolId, result);
+        // The verified result card owns the download. Do not put private file URLs or task IDs
+        // back into the model's continuation, where they can become duplicate Markdown links.
+        Map<String, Object> modelResult = result;
+        if (success && pending.getToolName() != null && pending.getToolName().startsWith("xlsx_")
+                && "xlsx".equals(result.get("format"))
+                && result.get("rows") instanceof Number rows) {
+            modelResult = Map.of("success", true, "rows", rows, "format", "xlsx", "downloadCardShown", true);
+        }
+        LlmChatRequest.ContentBlock toolResultBlock =
+                LlmMessageTapeSupport.buildToolResultBlock(objectMapper, toolId, modelResult);
 
         messages.add(LlmMessageTapeSupport.buildToolResultMessage(List.of(toolResultBlock)));
 

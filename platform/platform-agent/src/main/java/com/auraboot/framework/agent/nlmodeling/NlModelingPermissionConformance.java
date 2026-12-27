@@ -17,6 +17,44 @@ final class NlModelingPermissionConformance {
         canonicalizeMapValue(permission, "code");
     }
 
+    static void bindCrudPermissions(List<Map<String, Object>> commands, List<Map<String, Object>> pages) {
+        if (commands != null) for (var command : commands) {
+            if (!(command.get("modelCode") instanceof String model) || model.isBlank()) continue;
+            String op = String.valueOf(command.get("type")).toLowerCase(java.util.Locale.ROOT);
+            if (!List.of("create", "update", "delete").contains(op)) continue;
+            if (command.get("permissions") == null || List.of().equals(command.get("permissions"))) {
+                command.put("permissions", List.of("model." + model + "." + op));
+            }
+        }
+        if (pages != null) for (var page : pages) {
+            if (page.get("modelCode") instanceof String model && !model.isBlank()) {
+                bindButtons(page.get("blocks"), model);
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void bindButtons(Object node, String model) {
+        if (node instanceof List<?> list) {
+            list.forEach(item -> bindButtons(item, model));
+        } else if (node instanceof Map<?, ?> map) {
+            if (map.get("buttons") instanceof List<?> buttons) {
+                for (Object raw : buttons) {
+                    if (!(raw instanceof Map<?, ?> button) || button.containsKey("permissionCode")
+                            || button.containsKey("permissionCodes")) continue;
+                    String op = switch (String.valueOf(button.get("action"))) {
+                        case "create" -> "create";
+                        case "edit", "update" -> "update";
+                        case "delete" -> "delete";
+                        default -> null;
+                    };
+                    if (op != null) ((Map<String, Object>) button).put("permissionCode", "model." + model + "." + op);
+                }
+            }
+            map.values().forEach(value -> bindButtons(value, model));
+        }
+    }
+
     /** Normalize permission-bearing values recursively without rewriting ordinary resource codes. */
     @SuppressWarnings("unchecked")
     static void canonicalizeReferences(Object node) {

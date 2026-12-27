@@ -48,6 +48,23 @@ describe('ConfirmCard', () => {
     expect(card).not.toHaveTextContent('Execute');
   });
 
+  it('hides generated command descriptions even with numeric namespace segments', () => {
+    render(<ConfirmCard toolId="test" toolName="crm:create_account"
+      description="Execute assets:3741d06b_create_assets_3741d06b_record with 1 argument(s)."
+      input={{ name: '示例' }} onConfirm={() => {}} onCancel={() => {}} />);
+    expect(screen.getByTestId('aurabot-confirm-card')).not.toHaveTextContent(/Execute|3741d06b/);
+  });
+
+  it('shows the complete business filter without JSON in a workbook confirmation', () => {
+    render(<ConfirmCard toolId="book" toolName="xlsx_model_assets" description="Export"
+      input={{ filters: ['状态 IN 预约|借出', '数量 >= 3'] }} onConfirm={() => {}} onCancel={() => {}} />);
+    const card = screen.getByTestId('aurabot-confirm-card');
+    expect(card).toHaveTextContent('筛选条件');
+    expect(card).toHaveTextContent('状态 属于 预约 或 借出');
+    expect(card).toHaveTextContent('且 数量 >= 3');
+    expect(card).not.toHaveTextContent('["');
+  });
+
   it('summarizesAnalyticsSuggestionWithoutExposingQueryOrIdentifiers', () => {
     render(
       <ConfirmCard

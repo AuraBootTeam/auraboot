@@ -47,6 +47,20 @@ describe('ResultContractView', () => {
     expect(screen.queryByTestId('workbook-download')).toBeNull();
   });
 
+  it('binds model workbook downloads to the returned model, tool and task', () => {
+    const exportTaskPid = '01MATK9N4Q4EZWD11VAR17S4SW';
+    const downloadUrl = '/api/dynamic/orders/exports/' + exportTaskPid + '/download';
+    const receipt = { ...baseContract, skillCode: 'xlsx_model_orders',
+      data: { modelCode: 'orders', exportTaskPid, downloadUrl, rows: 1, format: 'xlsx', success: true } };
+    const view = render(<ResultContractView contract={receipt} />);
+    expect(screen.getByTestId('workbook-download')).toHaveAttribute('href', downloadUrl);
+    for (const change of [{ modelCode: 'other' }, { modelCode: '../orders' },
+      { downloadUrl: downloadUrl + '?other=1' }, { exportTaskPid: '01MATK9N4Q4EZWD11VAR17S4SV' }]) {
+      view.rerender(<ResultContractView contract={{ ...receipt, data: { ...receipt.data, ...change } }} />);
+      expect(screen.queryByTestId('workbook-download')).toBeNull();
+    }
+  });
+
   it('keeps raw command receipts and fetched records behind explicit execution details', () => {
     render(<ResultContractView contract={{ ...baseContract, skillCode: 'cmd_tpm_create_task', renderHint: 'card',
       data: { recordPid: 'private-record', tpm_task_inserted: 1 } }} />);

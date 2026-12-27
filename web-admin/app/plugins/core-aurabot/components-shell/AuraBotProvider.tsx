@@ -645,10 +645,15 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
           timer = setTimeout(() => { void check(); }, 1000);
           return;
         }
-        if (sawRunning) {
+        // The SSE confirmation may arrive before the server releases its conversation lease.
+        // History has no actionable pendingTurnId and cannot replace this local decision.
+        const pendingDecision = () => stateRef.current.messages.some(message =>
+          message.pendingTurnId && (message.type === 'confirm_card' || message.type === 'skill_preview_card'));
+        if (sawRunning && !pendingDecision()) {
           // Only recover a remotely executing turn. Never overwrite a local streaming response.
           const history = await auraBotApi.getConversationMessages(conversationId);
           if (!current() || stateRef.current.isLoading) return;
+          if (pendingDecision()) { update('idle'); return; }
           dispatch({ type: 'hydrate_session', payload: {
             sessionId: stateRef.current.sessionId, conversationId,
             messages: history.flatMap(toSimpleMessages), selectedAgentCode: stateRef.current.selectedAgentCode,
