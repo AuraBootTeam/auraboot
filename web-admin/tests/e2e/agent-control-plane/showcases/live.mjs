@@ -461,20 +461,30 @@ async function buyer() {
     ),
     '1',
   );
+  await detail.close();
   await page.bringToFront();
-  const input = panel.locator('textarea').last();
-  await input.fill(
+  const followUp = async (message) => {
+    const input = panel.getByTestId('aurabot-input');
+    const send = panel.getByTestId('aurabot-send');
+    await expect(input).toBeEnabled({ timeout: 45000 });
+    await input.fill(message);
+    await expect(send).toBeEnabled();
+    const response = page.waitForResponse((r) => r.url().endsWith('/aurabot/chat/stream'));
+    await send.click();
+    const stream = await (await response).text();
+    assert.ok(!stream.includes('event:error') && !stream.includes('event:confirm_required'));
+    await expect(input).toBeEnabled({ timeout: 45000 });
+  };
+  await followUp(
     '同步带共需要60个，建议供应商为云川机电。库存不足才创建采购申请草稿，库存充足则说明无需采购。',
   );
-  await input.press('Enter');
   await expect(panel.getByTestId('chat-msg-agent').last()).toContainText(/无需|不需要|充足|足够/, {
     timeout: 45000,
   });
   await expect(panel.getByTestId('chat-msg-agent').last()).toContainText('96');
   assert.equal(Number(count()), before + 1);
   await capture(page, 'S3-3');
-  await input.fill('请再次核对直线导轨的缺口，若已有主题为「' + title + '」的申请则不要重复创建。');
-  await input.press('Enter');
+  await followUp('请再次核对直线导轨的缺口，若已有主题为「' + title + '」的申请则不要重复创建。');
   await expect(panel.getByTestId('chat-msg-agent').last()).toContainText(
     /已存在|已有|已创建|不重复|不再|已生成/,
     { timeout: 50000 },
