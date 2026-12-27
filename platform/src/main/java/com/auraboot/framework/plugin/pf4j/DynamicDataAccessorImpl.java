@@ -142,6 +142,25 @@ public class DynamicDataAccessorImpl implements DataAccessor {
                         .build()));
     }
 
+    @Override
+    public Optional<List<Map<String, Object>>> queryMatchingAny(String modelCode,
+            Map<String, Object> exactFilters, String fieldName, List<String> values) {
+        if (fieldName == null || fieldName.isBlank() || exactFilters == null || exactFilters.isEmpty()
+                || exactFilters.containsKey(fieldName) || values == null || values.size() > 100
+                || values.stream().anyMatch(v -> v == null || v.isBlank())
+                || exactFilters.entrySet().stream().anyMatch(e -> e.getKey() == null
+                        || e.getKey().isBlank() || e.getValue() == null)) {
+            throw new IllegalArgumentException("Expected exact filters and up to 100 nonblank values on another field");
+        }
+        if (values.isEmpty()) return Optional.of(List.of());
+        List<QueryCondition> conditions = new ArrayList<>();
+        exactFilters.forEach((key, value) -> conditions.add(QueryCondition.builder()
+                .fieldName(key).operator(QueryCondition.Operator.EQ).value(value).build()));
+        conditions.add(QueryCondition.builder().fieldName(fieldName).operator(QueryCondition.Operator.IN)
+                .values(distinctNonNullValues(values)).build());
+        return Optional.of(queryAll(modelCode, conditions));
+    }
+
     private List<Map<String, Object>> queryAll(String modelCode, List<QueryCondition> conditions) {
         List<Map<String, Object>> records = new ArrayList<>();
         for (int pageNum = 1; ; pageNum++) {
