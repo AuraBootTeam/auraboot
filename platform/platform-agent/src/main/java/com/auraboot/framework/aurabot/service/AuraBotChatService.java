@@ -541,7 +541,7 @@ public class AuraBotChatService {
         if ("web".equals(ctx.channel()) && pageCtx != null && "list".equals(pageCtx.getKind())
                 && pageCtx.getListScope() != null && recordPid == null && modelCode != null
                 && !tools.isEmpty() && !"export".equals(resolved.intent()) && formSkill == null) {
-            effectiveResolved = chatToolResolver.bindList(effectiveResolved, pageCtx.getListScope(), request.getMessage());
+            effectiveResolved = chatToolResolver.bindList(effectiveResolved, pageCtx.getListScope(), request.getMessage(), modelCode);
             tools = effectiveResolved.tools();
         }
         String effectiveModelCode = firstNonBlank(modelCode, effectiveResolved.object());
@@ -577,19 +577,24 @@ public class AuraBotChatService {
             }
         }
         if ("web".equals(ctx.channel()) && pageGuide != null && request.getFormFill() == null) {
-            systemPrompt += pageGuide.prompt(modelCode, recordPid);
-            if (effectiveResolved.listScope() != null) {
-                systemPrompt += """
-                        For cross-object list membership or per-record related statistics use ONLY platform_filter_set.
-                        For totals, counts, grouping or ranking of related records inspect the relevant paths then submit
-                        ONE aggregate with all metrics. Do not invent missing prices, units or metrics or compute on a preview.
-                        Start with inspect:[] then inspect each independent path separately to discover exact field labels and dictionary choices before filtering. Use one rule
-                        per independent relationship; put conditions on the SAME record in the SAME rule, including child paths.
-                        For timelines use the exact published timeline caption. Never substitute a list, BI or SQL for a missing
-                        path. If the named target is missing, never filter an intermediate record by a similar name.
-                        Explain that verification is unavailable. Clarify ambiguous business definitions before execution. Never omit
-                        requested criteria. An absence is ONLY within visible records. For unrelated tasks use normal tools.
-                        """;
+            if (effectiveResolved.listScope() != null && MetricTurn.focused(request.getMessage())) {
+                systemPrompt += "\nUse platform_filter_set once for the requested metric or clarification. "
+                        + "Never guess facts, change scope, or substitute a proxy. Follow the tool's metric instructions.";
+            } else {
+                systemPrompt += pageGuide.prompt(modelCode, recordPid);
+                if (effectiveResolved.listScope() != null) {
+                    systemPrompt += """
+                            For cross-object list membership or per-record related statistics use ONLY platform_filter_set.
+                            For totals, counts, grouping or ranking of related records inspect the relevant paths then submit
+                            ONE aggregate with all metrics. Do not invent missing prices, units or metrics or compute on a preview.
+                            Start with inspect:[] then inspect each independent path separately to discover exact field labels and dictionary choices before filtering. Use one rule
+                            per independent relationship; put conditions on the SAME record in the SAME rule, including child paths.
+                            For timelines use the exact published timeline caption. Never substitute a list, BI or SQL for a missing
+                            path. If the named target is missing, never filter an intermediate record by a similar name.
+                            Explain that verification is unavailable. Clarify ambiguous business definitions before execution. Never omit
+                            requested criteria. An absence is ONLY within visible records. For unrelated tasks use normal tools.
+                            """;
+                }
             }
         }
         // PR-77 Phase 3: prepend User Soul Profile grounding section (plan §5.5) so

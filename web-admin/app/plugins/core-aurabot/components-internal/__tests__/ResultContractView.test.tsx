@@ -384,6 +384,8 @@ it('shows the full population and the business conditions without exposing disco
   fireEvent.click(card.querySelector('summary')!);
   expect(screen.getByText('循环泵')).toBeVisible();
   expect(card).toHaveTextContent('当前成员可见');
+  view.rerender(<ResultContractView contract={{ ...receipt, data: { outcome: 'metric_notice' } }} />);
+  expect(screen.queryByTestId('related-unavailable')).toBeNull();
   view.rerender(<ResultContractView contract={{ ...receipt, data: { outcome: 'definitions' } }} />);
   expect(screen.queryByTestId('related-unavailable')).toBeNull();
   expect(screen.queryByTestId('set-evidence')).toBeNull();

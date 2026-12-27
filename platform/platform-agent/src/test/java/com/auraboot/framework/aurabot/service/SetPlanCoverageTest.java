@@ -8,9 +8,29 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SetPlanCoverageTest {
+    @Test void truncatedPathIsAPlanErrorNotEvidenceOfMissingData() {
+        var turn = new SetPlanCoverage();
+        var filters = List.of(Map.of("level", 3, "field", "Name", "value", "Item"));
+        var issue = turn.correction(List.of(Map.of("path", List.of("A"), "filters", filters)));
+        assertEquals(1, issue.get("pathLength"));
+        assertEquals(3, issue.get("requiredLevel"));
+        assertFalse(issue.containsKey("missingObjects"));
+        assertNull(turn.correction(List.of(Map.of("path", List.of("A", "B", "C"), "filters", filters))));
+    }
+
+    @Test void anchoredDetailsCannotBeReplacedByAnUnscopedList() {
+        var turn = new SetPlanCoverage();
+        turn.relatedRead();
+        assertTrue(turn.allows("platform_related_records"));
+        assertFalse(turn.allows("list_quotes"));
+        assertTrue(new SetPlanCoverage().allows("list_quotes"));
+    }
+
     @Test void separateSingleRecordConditionsFromGroupedThresholds() {
         var turn = new SetPlanCoverage();
         assertNotNull(turn.aggregateCorrection(Map.of(), "哪些客户有单笔金额大于20万的订单且没有跟进？"));
+        assertTrue(SetPlanCoverage.membershipOnly("请筛选当前范围内没有任何可见记录的项目。"));
+        assertFalse(SetPlanCoverage.membershipOnly("请筛选没有记录的项目，统计总数。"));
         assertFalse(SetPlanCoverage.membershipOnly("哪些客户订单金额合计超过20万？"));
         assertFalse(SetPlanCoverage.membershipOnly("Which accounts have the highest total?"));
     }
@@ -39,7 +59,7 @@ class SetPlanCoverageTest {
         var coverage = new SetPlanCoverage();
         var plan = new java.util.HashMap<String, Object>();
         String question = "按合计超过50万筛选，降序取前2名";
-        plan.put("metrics", List.of(Map.of("op", "count"), Map.of("op", "sum")));
+        plan.put("metrics", List.of(Map.of("op", "count"), Map.of("op", "sum", "field", "金额")));
         assertNotNull(coverage.aggregateCorrection(plan, question));
         plan.put("limit", 2);
         plan.put("orderBy", Map.of("metric", 2, "direction", "desc"));
@@ -54,6 +74,7 @@ class SetPlanCoverageTest {
         String question = "按项目统计物料名称为「配件」的数量合计";
         var metric = new java.util.HashMap<String, Object>();
         metric.put("op", "sum");
+        metric.put("field", "数量");
         var plan = Map.of("metrics", List.of(metric));
         assertNotNull(coverage.aggregateCorrection(plan, question));
         metric.put("filters", List.of(Map.of("op", "eq", "field", "明细名称", "value", "配件")));

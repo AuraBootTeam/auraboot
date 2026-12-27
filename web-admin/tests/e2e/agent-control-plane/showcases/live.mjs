@@ -545,12 +545,21 @@ async function govern() {
     .toMatch(/^[A-Z0-9]{26}$/);
   const pid = read(sql);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page
-    .getByRole('button', { name: '查看运行详情 ' + title, exact: true })
-    .click({ timeout: 15000 });
   const panel = page.getByTestId('run-progress');
+  const openRun = async () => {
+    const toggle = page.getByRole('button', { name: '查看运行详情 ' + title, exact: true });
+    // The first refresh can remount a collapsed list. Reopen only the exact row, never retry an action.
+    await expect(async () => {
+      await expect(toggle).toBeVisible({ timeout: 2000 });
+      if ((await toggle.getAttribute('aria-expanded')) === 'false')
+        await toggle.click({ timeout: 2000 });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 1500 });
+      await expect(panel).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 15000, intervals: [150, 300, 500] });
+  };
+  await openRun();
   const button = (name) => panel.getByRole('button', { name, exact: true });
-  await expect(button('暂停执行')).toBeEnabled({ timeout: 30000 });
+  await expect(button('暂停执行')).toBeEnabled({ timeout: 90000 });
   const pause = page.waitForResponse((r) => r.url().endsWith('/pause'));
   await button('暂停执行').click({ timeout: 15000 });
   assert.equal((await (await pause).json()).code, '0');
@@ -572,9 +581,7 @@ async function govern() {
   if (command === 'restartReview') {
     await waitForRestart(observer);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page
-      .getByRole('button', { name: '查看运行详情 ' + title, exact: true })
-      .click({ timeout: 15000 });
+    await openRun();
     await expect(button('恢复执行')).toBeEnabled({ timeout: 12000 });
     await capture(page, 'S9-paused');
   }

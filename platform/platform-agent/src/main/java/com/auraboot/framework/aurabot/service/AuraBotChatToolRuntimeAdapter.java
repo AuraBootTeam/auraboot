@@ -117,6 +117,11 @@ class AuraBotChatToolRuntimeAdapter {
         var coverage = new SetPlanCoverage();
         return new ChatTurnRuntime.ChatToolLoopCallbacks() {
             @Override
+            public boolean allowToolInCatalog(ChatTurnRuntime.ChatToolLoopRound round, ToolDefinition definition) {
+                return coverage.allows(definition.getToolName());
+            }
+
+            @Override
             public boolean allowToolExecution(ChatTurnRuntime.ChatToolCall call, ToolDefinition definition) {
                 return coverage.allows(call.toolName());
             }
@@ -178,8 +183,11 @@ class AuraBotChatToolRuntimeAdapter {
                 }
                 Map<String, Object> input = call.input() != null ? call.input() : Map.of();
                 if ("platform_filter_set".equals(call.toolName())) {
+                    input = MetricTurn.normalize(input, sourceText);
                     if (modelCode == null || listScope == null || input.size() != 1
-                            || !(input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
+                            || !MetricTurn.allowed(input, sourceText)
+                            || !(input.containsKey("metric") || input.containsKey("report")
+                            || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
                         return unavailableToolResult(call.toolName());
                     }
                     input = new java.util.LinkedHashMap<>(input);
@@ -188,6 +196,11 @@ class AuraBotChatToolRuntimeAdapter {
                     if (input.get("inspect") instanceof List<?> paths && paths.stream().anyMatch(List.class::isInstance)) {
                         // A request for several definitions starts at the common root. No data is read.
                         input.put("inspect", paths.size() == 1 && paths.getFirst() instanceof List<?> path ? path : List.of());
+                    }
+                    if (input.get("aggregate") instanceof Map<?, ?> proposal
+                            && MetricTurn.needsClarification(proposal, sourceText)) {
+                        input.clear();
+                        input.put("metric", "clarify");
                     }
                     var correction = input.get("aggregate") instanceof Map<?, ?> plan
                             ? coverage.aggregateCorrection(plan, sourceText)
@@ -210,6 +223,10 @@ class AuraBotChatToolRuntimeAdapter {
                         ctx != null ? ctx.taskPid() : null,
                         effectiveAgentCode(ctx));
                 if ("platform_filter_set".equals(call.toolName())) coverage.observe(input, executed, sourceText);
+                if ("platform_related_records".equals(call.toolName())
+                        && "visible_records".equals(executed.get("outcome"))) {
+                    coverage.relatedRead();
+                }
                 return executed;
             }
 

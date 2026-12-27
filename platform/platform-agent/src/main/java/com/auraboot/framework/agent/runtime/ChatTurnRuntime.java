@@ -758,6 +758,7 @@ public class ChatTurnRuntime {
                     if ("platform_filter_set".equals(toolName)
                             && (!success || !"definitions".equals(result.get("outcome")))) {
                         boolean verifiedList = success && ("set_result".equals(result.get("outcome"))
+                                || "metric_notice".equals(result.get("outcome"))
                                 || "aggregate_result".equals(result.get("outcome")));
                         String note = verifiedList
                                 ? String.valueOf(result.get("summary"))
