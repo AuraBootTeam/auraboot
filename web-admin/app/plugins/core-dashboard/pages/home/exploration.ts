@@ -90,6 +90,7 @@ export type Plan = Omit<z.infer<typeof schema>, 'ds' | 'measures'> & {
 };
 export type Group = { key: (Scalar | null)[]; values: Record<string, number | null> };
 export type Result = {
+  digest?: string;
   sources?: { id: string; strategy: string; rows: number }[];
   groups: Group[];
   totals: Group['values'];
@@ -131,6 +132,10 @@ export function plan(input: unknown): Plan {
       throw Error('METRIC');
   }
   return p;
+}
+// All execution paths rank after aggregation, retaining population totals.
+export function execution(p: Plan) {
+  return block(plan(p), true);
 }
 function ordering(p: Plan): BlockReport['analysisOrder'] {
   if (!p.top && p.sort === 'source') return;

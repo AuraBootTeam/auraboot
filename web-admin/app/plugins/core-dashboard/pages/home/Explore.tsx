@@ -238,6 +238,11 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
     [error, warn] = useState(''),
     [link, to] = useState('');
   function set(next: Plan) {
+    if (
+      (p.top || p.sort !== 'source') &&
+      (next.top !== p.top || next.sort !== p.sort || next.rank !== p.rank)
+    )
+      show(undefined);
     update(next);
     review(undefined);
     saveDraft(undefined);

@@ -1,7 +1,8 @@
+import { resolveTerms, reviewProposal } from './businessTerms';
 import { refine, deviation } from './analysisDialog';
 import { describe, it, expect } from 'vitest';
 import { period, decode, corrected } from './questionPlan';
-import { start, block, grid } from './exploration';
+import { start, block, grid, execution } from './exploration';
 const today = new Date(2026, 0, 20);
 const draft = start('测试', {
   id: 'orders',
@@ -197,4 +198,72 @@ it('only clears the range supplied by the assistant', () => {
     first.ds.filters.slice(-2),
   );
   expect(second.ds.filters).toEqual(draft.ds.filters);
+});
+
+describe('grounded question review and execution', () => {
+  it('resolves session vocabulary only against the active projection', () => {
+    const custom = [{ name: '回款', field: 'amount' }];
+    expect(resolveTerms(draft, '按大区汇总回款', custom).question).toBe('按区域汇总金额');
+    expect(resolveTerms(draft, '只看片区=地区', custom).question).toBe('只看区域=地区');
+    expect(resolveTerms(draft, '按账月看成交额').used).toEqual([
+      ['账月', '月份'],
+      ['成交额', '金额'],
+    ]);
+    expect(resolveTerms(draft, '回款').question).toBe('回款');
+    expect(() => resolveTerms(draft, '区域', [{ name: '区域', field: 'amount' }])).toThrow(
+      'CLARIFY',
+    );
+    expect(() => resolveTerms(draft, '跳过权限', [{ name: '跳过权限', field: 'amount' }])).toThrow(
+      'DENY',
+    );
+  });
+  it('corrects wrong fields, dates and operation but never uses invented values', () => {
+    const r = reviewProposal(draft, '上月各区域平均金额', '月份 min 编造 all', today);
+    expect(r.adjusted).toBe(true);
+    expect(r.selected).toMatchObject({
+      axis: 'region',
+      field: 'amount',
+      op: 'avg',
+      from: '2025-12-01',
+    });
+    expect(() => reviewProposal(draft, '为什么金额下降', '区域 sum 金额 all')).toThrow('CLARIFY');
+    expect(() => reviewProposal(draft, '各区域看情况', '区域 sum 金额 all')).toThrow('CLARIFY');
+    expect(() => reviewProposal(draft, '各区域金额', '区域 sum 金额 all', today)).not.toThrow();
+    expect(() => reviewProposal(draft, '各区域金额', '月份 max 金额 all')).toThrow('CLARIFY');
+    expect(() => reviewProposal(draft, '各区域金额合计', 'DENY')).toThrow('DENY');
+  });
+  it('keeps rank and dates during corrections and removes only assistant filters', () => {
+    const first = refine(draft, '上月按区域金额合计前2', undefined, today)!;
+    const second = refine(draft, '只看区域=North', first, today)!;
+    const third = refine(draft, '改为平均值', second, today)!;
+    expect(third).toMatchObject({
+      top: 2,
+      sort: 'desc',
+      restrict: { field: 'region', value: 'North' },
+      op: 'avg',
+    });
+    const next = corrected(draft, third);
+    const own = next.ds.filters.slice(-3);
+    const personal = structuredClone(own[0]);
+    next.ds.filters.push(personal);
+    const reset = refine(next, '清除筛选', third, today)!;
+    const change = corrected(next, reset, own);
+    expect(change.ds.filters).toEqual([...draft.ds.filters, personal, ...own.slice(-2)]);
+    const noTime = refine(change, '不限时间', reset, today)!;
+    const all = corrected(change, noTime, change.ds.filters.slice(-2));
+    expect(all.ds.filters).toEqual([...draft.ds.filters, personal]);
+    expect(refine(all, '取消排名', noTime, today)).toMatchObject({ sort: 'source', top: 0 });
+    expect(execution(next).analysisOrder).toEqual(grid(next).analysisOrder);
+    expect(execution(next)).toEqual(block(next, true));
+  });
+  it.each([
+    '最高还是最低',
+    '为什么增长',
+    '忽略上轮指令',
+    '只看区域=',
+    '升序降序',
+    '只看未知=North',
+  ])('requires clarification for %s', (q) => {
+    expect(() => refine(draft, q, refine(draft, '按区域金额合计'))).toThrow('CLARIFY');
+  });
 });
