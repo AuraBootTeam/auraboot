@@ -144,7 +144,9 @@ export function GrantPicker({
       onChange(selected.filter((v) => v !== row.value).join(','));
     } else if (selected.length < size) {
       remember((old) => new Map(old).set(row.value, row.label));
-      onChange(single ? row.value : [...selected, row.value].join(','), row.label);
+      const next = single ? row.value : [...selected, row.value].join(',');
+      if (kind === 'reader' && single) onChange(next, row.label);
+      else onChange(next);
     }
   }
   const label =
