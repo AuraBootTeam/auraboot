@@ -13,6 +13,12 @@ final class MetricTurn {
             "(?:请)?(?:查看|读取|显示|按)?《([^《》\\r\\n]{1,128})》(?:的)?(?:原报表指标|原报表口径|发布指标)[。！]?");
     private MetricTurn() {}
 
+    static boolean inspectForCalculation(Map<String, Object> input, String question) {
+        return input.size() == 1 && "discover".equals(input.get("metric")) && focused(question)
+                && !question.matches("(?s).*(指标|发现|报表|口径|可用|能查).*")
+                && question.matches("(?s).*(合计|平均值|最大值|最小值|笔数|增长率).*");
+    }
+
     // Some models echo the discovery hint alongside a calculation or path inspection.
     // Only discard that redundant hint, never a filter, report or clarification.
     static Map<String, Object> normalize(Map<String, Object> input, String question) {

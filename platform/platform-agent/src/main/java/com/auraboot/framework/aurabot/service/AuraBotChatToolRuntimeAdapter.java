@@ -181,6 +181,7 @@ class AuraBotChatToolRuntimeAdapter {
                             .findFirst().orElseThrow();
                     FormFillContract.validate(definition.getParameterSchema(), call.input() != null ? call.input() : Map.of(), sourceText);
                 }
+                boolean guideCalculation = false;
                 Map<String, Object> input = call.input() != null ? call.input() : Map.of();
                 if ("platform_filter_set".equals(call.toolName())) {
                     if (modelCode != null && listScope != null
@@ -208,11 +209,10 @@ class AuraBotChatToolRuntimeAdapter {
                         input.clear();
                         input.put("metric", "clarify");
                     }
-                    if ("discover".equals(input.get("metric")) && MetricTurn.focused(sourceText)
-                            && !sourceText.matches("(?s).*(指标|发现|报表|口径|可用|能查).*")
-                            && sourceText.matches("(?s).*(合计|平均值|最大值|最小值|笔数|增长率).*")) {
-                        return Map.of("success", true, "outcome", "definitions", "instruction",
-                                "A calculation was explicitly requested. Submit aggregate with all requested values, or clarify. Do not discover again.");
+                    guideCalculation = MetricTurn.inspectForCalculation(input, sourceText);
+                    if (guideCalculation) {
+                        input.clear();
+                        input.put("inspect", List.of());
                     }
                     var correction = input.get("aggregate") instanceof Map<?, ?> plan
                             ? coverage.aggregateCorrection(plan, sourceText)
@@ -240,6 +240,13 @@ class AuraBotChatToolRuntimeAdapter {
                 if ("platform_related_records".equals(call.toolName())
                         && "visible_records".equals(executed.get("outcome"))) {
                     coverage.relatedRead();
+                }
+                if (guideCalculation && "definitions".equals(executed.get("outcome"))) {
+                    var guidance = new java.util.LinkedHashMap<>(executed);
+                    guidance.put("instruction", "Calculate all requested values. Use [] for this object or one exact next "
+                            + "or timeline label for a direct child. Inspect that path before going deeper. "
+                            + "Never append the root object to a child path. Submit aggregate or clarify.");
+                    return guidance;
                 }
                 return executed;
             }

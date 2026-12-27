@@ -8,6 +8,14 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MetricTurnTest {
+    @Test void onlyRedirectStandaloneDiscoveryForAnExplicitCalculation() {
+        var discovery = Map.<String, Object>of("metric", "discover");
+        assertTrue(MetricTurn.inspectForCalculation(discovery, "统计每个部门的报销金额合计"));
+        assertFalse(MetricTurn.inspectForCalculation(discovery, "能查哪些报销金额合计指标"));
+        assertFalse(MetricTurn.inspectForCalculation(Map.of("metric", "clarify"), "统计报销合计"));
+        assertFalse(MetricTurn.inspectForCalculation(Map.of("metric", "discover", "rules", List.of()), "统计报销合计"));
+    }
+
     @Test void unverifiedKpiOffersClarificationWithoutSubstitutingForAnExplicitReport() {
         var input = Map.<String, Object>of("metric", "unavailable");
         assertEquals(Map.of("metric", "clarify"), MetricTurn.normalize(input, "请统计缺陷率指标"));
