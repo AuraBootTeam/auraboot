@@ -44,6 +44,25 @@ class RelatedAggregationTest {
         assertEquals(List.of(Map.of("group", "合计", "values", List.of("60"))), result.get("rows"));
     }
 
+    @Test void splitNeverAddsCurrenciesAndConversionUsesTheVerifiedRateForEachCurrency() {
+        when(lists.route(1L, root, List.of())).thenReturn(new RelatedSetQuery.Route(List.of(root), List.of(), null));
+        var response = new AggregateQueryResponse();
+        response.setRows(List.of(value("a", "CNY", 1), value("b", "USD", 1)));
+        when(queries.execute(any())).thenReturn(response);
+        var metrics = List.of(Map.of("path", List.of(), "op", "sum", "field", "Price"));
+        var split = new RelatedAggregation(lists, queries, 1L, root, roots)
+                .execute(Map.of("groupBy", "all", "metrics", metrics, "currency", "split"), Map.of());
+        assertEquals(List.of(Map.of("group", "CNY", "values", List.of("30")),
+                Map.of("group", "USD", "values", List.of("30"))), split.get("rows"));
+        var date = java.time.LocalDate.of(2025, 2, 1);
+        when(lists.quote("USD", "CNY", date)).thenReturn(new MetricExchange.Quote(new BigDecimal("7.25"), date));
+        when(lists.quote("CNY", "CNY", date)).thenReturn(new MetricExchange.Quote(BigDecimal.ONE, date));
+        var total = new RelatedAggregation(lists, queries, 1L, root, roots)
+                .execute(Map.of("groupBy", "all", "metrics", metrics, "currency", "CNY", "rateDate", date.toString()), Map.of());
+        assertEquals(List.of(Map.of("group", "合计", "values", List.of("247.5"))), total.get("rows"));
+        assertTrue(total.get("conditions").toString().contains("7.25"));
+    }
+
     @Test void optionalBlankCountAndSumShareOneReadWithoutDroppingTheMoneyField() {
         when(lists.route(1L, root, List.of())).thenReturn(new RelatedSetQuery.Route(List.of(root), List.of(), null));
         var response = new AggregateQueryResponse();

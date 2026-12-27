@@ -31,6 +31,12 @@ import static com.auraboot.framework.agent.provider.RelatedRecordQuery.unavailab
 public class RelatedSetQuery {
     private final RelatedRecordQuery records;
     private final MetricDiscovery discovery;
+    private final MetricExchange exchange;
+
+    MetricExchange.Quote quote(String source, String target, java.time.LocalDate asOf) {
+        return exchange.quote(source, target, asOf);
+    }
+
     private final PublishedPageGuide guide;
     private final PageTimelineSource timelines;
     private final DynamicDataService data;

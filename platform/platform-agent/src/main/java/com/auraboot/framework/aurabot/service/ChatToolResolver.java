@@ -361,14 +361,24 @@ public class ChatToolResolver {
         if (allowAggregation) {
             props.put("metric", Map.of("type", "string", "enum", List.of("discover", "clarify", "unavailable")));
             props.put("report", Map.of("type", "string", "maxLength", 128));
-            var metric = Map.of("type", "integer", "minimum", 1, "maximum", 8);
+            var metric = Map.of("type", "integer", "minimum", 1, "maximum", 12);
+            var integer = Map.of("type", "integer");
+            var period = Map.of("type", "object", "properties", Map.of("field", string,
+                    "unit", Map.of("type", "string", "enum", List.of("week", "month", "quarter", "year", "rolling", "range")),
+                    "offset", integer, "zone", string, "days", integer, "fiscalMonth", integer,
+                    "start", string, "end", string), "required", List.of("field", "unit"), "additionalProperties", false);
+            var formula = Map.of("type", "object", "properties", Map.of(
+                    "op", Map.of("type", "string", "enum", List.of("percent", "ratio", "growth", "delta")),
+                    "numerator", metric, "denominator", metric),
+                    "required", List.of("op", "numerator", "denominator"), "additionalProperties", false);
             var measure = Map.of("type", "object", "properties", Map.of("path", path,
                     "alias", Map.of("type", "string", "maxLength", 64, "description", "Leave out. Ignored for execution and display."),
                     "op", Map.of("type", "string", "enum", List.of("count", "sum", "avg", "min", "max")),
-                    "field", string, "filters", Map.of("type", "array", "items", filter, "maxItems", 6)),
+                    "field", string, "period", period, "filters", Map.of("type", "array", "items", filter, "maxItems", 6)),
                     "required", List.of("path", "op"), "additionalProperties", false);
             props.put("aggregate", Map.of("type", "object", "properties", Map.of(
-                    "groupBy", string,
+                    "groupBy", string, "currency", string, "rateDate", string,
+                    "formulas", Map.of("type", "array", "items", formula, "maxItems", 4),
                     "missing", Map.of("type", "array", "items", string, "maxItems", 4),
                     "metrics", Map.of("type", "array", "items", measure, "minItems", 1, "maxItems", 8),
                     "having", Map.of("type", "object", "properties", Map.of("metric", metric,
@@ -441,6 +451,18 @@ public class ChatToolResolver {
                         root dimension label. Each metric path contains ONLY child relationship labels, never a field.
                         Count has NO field. For sum, avg, min, max set field to a numeric field label separately.
                         Example {"path":["Items"],"op":"avg","field":"Price"}.
+                        To separate totals by original currency set groupBy=all and currency=split. For explicit
+                        conversion only use currency=target ISO code and rateDate=the user specified ISO date.
+                        Use only requested money measures for currency plans. Never add extra counts.
+                        For per-record comparisons always groupBy=each. Use ISO currency codes for currency filters.
+                        Never invent an exchange rate or date. Omit currency when a single currency is filtered.
+                        Put ratios in aggregate.formulas after the component metrics. numerator and denominator are
+                        ONE-based positions within metrics. percent=100*A/B, ratio=A/B, growth=100*(A-B)/B,
+                        delta=A-B. Use count plus filters for a subset and separate count for its denominator.
+                        Period belongs to each metric. Use the exact date field and unit. offset 0=current,
+                        -1=previous, -4=same quarter last year, -12=same month last year. For rolling use days.
+                        For range use start inclusive and end exclusive ISO dates. Only specify zone (IANA) and
+                        fiscalMonth (1-12) when requested. Clarify undefined denominators or ambiguous dates.
                         Do not inspect paths already listed in the hints. If independent quantities are available
                         but a cost has no visible numeric source, send the quantities and missing names together.
                         Never combine metric with inspect or aggregate.

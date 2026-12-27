@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 /** Routing is only a hint. A model cannot authorize widening the scope or dropping a predicate. */
 final class MetricTurn {
-    private static final Pattern ANALYSIS = Pattern.compile("统计|合计|均值|平均值|指标|报表口径|分组|最高值");
+    private static final Pattern ANALYSIS = Pattern.compile("折算|换算|同比|环比|占比|比率|增长率|转化率|完成率|合格率|复发率|统计|合计|均值|平均值|指标|报表口径|分组|最高值");
     private static final Pattern OTHER = Pattern.compile("导出|下载|创建|新建|修改|删除|审批|提交|发送|图表|仪表盘|工作簿|Excel",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern ORIGINAL = Pattern.compile(
@@ -63,6 +63,13 @@ final class MetricTurn {
             return match.matches() && match.group(1).equals(input.get("report"));
         }
         if (question.contains("《") && !input.containsKey("metric")) {
+            return false;
+        }
+        if (input.get("aggregate") instanceof Map<?, ?> aggregate && aggregate.containsKey("currency")
+                && !"split".equals(aggregate.get("currency"))
+                && (!(aggregate.get("currency") instanceof String target) || !question.contains(target)
+                || !(aggregate.get("rateDate") instanceof String date) || !question.contains(date)
+                || !question.matches("(?s).*(换算|折算).*"))) {
             return false;
         }
         if (!(input.get("aggregate") instanceof Map<?, ?> plan) || !plan.containsKey("missing")) {

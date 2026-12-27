@@ -1,3 +1,4 @@
+import { advanced } from './advanced.mjs';
 import { expect } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -148,13 +149,16 @@ export function metrics({
     });
   }
   async function blindApp(index) {
-    const admin = await login('admin');
     const prefix = 'trial_' + crypto.randomUUID().slice(0, 6);
     const description =
       index === 0
         ? '培训班 course 有班级名称 title。考试记录 exam 有考试名称 exam_name、所属培训班 course_id 引用 course、成绩 score 整数。'
         : '供应商 vendor 有供应商名称 title。到货单 delivery 有单号 delivery_name、所属供应商 vendor_id 引用 vendor。质检记录 check 有质检名称 check_name、所属到货单 delivery_id 引用 delivery、不合格数量 defects 整数可为零。';
     const models = index === 0 ? ['course', 'exam'] : ['vendor', 'delivery', 'check'];
+    return publishBlind(prefix, description, models);
+  }
+  async function publishBlind(prefix, description, models) {
+    const admin = await login('admin');
     await admin.goto('/meta/ai-modeling');
     await admin
       .locator('textarea')
@@ -202,6 +206,56 @@ export function metrics({
     );
     assert.match(pid, /^[0-9A-Z]{26}$/);
     return pid;
+  }
+  async function benchmark() {
+    const cases = JSON.parse(readFileSync(new URL('./business-benchmark.json', import.meta.url)));
+    const [industry, parent, child, field, prompt, ops] = cases[config.benchmarkCase];
+    const prefix = config.benchmarkPrefix || 'bench_' + crypto.randomUUID().slice(0, 6);
+    assert.match(prefix, /^bench_[a-f0-9]{6}$/);
+    if (!config.benchmarkPrefix) {
+      await publishBlind(
+        prefix,
+        `${industry}应用。${parent} subject 有${parent}名称 title。${child} entry 有${child}标题 entry_name、所属${parent} subject_id 引用 subject、${field} amount 整数（可为零）。`,
+        ['subject', 'entry'],
+      );
+    }
+    const mark = '验算' + Date.now().toString().slice(-7);
+    const buyer = await login('buyer');
+    const samples = [[7, 15, 8], [0], []];
+    for (const [i, values] of samples.entries()) {
+      const id = await insert(buyer, prefix, 'subject', { title: mark + i });
+      for (const [j, amount] of values.entries()) {
+        await insert(buyer, prefix, 'entry', { entry_name: mark + i + j, subject_id: id, amount });
+      }
+    }
+    await buyer.context().close();
+    const agg = ops.map((op, i) => {
+      assert.ok(['count', 'sum', 'min', 'max', 'avg'].includes(op));
+      return op === 'count' ? 'count(e.pid) v' + i : op + '(e.' + prefix + '_amount) v' + i;
+    });
+    const sql = `select s.${prefix}_title as label,${agg.join(',')} from mt_${prefix}_subject s left join mt_${prefix}_entry e on e.tenant_id=s.tenant_id and e.${prefix}_subject_id=s.pid where s.tenant_id=${tenant} and s.${prefix}_title like '${mark}%' group by s.pid,s.${prefix}_title order by label`;
+    const rows = JSON.parse(read('select json_agg(t) from (' + sql + ') t'));
+    const expected = rows.map(({ label, ...values }) => ({
+      group: label,
+      values: Object.values(values).map((v) => String(v ?? '—')),
+    }));
+    const exact = [
+      { count: 3, sum: 30, min: 7, max: 15, avg: 10 },
+      { count: 1, sum: 0, min: 0, max: 0, avg: 0 },
+      { count: 0 },
+    ];
+    assert.deepEqual(
+      expected,
+      exact.map((v, i) => ({ group: mark + i, values: ops.map((op) => String(v[op] ?? '—')) })),
+    );
+    const id = 'benchmark-' + config.benchmarkCase;
+    writeFileSync(output + '/' + id + '-oracle.json', JSON.stringify({ prefix, sql, rows }));
+    const page = await list('buyer', prefix + '_subject', mark);
+    await ask(page, id, prompt, (hit, answer, scope) => {
+      assert.equal(scope.keyword, mark);
+      assert.equal(hit?.outcome, 'aggregate_result');
+      assert.deepEqual(hit.rows, expected);
+    });
   }
   async function blind(index) {
     const prefix = index === 0 ? config.training : config.quality;
@@ -317,6 +371,8 @@ export function metrics({
     );
   }
   return {
+    ...advanced({ config, tenant, output, login, read, capture, list, ask, post, insert, grant }),
+    benchmark,
     publishMetric,
     withdrawMetric,
     training: () => blindApp(0),

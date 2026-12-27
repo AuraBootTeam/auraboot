@@ -54,6 +54,7 @@ public class MetricDiscovery {
         var chosen = new LinkedHashMap<String, Object>();
         fields.forEach((label, type) -> {
             if (question.contains(label) || NUMERIC.contains(String.valueOf(type))
+                    || Set.of("date", "datetime", "timestamp").contains(String.valueOf(type))
                     || type instanceof java.util.Collection<?> options
                     && options.stream().map(String::valueOf).anyMatch(question::contains)) {
                 chosen.put(label, type);

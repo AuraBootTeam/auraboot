@@ -123,3 +123,11 @@ node web-admin/tests/e2e/agent-control-plane/showcases/live.mjs .local/run.json 
 3. 执行 `repairMetric`。用真实工单与耗材核对独立列和缺失费用。要求按缺失费用排名时不能返回替代排名。
 4. 开发前冻结 `metric-blind.json` 的题目、预期值和 SHA-256。执行 `training`、`quality` 生成并发布全新命名空间，把各自的 `app.txt` 内容分别填到本机配置的 `training`、`quality`。执行 `blindTraining`、`blindQuality`。每次用独立批次，题目只发给模型，预期值只供脚本核对。保留第一次答题的成功或失败记录，修复后重跑单独报告。
 5. 重跑 `salesAggregate`、`repairAggregate` 等历史场景。按每题 trace 汇总成功模型轮次、输入和输出用量。SQL 只在验收驱动端运行，不把复算行或预期结果带入聊天。性能对比使用同一模型、问法和样本分布。
+
+## 复杂指标、授权口径与独立行业评测
+
+复用上述隔离租户和真实账号。保存 `repairGuide` 的 `repair.json` 路径到本机配置 `repairSpec`，其应用编码写入 `insightPrefix`。先执行 `repairMetric` 验证缺价边界，再执行 `repairV2`，核验历史工单保留空值。执行 `repairPeriod` 核对每台设备的完工占比与工费环比。按日期字段选择闭开区间，使用当前自然季度边界的两侧日期。单独保留零分母、未采集费用和有工单但无完工三种情况。
+
+`official` 使用语义模型校验与发布接口，给合成销售角色授予使用权，检查发布权限制的指标不泄漏。`fx` 用管理员在合成库创建当日 USD 至 CNY 测试汇率，销售创建混合币种商机，核对分币种合计、普通账号换算拒绝以及管理员按指定日期折算的结果。不得在真实经营租户执行。
+
+`benchmark` 从 `business-benchmark.json` 按 `benchmarkCase`（0 至 9）选择冻结题。首次不设置 `benchmarkPrefix`，由管理员通过建模页生成独立应用。原题回归可使用输出的 `app.txt` 作为 `benchmarkPrefix`。每题同时核对独立预期、SQL 和业务页返回的每一组，不把预期或查询语句传入会话。分别记录生成、发布、授权、首问、补救与重跑。
