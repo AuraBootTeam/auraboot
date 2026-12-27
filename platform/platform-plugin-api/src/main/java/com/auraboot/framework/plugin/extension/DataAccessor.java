@@ -30,6 +30,16 @@ public interface DataAccessor extends RecordReadAccessor {
      */
     Map<String, Object> getById(String modelCode, String recordId);
 
+    /**
+     * Bounded detail reads with normal record authorization and masking, without display labels.
+     * An empty optional requests scalar fallback. A present map omits missing or denied records.
+     * Callers must never retry those omissions through a different authority.
+     */
+    default Optional<Map<String, Map<String, Object>>> getByPidsForProcessing(
+            String modelCode, List<String> pids) {
+        return Optional.empty();
+    }
+
     /** Read authorized, masked business fields without expanding display-only reference labels. */
     default Map<String,Object> getByIdForProcessing(String modelCode, String recordId) {
         return getById(modelCode,recordId);
