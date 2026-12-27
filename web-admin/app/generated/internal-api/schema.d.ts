@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: b41ca452f5bd16f48da8d88c85f22b2c14a0c2d6a6eb80f962135582ffba4725
+ * Contract SHA-256: 24dbe5bfb0107a6adbfb9846695f6ca40fede56104c97e4be8fa68fffd774f23
  */
 export interface paths {
     "/api/activities": {
@@ -40415,6 +40415,9 @@ export interface components {
         PageContext: {
             breadcrumb?: string[];
             kind?: string;
+            listScope?: {
+                [key: string]: unknown;
+            };
             modelCode?: string;
             pageKey?: string;
             recordData?: {
