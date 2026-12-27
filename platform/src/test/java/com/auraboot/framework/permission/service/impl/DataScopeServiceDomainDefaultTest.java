@@ -92,6 +92,38 @@ class DataScopeServiceDomainDefaultTest {
         }
     }
 
+    @Test void writableChecksObserveScopeChangesAndRevocationWithoutReusingTheFirstDecision() {
+        var owner = new RoleDataScopeMapper.GrantScopeRow();
+        owner.setOwnerId(7L);
+        owner.setOwnerDefaultScope("self");
+        var deny = new RoleDataScopeMapper.GrantScopeRow();
+        deny.setOwnerId(7L);
+        deny.setOwnerDefaultScope("all");
+        deny.setId(10L);
+        deny.setResourceCode(MODEL);
+        deny.setActionCode("update");
+        deny.setScopeType("none");
+        when(scopeRows.findHumanGrantScopes(100L, 1L, 5L, 7L))
+                .thenReturn(List.of(owner)).thenReturn(List.of(deny)).thenReturn(List.of(owner)).thenReturn(List.of());
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            for (String expected : List.of("self", "none", "self", "none")) {
+                assertThat(service.resolveOrdinaryUpdateScopeForRole(5L, 7L, MODEL).scopeType()).isEqualTo(expected);
+            }
+            verify(scopeRows, times(4)).findHumanGrantScopes(100L, 1L, 5L, 7L);
+            verify(roles, never()).findEffectiveGrantOwner(anyLong(), anyLong(), anyLong(), anyLong());
+            verify(scopeRows, never()).findByTenantAndRole(anyLong(), anyLong());
+            MetaContext.setContext(200L, 1L, "actor", "actor");
+            MetaContext.setMemberId(5L);
+            assertThat(service.resolveOrdinaryUpdateScopeForRole(5L, 7L, MODEL).scopeType()).isEqualTo("none");
+            verify(scopeRows).findHumanGrantScopes(200L, 1L, 5L, 7L);
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+    }
+
     @AfterEach void clear() { MetaContext.clear(); }
     private RolePermissionMapper.BusinessGrantRow grant(long role) {
         var row = new RolePermissionMapper.BusinessGrantRow(); row.setRoleId(role);
