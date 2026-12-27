@@ -13,12 +13,19 @@ final class SetPlanCoverage {
     private boolean started;
 
     static boolean membershipOnly(String question) {
-        return question != null && question.matches("(?is).*(哪些|\\bwhich\\b).*")
-                && !question.matches("(?is).*(统计|合计|汇总|总额|总数|平均|最大|最小|排名|排序|前\\s*\\d+|分组|几笔|多少|笔数|数量|总金额"
+        return question != null && question.matches("(?is).*(哪些|筛选.{0,40}(?:没有|不存在|未见)|\\bwhich\\b).*")
+                && !question.matches("(?is).*(指标|统计|合计|汇总|总额|总数|平均|最大|最小|排名|排序|前\\s*\\d+|分组|几笔|多少|笔数|数量|总金额"
                         + "|至少\\s*\\d+|\\b(count|rank|sum|avg|average|total|top|group by|max|min)\\b).*");
     }
 
+    private boolean anchored;
+
+    void relatedRead() {
+        anchored = true;
+    }
+
     boolean allows(String name) {
+        if (anchored) return "platform_related_records".equals(name);
         return !started || "platform_filter_set".equals(name);
     }
 
@@ -69,6 +76,22 @@ final class SetPlanCoverage {
         return String.valueOf(token).split("（", 2)[0];
     }
 
+    private static Map<String, Object> incompletePath(Map<?, ?> rule, int depth) {
+        if (rule.get("filters") instanceof List<?> filters) {
+            for (var item : filters) {
+                if (item instanceof Map<?, ?> filter && filter.get("level") instanceof Number level
+                        && level.intValue() > depth) {
+                    return Map.of("success", true, "outcome", "definitions",
+                            "pathLength", depth, "requiredLevel", level.intValue(),
+                            "instruction", "No rows queried. Your path is shorter than a filter level. "
+                                    + "Retry with the full inspected path including all intermediate hops in this rule. "
+                                    + "Keep all filters and levels. An incomplete plan does not imply missing objects.");
+                }
+            }
+        }
+        return null;
+    }
+
     Map<String, Object> correction(Object requested) {
         if (!(requested instanceof List<?> rules)) return null;
         var missing = new LinkedHashSet<>(branches);
@@ -77,6 +100,8 @@ final class SetPlanCoverage {
         for (Object raw : rules) {
             if (!(raw instanceof Map<?, ?> rule)) continue;
             if (rule.get("path") instanceof List<?> path && !path.isEmpty()) {
+                var issue = incompletePath(rule, path.size());
+                if (issue != null) return issue;
                 missing.remove(label(path.getFirst()));
                 path.forEach(step -> objects.remove(label(step)));
             }

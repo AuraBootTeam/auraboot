@@ -30,6 +30,7 @@ import static com.auraboot.framework.agent.provider.RelatedRecordQuery.unavailab
 @RequiredArgsConstructor
 public class RelatedSetQuery {
     private final RelatedRecordQuery records;
+    private final MetricDiscovery discovery;
     private final PublishedPageGuide guide;
     private final PageTimelineSource timelines;
     private final DynamicDataService data;
@@ -46,9 +47,11 @@ public class RelatedSetQuery {
         if (tenant == null || !tenant.equals(MetaContext.getCurrentTenantId())
                 || MetaContext.getCurrentUserId() == null || MetaContext.getCurrentMemberId() == null
                 || !(input.get("page") instanceof String model) || !model.matches("[a-z][a-z0-9_]{0,127}")
-                || !(input.get("scope") instanceof Map<?, ?> scope) || input.size() != 3
-                || !scope.keySet().equals(Set.of("filters", "selected", "excluded", "keyword"))) throw unavailable();
+                || !(input.get("scope") instanceof Map<?, ?> scope) || input.size() != 3) throw unavailable();
         Node root = records.node(tenant, model);
+        if (input.get("metric") instanceof String action) return discovery.catalog(root, action);
+        if (input.get("report") instanceof String title) return discovery.report(root, scope, title);
+        if (!scope.keySet().equals(Set.of("filters", "selected", "excluded", "keyword"))) throw unavailable();
         if (input.containsKey("inspect")) {
             var path = list(input.get("inspect"), 3);
             Route route;

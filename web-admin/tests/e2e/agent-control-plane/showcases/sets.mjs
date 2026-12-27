@@ -1,3 +1,4 @@
+import { metrics } from './metrics.mjs';
 import { expect } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -9,6 +10,7 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
     await page.goto('/p/' + model);
     const search = page.getByTestId('list-search-input');
     await expect(search).toBeVisible({ timeout: 30000 });
+    if (!keyword) await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: 30000 });
     const clear = page.getByText('清除全部', { exact: true }).first();
     if (await clear.isVisible()) await clear.click();
     if (keyword) {
@@ -49,6 +51,12 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
       calls.every((e) => e.toolName === 'platform_filter_set' && !e.input.page && !e.input.scope),
     );
     const hit = facts.find((f) => ['set_result', 'aggregate_result'].includes(f.outcome));
+    const notice = facts.find((f) => f.outcome === 'metric_notice');
+    if (notice) {
+      assert.ok(!hit);
+      assert.equal(answer, notice.summary);
+      await expect(page.getByText(answer, { exact: true }).last()).toBeVisible();
+    }
     if (hit?.outcome === 'aggregate_result') {
       const card = page.getByTestId('aggregate-evidence').last();
       await expect(card).toBeVisible();
@@ -414,6 +422,7 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
     );
   }
   return {
+    ...metrics({ config, tenant, output, login, read, capture, list, ask, originHeaders }),
     salesSet,
     repairSet,
     salesAggregate: () => salesSet(true),

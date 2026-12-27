@@ -211,8 +211,11 @@ function MessageBubble({
   // ResultContract — structured Skill/tool output (PR-11). Renders via the
   // renderHint-dispatching ResultContractView; see spec §3.4.
   if (message.type === 'result_contract' && message.resultContract) {
-    if (/^platform[.:_]filter_set$/.test(message.resultContract.skillCode || '') &&
-        message.resultContract.data?.outcome === 'definitions') return null;
+    const outcome = message.resultContract.data?.outcome;
+    if (
+      /^platform[.:_]filter_set$/.test(message.resultContract.skillCode || '') &&
+      (outcome === 'definitions' || outcome === 'metric_notice')
+    ) return null;
     return (
       <div className="mb-3 flex justify-start">
         <div className="max-w-[88%] min-w-0 rounded-2xl rounded-bl-md bg-white px-3 py-2 shadow-sm dark:bg-gray-700">

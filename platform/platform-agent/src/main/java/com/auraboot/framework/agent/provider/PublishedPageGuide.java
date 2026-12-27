@@ -75,7 +75,11 @@ public class PublishedPageGuide {
                         "blocked" means unavailable for this record. "conditional" needs further checks.
                         A dictionary value does not imply a transition. Never infer missing data or access.
                         For actual related data on a detail page use platform_related_records if available.
+                        When visible_records covers the request, answer directly from those rows.
+                        Sample from the returned rows without switching to a list tool.
                         Start from this record, follow requested business labels in order. For activity history, use the EXACT published timelines label, not a shortened synonym or generic list.
+                        If multiple timeline captions occur in a question, prefer the explicit page section
+                        named first over a later occurrence inside a requested field name.
                         If partial is true state that the returned rows are a sample, not a total. Never print protocol keys.
                         When deeper relationships are unknown, read the direct object, inspect nextRelations,
                         then extend the path step by step (up to three labels). If a label is unavailable,

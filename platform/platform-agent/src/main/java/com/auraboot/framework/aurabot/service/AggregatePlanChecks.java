@@ -19,8 +19,23 @@ final class AggregatePlanChecks {
             "(合计|总额|总和|总金额|总数|平均值?|最大值?|最小值?)(?:金额)?(?:严格)?(超过|大于|高于|低于|小于|至少|不少于|不低于|不超过|至多|>=|<=|>|<)\\s*([0-9]+(?:[.][0-9]+)?)(万|亿)?");
 
 
+    static boolean unverifiedPredicate(String question, Set<String> available) {
+        var conditions = EQUALITY.matcher(question);
+        while (conditions.find()) {
+            String phrase = conditions.group(1);
+            if (available.stream().noneMatch(phrase::endsWith)) return true;
+        }
+        return false;
+    }
+
     static Map<String, Object> validate(Map<?, ?> plan, String question, List<?> list) {
         var missing = new LinkedHashSet<String>();
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> metric && !"count".equals(metric.get("op"))
+                    && (!(metric.get("field") instanceof String field) || field.isBlank())) {
+                missing.add("Each numeric metric requires field. Move the field label out of path into field.");
+            }
+        }
         var quoted = EQUALITY.matcher(question);
         while (quoted.find()) {
             String phrase = quoted.group(1);

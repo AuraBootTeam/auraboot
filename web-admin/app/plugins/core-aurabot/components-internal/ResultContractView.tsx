@@ -222,7 +222,7 @@ export function ResultContractView({
   const text = useSmartText();
   if (/^platform[.:_](?:related_records|filter_set)$/.test(contract.skillCode || '')) {
     const data = contract.data;
-    if (data?.outcome === 'definitions') return null;
+    if (data?.outcome === 'definitions' || data?.outcome === 'metric_notice') return null;
     if (contract.status === 'success' && data?.outcome === 'aggregate_result'
         && Array.isArray(data.rows) && Array.isArray(data.columns)) {
       const columns = data.columns.map(String);

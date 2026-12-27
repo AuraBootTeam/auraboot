@@ -85,7 +85,7 @@ final class RelatedAggregation {
     }
 
     Map<String, Object> execute(Map<?, ?> plan, Map<?, ?> scope) {
-        if (!Set.of("groupBy", "metrics", "having", "orderBy", "limit").containsAll(plan.keySet())
+        if (!Set.of("groupBy", "metrics", "missing", "having", "orderBy", "limit").containsAll(plan.keySet())
                 || !(plan.get("groupBy") instanceof String by) || !(plan.get("metrics") instanceof List<?> raw)
                 || raw.isEmpty() || raw.size() > 8) {
             throw unavailable();
@@ -343,6 +343,11 @@ final class RelatedAggregation {
         answer.put("count", rows.size());
         answer.put("rows", preview);
         answer.put("partial", rows.size() > preview.size());
+        if (plan.get("missing") instanceof List<?> missing && !missing.isEmpty()) {
+            var names = missing.stream().map(RelatedAggregation::title).toList();
+            answer.put("unavailable", names);
+            summary += "仅完成部分指标。" + String.join("、", names) + "缺少可核实的计算依据，无法计算，不能视为零。";
+        }
         answer.put("summary", summary);
         return answer;
     }
