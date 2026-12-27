@@ -140,6 +140,15 @@ class DynamicControllerPublicRecordSanitizerTest {
     }
 
     @Test
+    void updatedWindowRejectsInvalidSizesBeforeFetchingLookahead() {
+        var controller = controller();
+        for (Integer size : new Integer[] {null, -1, 0, 501, Integer.MAX_VALUE}) {
+            assertThat(controller.updatedWindow("order", size, null, null, null, null, false).isSuccess()).isFalse();
+        }
+        org.mockito.Mockito.verifyNoInteractions(dynamicDataService);
+    }
+
+    @Test
     void updatedWindowRejectsMissingPidAndHonorsTotalOnLastPage() {
         var controller = controller();
         var time = java.time.Instant.EPOCH;

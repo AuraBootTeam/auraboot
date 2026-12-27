@@ -249,12 +249,15 @@ public class DynamicController {
             @RequestParam(required = false) @jakarta.validation.constraints.Size(max = 128) String afterPid,
             @RequestParam(required = false) java.time.Instant afterUpdatedAt,
             @RequestParam(defaultValue = "false") boolean exactTotal) {
+        if (pageSize == null || pageSize < 1 || pageSize > 500) {
+            return ApiResponse.error("Window size must be between 1 and 500");
+        }
         if ((afterPid == null && afterUpdatedAt != null) || (afterPid != null && afterPid.isBlank())) {
             return ApiResponse.error("Invalid window anchor");
         }
         String model = resolveModelCodeFromMapping(pageKey, () -> findListModelCodeQuietly(pageKey)).code();
         var conditions = resolveRuntimeFilterValues(parseFilters(filters), model);
-        var query = DynamicQueryRequest.builder().pageNum(1).pageSize(pageSize + 1).keyword(keyword)
+        var query = DynamicQueryRequest.builder().pageNum(1).pageSize(Math.incrementExact(pageSize)).keyword(keyword)
                 .conditions(conditions.isEmpty() ? null : conditions).updatedWindow(true).recordsOnly(!exactTotal)
                 .countMode(exactTotal ? DynamicQueryRequest.CountMode.exact : DynamicQueryRequest.CountMode.none)
                 .keysetContinuation(afterPid == null ? null : new DynamicQueryRequest.KeysetContinuation(
