@@ -53,20 +53,20 @@ function AdminLayoutContent() {
   const location = useLocation();
   const wasOverlayOpen = useRef(false);
   useEffect(() => {
-    if (shell && !isOverlay) setSidebarOpen(false);
-    if (shell && isOverlay && wasOverlayOpen.current && !sidebarOpen) {
+    if (!isOverlay) setSidebarOpen(false);
+    if (isOverlay && wasOverlayOpen.current && !sidebarOpen) {
       document.querySelector<HTMLButtonElement>('[data-testid="header-sidebar-toggle"]')?.focus();
     }
-    wasOverlayOpen.current = Boolean(shell && isOverlay && sidebarOpen);
-  }, [shell, isOverlay, sidebarOpen]);
+    wasOverlayOpen.current = Boolean(isOverlay && sidebarOpen);
+  }, [isOverlay, sidebarOpen]);
   useEffect(() => {
-    if (!shell || !isOverlay || !sidebarOpen) return;
+    if (!isOverlay || !sidebarOpen) return;
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setSidebarOpen(false);
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [shell, isOverlay, sidebarOpen]);
+  }, [isOverlay, sidebarOpen]);
 
   // One-time tracker init: register click-capture and flush-on-hide/pagehide listeners.
   useEffect(() => {
@@ -109,7 +109,7 @@ function AdminLayoutContent() {
     >
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[100] focus:rounded focus:bg-blue-600 focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[100] focus:rounded focus:bg-blue-600 focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
       >
         Skip to main content
       </a>
@@ -148,7 +148,7 @@ function AdminLayoutContent() {
       {/* Feedback floating button — temporarily hidden */}
       {/* <FeedbackFab /> */}
 
-      {sidebarOpen && (!shell || isOverlay) && (
+      {sidebarOpen && isOverlay && (
         <div
           className={`bg-opacity-75 print-hide fixed inset-0 z-40 bg-gray-600 ${shell ? '' : 'lg:hidden'}`}
           data-testid="sidebar-mobile-backdrop"

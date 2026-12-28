@@ -46,7 +46,11 @@ export function PagePresentationProvider({ children }: { children: React.ReactNo
     [],
   );
   const shell = presentation?.workspaceShell ?? null;
-  const isOverlay = Boolean(shell && viewportWidth <= shell.sidebar.mobileBreakpoint);
+  // The default sidebar uses Tailwind's lg media query. Keep its focus and
+  // dismissal rules in sync with CSS, including non-default browser font sizes.
+  const isOverlay = shell
+    ? viewportWidth <= shell.sidebar.mobileBreakpoint
+    : typeof window !== 'undefined' && window.matchMedia('(width < 64rem)').matches;
   const sidebarWidth = shell && isOverlay ? 0 : panelWidth;
   const headerHeight = shell ? (isOverlay ? shell.mobileHeaderHeight : shell.headerHeight) : 56;
   const value = useMemo(

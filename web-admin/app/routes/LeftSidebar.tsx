@@ -56,15 +56,15 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
   const geometry = shell
     ? workspaceSidebarGeometry(shell, viewportWidth, preferredCollapsed)
     : null;
-  const collapsed = geometry?.collapsed ?? preferredCollapsed;
+  const collapsed = geometry?.collapsed ?? (!isOverlay && preferredCollapsed);
   const panelWidth = geometry?.panelWidth ?? (collapsed ? 68 : workspace ? 216 : 256);
   useEffect(() => {
     setSidebarWidth(shell && menus.length === 0 ? 0 : panelWidth);
   }, [panelWidth, shell, menus.length, setSidebarWidth]);
   useEffect(() => {
-    if (shell && isOverlay && sidebarOpen)
+    if (isOverlay && sidebarOpen)
       navRef.current?.querySelector<HTMLElement>('a[href], button')?.focus();
-  }, [shell, isOverlay, sidebarOpen]);
+  }, [isOverlay, sidebarOpen]);
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed((prev) => {
@@ -125,8 +125,8 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
       data-print="hide"
       data-testid="sidebar"
       style={shell ? { width: panelWidth } : undefined}
-      inert={shell && isOverlay && !sidebarOpen ? true : undefined}
-      aria-hidden={shell && isOverlay && !sidebarOpen ? true : undefined}
+      inert={isOverlay && !sidebarOpen ? true : undefined}
+      aria-hidden={isOverlay && !sidebarOpen ? true : undefined}
     >
       {workspace && (
         <>
