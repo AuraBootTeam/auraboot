@@ -841,6 +841,8 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
   await expect(marks).toHaveCount(1);
   await area.getByRole('button', { name: 'West', exact: true }).click();
   await expect(dashboard.locator('[aria-pressed=true]')).toHaveText('West');
+  await expect(marks).toHaveCount(1, { timeout: 5000 });
+  await expect(charts.first()).toContainText('300', { timeout: 5000 });
   await test.step('Keep the reader’s paper view through mobile dashboard queries', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const paper = page.getByRole('button', { name: /纸面排版|Paper layout/ });
