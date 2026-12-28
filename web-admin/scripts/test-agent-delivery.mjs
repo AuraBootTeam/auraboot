@@ -193,7 +193,11 @@ assert.equal(before.length, 1);
 assert.equal(before[0].pid, seeded.data.recordPid);
 const grants = async () => (await targetGet('/api/auth/me')).permissions.permissionCodes.slice().sort();
 const permissions = await grants();
-save('fixture-backup.json', before);
+// Persist only the locally generated fixture. Verify server-managed fields in memory.
+const digest = value => createHash('sha256').update(value).digest('hex');
+const rowDigest = row => digest(JSON.stringify(row, Object.keys(row).sort()));
+for (const [key, value] of Object.entries(payload)) assert.equal(before[0][key], value);
+save('fixture-backup.json', { payload, rowSha256: rowDigest(before[0]) });
 const metadata = read(ns + '/plugin.json');
 save(ns + '/plugin.json', { ...metadata, version: v2, displayName: 'Ticket delivery v2' });
 build();
@@ -207,11 +211,17 @@ const failure = (await targetGet(history)).find(item => item.status === 'failed'
 assert.ok(failure?.importId);
 assert.deepEqual(await records(target), before);
 const recovered = await install(v1, 'overwrite_safe');
-assert.deepEqual(await records(target), read('fixture-backup.json'));
+const restored = await records(target);
+const backup = read('fixture-backup.json');
+assert.deepEqual(restored, before);
+assert.deepEqual(backup.payload, payload);
+assert.equal(rowDigest(restored[0]), backup.rowSha256);
 assert.deepEqual(await grants(), permissions);
 const verify = await request(create, { payload: { ...payload, [model + '_name']: 'Recovered ' + ns } }, target);
 assert.ok((await records(target)).some(row => row.pid === verify.data.recordPid));
 assert.deepEqual(await records(), rows);
-save('acceptance.json', { scenarios: ['S05', 'S06', 'S09'], namespace: ns, initial, upgrade,
-  expectedConflict: failure.importId, recovered, verified: ['version', 'displayName', 'data', 'installer grants', 'write'] });
+save('acceptance.json', { scenarios: ['S05', 'S06', 'S09'], namespace: ns,
+  importIdSha256: { initial: digest(initial), upgrade: digest(upgrade),
+    expectedConflict: digest(failure.importId), recovered: digest(recovered) },
+  verified: ['version', 'displayName', 'data', 'installer grants', 'write'] });
 console.log('S09 PASS');
