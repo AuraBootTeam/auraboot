@@ -1,0 +1,1862 @@
+{
+  "date": "2026-12-26",
+  "model": "deepseek-flash",
+  "node": "24.22.3",
+  "dsh": "0.3.0-rc.4",
+  "maxTokens": 2048,
+  "summary": {
+    "java": {
+      "paired": 5,
+      "passed": 5,
+      "medianMs": 1388,
+      "input": 14095,
+      "output": 1779,
+      "load": {
+        "1": {
+          "batches": 3,
+          "ok": 3,
+          "count": 3,
+          "medianBatchMs": 1442,
+          "okPerSec": 0.71
+        },
+        "2": {
+          "batches": 3,
+          "ok": 6,
+          "count": 6,
+          "medianBatchMs": 1574,
+          "okPerSec": 1.05
+        },
+        "4": {
+          "batches": 3,
+          "ok": 12,
+          "count": 12,
+          "medianBatchMs": 1926,
+          "okPerSec": 2.23
+        }
+      }
+    },
+    "cold": {
+      "paired": 5,
+      "passed": 5,
+      "medianMs": 2613,
+      "input": 16494,
+      "output": 2588,
+      "load": {}
+    },
+    "reuse": {
+      "paired": 5,
+      "passed": 5,
+      "medianMs": 2063,
+      "input": 16521,
+      "output": 1961,
+      "load": {
+        "1": {
+          "batches": 3,
+          "ok": 3,
+          "count": 3,
+          "medianBatchMs": 2098,
+          "okPerSec": 0.47
+        },
+        "2": {
+          "batches": 3,
+          "ok": 6,
+          "count": 6,
+          "medianBatchMs": 3950,
+          "okPerSec": 0.53
+        },
+        "4": {
+          "batches": 3,
+          "ok": 12,
+          "count": 12,
+          "medianBatchMs": 2491,
+          "okPerSec": 1.53
+        }
+      }
+    }
+  },
+  "verifiedRows": 67,
+  "events": [
+    {
+      "inventory": "admin",
+      "global": 939,
+      "models": 239,
+      "crmModels": 70,
+      "total": 1431,
+      "crm": 492,
+      "crmGets": 70,
+      "canRead": true,
+      "canChange": true,
+      "digest": "075b543198b26740d1389b61b3bb12fb8936680f2e08c79d5a14f7fafcc3c05e"
+    },
+    {
+      "role": "admin",
+      "total": 947,
+      "crm": 322,
+      "admitted": [
+        "cmd_crm_contact_lead",
+        "cmd_crm_qualify_lead",
+        "get_crm_lead_common",
+        "get_crm_contact_common",
+        "get_crm_account_common",
+        "get_crm_opportunity_common"
+      ],
+      "read": "0"
+    },
+    {
+      "inventory": "crm_viewer",
+      "global": 173,
+      "models": 239,
+      "crmModels": 70,
+      "total": 245,
+      "crm": 138,
+      "crmGets": 29,
+      "canRead": true,
+      "canChange": false,
+      "digest": "80a29160941cb0d639034b7bdee0487e1ded83f930ceacfd4aa277ed43cb9a4b"
+    },
+    {
+      "role": "crm_viewer",
+      "total": 181,
+      "crm": 78,
+      "admitted": [
+        "get_crm_lead_common",
+        "get_crm_contact_common",
+        "get_crm_account_common",
+        "get_crm_opportunity_common"
+      ],
+      "read": "0",
+      "write": "403"
+    },
+    {
+      "inventory": "crm_matrix_no_access",
+      "global": 131,
+      "models": 239,
+      "crmModels": 70,
+      "total": 131,
+      "crm": 36,
+      "crmGets": 0,
+      "canRead": false,
+      "canChange": false,
+      "digest": "d31d4b356b609b5821148f1ba3059301c70a6f770773dda8f8ff4360a0ee9567"
+    },
+    {
+      "role": "crm_matrix_no_access",
+      "total": 131,
+      "crm": 36,
+      "admitted": [],
+      "read": "403",
+      "write": "403"
+    },
+    {
+      "inventory": "crm_sales",
+      "global": 267,
+      "models": 239,
+      "crmModels": 70,
+      "total": 353,
+      "crm": 246,
+      "crmGets": 36,
+      "canRead": true,
+      "canChange": true,
+      "digest": "928a11eb474a7aa1bc19b60f69dfafe20dc0d10087728113e01b54fa06df2fe6"
+    },
+    {
+      "role": "crm_sales",
+      "total": 275,
+      "crm": 172,
+      "admitted": [
+        "cmd_crm_contact_lead",
+        "cmd_crm_qualify_lead",
+        "get_crm_lead_common",
+        "get_crm_contact_common",
+        "get_crm_account_common",
+        "get_crm_opportunity_common"
+      ],
+      "read": "403"
+    },
+    {
+      "inventory": "other",
+      "global": 8,
+      "models": 0,
+      "crmModels": 0,
+      "total": 8,
+      "crm": 0,
+      "crmGets": 0,
+      "canRead": false,
+      "canChange": false,
+      "digest": "fd3996bc8ef7ef4ccdd6c1415ee66ba2efed73484890cabe2d41dd85dba5470a"
+    },
+    {
+      "role": "other",
+      "total": 8,
+      "crm": 0,
+      "admitted": [],
+      "read": "403",
+      "write": "403"
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "warmup",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 3802,
+      "input": 1781,
+      "output": 104,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZ8TB6KWHC8JRP58C8SDA4",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": false,
+      "phase": "warmup",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2660,
+      "input": 2095,
+      "output": 197,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZ8Y5K333YAYDRHTP8SHVT",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "kind": "links",
+      "passed": true,
+      "elapsedMs": 5357,
+      "input": 3294,
+      "output": 900,
+      "calls": [
+        "get_crm_lead_common",
+        "get_crm_account_common",
+        "get_crm_contact_common",
+        "get_crm_opportunity_common"
+      ],
+      "lead": "01MARZ90W334N7MT3PY6PWK025",
+      "dbVerified": true
+    },
+    {
+      "engine": "cold",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "links",
+      "passed": true,
+      "elapsedMs": 5744,
+      "input": 3727,
+      "output": 1219,
+      "calls": [
+        "get_crm_lead_common",
+        "get_crm_account_common",
+        "get_crm_contact_common",
+        "get_crm_opportunity_common"
+      ],
+      "lead": "01MARZ96F7EDYHB35AZTYKWHBW",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "links",
+      "passed": true,
+      "elapsedMs": 4225,
+      "input": 3989,
+      "output": 767,
+      "calls": [
+        "get_crm_lead_common",
+        "get_crm_account_common",
+        "get_crm_contact_common",
+        "get_crm_opportunity_common"
+      ],
+      "lead": "01MARZ9HDG6GYZJB2XB5SV00MJ",
+      "dbVerified": true
+    },
+    {
+      "engine": "cold",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "advance",
+      "passed": true,
+      "elapsedMs": 5818,
+      "input": 6461,
+      "output": 509,
+      "calls": [
+        "get_crm_lead_common",
+        "cmd_crm_contact_lead",
+        "cmd_crm_qualify_lead",
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZ9PKPCW08K5CJZ60WZ1YA",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "advance",
+      "passed": true,
+      "elapsedMs": 3944,
+      "input": 6284,
+      "output": 403,
+      "calls": [
+        "get_crm_lead_common",
+        "cmd_crm_contact_lead",
+        "cmd_crm_qualify_lead",
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZ9WD4XT4JSXRGP6EF6FSE",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "kind": "advance",
+      "passed": true,
+      "elapsedMs": 4037,
+      "input": 5429,
+      "output": 390,
+      "calls": [
+        "get_crm_lead_common",
+        "cmd_crm_contact_lead",
+        "cmd_crm_qualify_lead",
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZA0CMYQW41X3YJ8VZM5PF",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "hold",
+      "passed": true,
+      "elapsedMs": 1960,
+      "input": 2111,
+      "output": 250,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZA4KP2VZE46F2FY4CZMR1",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "kind": "hold",
+      "passed": true,
+      "elapsedMs": 1388,
+      "input": 1820,
+      "output": 165,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZA6MYYAQMD7PTGNT7964B",
+      "dbVerified": true
+    },
+    {
+      "engine": "cold",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "hold",
+      "passed": true,
+      "elapsedMs": 2397,
+      "input": 2088,
+      "output": 200,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZA85N7GZ7KGMD8C10YB8N",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "kind": "discover",
+      "passed": true,
+      "elapsedMs": 1349,
+      "input": 1775,
+      "output": 183,
+      "calls": [
+        "search_catalog"
+      ],
+      "lead": "01MARZAAMKY7ENWVRZNCQV365W",
+      "dbVerified": true
+    },
+    {
+      "engine": "cold",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "discover",
+      "passed": true,
+      "elapsedMs": 2088,
+      "input": 2092,
+      "output": 227,
+      "calls": [
+        "search_catalog"
+      ],
+      "lead": "01MARZAC2YZAP1K5231BBNB2JW",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "discover",
+      "passed": true,
+      "elapsedMs": 1935,
+      "input": 2068,
+      "output": 223,
+      "calls": [
+        "search_catalog"
+      ],
+      "lead": "01MARZAE8PGKVQS8CH1TCKGRE1",
+      "dbVerified": true
+    },
+    {
+      "engine": "cold",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2613,
+      "input": 2126,
+      "output": 433,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAG7S49AZTN33TRXRK8K0",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "paired",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2063,
+      "input": 2069,
+      "output": 318,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAJWFCQWDBZKKDP7WH893",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "paired",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1373,
+      "input": 1777,
+      "output": 141,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAN0TT5VG5252GWTX4259",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "preheat",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1385,
+      "input": 1514,
+      "output": 127,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAPJK0EEH4KVCH9WB7Y0J",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "preheat",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1441,
+      "input": 1779,
+      "output": 138,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAPJN84P000SC8PK11Y5V",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "preheat",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1483,
+      "input": 1774,
+      "output": 159,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAPJQWKKTW85BA96M2BGK",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "preheat",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1671,
+      "input": 1504,
+      "output": 172,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAPJKHWN62CRY4MMRXZPV",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1157,
+      "input": 1779,
+      "output": 96,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAR95WSD8XTT4T5ADSXBJ",
+      "dbVerified": true
+    },
+    {
+      "batch": "java",
+      "n": 1,
+      "round": 0,
+      "elapsedMs": 1305,
+      "passed": 1
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1281,
+      "input": 1776,
+      "output": 131,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZASK9AR4GS1945VF9ZXH1",
+      "dbVerified": true
+    },
+    {
+      "batch": "java",
+      "n": 1,
+      "round": 1,
+      "elapsedMs": 1442,
+      "passed": 1
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1398,
+      "input": 1785,
+      "output": 142,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAV1F29R1GTP2ZK51V8X3",
+      "dbVerified": true
+    },
+    {
+      "batch": "java",
+      "n": 1,
+      "round": 2,
+      "elapsedMs": 1474,
+      "passed": 1
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1190,
+      "input": 1779,
+      "output": 116,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAWGQKY0G2SGCTYD4MXCA",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1538,
+      "input": 1512,
+      "output": 159,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAWGQJ8C4BDR49FH7RNA8",
+      "dbVerified": true
+    },
+    {
+      "batch": "java",
+      "n": 2,
+      "round": 0,
+      "elapsedMs": 1574,
+      "passed": 2
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1044,
+      "input": 1504,
+      "output": 129,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZAY31GBKSASKBCV04PVFZ",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2691,
+      "input": 4657,
+      "output": 300,
+      "calls": [
+        "get_crm_lead_common",
+        "search_catalog",
+        "search_catalog"
+      ],
+      "lead": "01MARZAY32H0V10TDS8Z2A3539",
+      "dbVerified": true
+    },
+    {
+      "batch": "java",
+      "n": 2,
+      "round": 1,
+      "elapsedMs": 2769,
+      "passed": 2
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1218,
+      "input": 1780,
+      "output": 151,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB0TF6BGMM01N39K7PZ2G",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1252,
+      "input": 1504,
+      "output": 151,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB0TGW4770C090WPCDH4M",
+      "dbVerified": true
+    },
+    {
+      "batch": "java",
+      "n": 2,
+      "round": 2,
+      "elapsedMs": 1382,
+      "passed": 2
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1216,
+      "input": 1506,
+      "output": 138,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB276GX2QGMZV70VQSZQY",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1225,
+      "input": 1506,
+      "output": 173,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB27848WBM1T2AB1EHJ35",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1262,
+      "input": 1783,
+      "output": 97,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB276VWQYFZS7B3F6HGV5",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1295,
+      "input": 1772,
+      "output": 161,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB2774K22B02329NEER2A",
+      "dbVerified": true
+    },
+    {
+      "batch": "java",
+      "n": 4,
+      "round": 0,
+      "elapsedMs": 1415,
+      "passed": 4
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1227,
+      "input": 1778,
+      "output": 127,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB3NWZ5T3YH38952SX847",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1252,
+      "input": 1781,
+      "output": 142,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB3NS63M5XJQNBPCVP8VX",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1551,
+      "input": 1509,
+      "output": 137,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB3NXS76KAY6EXZ5VM0AR",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1786,
+      "input": 1508,
+      "output": 94,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB3NSTMHGBZQ7RYQQNNR1",
+      "dbVerified": true
+    },
+    {
+      "batch": "java",
+      "n": 4,
+      "round": 1,
+      "elapsedMs": 1926,
+      "passed": 4
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1298,
+      "input": 1781,
+      "output": 162,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB5M57RVW5XQQ2DPS1SQJ",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1432,
+      "input": 1508,
+      "output": 133,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB5M5AVDCYB94AKRYDX2P",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1599,
+      "input": 1512,
+      "output": 175,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB5M5RRPGJKD1VMF7P9KG",
+      "dbVerified": true
+    },
+    {
+      "engine": "java",
+      "role": "admin",
+      "started": false,
+      "phase": "load",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1492,
+      "input": 1779,
+      "output": 157,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB5M5TJ5JR1H53P1XYVVR",
+      "dbVerified": true
+    },
+    {
+      "batch": "java",
+      "n": 4,
+      "round": 2,
+      "elapsedMs": 2042,
+      "passed": 4
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "preheat",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 3141,
+      "input": 1811,
+      "output": 336,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB7W37DR64BT5YRRQJJV8",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": false,
+      "phase": "preheat",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2859,
+      "input": 2093,
+      "output": 316,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB7W1E7Q3KV9QHKKCHEYV",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": false,
+      "phase": "preheat",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 3232,
+      "input": 1817,
+      "output": 305,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB7VXT0RZ61Z7A7C2XR4N",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": false,
+      "phase": "preheat",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 3458,
+      "input": 2106,
+      "output": 339,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZB7W924W72PEWVMJGVWK0",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2014,
+      "input": 2088,
+      "output": 324,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBBVAK9TKPGMPRZG59J7M",
+      "dbVerified": true
+    },
+    {
+      "batch": "reuse",
+      "n": 1,
+      "round": 0,
+      "elapsedMs": 2098,
+      "passed": 1
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2015,
+      "input": 2075,
+      "output": 303,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBDXZ37Z4D9ZDRAWJJYX5",
+      "dbVerified": true
+    },
+    {
+      "batch": "reuse",
+      "n": 1,
+      "round": 1,
+      "elapsedMs": 2186,
+      "passed": 1
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1966,
+      "input": 2083,
+      "output": 351,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBG4TFSZ02DQBWK72J36M",
+      "dbVerified": true
+    },
+    {
+      "batch": "reuse",
+      "n": 1,
+      "round": 2,
+      "elapsedMs": 2046,
+      "passed": 1
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1651,
+      "input": 2091,
+      "output": 275,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBJ6GHSKGMVRS2YSC6PHS",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 3864,
+      "input": 3518,
+      "output": 742,
+      "calls": [
+        "get_crm_lead_common",
+        "search_catalog",
+        "search_catalog"
+      ],
+      "lead": "01MARZBJ67NCMYPNV2C4P3C08K",
+      "dbVerified": true
+    },
+    {
+      "batch": "reuse",
+      "n": 2,
+      "round": 0,
+      "elapsedMs": 3950,
+      "passed": 2
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1986,
+      "input": 2073,
+      "output": 357,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBP46ZWGSEEW7V0NPQE6F",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 4186,
+      "input": 4745,
+      "output": 621,
+      "calls": [
+        "get_crm_lead_common",
+        "search_catalog",
+        "search_catalog"
+      ],
+      "lead": "01MARZBP44FKK6SV2X5CD5QRGZ",
+      "dbVerified": true
+    },
+    {
+      "batch": "reuse",
+      "n": 2,
+      "round": 1,
+      "elapsedMs": 4356,
+      "passed": 2
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1918,
+      "input": 1780,
+      "output": 244,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBTFJ3XDAPP2YAWB71HQZ",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2888,
+      "input": 2119,
+      "output": 344,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBTFK73VRZNY07CM5VAD1",
+      "dbVerified": true
+    },
+    {
+      "batch": "reuse",
+      "n": 2,
+      "round": 2,
+      "elapsedMs": 3005,
+      "passed": 2
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1357,
+      "input": 1785,
+      "output": 157,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBXEJB1AWPB7X72ESE04W",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1802,
+      "input": 1819,
+      "output": 242,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBXENWMZQNSB32N4WNE4G",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2216,
+      "input": 2067,
+      "output": 311,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBXEHVD1NAEDSHEQP1DMD",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2276,
+      "input": 2118,
+      "output": 280,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBXEHPCSJ31559MN19630",
+      "dbVerified": true
+    },
+    {
+      "batch": "reuse",
+      "n": 4,
+      "round": 0,
+      "elapsedMs": 2391,
+      "passed": 4
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1661,
+      "input": 2059,
+      "output": 274,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBZTR7XFDTAN9QGWFNCVE",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1885,
+      "input": 2081,
+      "output": 307,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBZTZGT60PGW3E9BMS11X",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2106,
+      "input": 1781,
+      "output": 297,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZBZTRKYYZDEZCHQWMRXTQ",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2891,
+      "input": 3461,
+      "output": 540,
+      "calls": [
+        "get_crm_lead_common",
+        "search_catalog",
+        "search_catalog"
+      ],
+      "lead": "01MARZBZTRXX9CBAR7VFC9WV0C",
+      "dbVerified": true
+    },
+    {
+      "batch": "reuse",
+      "n": 4,
+      "round": 1,
+      "elapsedMs": 2945,
+      "passed": 4
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1603,
+      "input": 2111,
+      "output": 180,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZC2R0CPF7PYNRSTSR4Q62",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "admin",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1783,
+      "input": 2156,
+      "output": 253,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZC2R0VYJ3PT9S3QT969KX",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 1822,
+      "input": 1765,
+      "output": 198,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZC2R03BP6XZCVY27J14ZZ",
+      "dbVerified": true
+    },
+    {
+      "engine": "reuse",
+      "role": "crm_viewer",
+      "started": true,
+      "phase": "load",
+      "reason": "completed",
+      "kind": "read",
+      "passed": true,
+      "elapsedMs": 2368,
+      "input": 1775,
+      "output": 340,
+      "calls": [
+        "get_crm_lead_common"
+      ],
+      "lead": "01MARZC2R1M43QSPBTXX69QV49",
+      "dbVerified": true
+    },
+    {
+      "batch": "reuse",
+      "n": 4,
+      "round": 2,
+      "elapsedMs": 2491,
+      "passed": 4
+    }
+  ],
+  "linuxCatalog": [
+    {
+      "n": 1,
+      "round": 0,
+      "readyMs": 2000,
+      "elapsedMs": 1910,
+      "rows": [
+        {
+          "role": "admin",
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1910,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "round": 1,
+      "readyMs": 2000,
+      "elapsedMs": 1577,
+      "rows": [
+        {
+          "role": "admin",
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1576,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "round": 0,
+      "readyMs": 1544,
+      "elapsedMs": 2072,
+      "rows": [
+        {
+          "role": "admin",
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 2072,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1654,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "round": 1,
+      "readyMs": 1544,
+      "elapsedMs": 2094,
+      "rows": [
+        {
+          "role": "admin",
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1940,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 2094,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "round": 0,
+      "readyMs": 1656,
+      "elapsedMs": 1897,
+      "rows": [
+        {
+          "role": "admin",
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1458,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1897,
+          "passed": true
+        },
+        {
+          "role": "admin",
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1753,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1858,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "round": 1,
+      "readyMs": 1656,
+      "elapsedMs": 1782,
+      "rows": [
+        {
+          "role": "admin",
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1430,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1782,
+          "passed": true
+        },
+        {
+          "role": "admin",
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1636,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1603,
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "priorFailures": {
+    "pilot": [
+      {
+        "engine": "cold",
+        "kind": "links",
+        "passed": false,
+        "elapsedMs": 5252,
+        "input": 3830,
+        "output": 964,
+        "calls": [
+          "get_crm_lead_common",
+          "get_crm_account_common",
+          "get_crm_contact_common",
+          "get_crm_opportunity_common"
+        ],
+        "lead": "01MARZ1M1J7Z2DTJC2FD5SFHR1",
+        "error": "AssertionError:163:13)"
+      },
+      {
+        "engine": "reuse",
+        "kind": "links",
+        "passed": false,
+        "elapsedMs": 5798,
+        "input": 3700,
+        "output": 944,
+        "calls": [
+          "get_crm_lead_common",
+          "get_crm_account_common",
+          "get_crm_contact_common",
+          "get_crm_opportunity_common"
+        ],
+        "lead": "01MARZ1X8ZTKE3P63MH6ZFR3SG",
+        "error": "AssertionError:163:13)"
+      }
+    ],
+    "matched": [
+      {
+        "engine": "java",
+        "started": false,
+        "phase": "paired",
+        "kind": "hold",
+        "passed": false,
+        "elapsedMs": 1666,
+        "input": 1840,
+        "output": 184,
+        "calls": [
+          "get_crm_lead_common"
+        ],
+        "lead": "01MARZ6CFW0W8Q0N3VJASJN83R",
+        "error": "AssertionError:114:9)"
+      }
+    ]
+  },
+  "linuxCRM": [
+    {
+      "n": 1,
+      "round": 0,
+      "readyMs": 1512,
+      "elapsedMs": 1779,
+      "rows": [
+        {
+          "role": "admin",
+          "status": 200,
+          "rssKiB": 247216,
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1779,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "round": 1,
+      "readyMs": 1512,
+      "elapsedMs": 1318,
+      "rows": [
+        {
+          "role": "admin",
+          "status": 200,
+          "rssKiB": 253172,
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1318,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "round": 0,
+      "readyMs": 1694,
+      "elapsedMs": 1345,
+      "rows": [
+        {
+          "role": "admin",
+          "status": 200,
+          "rssKiB": 256432,
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1254,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "status": 403,
+          "rssKiB": 247128,
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1345,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "round": 1,
+      "readyMs": 1694,
+      "elapsedMs": 1369,
+      "rows": [
+        {
+          "role": "admin",
+          "status": 200,
+          "rssKiB": 256680,
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1369,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "status": 403,
+          "rssKiB": 253304,
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1147,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "round": 0,
+      "readyMs": 1633,
+      "elapsedMs": 1860,
+      "rows": [
+        {
+          "role": "admin",
+          "status": 200,
+          "rssKiB": 257936,
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1164,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "status": 403,
+          "rssKiB": 257176,
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1860,
+          "passed": true
+        },
+        {
+          "role": "admin",
+          "status": 200,
+          "rssKiB": 247964,
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1514,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "status": 403,
+          "rssKiB": 246452,
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1700,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "round": 1,
+      "readyMs": 1633,
+      "elapsedMs": 1904,
+      "rows": [
+        {
+          "role": "admin",
+          "status": 200,
+          "rssKiB": 258712,
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1388,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "status": 403,
+          "rssKiB": 257388,
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1367,
+          "passed": true
+        },
+        {
+          "role": "admin",
+          "status": 200,
+          "rssKiB": 254412,
+          "total": 939,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1904,
+          "passed": true
+        },
+        {
+          "role": "other",
+          "status": 403,
+          "rssKiB": 252692,
+          "total": 8,
+          "requests": 2,
+          "calls": 1,
+          "elapsedMs": 1507,
+          "passed": true
+        }
+      ]
+    }
+  ]
+}

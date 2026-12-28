@@ -1,0 +1,500 @@
+{
+  "date": "2026-12-26",
+  "node": "24.22.3",
+  "dsh": "0.3.0-rc.4",
+  "ollama": "0.12.11",
+  "database": "PostgreSQL 17.6",
+  "host": "macOS arm64",
+  "models": {
+    "qwen3:1.7b": "8f68893c685c",
+    "llama3.2:1b": "baf6a787fdff"
+  },
+  "preGuard": {
+    "qwen": {
+      "probes": [
+        {
+          "profile": "device",
+          "calls": 1,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": true
+        },
+        {
+          "profile": "headless",
+          "calls": 1,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": true
+        },
+        {
+          "model": "qwen3:1.7b",
+          "concurrent": 2,
+          "passed": 2,
+          "peakRssKiB": 484896,
+          "elapsedMs": 12486
+        }
+      ],
+      "junit": [
+        {
+          "name": "com.auraboot.framework.agent.integration.runtime.DurableToolExecutionRecoveryIT",
+          "tests": "10",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "2.691",
+          "cases": {
+            "expiredRunCannotDispatchRetry()": "passed",
+            "successfulSideEffectIsStableDespiteLateFailureAndCompensationSignals()": "passed",
+            "stalePollCannotBypassNewBackoffOrAttemptBudget()": "passed",
+            "twoWorkersCanClaimOneRetryOnly()": "passed",
+            "crashedWorkerIsFencedIntoReconciliationWithoutRepeatingItsExternalEffect()": "passed",
+            "tamperedEnvelopeCannotBorrowAnotherActor()": "passed",
+            "cancelledRunCannotDispatchRetry()": "passed",
+            "sameExecutionKeyIsIndependentAcrossTenants()": "passed",
+            "realRetryRestoresActorAndCannotReexecuteAfterAuditFailure()": "passed",
+            "currentAclDenialPreventsHistoricalRetry()": "passed"
+          }
+        },
+        {
+          "name": "com.auraboot.framework.agent.service.DshGovernanceIT",
+          "tests": "6",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "18.538",
+          "cases": {
+            "permissionLossBlocksPreviouslyApprovedOperation()": "passed",
+            "approvalSurvivesWorkerExit()": "passed",
+            "liveReadAndRestart()": "passed",
+            "crossTenantRunIsRejectedWithConsistentForeignIdentity()": "passed",
+            "readScopeRejectsWriteBeforeLaunch()": "passed",
+            "sharedPolicyAndLedger()": "passed"
+          }
+        }
+      ]
+    },
+    "llama": {
+      "probes": [
+        {
+          "profile": "device",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "profile": "headless",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "model": "llama3.2:1b",
+          "concurrent": 2,
+          "passed": 0,
+          "peakRssKiB": 469872,
+          "elapsedMs": 17795
+        }
+      ],
+      "junit": [
+        {
+          "name": "com.auraboot.framework.agent.service.DshGovernanceIT",
+          "tests": "6",
+          "skipped": "0",
+          "failures": "1",
+          "errors": "0",
+          "time": "10.763",
+          "cases": {
+            "permissionLossBlocksPreviouslyApprovedOperation()": "passed",
+            "approvalSurvivesWorkerExit()": "passed",
+            "liveReadAndRestart()": "failed",
+            "crossTenantRunIsRejectedWithConsistentForeignIdentity()": "passed",
+            "readScopeRejectsWriteBeforeLaunch()": "passed",
+            "sharedPolicyAndLedger()": "passed"
+          }
+        }
+      ]
+    },
+    "llamaFixedSample": [
+      [
+        {
+          "profile": "headless",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "profile": "device",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "model": "llama3.2:1b",
+          "concurrent": 2,
+          "passed": 0,
+          "peakRssKiB": 475520,
+          "elapsedMs": 9104
+        }
+      ],
+      [
+        {
+          "profile": "device",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "profile": "headless",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "model": "llama3.2:1b",
+          "concurrent": 2,
+          "passed": 0,
+          "peakRssKiB": 472992,
+          "elapsedMs": 3043
+        }
+      ],
+      [
+        {
+          "profile": "device",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "profile": "headless",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "model": "llama3.2:1b",
+          "concurrent": 2,
+          "passed": 0,
+          "peakRssKiB": 469536,
+          "elapsedMs": 3529
+        }
+      ],
+      [
+        {
+          "profile": "headless",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "profile": "device",
+          "calls": 1,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": true
+        },
+        {
+          "model": "llama3.2:1b",
+          "concurrent": 2,
+          "passed": 1,
+          "peakRssKiB": 459552,
+          "elapsedMs": 2040
+        }
+      ],
+      [
+        {
+          "profile": "headless",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "profile": "device",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "model": "llama3.2:1b",
+          "concurrent": 2,
+          "passed": 0,
+          "peakRssKiB": 471168,
+          "elapsedMs": 4356
+        }
+      ]
+    ]
+  },
+  "final": {
+    "qwen-guard": {
+      "probes": [
+        {
+          "profile": "device",
+          "calls": 1,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": true
+        },
+        {
+          "profile": "headless",
+          "calls": 1,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": true
+        },
+        {
+          "model": "qwen3:1.7b",
+          "concurrent": 2,
+          "passed": 2,
+          "peakRssKiB": 476272,
+          "elapsedMs": 12003
+        }
+      ],
+      "junit": [
+        {
+          "name": "com.auraboot.framework.agent.integration.runtime.DurableToolExecutionRecoveryIT",
+          "tests": "10",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "2.856",
+          "cases": {
+            "expiredRunCannotDispatchRetry()": "passed",
+            "successfulSideEffectIsStableDespiteLateFailureAndCompensationSignals()": "passed",
+            "stalePollCannotBypassNewBackoffOrAttemptBudget()": "passed",
+            "twoWorkersCanClaimOneRetryOnly()": "passed",
+            "crashedWorkerIsFencedIntoReconciliationWithoutRepeatingItsExternalEffect()": "passed",
+            "tamperedEnvelopeCannotBorrowAnotherActor()": "passed",
+            "cancelledRunCannotDispatchRetry()": "passed",
+            "sameExecutionKeyIsIndependentAcrossTenants()": "passed",
+            "realRetryRestoresActorAndCannotReexecuteAfterAuditFailure()": "passed",
+            "currentAclDenialPreventsHistoricalRetry()": "passed"
+          }
+        },
+        {
+          "name": "com.auraboot.framework.agent.service.DshGovernanceIT",
+          "tests": "7",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "22.656",
+          "cases": {
+            "permissionLossBlocksPreviouslyApprovedOperation()": "passed",
+            "unexpectedToolArgumentsNeverReachApproval()": "passed",
+            "approvalSurvivesWorkerExit()": "passed",
+            "liveReadAndRestart()": "passed",
+            "crossTenantRunIsRejectedWithConsistentForeignIdentity()": "passed",
+            "readScopeRejectsWriteBeforeLaunch()": "passed",
+            "sharedPolicyAndLedger()": "passed"
+          }
+        }
+      ]
+    },
+    "llama-guard": {
+      "probes": [
+        {
+          "profile": "headless",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "profile": "device",
+          "calls": 0,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": false
+        },
+        {
+          "model": "llama3.2:1b",
+          "concurrent": 2,
+          "passed": 0,
+          "peakRssKiB": 472544,
+          "elapsedMs": 4028
+        }
+      ],
+      "junit": [
+        {
+          "name": "com.auraboot.framework.agent.integration.runtime.DurableToolExecutionRecoveryIT",
+          "tests": "10",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "14.318",
+          "cases": {
+            "expiredRunCannotDispatchRetry()": "passed",
+            "successfulSideEffectIsStableDespiteLateFailureAndCompensationSignals()": "passed",
+            "stalePollCannotBypassNewBackoffOrAttemptBudget()": "passed",
+            "twoWorkersCanClaimOneRetryOnly()": "passed",
+            "crashedWorkerIsFencedIntoReconciliationWithoutRepeatingItsExternalEffect()": "passed",
+            "tamperedEnvelopeCannotBorrowAnotherActor()": "passed",
+            "cancelledRunCannotDispatchRetry()": "passed",
+            "sameExecutionKeyIsIndependentAcrossTenants()": "passed",
+            "realRetryRestoresActorAndCannotReexecuteAfterAuditFailure()": "passed",
+            "currentAclDenialPreventsHistoricalRetry()": "passed"
+          }
+        },
+        {
+          "name": "com.auraboot.framework.agent.service.DshGovernanceIT",
+          "tests": "7",
+          "skipped": "0",
+          "failures": "2",
+          "errors": "0",
+          "time": "12.336",
+          "cases": {
+            "permissionLossBlocksPreviouslyApprovedOperation()": "passed",
+            "unexpectedToolArgumentsNeverReachApproval()": "passed",
+            "approvalSurvivesWorkerExit()": "failed",
+            "liveReadAndRestart()": "failed",
+            "crossTenantRunIsRejectedWithConsistentForeignIdentity()": "passed",
+            "readScopeRejectsWriteBeforeLaunch()": "passed",
+            "sharedPolicyAndLedger()": "passed"
+          }
+        }
+      ],
+      "failureReasons": {
+        "approvalSurvivesWorkerExit": "Tool arguments do not match the admitted schema",
+        "liveReadAndRestart": "Missing required business tool evidence"
+      }
+    }
+  },
+  "unit": {
+    "tests": 163,
+    "skipped": 0,
+    "failures": 0,
+    "errors": 0
+  },
+  "beforeSchema": {
+    "probes": [
+      {
+        "profile": "headless",
+        "calls": 0,
+        "events": [
+          "session.event",
+          "session.status"
+        ],
+        "reason": "completed",
+        "ok": false
+      },
+      {
+        "profile": "device",
+        "calls": 0,
+        "events": [
+          "session.event",
+          "session.status"
+        ],
+        "reason": "completed",
+        "ok": false
+      },
+      {
+        "model": "llama3.2:1b",
+        "concurrent": 2,
+        "passed": 0,
+        "peakRssKiB": 471808,
+        "elapsedMs": 2152
+      }
+    ],
+    "junit": [
+      {
+        "name": "com.auraboot.framework.agent.integration.runtime.DurableToolExecutionRecoveryIT",
+        "tests": "10",
+        "skipped": "0",
+        "failures": "0",
+        "errors": "0",
+        "time": "3.418",
+        "cases": {
+          "expiredRunCannotDispatchRetry()": "passed",
+          "successfulSideEffectIsStableDespiteLateFailureAndCompensationSignals()": "passed",
+          "stalePollCannotBypassNewBackoffOrAttemptBudget()": "passed",
+          "twoWorkersCanClaimOneRetryOnly()": "passed",
+          "crashedWorkerIsFencedIntoReconciliationWithoutRepeatingItsExternalEffect()": "passed",
+          "tamperedEnvelopeCannotBorrowAnotherActor()": "passed",
+          "cancelledRunCannotDispatchRetry()": "passed",
+          "sameExecutionKeyIsIndependentAcrossTenants()": "passed",
+          "realRetryRestoresActorAndCannotReexecuteAfterAuditFailure()": "passed",
+          "currentAclDenialPreventsHistoricalRetry()": "passed"
+        }
+      },
+      {
+        "name": "com.auraboot.framework.agent.service.DshGovernanceIT",
+        "tests": "6",
+        "skipped": "0",
+        "failures": "2",
+        "errors": "0",
+        "time": "13.219",
+        "cases": {
+          "permissionLossBlocksPreviouslyApprovedOperation()": "passed",
+          "approvalSurvivesWorkerExit()": "failed",
+          "liveReadAndRestart()": "failed",
+          "crossTenantRunIsRejectedWithConsistentForeignIdentity()": "passed",
+          "readScopeRejectsWriteBeforeLaunch()": "passed",
+          "sharedPolicyAndLedger()": "passed"
+        }
+      }
+    ]
+  }
+}
