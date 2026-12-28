@@ -1,3 +1,4 @@
+import { isSystemTenant } from '~/constants/SpaceConstants';
 import { AccountAvatar } from '~/ui/user/AccountAvatar';
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router';
@@ -79,7 +80,9 @@ export function UserMenuWidget({
 }: UserMenuWidgetProps) {
   const rootData = useRootLoaderData();
   const user = rootData?.user ?? null;
-  const showBusinessWorkspaceSwitcher = rootData?.accessPolicy?.deploymentMode !== 'single';
+  // A single business tenant can still have a separate platform control plane.
+  const showBusinessWorkspaceSwitcher =
+    rootData?.accessPolicy?.deploymentMode !== 'single' || isSystemTenant(user?.tenantId);
   const branding = rootData?.branding ?? COMMUNITY_BRANDING;
   const { t, locale } = useI18n();
   const st = useSmartText();
