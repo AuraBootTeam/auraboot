@@ -688,3 +688,54 @@ it('preserves mature form layout, section extension, descriptions and footer pla
     { id: 'buttons', blockType: 'form-buttons', area: 'footer', buttons: [{ code: 'submit', action: 'save', commandCode: 'tpm:create_project' }] },
   ]);
 });
+
+it('round-trips legacy half-row form widths separately from explicit grid units', () => {
+  const blocks = [{ id: 'info', blockType: 'form-section', columns: 2, fields: [
+    { field: 'code', span: 1 }, { field: 'name', span: 2 }, { field: 'small', colSpan: 2 },
+  ] }];
+  roundTrip('form', blocks);
+  const tree = migratePageSchemaV2ToV3({ schemaVersion: 4, kind: 'form', id: 'customer', blocks });
+  const fields = tree.blocks[0].blocks![0].blocks!;
+  expect(fields.map(field => field.layout?.span)).toEqual([6, 12, 2]);
+  fields[0].layout = { span: 1 };
+  expect(serializePageTreeToFlat(tree).blocks[0].fields![0]).toMatchObject({ colSpan: 1 });
+});
+
+it('retains leaf inspector metadata in its own bucket for fields, tabs and actions', () => {
+  const metadata = {
+    layout: { gap: 18 },
+    dataSource: { type: 'static', data: [] },
+    extension: { auditNote: 'example' },
+  };
+  const blocks = [
+    { id: 'section', blockType: 'form-section', fields: [
+      { field: 'name', span: 6, ...metadata },
+    ] },
+    { id: 'footer', blockType: 'form-buttons', buttons: [
+      { code: 'save', ...metadata },
+    ] },
+    { id: 'tabs', blockType: 'tabs', tabs: [
+      { key: 'info', id: 'info', region: 'main', blocks: [], ...metadata },
+    ] },
+  ];
+  roundTrip('form', blocks);
+  const page = migratePageSchemaV2ToV3({ schemaVersion: 4, kind: 'form', id: 'page', blocks });
+  for (const parent of page.blocks[0].blocks!) {
+    const leaf = parent.blocks![0];
+    expect(leaf).toMatchObject(metadata);
+    expect(leaf.props?.extension).toBeUndefined();
+    expect(leaf.props?.dataSource).toBeUndefined();
+  }
+});
+
+it('preserves authored form button and wizard editors without changing legacy action bars', () => {
+  const blocks = [
+    { id: 'wizard', blockType: 'form-wizard', steps: [{ key: 'one', label: 'First', blocks: [] }] },
+    { id: 'actions', blockType: 'form-buttons', extension: { designerButtons: true },
+      buttons: [{ code: 'cancel', label: 'Close' }] },
+    { id: 'footer', blockType: 'form-buttons', buttons: ['submit'] },
+  ];
+  roundTrip('form', blocks);
+  const tree = migratePageSchemaV2ToV3({ schemaVersion: 4, kind: 'form', id: 'page', blocks });
+  expect(tree.blocks[0].blocks!.map(block => block.blockType)).toEqual(['form-wizard', 'form-buttons', 'action-bar']);
+});

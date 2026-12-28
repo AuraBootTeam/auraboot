@@ -1,3 +1,4 @@
+import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { createContext, Suspense, useContext, useState, type ComponentType } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import type { BlockConfig } from '~/framework/meta/schemas/types';
@@ -134,14 +135,20 @@ export function RecordReport({
   if (block.permissionCode && !hasPermission(block.permissionCode)) return null;
   const zh = locale.startsWith('zh');
   const pid = block.props?.reportPid;
+  const heading = block.title ? (
+    <h3 className="mb-3 text-sm font-semibold">{getLocalizedText(block.title, locale)}</h3>
+  ) : null;
   const source = reportInputs(block.props?.bindings, recordPid, record);
   if (!reader || typeof pid !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(pid))
     return <p role="alert">{zh ? '报表嵌入不可用' : 'Embedding unavailable'}</p>;
   if (source === null)
     return (
-      <p role="status">
-        {zh ? '请先补全报表所需的记录信息' : 'Complete the required record fields first'}
-      </p>
+      <div className="my-4">
+        {heading}
+        <p role="status">
+          {zh ? '请先补全报表所需的记录信息' : 'Complete the required record fields first'}
+        </p>
+      </div>
     );
   return (
     <section
@@ -149,6 +156,7 @@ export function RecordReport({
       aria-label={zh ? '关联报表' : 'Related report'}
       data-testid={'record-report-' + block.id}
     >
+      {heading}
       <Session
         key={JSON.stringify([user?.tenantId, user?.pid ?? user?.id, recordPid, pid, source])}
         reader={reader}

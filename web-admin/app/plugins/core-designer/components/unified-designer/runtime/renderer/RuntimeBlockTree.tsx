@@ -1,3 +1,5 @@
+import { formActionWidth, orderByFormRegion, renderBlockGroup } from '~/shared/designer/formBlockGrid';
+import { withSectionSpan } from '../../utils/formLayout';
 import { resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
 import { FormSection } from '~/framework/meta/rendering/pages/form/FormSection';
 import { getCustomBlockRenderer } from '../customBlockRendererRegistry';
@@ -318,7 +320,7 @@ export function RuntimeBlock({ block, runtimeServices, pageContext, blockPath }:
 function RuntimeTabs({ block, runtimeServices, pageContext, blockPath }: RuntimeBlockProps) {
   const locale = React.useContext(RuntimeLocaleContext);
   const t = useRuntimeText();
-  const tabs = block.blocks?.filter((child) => child.blockType === 'tab') ?? [];
+  const tabs = orderByFormRegion(block.blocks?.filter((child) => child.blockType === 'tab') ?? []);
   const [activeTabId, setActiveTabId] = React.useState(() => tabs[0]?.id ?? null);
   const resolvedActiveTabId = tabs.some((tab) => tab.id === activeTabId)
     ? activeTabId
@@ -342,6 +344,7 @@ function RuntimeTabs({ block, runtimeServices, pageContext, blockPath }: Runtime
             <button
               key={tab.id}
               type="button"
+              style={formActionWidth(tab.layout?.span, 0.5)}
               data-testid={`runtime-tab-trigger-${tab.id}`}
               aria-selected={active}
               onClick={() => setActiveTabId(tab.id)}
@@ -458,6 +461,9 @@ function RuntimeForm({ block, runtimeServices, pageContext, blockPath }: Runtime
   const hasPermission = React.useContext(RuntimePermissionContext);
   const initialFormValues = React.useContext(RuntimeInitialFormValuesContext);
   const [values, setValues] = React.useState<Record<string, unknown>>(() => ({
+    ...Object.fromEntries(collectRuntimeVisibleFormFields(block, initialFormValues ?? {}, hasPermission)
+      .filter(field => field.field && field.props?.defaultValue !== undefined)
+      .map(field => [field.field, field.props?.defaultValue])),
     ...initialFormValues,
   }));
   const [errors, setErrors] = React.useState<Record<string, string>>({});
@@ -478,6 +484,10 @@ function RuntimeForm({ block, runtimeServices, pageContext, blockPath }: Runtime
     () => ({
       values,
       errors,
+      canSuggest: (key) =>
+        collectRuntimeVisibleFormFields(block, values, hasPermission).some(field =>
+          field.field === key && !field.props?.aiLocked && !field.props?.readOnly &&
+          !field.props?.disabled && !field.props?.visibleWhen),
       setValue: (field, value) => {
         setValues((current) => ({
           ...current,
@@ -498,7 +508,7 @@ function RuntimeForm({ block, runtimeServices, pageContext, blockPath }: Runtime
       },
       validate,
     }),
-    [errors, validate, values],
+    [block, errors, hasPermission, validate, values],
   );
 
   return (
@@ -583,6 +593,15 @@ function RuntimeContainer({
   pageContext,
   blockPath,
 }: RuntimeBlockProps & { className?: string }) {
+  const renderChild = (child: RuntimeBlockProps['block']) => (
+    <RuntimeBlock
+      key={child.id}
+      block={child}
+      runtimeServices={runtimeServices}
+      pageContext={pageContext}
+      blockPath={[...blockPath, child.id]}
+    />
+  );
   return (
     <section
       className={`rounded-lg border border-slate-200 bg-white p-4 ${className}`}
@@ -590,15 +609,9 @@ function RuntimeContainer({
       style={getSpanGridStyle(block)}
     >
       <RuntimeTitle block={block} />
-      {block.blocks?.map((child) => (
-        <RuntimeBlock
-          key={child.id}
-          block={child}
-          runtimeServices={runtimeServices}
-          pageContext={pageContext}
-          blockPath={[...blockPath, child.id]}
-        />
-      ))}
+      {block.blockType === 'form'
+        ? renderBlockGroup(orderByFormRegion(block.blocks ?? []), renderChild)
+        : block.blocks?.map(renderChild)}
     </section>
   );
 }
@@ -613,17 +626,23 @@ function RuntimeSection({ block, runtimeServices, pageContext, blockPath }: Runt
     <FormSection
       style={getSpanGridStyle(block)}
       title={readLocalizedLabel(block.title, locale)}
+      description={readLocalizedLabel(block.props?.description, locale)}
       surface={presentation.surface}
       density={presentation.density}
       collapsible={Boolean(block.props?.collapsible ?? block.extension?.collapsible)}
       defaultCollapsed={Boolean(block.props?.defaultCollapsed ?? block.extension?.defaultCollapsed)}
       testId={`runtime-block-${block.id}`}
     >
-      <div className="grid grid-cols-12 gap-3">
+      <div className="grid grid-cols-12 gap-3"
+        style={typeof block.layout?.gap === 'number' ? { gap: block.layout.gap } : undefined}>
         {block.blocks?.map((child) => (
           <RuntimeBlock
             key={child.id}
-            block={child.layout?.span === undefined && child.layout?.colSpan === undefined ? { ...child, layout: { ...child.layout, span: 12 / (Number(block.layout?.columns ?? block.props?.columns) || presentation.columns) } } : child}
+            block={block.blockType === 'form-section'
+              ? withSectionSpan(child, block, presentation.columns)
+              : child.layout?.span === undefined && child.layout?.colSpan === undefined
+                ? { ...child, layout: { ...child.layout, span: 12 / (Number(block.layout?.columns ?? block.props?.columns) || presentation.columns) } }
+                : child}
             runtimeServices={runtimeServices}
             pageContext={pageContext}
             blockPath={[...blockPath, child.id]}
@@ -639,6 +658,7 @@ function ReportPreview({ block }: Pick<RuntimeBlockProps, 'block'>) {
   const title = block.props?.reportTitle;
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm" data-testid="report-embed-preview">
+      {block.title && <RuntimeTitle block={block} />}
       <strong>{typeof title === 'string' ? title : zh ? '选择已发布报表' : 'Choose a published report'}</strong>
       <p>{zh ? '已映射参数' : 'Mapped inputs'} · {Object.keys(block.props?.bindings ?? {}).length}</p>
     </div>
@@ -779,7 +799,9 @@ function RuntimeTable({ block, runtimeServices, pageContext, blockPath }: Runtim
 
 function RuntimeActionBar({ block, runtimeServices, pageContext, blockPath }: RuntimeBlockProps) {
   return (
-    <div className="flex gap-2" data-testid={`runtime-block-${block.id}`}>
+    <div className="flex flex-wrap items-center gap-2" style={getSpanGridStyle(block)}
+      data-testid={`runtime-block-${block.id}`}>
+      {block.title && <RuntimeTitle block={block} />}
       {block.blocks?.map((child) => (
         <RuntimeBlock
           key={child.id}

@@ -346,7 +346,7 @@ describe('UnifiedDesignerPage', () => {
     expect(screen.queryByTestId('designer-publish')).not.toBeInTheDocument();
     expect(screen.queryByTestId('designer-export')).not.toBeInTheDocument();
     expect(screen.queryByTestId('designer-versions')).not.toBeInTheDocument();
-    expect(screen.getByText('此对象没有可由当前 Studio 适配器安全保存的属性。')).toBeInTheDocument();
+    expect(screen.getByText('当前对象没有可编辑的属性')).toBeInTheDocument();
     expect(screen.getByTestId('designer-save')).toBeDisabled();
     expect(savePageSchemaV3).not.toHaveBeenCalled();
     expect(applyAuthoringStudioBatch).not.toHaveBeenCalled();

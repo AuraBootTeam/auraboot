@@ -33,3 +33,12 @@ describe('MoneyInput', () => {
     expect(input).toHaveValue('9,001.25');
   });
 });
+
+it('displays the configured currency and preserves explicit symbol overrides', () => {
+  const view = render(<MoneyInput name="amount" currency="JPY" value={12} />);
+  expect(screen.getByText('¥')).toBeVisible();
+  view.rerender(<MoneyInput name="amount" currency="EUR" value={12} />);
+  expect(screen.getByText('€')).toBeVisible();
+  view.rerender(<MoneyInput name="amount" currency="USD" currencySymbol="US$" value={12} />);
+  expect(screen.getByText('US$')).toBeVisible();
+});

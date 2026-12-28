@@ -1,3 +1,4 @@
+import { dateDisplay } from './dateDisplay';
 /**
  * DateRange - Date range picker for filter forms
  *
@@ -59,6 +60,7 @@ interface DateRangeProps {
   variant?: 'default' | 'outline' | 'filled';
   defaultRange?: DefaultRange;
   displayFormat?: 'YYYY-MM-DD';
+  format?: string;
   minDate?: string;
   maxDate?: string;
   validationRules?: any[];
@@ -149,6 +151,7 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
       variant = 'default',
       defaultRange,
       displayFormat,
+      format,
       minDate,
       maxDate,
       validationRules = [],
@@ -216,7 +219,7 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
     const renderBoundary = (boundary: keyof DateRangeValue, min?: string, max?: string) => {
       const id = `${name}_${boundary}`;
       const value = rangeValue[boundary] || '';
-      const isoDisplay = displayFormat === 'YYYY-MM-DD';
+      const isoDisplay = displayFormat === 'YYYY-MM-DD' || format === 'yyyy/MM/dd' || format === 'yyyy-MM-dd';
       const styles = clsx(
         baseStyles,
         fieldSizeStyles[size],
@@ -275,7 +278,7 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
             className={clsx(styles, 'pointer-events-none flex items-center justify-between gap-2 tabular-nums',
               'focus-within:shadow-focus', disabledValue && 'opacity-50')}
           >
-            <span aria-hidden="true" className={clsx('whitespace-nowrap', !value && 'text-text-3')}>{value || displayFormat}</span>
+            <span aria-hidden="true" className={clsx('whitespace-nowrap', !value && 'text-text-3')}>{dateDisplay(value, format) || value || displayFormat || format}</span>
             <CalendarDays aria-hidden="true" size={14} />
             {input}
           </div>

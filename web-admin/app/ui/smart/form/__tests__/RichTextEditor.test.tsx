@@ -34,3 +34,10 @@ describe('shared rich text editor value synchronization', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 });
+
+it('limits the rich text toolbar to the selected operations', async () => {
+  render(<RichTextEditor name="body" label="正文" toolbar={['bold', 'italic']} />);
+  expect(await screen.findByRole('button', { name: '加粗' })).toBeVisible();
+  expect(screen.getByRole('button', { name: '斜体' })).toBeVisible();
+  expect(screen.getAllByRole('button')).toHaveLength(2);
+});

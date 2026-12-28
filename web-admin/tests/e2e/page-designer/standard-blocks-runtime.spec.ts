@@ -355,7 +355,7 @@ async function fillPageSchemaForm(
   values: {
     name: string;
     pageKey: string;
-    kind?: string;
+    kind?: 'list';
     modelCode?: string;
     profile?: string;
   },
@@ -368,7 +368,10 @@ async function fillPageSchemaForm(
     .fill(values.pageKey);
 
   if (values.kind) {
-    await page.getByTestId('field-kind').locator('select').first().selectOption(values.kind);
+    const kind = page.getByTestId('field-kind');
+    await kind.getByRole('combobox').click();
+    await page.getByRole('option', { name: /^(列表|List)$/i }).click();
+    await expect(kind.locator('input[type=hidden]')).toHaveValue(values.kind);
   }
   if (values.modelCode) {
     await page
@@ -472,12 +475,10 @@ async function listPageSchemasByKeyword(
 }
 
 async function clickSubTableAdd(page: Page) {
-  const emptyAction = page.getByTestId('subtable-empty-action');
-  if (await emptyAction.isVisible({ timeout: 2_000 }).catch(() => false)) {
-    await emptyAction.click();
-    return;
-  }
-  await page.getByTestId('subtable-add-row').click();
+  await page
+    .locator('[data-testid="subtable-empty-action"]:visible, [data-testid="subtable-add-row"]:visible')
+    .first()
+    .click();
 }
 
 test.describe('Page Designer standard block runtime', () => {
@@ -752,6 +753,259 @@ await page.getByTestId('bulk-edit-value').fill(editedName);
     await expect(page.locator('body')).not.toContainText('Unknown block type');
   });
 
+  test('form inspector switches only applicable settings and retains imported metadata', async ({ page }) => {
+    const pageKey = uniqueId('inspector_scope').replace(/-/g, '_');
+    const pid = await publishPage(page, {
+      ...buildPageBase('form', pageKey, pageKey),
+      blocks: [{ blockType: 'form-section', id: 'section', fields: [{
+        field: 'name', id: 'choice', component: 'textarea', dataType: 'text',
+        layout: { gap: 19 }, extension: { auditNote: 'preserve' },
+      }] }],
+    });
+    const id = (key: string) => page.getByTestId(key);
+    await page.goto('/unified-designer?pageId=' + pid, { waitUntil: 'domcontentloaded' });
+    await id('outline-item-choice').click();
+    const type = id('inspector-field-props.component');
+    await expect(type).toHaveValue('textarea');
+    for (const key of ['dataType', 'dictCode', 'options']) {
+      await expect(id('inspector-field-props.' + key)).toHaveCount(0);
+    }
+    await type.selectOption('picker');
+    const mode = id('inspector-field-props.pickerDataSource');
+    await mode.selectOption('model');
+    await expect(id('inspector-field-props.pickerSource')).toBeVisible();
+    await expect(id('inspector-field-props.pickerQueryCode')).toHaveCount(0);
+    await mode.selectOption('named-query');
+    await expect(id('inspector-field-props.pickerSource')).toHaveCount(0);
+    await expect(id('inspector-field-props.pickerQueryCode')).toBeVisible();
+    await mode.selectOption('static');
+    await expect(id('inspector-json-section-props.options')).toBeVisible();
+    await type.selectOption('multiselect');
+    await id('inspector-field-props.dictCode-manual').fill('e2et_order_status');
+    await expect(id('inspector-json-section-props.options')).toHaveCount(0);
+    await id('inspector-tab-advanced').click();
+    await expect(id('inspector-json-extension')).toHaveCount(0);
+    await expect(id('inspector-json-dataSource')).toHaveCount(0);
+    const layout = id('inspector-json-layout');
+    await expect(layout).not.toHaveValue(/gap/);
+    await layout.fill('{"gap":32}');
+    await id('inspector-json-apply-layout').click();
+    await expect(id('inspector-json-error-layout')).toContainText('gap');
+    await layout.fill('{"span":6}');
+    await id('inspector-json-apply-layout').click();
+    await expect(id('inspector-json-error-layout')).toHaveCount(0);
+    const saved = page.waitForResponse(res =>
+      res.url().includes('/api/pages/' + pid) && res.request().method() === 'PUT');
+    await id('designer-save').click();
+    expect((await (await saved).json()).code).toBe('0');
+    const field = (await (await page.request.get('/api/pages/' + pid)).json()).data.blocks[0].fields[0];
+    expect(field).toMatchObject({
+      component: 'multiselect', dataType: 'text', dictCode: 'e2et_order_status',
+      layout: { gap: 19 }, extension: { auditNote: 'preserve' },
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await id('outline-item-choice').click();
+    await expect(type).toHaveValue('multiselect');
+    await expect(id('inspector-field-layout.span')).toHaveValue('6');
+  });
+
+  test('form dictionary choices select real values in preview and published pages', async ({ page }) => {
+    const pageKey = uniqueId('inspector_choices').replace(/-/g, '_');
+    const controls = ['multiselect', 'radio', 'treeselect', 'cascadeselect'];
+    const fields = ['name', 'description', 'page_key', 'model_code'].map((field, index) => ({
+      field, id: controls[index], component: controls[index], label: field, dictCode: 'e2et_order_status',
+      options: [{ label: 'Obsolete option', value: 'obsolete' }],
+    }));
+    const pid = await publishPage(page, {
+      ...buildPageBase('form', pageKey, pageKey),
+      blocks: [{ blockType: 'form-section', id: 'section', fields }],
+    });
+    for (const preview of [true, false]) {
+      await page.goto(preview ? '/unified-designer?pageId=' + pid : '/p/c/' + pageKey,
+        { waitUntil: 'domcontentloaded' });
+      if (preview) await page.getByTestId('designer-mode-preview').click();
+      const field = (index: number) => page.getByTestId(preview
+        ? 'runtime-field-' + controls[index] : 'form-field-' + fields[index].field);
+      const radio = field(1).locator('input[value="draft"]');
+      await radio.check();
+      await expect(radio).toBeChecked();
+      const label = (await radio.locator('..').innerText()).trim();
+      expect(label).toBeTruthy();
+      await field(2).getByTestId('tree-select-trigger').click();
+      await page.getByTestId('tree-select-option-draft').click();
+      await expect(field(2).getByTestId('tree-select-trigger')).toContainText(label);
+      await page.getByTestId('cascade-trigger-model_code-0').click();
+      await page.getByTestId('cascade-option-model_code-0-draft').click();
+      await expect(page.getByTestId('cascade-trigger-model_code-0')).toContainText(label);
+      await field(0).locator('input[type=hidden]').waitFor({ state: 'attached' });
+      await field(0).locator('input[type=hidden]').locator('..').click();
+      await field(0).getByText(label, { exact: true }).first().click();
+      await expect(field(0).locator('input[type=hidden]')).toHaveValue(/draft/);
+    }
+  });
+
+  test('designer child columns bind the current parent and keep preview rows out of edit mode', async ({ page }) => {
+    const pageKey = uniqueId('designer_children').replace(/-/g, '_');
+    const pid = await publishPage(page, {
+      ...buildPageBase('form', pageKey, pageKey),
+      blocks: [
+        { blockType: 'form-section', id: 'section', fields: [{ field: 'name', id: 'name' }] },
+        {
+          id: 'grid', blockType: 'sub-table', title: 'Related pages',
+          props: { rows: [{ name: 'Sample row' }] },
+          dataSource: { model: 'page_schema', parentField: 'pid', childField: 'pid', pageSize: 11 },
+          blocks: [{
+            blockType: 'column', id: 'col', field: 'name', layout: { width: 320 },
+            props: { label: 'Page owner', align: 'right' },
+          }],
+        },
+      ],
+    });
+    await page.goto('/unified-designer?pageId=' + pid, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('designer-mode-preview').click();
+    await expect(page.getByTestId('runtime-block-grid')).toContainText('Sample row');
+    await expect(page.getByTestId('runtime-column-col')).toHaveCSS('text-align', 'right');
+    const request = page.waitForRequest(req => {
+      const url = new URL(req.url());
+      return url.pathname === '/api/dynamic/page_schema/list' && url.searchParams.get('pageSize') === '11';
+    });
+    await page.goto('/p/c/' + pageKey + '/edit/' + pid, { waitUntil: 'domcontentloaded' });
+    const params = new URL((await request).url()).searchParams;
+    expect(JSON.parse(params.get('filters') || '[]')).toEqual([{ fieldName: 'pid', operator: 'EQ', value: pid }]);
+    const table = page.getByTestId('designer-subtable-grid');
+    await expect(table).toContainText(pageKey);
+    await expect(table).not.toContainText('Sample row');
+    await expect(table.getByRole('columnheader')).toHaveText('Page owner');
+    await expect(table.getByRole('columnheader')).toHaveCSS('width', '320px');
+    await expect(table.getByRole('cell')).toHaveCSS('text-align', 'right');
+  });
+
+  test('form helper executes the selected builder and ignores stale query codes and static sources', async ({ page }) => {
+    const pageKey = uniqueId('designer_helper').replace(/-/g, '_');
+    const query = { modelCode: 'e2et_order', fields: ['e2et_order_title'], limit: 1 };
+    const queryCode = 'stale_' + pageKey;
+    const pid = await publishPage(page, {
+      ...buildPageBase('form', pageKey, pageKey),
+      blocks: [
+        { blockType: 'form-section', id: 'section', fields: [{ field: 'name', id: 'name' }] },
+        { blockType: 'activity-timeline', id: 'timeline', title: 'Activity',
+          props: { emptyText: 'No mapped events' },
+          dataSource: { type: 'query-builder', executionMode: 'live', query, queryCode } },
+        { blockType: 'field-history', id: 'history', title: 'History',
+          props: { entries: [{ field: 'StaticField', from: 'a', to: 'b' }] },
+          dataSource: { type: 'namedQuery', executionMode: 'preview', queryCode } },
+      ],
+    });
+    const unexpected: string[] = [];
+    page.on('request', req => {
+      if (req.url().includes(queryCode + '/execute')) unexpected.push(req.url());
+    });
+    for (const preview of [true, false]) {
+      // Unload the previous renderer before listening for the next page's request.
+      if (!preview) await page.goto('about:blank');
+      const response = page.waitForResponse(resp => resp.url().endsWith('/api/query-builder/execute'));
+      await page.goto(preview ? '/unified-designer?pageId=' + pid : '/p/c/' + pageKey,
+        { waitUntil: 'domcontentloaded' });
+      if (preview) await page.getByTestId('designer-mode-preview').click();
+      const result = await response;
+      expect(result.request().postDataJSON()).toMatchObject(query);
+      expect((await result.json()).code).toBe('0');
+      await expect(page.getByText('StaticField', { exact: false }).first()).toBeVisible();
+      await expect(page.getByText('No mapped events', { exact: true }).first()).toBeVisible();
+      expect(unexpected).toEqual([]);
+    }
+  });
+
+  test('completes parallel uploads in a published form without losing earlier responses', async ({ page }) => {
+    const pageKey = uniqueId('designer_upload').replace(/-/g, '_');
+    await publishPage(page, {
+      ...buildPageBase('form', pageKey, pageKey),
+      blocks: [{
+        id: 'files', blockType: 'form-section',
+        fields: [{
+          id: 'docs', field: 'description', component: 'upload', label: 'Files',
+          multiple: true, accept: '.png', maxFiles: 3,
+        }],
+      }],
+    });
+    const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 32, height: 32 } });
+    await page.goto('/p/c/' + pageKey, { waitUntil: 'domcontentloaded' });
+    const input = page.getByTestId('upload-input-description');
+    await expect(input).toHaveAttribute('accept', '.png');
+    await input.setInputFiles({ name: 'wrong.txt', mimeType: 'text/plain', buffer: Buffer.from('wrong') });
+    await expect(page.getByTestId('upload-rejections-description')).toContainText('wrong.txt');
+    await input.setInputFiles([1, 2, 3, 4].map(index => ({
+      name: 'example-' + index + '.png', mimeType: 'image/png', buffer,
+    })));
+    const files = page.getByTestId('upload-file-description');
+    await expect(files).toHaveCount(3);
+    for (const [index, file] of (await files.all()).entries()) {
+      await expect(file).toContainText('example-' + (index + 1) + '.png');
+      await expect(file).toHaveAttribute('role', 'button', { timeout: 15_000 });
+    }
+  });
+
+  test('honors designer suggestions, locked fields and command parameters after publication', async ({ page }) => {
+    const pageKey = uniqueId('designer_bindings').replace(/-/g, '_');
+    const createdKey = 'created_' + pageKey;
+    const command = 'pgm:create_page_schema';
+    const pid = await publishPage(page, {
+      ...buildPageBase('form', pageKey, pageKey),
+      extension: { afterSubmitRedirect: '/p/c/' + pageKey },
+      blocks: [
+        {
+          id: 'section', blockType: 'form-section',
+          fields: [
+            { id: 'editable', field: 'name', component: 'input', label: 'Name' },
+            { id: 'locked', field: 'description', component: 'input', label: 'Locked', aiLocked: true },
+            { id: 'key', field: 'page_key', component: 'input', defaultValue: createdKey },
+            { id: 'kind', field: 'kind', component: 'select', defaultValue: 'list' },
+            { id: 'model', field: 'model_code', component: 'input', defaultValue: 'page_schema' },
+            { id: 'profile', field: 'profile', component: 'input', defaultValue: 'admin' },
+          ],
+        },
+        {
+          id: 'helper', blockType: 'ai-fill-banner', title: 'Draft suggestions',
+          props: {
+            description: 'Check these values', feedback: 'Updated draft',
+            suggestedFields: [{ field: 'name', value: 'Alpha' }, { field: 'description', value: 'Ignored' }],
+          },
+        },
+        {
+          id: 'bar', blockType: 'form-buttons',
+          buttons: [{
+            id: 'save', code: 'audit', label: 'Create', actionType: 'command', command,
+            payload: { name: 'Created {{form.values.name}}' }, executionMode: 'live',
+          }],
+        },
+      ],
+    });
+    const id = (key: string) => page.getByTestId(key);
+    for (const preview of [true, false]) {
+      await page.goto(preview ? '/unified-designer?pageId=' + pid : '/p/c/' + pageKey, {
+        waitUntil: 'domcontentloaded',
+      });
+      if (preview) await id('designer-mode-preview').click();
+      const field = (key: string) => id(key).locator('input, textarea').first();
+      const locked = field(preview ? 'runtime-field-locked' : 'form-field-description');
+      const editable = field(preview ? 'runtime-field-editable' : 'form-field-name');
+      await locked.fill('Keep');
+      await id(preview ? 'runtime-ai-fill-apply-helper' : 'apply-form-suggestions').click();
+      await expect(editable).toHaveValue('Alpha');
+      await expect(locked).toHaveValue('Keep');
+      await expect(id(preview ? 'runtime-ai-fill-status-helper' : 'ai-fill-banner')).toContainText('Updated draft');
+    }
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('/commands/execute/' + command) && r.request().method() === 'POST'),
+      id('form-btn-audit').click(),
+    ]);
+    const result = await response.json();
+    expect(result.code).toBe('0');
+    const created = await fetchPageByPid(page, extractCommandRecordId(result));
+    expect(created.name).toBe('Created Alpha');
+    expect(created.pageKey).toBe(createdKey);
+  });
+
   test('form buttons execute create and update commands with persisted side effects', async ({
     page,
   }) => {
@@ -876,7 +1130,7 @@ await page.getByTestId('bulk-edit-value').fill(editedName);
       await clickSubTableAdd(page);
       await expect(page.getByTestId('subtable-add-form')).toBeVisible({ timeout: 5_000 });
       await page.getByTestId('subtable-add-e2et_item_name').fill(itemName);
-      await page.getByTestId('subtable-add-e2et_item_spec').fill('spec_m');
+      await page.getByTestId('subtable-add-e2et_item_spec').selectOption('spec_m');
       await page.getByTestId('subtable-add-e2et_item_qty').fill('3');
       await page.getByTestId('subtable-add-e2et_item_price').fill('7');
 

@@ -1,3 +1,4 @@
+import { collectFormSections } from '~/framework/meta/schemas/formSections';
 import { useMemo } from 'react';
 import { createFormFieldResolver } from './formPage/formFieldMetadata';
 import { DetailChecks, useDetailChecks } from '../formDetailChecks';
@@ -58,7 +59,7 @@ export function FormPageContent(props: PageContentProps) {
     tableName,
     token,
     initialValues,
-    fieldPermissions,
+    fieldPermissions: suppliedPermissions,
     onSubmitOverride,
     onCancelOverride,
     showSuccessToast,
@@ -138,6 +139,18 @@ export function FormPageContent(props: PageContentProps) {
     setFieldErrors,
     setSummaryErrors,
   });
+  const fieldPermissions = useMemo(() => {
+    const access = { ...suppliedPermissions };
+    for (const section of collectFormSections(schema?.blocks)) {
+      for (const field of section.fields) {
+        const code = (field as { permissionCode?: string }).permissionCode ?? field.props?.permissionCode;
+        if (field.field && typeof code === 'string' && code && !hasPermission(code)) {
+          access[field.field] = 'hidden';
+        }
+      }
+    }
+    return access;
+  }, [schema?.blocks, suppliedPermissions, hasPermission]);
   const { modelFields, fieldMetaLoaded, aiFields, aiFill } = useFormMetadata({
     formMetadata: props.formMetadata,
     schema,
@@ -156,6 +169,7 @@ export function FormPageContent(props: PageContentProps) {
   const checks = useDetailChecks();
   const { validateFormBeforeSubmit, notifyValidationFailure } = useFormValidation({
     schema,
+    fieldPermissions,
     recordPid,
     initialFormData,
     formData,

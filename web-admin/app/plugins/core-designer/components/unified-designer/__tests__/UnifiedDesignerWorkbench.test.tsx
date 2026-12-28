@@ -82,18 +82,66 @@ describe('UnifiedDesignerWorkbench', () => {
     expect(screen.getByTestId('unified-designer-workbench')).toBeInTheDocument();
     expect(screen.getByTestId('unified-workbench-body')).toHaveClass(
       'overflow-auto',
-      'xl:overflow-hidden',
+      'lg:overflow-hidden',
+      'lg:flex-row',
     );
     expect(screen.getByTestId('unified-resource-panel')).toBeInTheDocument();
     expect(screen.getByTestId('unified-canvas-host')).toBeInTheDocument();
     expect(screen.getByTestId('unified-canvas-host')).toHaveClass(
       'overflow-auto',
-      'xl:overflow-auto',
+      'lg:min-h-0',
+      'min-w-0',
     );
     expect(screen.getByTestId('unified-inspector-host')).toBeInTheDocument();
     expect(screen.getByTestId('canvas-block-form_customer')).toBeInTheDocument();
     expect(screen.getByTestId('canvas-block-list_customer')).toBeInTheDocument();
     expect(screen.getByTestId('canvas-block-dashboard_sales')).toBeInTheDocument();
+  });
+
+  it('preserves independent drafts across filters and tabs but isolates selections', () => {
+    render(<UnifiedDesignerWorkbench initialDocument={samplePageSchemaV3} />);
+    const byId = screen.getByTestId;
+    fireEvent.click(byId('outline-item-field_customer_name'));
+    const options = byId('inspector-field-props.options');
+    fireEvent.change(options, { target: { value: '[1]' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索属性' }), {
+      target: { value: 'placeholder' },
+    });
+    expect(byId('inspector-field-props.placeholder')).toBeVisible();
+    expect(byId('inspector-field-props.label')).not.toBeVisible();
+    fireEvent.click(byId('inspector-tab-advanced'));
+    fireEvent.change(byId('inspector-json-layout'), { target: { value: '{' } });
+    fireEvent.click(byId('inspector-json-apply-layout'));
+    fireEvent.change(byId('inspector-json-props'), { target: { value: '{"label":"Edited"}' } });
+    fireEvent.click(byId('inspector-json-apply-props'));
+    expect(byId('inspector-json-layout')).toHaveValue('{');
+    expect(byId('inspector-json-error-layout')).toBeVisible();
+    fireEvent.click(byId('inspector-tab-basic'));
+    expect(options).toHaveValue('[1]');
+    fireEvent.click(byId('outline-item-field_customer_phone'));
+    expect(byId('inspector-field-props.options')).toHaveValue('');
+    expect(byId('inspector-field-props.label')).toBeVisible();
+    fireEvent.click(byId('inspector-tab-advanced'));
+    expect(screen.queryByTestId('inspector-json-error-layout')).toBeNull();
+  });
+
+  it('edits imported columns and removes numeric overrides without writing zero', () => {
+    const doc = structuredClone(samplePageSchemaV3);
+    const section = doc.blocks[0].blocks![0];
+    section.props = { columns: 2 };
+    const changed = vi.fn();
+    render(<UnifiedDesignerWorkbench initialDocument={doc} onDocumentChange={changed} />);
+    fireEvent.click(screen.getByTestId('outline-item-section_basic'));
+    const input = screen.getByTestId('inspector-field-layout.columns');
+    expect(input).toHaveValue(2);
+    fireEvent.change(input, { target: { value: '3' } });
+    const latest = () => changed.mock.lastCall?.[0].blocks[0].blocks[0];
+    expect(latest().props.columns).toBe(3);
+    expect(latest().layout.columns).toBe(3);
+    fireEvent.change(input, { target: { value: '' } });
+    expect(latest().props.columns).toBeUndefined();
+    expect(latest().layout.columns).toBeUndefined();
+    expect(input).toHaveValue(null);
   });
 
   it('keeps the palette usable with the page root selected by falling back to the kind-root container', () => {

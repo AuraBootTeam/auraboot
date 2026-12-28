@@ -1,3 +1,4 @@
+import { dateDisplay } from './dateDisplay';
 import React, { forwardRef } from 'react';
 import { useActionData } from 'react-router';
 import clsx from 'clsx';
@@ -36,6 +37,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(
       size = 'medium',
       variant = 'default',
       dateType = 'date',
+      format,
       placeholder: propPlaceholder,
       clearable = false,
       inline = true,
@@ -155,6 +157,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(
       return null;
     }
 
+    const display = dateType === 'date' ? dateDisplay(field.value || '', format) : '';
     const inputElement = (
       <FieldControl
         inline={inline}
@@ -216,6 +219,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(
           }}
           className={clsx(
             baseStyles,
+            display && 'peer [&:not(:focus)]:text-transparent [&:not(:focus)::-webkit-datetime-edit]:opacity-0',
             fieldSizeStyles[size],
             fieldInputHeightStyles[size],
             variantStyles[finalVariant],
@@ -230,6 +234,12 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(
           )}
           {...restProps}
         />
+        {display && (
+          <span aria-hidden="true" data-testid={`date-display-${name}`}
+            className="pointer-events-none absolute inset-y-0 left-3 flex items-center tabular-nums peer-focus:hidden">
+            {display}
+          </span>
+        )}
       </FieldControl>
     );
 

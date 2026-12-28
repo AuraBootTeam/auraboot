@@ -171,6 +171,11 @@ function clampGrid(value: number, min: number, max: number) {
 }
 
 export function getBlockLabel(block: DslBlockV3, locale = 'en-US'): string {
+  const label = block.props?.label;
+  if ((block.blockType === 'field' || block.blockType === 'action') && label) {
+    const text = readLocalizedLabel(label, locale);
+    if (text) return text;
+  }
   const title = block.title;
   if (typeof title === 'string') return title;
   if (title) {
@@ -235,21 +240,7 @@ export function hasExecutableWidgetDataSource(block: DslBlockV3): boolean {
   );
 }
 
-export function hasExecutableHelperDataSource(block: DslBlockV3): boolean {
-  const dataSource = block.dataSource;
-  // An explicit static preview must not execute even a configured named query.
-  if (!dataSource || dataSource.executionMode === 'preview') return false;
-  const type = getStringProp(dataSource.type) || getStringProp(dataSource.mode);
-  const live = dataSource.executionMode === 'live' || dataSource.executeLive === true;
-  const hasQueryBuilderQuery = isRecord(dataSource.query);
-  const hasNamedQueryCode = Boolean(getNamedQueryCode(dataSource));
-  const isNamedQuery = type === 'namedQuery' || type === 'named-query';
-
-  return (
-    (hasQueryBuilderQuery && (live || type === 'query-builder')) ||
-    ((isNamedQuery || hasNamedQueryCode) && (live || isNamedQuery))
-  );
-}
+export { hasExecutableHelperDataSource } from '~/shared/services/helperBlockData';
 
 function getNamedQueryCode(dataSource: Record<string, unknown>): string {
   return (
@@ -277,7 +268,8 @@ export function mergeWidgetData(block: DslBlockV3, data: RuntimeWidgetData | nul
 }
 
 export function getActionStatus(block: DslBlockV3): string {
-  const feedback = getStringProp(block.props?.feedback);
+  const feedback = (block.actionType === 'submit' && getStringProp(block.props?.successMessage)) ||
+    getStringProp(block.props?.feedback);
   if (feedback) return feedback;
 
   const actionType = block.actionType || 'command';

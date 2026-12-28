@@ -36,6 +36,7 @@ import {
 import { getRuntimeNumber, isRuntimeBlockVisible } from './runtimeFormLogic';
 import {
   getBlockLabel,
+  readLocalizedLabel,
   getBooleanProp,
   getRuntimeBlockContext,
   getRuntimePermissionCode,
@@ -54,6 +55,7 @@ export function RuntimeField({ block, runtimeServices, pageContext, blockPath }:
   const hasPermission = React.useContext(RuntimePermissionContext);
   const modelFields = React.useContext(RuntimeModelFieldsContext);
   const t = useRuntimeText();
+  const fieldLocale = React.useContext(RuntimeLocaleContext);
   if (!isRuntimeBlockVisible(block, formContext?.values)) return null;
 
   const permissionCode = getRuntimePermissionCode(block);
@@ -99,8 +101,8 @@ export function RuntimeField({ block, runtimeServices, pageContext, blockPath }:
   const stringValue = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const filterStringValue =
     typeof filterValue === 'string' || typeof filterValue === 'number' ? String(filterValue) : '';
-  const placeholder = getStringProp(block.props?.placeholder);
-  const helpText = getStringProp(block.props?.helpText);
+  const placeholder = readLocalizedLabel(block.props?.placeholder, fieldLocale);
+  const helpText = readLocalizedLabel(block.props?.helpText, fieldLocale);
   const readOnly = Boolean(block.props?.readOnly);
   const error = formContext?.errors[fieldKey] ?? '';
 
@@ -111,7 +113,7 @@ export function RuntimeField({ block, runtimeServices, pageContext, blockPath }:
       style={getSpanGridStyle(block)}
     >
       <label className="block font-medium text-slate-700" htmlFor={controlId}>
-        {getBlockLabel(block)}
+        {getBlockLabel(block, fieldLocale)}
       </label>
       {block.props?.required ? <span className="ml-1 text-red-500">*</span> : null}
       {isFormField
