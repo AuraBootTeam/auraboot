@@ -1,5 +1,7 @@
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -10,7 +12,6 @@ import {
 import { useLocation } from 'react-router';
 import { useAuth } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
-import { FilePreviewModal } from '~/framework/smart/components/common/FilePreviewModal';
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
 import {
   downloadWithAuth,
@@ -55,6 +56,10 @@ function release(lifetime: Lifetime | null) {
 }
 
 /** A preview is transient UI state, bound to its initiating route and authenticated identity. */
+const FilePreviewModal = lazy(async () => ({
+  default: (await import('~/framework/smart/components/common/FilePreviewModal')).FilePreviewModal,
+}));
+
 export function ProtectedFilePreviewProvider({ children }: { children: ReactNode }) {
   const location = useLocation(),
     { user } = useAuth(),
@@ -194,35 +199,37 @@ export function ProtectedFilePreviewProvider({ children }: { children: ReactNode
     <Context.Provider value={open}>
       {children}
       {preview?.scope === scope && (
-        <FilePreviewModal
-          open
-          onClose={close}
-          fileUrl={preview.objectUrl}
-          fileName={preview.name}
-          fileType="application/pdf"
-          verifiedPdfBlob
-          description={text('description')}
-          closeLabel={text('close')}
-          onCloseAutoFocus={(event) => {
-            const target = preview.returnFocusTo;
-            if (
-              preview.scope === scopeRef.current &&
-              target?.isConnected &&
-              !target.matches(':disabled')
-            ) {
-              event.preventDefault();
-              target.focus();
-            }
-          }}
-          downloadAction={{
-            label: text('download'),
-            busy: downloading,
-            error: downloadError,
-            onClick: () => {
-              void download();
-            },
-          }}
-        />
+        <Suspense fallback={null}>
+          <FilePreviewModal
+            open
+            onClose={close}
+            fileUrl={preview.objectUrl}
+            fileName={preview.name}
+            fileType="application/pdf"
+            verifiedPdfBlob
+            description={text('description')}
+            closeLabel={text('close')}
+            onCloseAutoFocus={(event) => {
+              const target = preview.returnFocusTo;
+              if (
+                preview.scope === scopeRef.current &&
+                target?.isConnected &&
+                !target.matches(':disabled')
+              ) {
+                event.preventDefault();
+                target.focus();
+              }
+            }}
+            downloadAction={{
+              label: text('download'),
+              busy: downloading,
+              error: downloadError,
+              onClick: () => {
+                void download();
+              },
+            }}
+          />
+        </Suspense>
       )}
     </Context.Provider>
   );

@@ -72,9 +72,11 @@ describe('isLongRunningProxyPath', () => {
 });
 
 describe('BffProxyService', () => {
-  it('uses a validated timezone cookie only for the credentialed list preload', async () => {
+  it.each([
+    '/api/dynamic/orders_list/page-initial?firstPage=true',
+    '/api/dynamic/orders_form/page-initial',
+  ])('uses a validated timezone cookie for preload %s', async (path) => {
     const service = new BffProxyService({ target: 'http://127.0.0.1:6443' });
-    const path = '/api/dynamic/orders_list/page-initial?firstPage=true';
     const headers = (originalUrl: string, timezone?: string, cookie = 'effective-timezone=Asia%2FTokyo') =>
       (service as any).sanitizeHeaders({
         method: 'GET',

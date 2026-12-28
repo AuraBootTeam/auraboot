@@ -29,6 +29,8 @@ vi.mock('~/routes/_shared/dynamic-route-utils', () => ({
     const record = (value ?? {}) as Record<string, string>;
     return record[locale] ?? record['zh-CN'] ?? record.en ?? '';
   },
+}));
+vi.mock('~/routes/_shared/DynamicField', () => ({
   // stands in for the real field: label, then the value or a dash
   DynamicField: ({ field, value, displayValue }: { field: { field: string; label?: unknown }; value: unknown; displayValue: unknown }) => {
     const label = typeof field.label === 'string' ? field.label : ((field.label as Record<string, string> | undefined)?.['zh-CN'] ?? field.field);

@@ -94,9 +94,15 @@ export function useFormRecord({
     (nextFormData: Record<string, any>) => {
       if (!runtime) return;
       const scopeId = runtime.getScopeId();
-      runtime.getStateManager().updateScope(scopeId, {
-        form: recordPid ? { ...nextFormData, pid: recordPid } : nextFormData,
-      });
+      const manager = runtime.getStateManager();
+      const current = manager.getContext(scopeId).form;
+      const form = recordPid ? { ...nextFormData, pid: recordPid } : nextFormData;
+      // Local input and linkage have already updated this scope. External
+      // updates (load, reset, draft restore) still replace the entire record.
+      const keys = Object.keys(form);
+      if (current && keys.length === Object.keys(current).length &&
+          keys.every(key => Object.hasOwn(current, key) && Object.is(current[key], form[key]))) return;
+      manager.updateScope(scopeId, { form });
     },
     [runtime, recordPid],
   );
@@ -155,7 +161,7 @@ export function useFormRecord({
         delete next[fieldCode];
         return next;
       });
-      setSummaryErrors([]);
+      setSummaryErrors(previous => previous.length ? [] : previous);
       setError(null);
     },
     [setError, setFieldErrors, setSummaryErrors],

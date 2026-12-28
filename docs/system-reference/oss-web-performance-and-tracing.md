@@ -279,3 +279,101 @@ The production frontend on f3b7f82f3 plus this series ran against frozen Spring 
 | Estimated foreground reads P95 | 7 | 14 | 3 | 3 |
 
 The exact-count and persisted CRUD journey ran separately on the isolated 1,000-row fixture. Both Playwright cases passed, covering PERF-01 through PERF-13 including anonymous access. The browser figures above precede the separate main report update in 1be1d5f14.
+
+## Wide lists and large forms (P0-125 through P0-141)
+
+### List rendering
+
+ListTable keeps the header and logical column widths intact. For an overflowing
+flat table with at least 30 data columns and a measured container, the body
+renders visible cells plus a buffer. Horizontal updates use a 480 px step and
+400 px of overscan per side. Spanning cells preserve skipped widths. Pinned,
+editable, wrapping and object columns remain mounted. This keeps an active
+editor and its draft alive when the viewport moves. Printing restores the full
+grid. Cards, grouped lists, trees and expandable rows use their regular rendering
+paths. Vertical virtualization has a separate threshold. Summary calculations
+still use the full data set available to the table.
+
+### Form startup and isolation
+
+Authenticated create and edit documents can preload the credentialed form
+page-initial GET. The schema loader remains responsible for access checks, stale
+response rejection and applying metadata. The BFF uses the validated timezone
+cookie when native preload cannot supply a header. An explicit header wins.
+Only the client form entry imports the control loader map. Keep its registration
+side effects in the package metadata. The schema selects concrete controls.
+
+The admin profile starts its renderer and prepares eligible built-ins from
+authorized metadata for the matching model. Preparation stops waiting when
+either the controls or renderer finish. Conditional fields and plugin controls
+load on demand. Concurrent lookups share module work, with failed requests
+removed for retry. User input, permission decisions and record values never
+belong in the module cache. File preview and inline reference creation load on
+open. Hidden, disabled or read-only fields cannot initiate reference creation.
+
+Controlled forms keep a stable event callback that uses the latest committed
+runtime. Only audited scalar controls with literal options can omit the live
+record from render inputs. Expressions, custom validation and dependencies keep
+the live context. A weak index keyed by immutable schema blocks stores
+dependency paths. The active runtime applies linkage and clears dependent
+values. Forms without computed fields avoid publishing redundant empty results.
+Stacked built-ins omit a redundant container. All visible fields remain mounted.
+
+### Regression gates and measurement limits
+
+Frontend CI runs the following gates from the repository root after the
+production build. The static graph includes shared modules and the route
+manifest, counted once per page and compressed at Brotli quality 4.
+
+| Route | File ceiling | Byte ceiling | Integration files | Integration bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Home | 80 | 500000 | 62 | 385098 |
+| List | 145 | 720000 | 119 | 603568 |
+| Create | 85 | 450000 | 69 | 381992 |
+
+The integration build used main 3cfee2380 plus this series. The gate verifies
+the create loader map and rejects eager form manifests on home and list. It
+checks gzip and Brotli variants against source bytes. Lazy controls, API data
+and HTTP headers fall outside these static byte totals.
+
+```sh
+node --test scripts/performance/*.test.mjs
+node scripts/performance/check-home-budget.mjs
+cd web-admin
+pnpm exec vitest run ListTable.test formFieldUpdates.test useComputedFields.test ControlledFieldRenderer.test ComponentLoader
+```
+
+The normal unit suite includes deterministic work limits. At 900 px width the
+50 and 100 column fixtures retain fewer than 22 physical cells per tested row,
+including gap cells, while preserving logical spans. A small scroll reuses
+existing cells. A runtime attachment must add zero scalar renders to the
+initial 100 or 300 field renders. The tests also exercise permission revocation,
+disabled and read-only transitions, stale callbacks and slow module loading.
+
+### Historical comparison before integration
+
+P0-136 and P0-137 were measured against P0-135 on the same host. Each real
+backend scenario used two alternating batches of 40 fresh Chromium contexts
+per build, reversing order in the second batch. The fixture had 100000 rows.
+Form display required the first and last input to have layout followed by two
+animation frames. A separate check verified the complete control count.
+
+| Scenario | Prior display P95 (ms) | Candidate display P95 (ms) | Prior script P95 (ms) | Candidate script P95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 100 fields | 204.8 | 221.6 | 73.8 | 71.6 |
+| 300 fields | 242.4 | 236.4 | 90.1 | 83.1 |
+| Home | 150.3 | 151.1 | 63.6 | 63.9 |
+| 50 columns | 239.8 | 235.1 | 93.9 | 93.9 |
+
+The 100-field tail increased in the real run. Replaying only page-initial
+in 24 paired visits per form reversed the direction of both display deltas.
+Shared host scheduling remains a possible contributor. These samples do not
+establish a stable tail improvement. P0-138 was cancelled. Keep wall-clock
+comparisons on isolated runners and report request counts and CPU work
+alongside them. Do not use these historical timings as shared CI thresholds.
+
+After integrating main, the production frontend ran against the existing
+isolated M0 Spring Boot fixture. The authenticated CRUD and anonymous journeys
+passed, as did 17 list and form cases. One standard cascade case skipped for
+missing dependent fields. The earlier dedicated 300-field fixture exercised
+cascade clearing and visibility independently.

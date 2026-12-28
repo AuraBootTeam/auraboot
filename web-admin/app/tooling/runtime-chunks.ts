@@ -29,7 +29,7 @@ const editorIcons = new Set([
 // These modules share the root lifetime. Keep route implementations and
 // optional dialog hosts outside the group, even when they share a directory.
 export function shellChunk(id: string) {
-  if (/\/app\/(?:contexts\/(?:Auth|Theme)Context|shared\/layout\/workspaceShell|framework\/meta\/rendering\/pages\/detail\/Detail(?:Presentation|SourceRefresh)Context)\.tsx?$/.test(id))
+  if (/\/app\/(?:contexts\/(?:Auth|Theme|I18n|Toast|Timezone|TenantTheme|ConfirmDialog|DslRegistry|ApplicationCapabilities)Context|shared\/layout\/workspaceShell|framework\/meta\/rendering\/pages\/detail\/Detail(?:Presentation|SourceRefresh)Context)\.tsx?$/.test(id))
     return 'shell-contexts';
   if (/\/app\/(?:home-messages|home-wire|root-data|config\/branding|shared\/observability\/(?:routeRequestDiagnostics|clientErrorReporter))\.ts$/.test(id))
     return 'shell-document';

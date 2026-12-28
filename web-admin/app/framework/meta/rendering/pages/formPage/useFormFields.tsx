@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo } from 'react';
-import { createFieldRenderer } from '~/framework/meta/utils/createFieldRenderer';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { ControlledFieldRenderer, type ControlledFieldRendererProps } from '../../ControlledFieldRenderer';
+import type { FieldConfig } from '~/framework/meta/schemas/types';
 import { applyFormFieldChange } from '../form/applyFormFieldChange';
 import { useFormDraft } from '~/framework/meta/rendering/pages/form/useFormDraft';
 import { getFormFieldValueWithAlias } from './formRecordValues';
@@ -24,16 +25,41 @@ type UseFormFieldsArgs = Pick<
 > &
   Pick<
     ReturnType<typeof useFormPageRuntime>,
-    'pageContext' | 'runtime' | 'locale' | 't' | 'schemaDefaultValues' | 'urlDefaultValues'
+    'pageContext' | 'staticFieldContext' | 'runtime' | 'locale' | 't' | 'schemaDefaultValues' | 'urlDefaultValues'
   > &
-  Pick<ReturnType<typeof useFormRecord>, 'syncRuntimeFieldValue' | 'clearFieldError'>;
+  Pick<ReturnType<typeof useFormRecord>, 'clearFieldError'>;
+
+// Only audited built-ins with literal options can omit the live record.
+// Unknown props, custom validators and all contributed controls stay reactive.
+const scalarControls = new Set(['SmartInput', 'SmartNumberInput', 'SmartSwitch', 'SmartDatePicker', 'SmartTextarea']);
+const literalProps = new Set(['feature', 'maxLength', 'minLength', 'helpText', 'placeholder', 'precision', 'scale']);
+
+export function needsFormValues(field: FieldConfig): boolean {
+  const legacy = field as FieldConfig & { disabledWhen?: string; readonlyWhen?: string; dependsOn?: unknown; dataType?: string };
+  return !scalarControls.has(String(field.component)) ||
+    Boolean(field.visibleWhen || field.disableWhen || legacy.disabledWhen || field.enableWhen ||
+      field.readOnlyWhen || legacy.readonlyWhen || field.dependOn || legacy.dependsOn ||
+      field.dictCode || field.dataSource || field.allowCreate ||
+      ['reference', 'enum', 'json', 'jsonb'].includes(String(legacy.dataType || field.type).toLowerCase()) ||
+      field.validation?.some(rule => rule.type === 'custom') ||
+      Object.keys(field.props || {}).some(key => !literalProps.has(key)));
+}
+
+const FormControl = memo(function FormControl({
+  field, commit, ...props
+}: Omit<ControlledFieldRendererProps, 'onChange'> & {
+  commit: (code: string, value: unknown) => void;
+}) {
+  const onChange = useCallback((value: unknown) => commit(field.field, value), [commit, field.field]);
+  return <ControlledFieldRenderer {...props} field={field} onChange={onChange} />;
+});
 
 export function useFormFields({
   formData,
   setFormData,
   pageContext,
   fieldErrors,
-  syncRuntimeFieldValue,
+  staticFieldContext,
   runtime,
   dirtyFieldsRef,
   clearFieldError,
@@ -74,28 +100,34 @@ export function useFormFields({
     );
   }, [runtime, setFormData, dirtyFieldsRef, clearFieldError]);
 
-  // Render smart field using utility
-  const renderSmartField = useMemo(
-    () =>
-      createFieldRenderer(formData, setFormData, pageContext, fieldErrors, (fieldCode, value) => {
-        const patch = applyFormFieldChange(runtime, fieldCode, value);
-        syncRuntimeFieldValue(fieldCode, value);
-        for (const changedField of Object.keys(patch)) {
-          dirtyFieldsRef.current.add(changedField);
-          clearFieldError(changedField);
-        }
-        setFormData((prev) => ({ ...prev, ...patch }));
-      }),
-    [
-      formData,
-      pageContext,
-      fieldErrors,
-      clearFieldError,
-      syncRuntimeFieldValue,
-      runtime,
-      dirtyFieldsRef,
-      setFormData,
-    ],
+  // Runtime initialization follows the first mount. Only the event handler
+  // needs the committed runtime, not the render of every scalar control.
+  const runtimeRef = useRef(runtime);
+  useLayoutEffect(() => {
+    runtimeRef.current = runtime;
+  }, [runtime]);
+
+  const commit = useCallback((code: string, value: unknown) => {
+    // The runtime already holds the linked value. Writing the raw input again
+    // would overwrite normalization and notify subscribers a second time.
+    const patch = applyFormFieldChange(runtimeRef.current, code, value);
+    for (const key of Object.keys(patch)) {
+      dirtyFieldsRef.current.add(key);
+      clearFieldError(key);
+    }
+    setFormData(prev => Object.keys(patch).every(key => Object.is(prev[key], patch[key]))
+      ? prev : { ...prev, ...patch });
+  }, [dirtyFieldsRef, clearFieldError, setFormData]);
+
+  const renderSmartField = (field: FieldConfig) => (
+    <FormControl
+      key={field.field}
+      field={field}
+      commit={commit}
+      value={formData[field.field]}
+      context={needsFormValues(field) ? pageContext : staticFieldContext}
+      error={fieldErrors[field.field]}
+    />
   );
 
   // Stable runtime context for custom blocks. Memoized so the props

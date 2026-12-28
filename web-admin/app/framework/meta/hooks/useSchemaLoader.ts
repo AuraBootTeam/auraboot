@@ -7,7 +7,7 @@
  * - Model 无关页面：pageKey 为自定义标识，如 "dashboard_main"
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { components } from '~/generated/internal-api/schema';
 import { internalRequest } from '~/shared/services/http-client/internal-api';
 
@@ -78,6 +78,8 @@ function isTransientFetchError(error: Error): boolean {
 
 export interface UseSchemaLoaderOptions {
   pageScope?: string;
+  /** Stable, optional preparation of renderer code before publishing an authorized page. */
+  prepareInitial?: (schema: UnifiedSchema, initial: InitialPage, signal?: AbortSignal) => Promise<void>;
   /**
    * 页面唯一标识
    * 可以直接传入 pageKey（如 "device_list", "dashboard_main"）
@@ -132,7 +134,7 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
   const [error, setError] = useState<Error | null>(null);
 
   // Compute pageKey from options
-  const computePageKey = (): string => {
+  const computePageKey = useCallback((): string => {
     if (options.pageKey) {
       return options.pageKey;
     }
@@ -140,9 +142,10 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       return `${options.tableName}_${options.type}`;
     }
     throw new Error('Either pageKey or (tableName + type) must be provided');
-  };
+  }, [options.pageKey, options.tableName, options.type]);
 
-  const loadSchema = async (isStale: () => boolean = () => false, signal?: AbortSignal) => {
+  const { type, token, pageScope, optional, prepareInitial } = options;
+  const loadSchema = useCallback(async (isStale: () => boolean = () => false, signal?: AbortSignal) => {
     try {
       setError(null);
 
@@ -165,13 +168,13 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
 
       let initial: InitialPage | undefined;
       let pageSchemaDTO: PageSchemaDTO | undefined;
-      if (options.pageScope) {
+      if (pageScope) {
         const result = await internalRequest('get', '/api/dynamic/{pageKey}/page-initial', {
-          ...(options.type !== 'form' && typeof window !== 'undefined' && window.innerWidth >= 1024 && !window.location.search
+          ...(type !== 'form' && typeof window !== 'undefined' && window.innerWidth >= 1024 && !window.location.search
             ? { query: { firstPage: true } }
             : {}),
           path: { pageKey },
-          options: { token: options.token, signal },
+          options: { token, signal },
         });
         if (isStale()) return;
         if (ResultHelper.isSuccess(result) && result.data?.page?.pageKey === pageKey) {
@@ -184,13 +187,13 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       if (!pageSchemaDTO) {
         const result = await fetchResult<PageSchemaDTO>(`/api/pages/key/${pageKey}`, {
           method: 'get',
-          token: options.token,
+          token,
           signal,
         });
         if (isStale()) return;
         if (!ResultHelper.isSuccess(result)) {
           const message = result.message || 'Failed to load schema';
-          if (options.optional && /page not found/i.test(message)) {
+          if (optional && /page not found/i.test(message)) {
             setSchema(null);
             setLoading(false);
             return;
@@ -202,7 +205,7 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       }
 
       const cacheKey = runtimeCacheKey(pageSchemaDTO);
-      const cached = options.pageScope ? null : getCachedSchema(cacheKey);
+      const cached = pageScope ? null : getCachedSchema(cacheKey);
       const merged = cached ?? canonicalizePageSchemaDto(pageSchemaDTO);
 
       // Dev-mode DSL validation
@@ -219,15 +222,20 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
           });
       }
 
+      if (initial && prepareInitial) {
+        await prepareInitial(merged, initial, signal);
+        if (isStale()) return;
+      }
+
       // Store in cache
-      if (!cached && !options.pageScope) {
+      if (!cached && !pageScope) {
         setCachedSchema(cacheKey, merged);
       }
       setLoadedPage(
-        options.pageScope
+        pageScope
           ? {
-              scope: options.pageScope,
-              token: options.token,
+              scope: pageScope,
+              token,
               key: pageKey,
               data: initial,
             }
@@ -249,7 +257,7 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       }
       setLoading(false);
     }
-  };
+  }, [computePageKey, type, token, pageScope, optional, prepareInitial]);
 
   useEffect(() => {
     let cancelled = false;
@@ -259,7 +267,7 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       cancelled = true;
       controller?.abort();
     };
-  }, [options.pageKey, options.tableName, options.type, options.pageScope, options.token]);
+  }, [loadSchema]);
 
   const current =
     !options.pageScope ||

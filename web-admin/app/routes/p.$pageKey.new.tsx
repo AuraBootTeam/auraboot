@@ -8,6 +8,7 @@ import { redirectDocument, useLoaderData, type LoaderFunctionArgs } from 'react-
 import { initialPathDecision } from '~/shared/services/pageInitialization';
 import { IMPERSONATION_KEY, JWT_TOKEN_KEY } from '~/constants/AuthConstant';
 import { getSessionFromRequest, requireAuth } from '~/shared/services/session';
+import { preloadFormRoute } from '~/framework/meta/rendering/pages/preloadFormRoute';
 import { DynamicPageRenderer } from '~/framework/meta/rendering/pages/DynamicPageRenderer';
 import { DynamicPageUnavailable } from '~/framework/meta/rendering/pages/DynamicPageUnavailable';
 import { resolveDynamicPageAccessError } from '~/shared/services/dynamic-page-access.server';
@@ -46,5 +47,6 @@ export default function DynamicFormNew() {
   if (accessError) {
     return <DynamicPageUnavailable message={accessError} />;
   }
+  preloadFormRoute(tableName);
   return <DynamicPageRenderer tableName={tableName} pageType="form" />;
 }
