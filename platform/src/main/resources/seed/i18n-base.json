@@ -7815,5 +7815,770 @@
     "key": "plugin.core.settings.description",
     "zh-CN": "租户插件、偏好、账单、Webhook、API 文档、连接器、币种、时区及国际化设置。",
     "en-US": "Tenant settings: plugins, preferences, billing, webhooks, API docs, connectors, currency, timezone, i18n."
+  },
+  {
+    "key": "roleNavigation.tabMenus",
+    "zh-CN": "可见菜单",
+    "en-US": "Visible menus"
+  },
+  {
+    "key": "roleNavigation.tabBusiness",
+    "zh-CN": "业务权限",
+    "en-US": "Business permissions"
+  },
+  {
+    "key": "roleNavigation.tabScope",
+    "zh-CN": "数据范围与字段",
+    "en-US": "Record scopes and fields"
+  },
+  {
+    "key": "roleNavigation.tabChanges",
+    "zh-CN": "变更记录",
+    "en-US": "Changes"
+  },
+  {
+    "key": "roleNavigation.title",
+    "zh-CN": "选择该角色可见的菜单",
+    "en-US": "Select visible menus for this role"
+  },
+  {
+    "key": "roleNavigation.structure",
+    "zh-CN": "管理菜单结构",
+    "en-US": "Manage menu structure"
+  },
+  {
+    "key": "roleNavigation.help",
+    "zh-CN": "勾选仅控制导航可见性。业务权限、记录范围与字段限制分别配置。",
+    "en-US": "Selection controls navigation only. Business permissions, record scopes and fields remain independent."
+  },
+  {
+    "key": "roleNavigation.legacy",
+    "zh-CN": "此角色沿用历史导航规则。确认当前选择后，将按独立菜单分配管理，业务授权保持原样。",
+    "en-US": "This role follows legacy navigation rules. Confirm the current selection to manage its menus independently."
+  },
+  {
+    "key": "roleNavigation.adopt",
+    "zh-CN": "确认当前菜单选择",
+    "en-US": "Confirm current menu selection"
+  },
+  {
+    "key": "roleNavigation.selected",
+    "zh-CN": "已选 {count} 个",
+    "en-US": "{count} selected"
+  },
+  {
+    "key": "roleNavigation.search",
+    "zh-CN": "搜索菜单名称",
+    "en-US": "Search menus"
+  },
+  {
+    "key": "roleNavigation.emptySearch",
+    "zh-CN": "没有匹配的菜单",
+    "en-US": "No matching menus"
+  },
+  {
+    "key": "roleNavigation.previewTitle",
+    "zh-CN": "导航预览",
+    "en-US": "Navigation preview"
+  },
+  {
+    "key": "roleNavigation.currentDraft",
+    "zh-CN": "当前角色草稿",
+    "en-US": "Current role draft"
+  },
+  {
+    "key": "roleNavigation.empty",
+    "zh-CN": "尚无可见菜单",
+    "en-US": "No visible entries"
+  },
+  {
+    "key": "roleNavigation.lockHelp",
+    "zh-CN": "锁表示当前未授予目标业务访问权。用户预览会同时计算草稿中的业务变更。",
+    "en-US": "A lock indicates missing current business access. Preview the user to include draft changes."
+  },
+  {
+    "key": "roleNavigation.userPreview",
+    "zh-CN": "以用户身份预览",
+    "en-US": "Preview as a user"
+  },
+  {
+    "key": "roleNavigation.removed",
+    "zh-CN": "菜单已移除",
+    "en-US": "Removed menu"
+  },
+  {
+    "key": "roleNavigation.disabled",
+    "zh-CN": "全局不可用",
+    "en-US": "Unavailable globally"
+  },
+  {
+    "key": "roleNavigation.unavailable",
+    "zh-CN": "角色菜单配置暂不可用，原有分配会保留。",
+    "en-US": "Role navigation is unavailable. Existing assignments are preserved."
+  },
+  {
+    "key": "roleNavigation.finishPreview",
+    "zh-CN": "完成预览",
+    "en-US": "Finish preview"
+  },
+  {
+    "key": "roleNavigation.previewDraft",
+    "zh-CN": "包含当前角色草稿。菜单可见性与业务访问权限独立计算。",
+    "en-US": "Includes the current role draft. Menu visibility and business access are calculated independently."
+  },
+  {
+    "key": "roleNavigation.previewSaved",
+    "zh-CN": "按当前已保存配置计算。",
+    "en-US": "Uses the current saved configuration."
+  },
+  {
+    "key": "roleNavigation.previewError",
+    "zh-CN": "预览失败或草稿已过期，请重新载入角色后重试。",
+    "en-US": "Preview failed or the draft is stale. Reload the role before retrying."
+  },
+  {
+    "key": "roleNavigation.chooseMember",
+    "zh-CN": "选择成员或模拟角色组合",
+    "en-US": "Choose a member or simulate roles"
+  },
+  {
+    "key": "roleNavigation.simulation",
+    "zh-CN": "模拟角色组合",
+    "en-US": "Simulated role combination"
+  },
+  {
+    "key": "roleNavigation.roleInactive",
+    "zh-CN": "已停用",
+    "en-US": "Inactive"
+  },
+  {
+    "key": "roleNavigation.calculating",
+    "zh-CN": "正在计算最终导航…",
+    "en-US": "Calculating effective navigation…"
+  },
+  {
+    "key": "roleNavigation.merged",
+    "zh-CN": "合并后的导航",
+    "en-US": "Merged navigation"
+  },
+  {
+    "key": "roleNavigation.businessAllowed",
+    "zh-CN": "具备目标业务入口权限",
+    "en-US": "Business entry permission present"
+  },
+  {
+    "key": "roleNavigation.businessDenied",
+    "zh-CN": "未授予目标业务权限",
+    "en-US": "Business permission not granted"
+  },
+  {
+    "key": "roleNavigation.allowedHelp",
+    "zh-CN": "记录范围、对象检查与字段限制继续生效。本预览不读取业务记录。",
+    "en-US": "Record scopes, object checks and field restrictions still apply. This preview does not read business records."
+  },
+  {
+    "key": "roleNavigation.deniedHelp",
+    "zh-CN": "菜单可以显示，但勾选入口不会授予访问目标业务的权限。",
+    "en-US": "This menu can be shown. Selecting it does not grant permission to access the target business."
+  },
+  {
+    "key": "roleNavigation.changes",
+    "zh-CN": "角色菜单变更",
+    "en-US": "Role menu changes"
+  },
+  {
+    "key": "roleNavigation.auditError",
+    "zh-CN": "暂时无法载入菜单变更记录。",
+    "en-US": "Could not load role menu changes."
+  },
+  {
+    "key": "roleNavigation.noChanges",
+    "zh-CN": "该角色暂无菜单变更记录",
+    "en-US": "No menu changes for this role yet."
+  },
+  {
+    "key": "roleNavigation.menuAssignment",
+    "zh-CN": "更新可见菜单",
+    "en-US": "Updated visible menus"
+  },
+  {
+    "key": "roleNavigation.adopted",
+    "zh-CN": "已确认历史投影并转为独立菜单分配。",
+    "en-US": "Confirmed legacy projection and switched to independent assignments."
+  },
+  {
+    "key": "roleNavigation.added",
+    "zh-CN": "新增",
+    "en-US": "Added"
+  },
+  {
+    "key": "roleNavigation.removedEntries",
+    "zh-CN": "移除",
+    "en-US": "Removed"
+  },
+  {
+    "key": "roleNavigation.assignSaved",
+    "zh-CN": "菜单角色分配已保存，业务授权未改变。",
+    "en-US": "Menu roles saved. Business permissions are unchanged."
+  },
+  {
+    "key": "roleNavigation.assignError",
+    "zh-CN": "菜单角色分配未保存，当前选择已保留。",
+    "en-US": "Could not save menu roles. Your selection is preserved."
+  },
+  {
+    "key": "roleNavigation.visibleRoles",
+    "zh-CN": "可见角色",
+    "en-US": "Visible roles"
+  },
+  {
+    "key": "roleNavigation.rolesError",
+    "zh-CN": "暂时无法载入可见角色。",
+    "en-US": "Could not load visible roles."
+  },
+  {
+    "key": "roleNavigation.historical",
+    "zh-CN": "历史规则",
+    "en-US": "Legacy"
+  },
+  {
+    "key": "roleNavigation.noRoles",
+    "zh-CN": "尚未分配给任何角色",
+    "en-US": "Not assigned to any role"
+  },
+  {
+    "key": "roleNavigation.globalHelp",
+    "zh-CN": "角色分配与菜单启用状态共同决定入口是否出现；目标页面继续校验业务权限。",
+    "en-US": "Role assignment and global enabled status determine visibility. Target pages retain their own business authorization."
+  },
+  {
+    "key": "roleNavigation.assignHelp",
+    "zh-CN": "仅分配导航入口，业务授权、记录范围与字段策略保持原有配置。",
+    "en-US": "Only navigation is assigned. Business permissions, record scopes and field policies will not change."
+  },
+  {
+    "key": "roleNavigation.assignConflict",
+    "zh-CN": "菜单或角色已变更，当前选择已保留；请重新载入后保存。",
+    "en-US": "Roles or menus changed. Your selection is preserved; reload before saving."
+  },
+  {
+    "key": "roleNavigation.reload",
+    "zh-CN": "重新载入当前分配",
+    "en-US": "Reload current assignments"
+  },
+  {
+    "key": "roleNavigation.afterCreate",
+    "zh-CN": "保存菜单后再分配可见角色；新入口不会自动分配。",
+    "en-US": "Save this menu, then assign its visible roles. New entries are not assigned automatically."
+  },
+  {
+    "key": "roleNavigation.reviewMenus",
+    "zh-CN": "可见菜单变更",
+    "en-US": "Visible menu changes"
+  },
+  {
+    "key": "roleNavigation.executionAudit",
+    "zh-CN": "业务权限执行审计",
+    "en-US": "Business permission execution audit"
+  },
+  {
+    "key": "roleNavigation.roleHint",
+    "zh-CN": "可见菜单、业务职责、记录范围与字段在一份角色草稿中配置、预览并保存。",
+    "en-US": "Configure visible menus, business duties, record scopes and fields in one role draft."
+  },
+  {
+    "key": "roleNavigation.allModules",
+    "zh-CN": "全部模块",
+    "en-US": "All modules"
+  },
+  {
+    "key": "roleNavigation.businessHelp",
+    "zh-CN": "业务职责不会自动勾选菜单；用例内部的服务步骤由业务用例统一承接授权。",
+    "en-US": "Business duties do not select menus automatically. Internal service steps are authorized by the business use case."
+  },
+  {
+    "key": "roleNavigation.relatedPages",
+    "zh-CN": "相关页面（仅供参考）",
+    "en-US": "Related pages (reference only)"
+  },
+  {
+    "key": "roleNavigation.morePreview",
+    "zh-CN": "另有 {count} 个入口，可打开用户预览查看。",
+    "en-US": "{count} more entries. Open user preview to inspect all."
+  },
+  {
+    "key": "roleNavigation.searchRoles",
+    "zh-CN": "搜索预览角色",
+    "en-US": "Search preview roles"
+  },
+  {
+    "key": "roleNavigation.configureRoles",
+    "zh-CN": "配置角色",
+    "en-US": "Configure roles"
+  },
+  {
+    "key": "roleFields.title",
+    "zh-CN": "字段权限",
+    "en-US": "Field access"
+  },
+  {
+    "key": "roleFields.help",
+    "zh-CN": "选择业务对象并限制字段访问。业务授权、记录范围和共享策略仍会共同生效。",
+    "en-US": "Choose a business object and restrict its fields. Business access, record scopes and shared policies still apply."
+  },
+  {
+    "key": "roleFields.unnamedModel",
+    "zh-CN": "业务对象定义待完善",
+    "en-US": "Business object definition unavailable"
+  },
+  {
+    "key": "roleFields.unnamedField",
+    "zh-CN": "字段定义待完善",
+    "en-US": "Field definition unavailable"
+  },
+  {
+    "key": "roleFields.inherit",
+    "zh-CN": "随业务权限",
+    "en-US": "Use business access"
+  },
+  {
+    "key": "roleFields.read_only",
+    "zh-CN": "只读",
+    "en-US": "Read only"
+  },
+  {
+    "key": "roleFields.hidden",
+    "zh-CN": "不可见",
+    "en-US": "Hidden"
+  },
+  {
+    "key": "roleFields.unavailable",
+    "zh-CN": "字段定义暂不可用，现有字段限制将保留。",
+    "en-US": "Field definitions are unavailable. Existing restrictions will be preserved."
+  },
+  {
+    "key": "roleFields.empty",
+    "zh-CN": "暂无可配置的字段定义。",
+    "en-US": "No field definitions are available for this role."
+  },
+  {
+    "key": "roleFields.model",
+    "zh-CN": "业务对象",
+    "en-US": "Business object"
+  },
+  {
+    "key": "roleFields.search",
+    "zh-CN": "搜索字段",
+    "en-US": "Search fields"
+  },
+  {
+    "key": "roleFields.authorityError",
+    "zh-CN": "无法确认此角色的业务资源，字段修改已禁用，现有配置将保留。",
+    "en-US": "Could not verify this role’s business resources. Existing restrictions are preserved; changes are disabled."
+  },
+  {
+    "key": "roleFields.noBusiness",
+    "zh-CN": "当前角色未获此业务对象的访问权。字段设置不会授予访问权；可明确移除已有的字段限制。",
+    "en-US": "This role has no business access to this object. Field settings cannot grant access; existing restrictions may be removed explicitly."
+  },
+  {
+    "key": "roleFields.field",
+    "zh-CN": "字段",
+    "en-US": "Field"
+  },
+  {
+    "key": "roleFields.access",
+    "zh-CN": "访问方式",
+    "en-US": "Access"
+  },
+  {
+    "key": "roleFields.other",
+    "zh-CN": "其他限制",
+    "en-US": "Other restrictions"
+  },
+  {
+    "key": "roleFields.noAdditional",
+    "zh-CN": "无共享字段限制",
+    "en-US": "No shared field restriction"
+  },
+  {
+    "key": "roleFields.inheritHelp",
+    "zh-CN": "“随业务权限”仅解除本角色在此表格设置的限制，不增加写入权、不移除共享策略。“不可见”同时限制写入。",
+    "en-US": "Use business access removes only this role’s grid restriction. It does not grant write access or remove shared restrictions. Hidden fields are also read only."
+  },
+  {
+    "key": "roleFields.sharedPolicies",
+    "zh-CN": "共享字段策略",
+    "en-US": "Shared field policies"
+  },
+  {
+    "key": "roleChanges.title",
+    "zh-CN": "角色授权变更",
+    "en-US": "Role authorization changes"
+  },
+  {
+    "key": "roleChanges.error",
+    "zh-CN": "授权变更记录加载失败。",
+    "en-US": "Could not load role authorization changes."
+  },
+  {
+    "key": "roleChanges.empty",
+    "zh-CN": "此角色暂无授权变更记录。",
+    "en-US": "No authorization changes for this role yet."
+  },
+  {
+    "key": "roleChanges.updated",
+    "zh-CN": "更新角色授权",
+    "en-US": "Updated role authorization"
+  },
+  {
+    "key": "roleChanges.kind.duty",
+    "zh-CN": "业务职责",
+    "en-US": "Business duty"
+  },
+  {
+    "key": "roleChanges.kind.default_scope",
+    "zh-CN": "角色默认范围",
+    "en-US": "Role default scope"
+  },
+  {
+    "key": "roleChanges.kind.apply_default",
+    "zh-CN": "应用到当前授权",
+    "en-US": "Apply to current grants"
+  },
+  {
+    "key": "roleChanges.kind.scope",
+    "zh-CN": "记录范围",
+    "en-US": "Record scope"
+  },
+  {
+    "key": "roleChanges.kind.scope_merge",
+    "zh-CN": "范围合并方式",
+    "en-US": "Scope merge"
+  },
+  {
+    "key": "roleChanges.kind.shared_field",
+    "zh-CN": "共享字段策略",
+    "en-US": "Shared field policy"
+  },
+  {
+    "key": "roleChanges.kind.field",
+    "zh-CN": "字段访问",
+    "en-US": "Field access"
+  },
+  {
+    "key": "roleChanges.value.not_configured",
+    "zh-CN": "未配置",
+    "en-US": "Not configured"
+  },
+  {
+    "key": "roleChanges.value.none",
+    "zh-CN": "无权限",
+    "en-US": "No access"
+  },
+  {
+    "key": "roleChanges.value.partial",
+    "zh-CN": "部分授权",
+    "en-US": "Partially granted"
+  },
+  {
+    "key": "roleChanges.value.full",
+    "zh-CN": "已授权",
+    "en-US": "Granted"
+  },
+  {
+    "key": "roleChanges.value.all",
+    "zh-CN": "全部记录",
+    "en-US": "All records"
+  },
+  {
+    "key": "roleChanges.value.self",
+    "zh-CN": "本人记录",
+    "en-US": "Own records"
+  },
+  {
+    "key": "roleChanges.value.dept",
+    "zh-CN": "本部门",
+    "en-US": "Department"
+  },
+  {
+    "key": "roleChanges.value.dept_and_sub",
+    "zh-CN": "本部门及下级",
+    "en-US": "Department and subdepartments"
+  },
+  {
+    "key": "roleChanges.value.team",
+    "zh-CN": "本团队",
+    "en-US": "Team"
+  },
+  {
+    "key": "roleChanges.value.MAX",
+    "zh-CN": "合并可访问记录",
+    "en-US": "Union of accessible records"
+  },
+  {
+    "key": "roleChanges.value.MIN",
+    "zh-CN": "交集限制",
+    "en-US": "Intersection"
+  },
+  {
+    "key": "roleChanges.value.inherit",
+    "zh-CN": "随业务权限",
+    "en-US": "Use business access"
+  },
+  {
+    "key": "roleChanges.value.read_only",
+    "zh-CN": "只读",
+    "en-US": "Read only"
+  },
+  {
+    "key": "roleChanges.value.hidden",
+    "zh-CN": "不可见",
+    "en-US": "Hidden"
+  },
+  {
+    "key": "roleChanges.value.applied",
+    "zh-CN": "已应用",
+    "en-US": "Applied"
+  },
+  {
+    "key": "roleChanges.value.not_applied",
+    "zh-CN": "未应用",
+    "en-US": "Not applied"
+  },
+  {
+    "key": "rbacExperience.businessRoles",
+    "zh-CN": "业务角色",
+    "en-US": "Business roles"
+  },
+  {
+    "key": "rbacExperience.managementRoles",
+    "zh-CN": "管理角色",
+    "en-US": "Management roles"
+  },
+  {
+    "key": "rbacExperience.memberCountUnavailable",
+    "zh-CN": "成员数暂不可用",
+    "en-US": "Member count unavailable"
+  },
+  {
+    "key": "rbacExperience.memberCount",
+    "zh-CN": "{count} 位已分配成员",
+    "en-US": "{count} assigned members"
+  },
+  {
+    "key": "rbacExperience.unsaved",
+    "zh-CN": "有未保存修改",
+    "en-US": "Unsaved changes"
+  },
+  {
+    "key": "rbacExperience.saved",
+    "zh-CN": "已保存",
+    "en-US": "Saved"
+  },
+  {
+    "key": "rbacExperience.roleSettings",
+    "zh-CN": "角色设置",
+    "en-US": "Role settings"
+  },
+  {
+    "key": "rbacExperience.draftSummary",
+    "zh-CN": "{menus} 个菜单入口 · {duties} 项业务职责",
+    "en-US": "{menus} menu entries · {duties} business duties"
+  },
+  {
+    "key": "rbacExperience.otherEntries",
+    "zh-CN": "其他入口",
+    "en-US": "Other entries"
+  },
+  {
+    "key": "rbacExperience.executionBoundary",
+    "zh-CN": "内部步骤在获准的业务用例内执行；租户、对象关系、状态、版本和字段限制继续校验。",
+    "en-US": "Internal steps run within the authorized business use case. Tenant, object relationships, state, version and field restrictions remain enforced."
+  },
+  {
+    "key": "rbacExperience.maintain",
+    "zh-CN": "维护",
+    "en-US": "Maintain"
+  },
+  {
+    "key": "rbacExperience.businessAction",
+    "zh-CN": "业务操作",
+    "en-US": "Business operation"
+  },
+  {
+    "key": "rbacExperience.recordScope",
+    "zh-CN": "记录范围",
+    "en-US": "Record scope"
+  },
+  {
+    "key": "rbacExperience.scopeHelp",
+    "zh-CN": "记录范围只约束已有业务授权。切换对象或动作不会赋权；修改与本角色草稿一起预览和保存。",
+    "en-US": "Record scope restricts existing business access. Changing the object or action does not change grants; edits are reviewed with this role draft."
+  },
+  {
+    "key": "rbacExperience.scopeMetadataError",
+    "zh-CN": "无法核实业务对象定义。原有范围已保留，请重新载入后再编辑。",
+    "en-US": "Object metadata could not be verified. Existing scope is preserved; reload before editing."
+  },
+  {
+    "key": "rbacExperience.noScopeActions",
+    "zh-CN": "该对象尚无已授权的记录动作，请先配置所需业务职责。",
+    "en-US": "No granted record actions for this object. Assign the required business duty first."
+  },
+  {
+    "key": "rbacExperience.accessibleRecords",
+    "zh-CN": "可访问的记录",
+    "en-US": "Accessible records"
+  },
+  {
+    "key": "rbacExperience.mixedScopes",
+    "zh-CN": "各动作范围不同",
+    "en-US": "Different scopes by action"
+  },
+  {
+    "key": "rbacExperience.appliesToActions",
+    "zh-CN": "适用业务动作",
+    "en-US": "Applies to actions"
+  },
+  {
+    "key": "rbacExperience.allGrantedActions",
+    "zh-CN": "该对象全部已授权动作",
+    "en-US": "All granted actions for this object"
+  },
+  {
+    "key": "rbacExperience.teamUnavailable",
+    "zh-CN": "该对象未定义团队归属字段，不能配置团队范围。",
+    "en-US": "This object has no team ownership field; team scope is unavailable."
+  },
+  {
+    "key": "rbacExperience.existingConditions",
+    "zh-CN": "已有授权条件继续生效；此处不会用固定样例替代或清除这些条件。",
+    "en-US": "Existing grant conditions remain effective. This control does not replace them with a fixed example or remove them."
+  },
+  {
+    "key": "rbacExperience.objectAccess",
+    "zh-CN": "业务对象与数据访问",
+    "en-US": "Business object access"
+  },
+  {
+    "key": "rbacExperience.defaultScopeAdvanced",
+    "zh-CN": "角色默认范围 · 高级设置",
+    "en-US": "Role default scope · advanced"
+  },
+  {
+    "key": "rbacExperience.backToRoles",
+    "zh-CN": "角色权限",
+    "en-US": "Role permissions"
+  },
+  {
+    "key": "rbacExperience.navigationHelp",
+    "zh-CN": "插件提供默认菜单，租户定制在升级后保留。新增入口不会授予业务权限；可见角色单独分配。",
+    "en-US": "Plugins provide default menus; tenant changes are preserved on upgrade. Adding a menu never grants business access. Assign visible roles separately."
+  },
+  {
+    "key": "rbacExperience.membersHelp",
+    "zh-CN": "多角色成员的菜单按有效角色合并；业务授权、记录范围和字段限制单独计算。成员分配期限本身不授予业务访问。",
+    "en-US": "Menus merge across effective roles. Business grants, record scopes and fields are evaluated separately. Membership dates do not by themselves grant business access."
+  },
+  {
+    "key": "rbacExperience.immediate",
+    "zh-CN": "立即",
+    "en-US": "Immediately"
+  },
+  {
+    "key": "rbacExperience.indefinite",
+    "zh-CN": "长期",
+    "en-US": "No expiry"
+  },
+  {
+    "key": "rbacExperience.status.loading",
+    "zh-CN": "正在载入配置",
+    "en-US": "Loading configuration"
+  },
+  {
+    "key": "rbacExperience.status.failed",
+    "zh-CN": "配置未能载入",
+    "en-US": "Configuration unavailable"
+  },
+  {
+    "key": "rbacExperience.status.conflict",
+    "zh-CN": "版本已变更 · 草稿保留",
+    "en-US": "Configuration changed · draft preserved"
+  },
+  {
+    "key": "rbacExperience.status.saving",
+    "zh-CN": "正在处理…",
+    "en-US": "Processing…"
+  },
+  {
+    "key": "rbacExperience.status.dirty",
+    "zh-CN": "有未保存修改",
+    "en-US": "Unsaved changes"
+  },
+  {
+    "key": "rbacExperience.status.saved",
+    "zh-CN": "已保存",
+    "en-US": "Saved"
+  },
+  {
+    "key": "rbacExperience.assignmentExpired",
+    "zh-CN": "分配已到期",
+    "en-US": "Assignment expired"
+  },
+  {
+    "key": "rbacExperience.assignmentScheduled",
+    "zh-CN": "尚未开始",
+    "en-US": "Not started"
+  },
+  {
+    "key": "rbacExperience.assignmentWithinWindow",
+    "zh-CN": "在分配期限内",
+    "en-US": "Within assignment period"
+  },
+  {
+    "key": "rbacExperience.previewUnverified",
+    "zh-CN": "草稿访问结果未能核实，请打开用户预览重试。",
+    "en-US": "Draft access could not be verified. Open user preview to retry."
+  },
+  {
+    "key": "rbacExperience.previewComputing",
+    "zh-CN": "正在计算草稿访问结果…",
+    "en-US": "Calculating draft access…"
+  },
+  {
+    "key": "rbacExperience.roleIdentifier",
+    "zh-CN": "高级 · 集成标识",
+    "en-US": "Advanced · integration identifier"
+  },
+  {
+    "key": "rbacExperience.roleIdentifierHelp",
+    "zh-CN": "系统自动生成标识，集成可引用；创建后不能修改。新角色初始没有菜单和业务授权。",
+    "en-US": "An identifier is generated automatically. Integrations may reference it; it cannot change after creation. New roles start without menus or business grants."
+  },
+  {
+    "key": "rbacExperience.deleteRoleConfirmation",
+    "zh-CN": "确定删除角色“{name}”吗？此操作不可撤销。",
+    "en-US": "Delete role \"{name}\"? This cannot be undone."
+  },
+  {
+    "key": "rbacExperience.removeMemberConfirmation",
+    "zh-CN": "确定将“{name}”从此角色中移除吗？",
+    "en-US": "Remove \"{name}\" from this role?"
+  },
+  {
+    "key": "rbacExperience.searchVisibleRoles",
+    "zh-CN": "搜索可见角色",
+    "en-US": "Search roles"
+  },
+  {
+    "key": "rbacExperience.noMatchingRoles",
+    "zh-CN": "没有匹配的角色",
+    "en-US": "No matching roles"
+  },
+  {
+    "key": "admin.permission.capability.rules",
+    "zh-CN": "业务规则",
+    "en-US": "Business rules"
   }
 ]

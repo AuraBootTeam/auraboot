@@ -32,7 +32,7 @@ if (!token) throw new Error("Token file is empty");
 const entries = JSON.parse(
   fs.readFileSync(
     fileURLToPath(
-      new URL("../plugins/platform-admin/config/i18n.json", import.meta.url),
+      new URL("../platform/src/main/resources/seed/i18n-base.json", import.meta.url),
     ),
     "utf8",
   ),
@@ -44,7 +44,7 @@ const prefixes = [
   "roleFields.",
 ];
 const expected = entries
-  .filter((row) => prefixes.some((prefix) => row.key.startsWith(prefix)))
+  .filter((row) => row.key === "admin.permission.capability.rules" || prefixes.some((prefix) => row.key.startsWith(prefix)))
   .flatMap((row) =>
     ["zh-CN", "en-US"].map((lang) => {
       if (!row[lang])

@@ -1,4 +1,8 @@
 {
+  "invalidRecords": {
+    "zh-CN": "请检查清单中的各行内容和行数。",
+    "en-US": "Check the entries and the number of rows in this list."
+  },
   "invalidTextFormat": {
     "zh-CN": "格式不正确，请检查输入内容。",
     "en-US": "Check the format of this value."
