@@ -589,6 +589,12 @@ export interface CommandInputPreview {
 export interface CommandInputPresentation {
   /** Keep this command input draft until the native executor reports its result. */
   waitForResult?: boolean;
+  /** Keep only these scalar receipt fields visible after a confirmed command. Requires waitForResult. */
+  resultFields?: Array<{
+    field: string;
+    label: string | LocalizedText;
+    values?: Record<string, LocalizedText>;
+  }>;
   /** Maximum pixel width, clamped to the viewport by the shared dialog. */
   width?: number;
   showClose?: boolean;

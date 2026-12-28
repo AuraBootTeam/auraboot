@@ -113,12 +113,14 @@ function Native({
   record,
   refresh,
   wait = true,
+  receipt = false,
   transition = false,
   toast,
 }: {
   record: RecordRow;
   refresh: () => Promise<void>;
   wait?: boolean;
+  receipt?: boolean;
   transition?: boolean;
   toast: (message: string, type: 'success' | 'error' | 'info' | 'warning') => void;
 }) {
@@ -133,6 +135,12 @@ function Native({
     showToast: toast,
   });
   const config = button(wait);
+  if (receipt && typeof config.action === 'object' && config.action.type === 'command') {
+    config.action.inputFieldsPresentation = { ...presentation, resultFields: [
+      { field: 'state', label: 'Receipt', values: { VOID: 'Reversed' } },
+      { field: 'qty', label: 'Quantity' },
+    ] };
+  }
   if (transition && typeof config.action === 'object' && config.action.type === 'command')
     config.action = { ...config.action, type: 'state_transition' };
   return (
@@ -195,6 +203,7 @@ function nativeFixture(
   wait = true,
   refresh = vi.fn().mockResolvedValue(undefined),
   transition = false,
+  receipt = false,
 ) {
   const record = row(),
     pending = deferred<unknown>(),
@@ -212,7 +221,7 @@ function nativeFixture(
   );
   const view = render(
     <Root>
-      <Native record={record} refresh={refresh} wait={wait} transition={transition} toast={toast} />
+      <Native record={record} refresh={refresh} receipt={receipt} wait={wait} transition={transition} toast={toast} />
     </Root>,
   );
   return { record, pending, requests, refresh, toast, view };
@@ -325,6 +334,24 @@ describe('actual FormDialog and native executor result handshake', () => {
     expect(screen.getByTestId('form-dialog-field-note')).toHaveValue('Retain this exact note');
     expect(screen.getByTestId('form-dialog-submit')).toBeDisabled();
     expect(fixture.requests).toEqual([original]);
+  });
+  it('keeps the configured receipt visible without a second submission or leaking other fields', async () => {
+    const fixture = nativeFixture(true, vi.fn().mockResolvedValue(undefined), false, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Open action' }));
+    await fill();
+    fireEvent.click(screen.getByTestId('form-dialog-submit'));
+    await waitFor(() => expect(fixture.requests).toHaveLength(1));
+    await act(async () => {
+      fixture.pending.resolve({ code: '0', data: { state: 'VOID', qty: 0, internal: 'not-for-display' } });
+    });
+    const summary = await screen.findByTestId('form-dialog-summary');
+    expect(summary).toHaveTextContent('Reversed');
+    expect(summary).toHaveTextContent('Quantity0');
+    expect(screen.queryByText('not-for-display')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('form-dialog-submit')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('form-dialog-cancel'));
+    expect(screen.queryByTestId('form-dialog')).not.toBeInTheDocument();
+    expect(fixture.requests).toHaveLength(1);
   });
   it('closes on authoritative success before a later refresh fails', async () => {
     let closedBeforeRead = false;
