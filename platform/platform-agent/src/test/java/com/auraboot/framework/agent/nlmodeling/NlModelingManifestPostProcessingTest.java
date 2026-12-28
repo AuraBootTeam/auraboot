@@ -30,6 +30,35 @@ import static org.mockito.Mockito.*;
  */
 class NlModelingManifestPostProcessingTest {
 
+    @Test
+    void previewKeepsSplitArraysAndRejectsAmbiguousOrMalformedResources() {
+        var result = service.parseGeneratedDsl("""
+                {"pluginCode":"work","resources":{"models":[{"code":"device"}]},
+                 "fields":[{"code":"name","dataType":"STRING"}],
+                 "bindings":[{"modelCode":"device","fieldCode":"name"}],
+                 "commands":[{"modelCode":"device","type":"create","code":"work:create_device"}]}
+                """);
+        assertNull(result.getValidationErrors());
+        assertEquals(1, result.getResources().getFields().size());
+        NlModelingService.completeBoundPages(result, NlModelingRequest.Options.builder().build());
+        assertEquals(3, result.getResources().getPages().size());
+        assertNotNull(service.parseGeneratedDsl("""
+                {"resources":{"models":[{"code":"device"}],"fields":[]},"fields":[]}
+                """).getValidationErrors());
+        assertNotNull(service.parseGeneratedDsl("""
+                {"models":[{"code":"device"}],"commands":["create"]}
+                """).getValidationErrors());
+    }
+
+    @Test
+    void refusesBlankIdentifiersBeforePreview() {
+        var result = service.parseGeneratedDsl("""
+                {"resources":{"models":[{"code":" "}],"fields":[{"code":"","dataType":"STRING"}]}}
+                """);
+        assertTrue(result.getValidationErrors().contains("models[0]: missing 'code'"));
+        assertTrue(result.getValidationErrors().contains("fields[0]: missing 'code'"));
+    }
+
     private final ObjectMapper mapper = new ObjectMapper();
     private final NlModelingService service = new NlModelingService(null, null, mapper);
 
@@ -42,6 +71,7 @@ class NlModelingManifestPostProcessingTest {
         when(factory.getProvider("test")).thenReturn(provider);
         var budgets = new ArrayList<Integer>();
         when(provider.chat(any(), isNull(), isNull())).thenAnswer(call -> {
+            assertEquals("json_object", call.<LlmChatRequest>getArgument(0).getResponseFormat());
             budgets.add(call.<LlmChatRequest>getArgument(0).getMaxTokens());
             boolean first = budgets.size() == 1;
             String text = first ? "{" : """
@@ -762,6 +792,19 @@ class NlModelingManifestPostProcessingTest {
         assertTrue(pages.stream().anyMatch(page -> "图书详情".equals(page.get("name:zh-CN"))));
         assertTrue(pages.stream().allMatch(page -> page.get("name:zh-CN").equals(
                 ((Map<?, ?>) page.get("title")).get("zh-CN"))));
+    }
+
+    @Test
+    void compactSingleModelPreviewUsesBindingsWithoutInventingCommands() {
+        var resources = NlModelingResponse.Resources.builder()
+                .models(List.of(mutable("code", "device")))
+                .bindings(List.of(mutable("modelCode", "device", "fieldCode", "serial")))
+                .commands(List.of()).pages(List.of()).menus(List.of()).build();
+        var result = NlModelingResponse.builder().pluginCode("test").resources(resources).build();
+        NlModelingService.completeBoundPages(result, NlModelingRequest.Options.builder().build());
+        assertEquals(2, resources.getPages().size());
+        assertTrue(resources.getPages().toString().contains("serial"));
+        assertTrue(resources.getCommands().isEmpty());
     }
 
     @Test

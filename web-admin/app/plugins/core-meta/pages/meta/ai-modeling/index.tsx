@@ -156,7 +156,16 @@ const EXAMPLE_PROMPTS = [
 // ---------------------------------------------------------------------------
 
 export default function AiModelingPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const generationError = useCallback((errors: string[] = []) => {
+    const zh = locale.startsWith('zh');
+    if (errors.some(message => message.includes('LLM call failed'))) {
+      return zh ? '无法连接 AI 服务，请联系管理员检查模型配置。' : 'Could not reach the AI service. Ask an administrator to check the model settings.';
+    }
+    return zh
+      ? 'AI 未能生成完整的模块。请明确列出业务对象和字段后重试。'
+      : 'The generated module is incomplete. List the business entities and their fields, then try again.';
+  }, [locale]);
   const [step, setStep] = useState<StepKey>('describe');
   const [description, setDescription] = useState('');
   const [options, setOptions] = useState<GenerateOptions>({
@@ -197,7 +206,7 @@ export default function AiModelingPage() {
         setSessionId(resp.sessionId);
       }
       if (resp.validationErrors && resp.validationErrors.length > 0) {
-        setError(resp.validationErrors.join('; '));
+        setError(generationError(resp.validationErrors));
         setStep('describe');
       } else {
         setStep('preview');
@@ -208,7 +217,7 @@ export default function AiModelingPage() {
     } finally {
       setLoading(false);
     }
-  }, [description, options]);
+  }, [description, options, generationError]);
 
   const handleRefine = useCallback(async () => {
     if (!refineInput.trim() || !result?.resources) return;
@@ -221,7 +230,7 @@ export default function AiModelingPage() {
         setSessionId(resp.sessionId);
       }
       if (resp.validationErrors && resp.validationErrors.length > 0) {
-        setError(resp.validationErrors.join('; '));
+        setError(generationError(resp.validationErrors));
       } else {
         setResult(resp);
         setRefineInput('');
@@ -231,7 +240,7 @@ export default function AiModelingPage() {
     } finally {
       setLoading(false);
     }
-  }, [refineInput, result, sessionId]);
+  }, [refineInput, result, sessionId, generationError]);
 
   const handleApply = useCallback(async () => {
     if (!result?.pluginCode || !result?.resources) return;

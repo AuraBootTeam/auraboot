@@ -9,6 +9,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { ObservationDesk } from '../../components-internal/ObservationDesk';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { formatToolDisplayName } from '../../components-internal/toolDisplayName';
@@ -451,6 +452,7 @@ function RunLogContent({
 
   return (
     <div data-testid="run-log">
+      <ObservationDesk />
       {retryFailed && <p role="alert" className="mb-2 text-sm text-red-600">
         {l('未确认重试，请核对任务状态、已有成果和权限。', 'Retry unconfirmed. Check task status, existing results and permissions.')}
       </p>}

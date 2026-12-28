@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 // The real list and its selection are part of the test. No context injection or tool mocks.
-export function sets({ config, tenant, output, login, read, capture, requestTurn, originHeaders }) {
+export function sets({ waitForRestart, config, tenant, output, login, read, capture, requestTurn, originHeaders }) {
   async function list(role, model, keyword, existing) {
     const page = existing ?? (await login(role));
     await page.goto('/p/' + model);
@@ -431,7 +431,7 @@ export function sets({ config, tenant, output, login, read, capture, requestTurn
     );
   }
   return {
-    ...metrics({ config, tenant, output, login, read, capture, list, ask, originHeaders }),
+    ...metrics({ waitForRestart, config, tenant, output, login, read, capture, list, ask, originHeaders }),
     compareModels: replayBenchmark({ login, list, ask, read, output, tenant, originHeaders }),
     history: revisions({ login, list, ask, tenant, originHeaders, read, oracle, output }),
     salesSet,

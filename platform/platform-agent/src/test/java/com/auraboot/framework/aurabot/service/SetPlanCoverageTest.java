@@ -8,6 +8,24 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SetPlanCoverageTest {
+    @Test void terminalTimelineCoversOnlyItsVerifiedObject() {
+        var turn = new SetPlanCoverage();
+        String question = "哪些客户最近动态没有活动？";
+        turn.observe(Map.of("inspect", List.of()),
+                Map.of("outcome", "definitions", "timelines", List.of("最近动态")), question);
+        turn.observe(Map.of("inspect", List.of("最近动态", "活动")),
+                Map.of("outcome", "definitions"), question);
+        var rules = List.of(Map.of("path", List.of("最近动态")));
+        assertNotNull(turn.correction(rules));
+        turn.observe(Map.of("inspect", List.of("最近动态")),
+                Map.of("outcome", "definitions", "level", 1, "object", "活动", "next", List.of()), question);
+        assertNull(turn.correction(rules));
+        assertNotNull(turn.correction(List.of(Map.of("path", List.of("其他动态")))));
+        turn.observe(Map.of("inspect", List.of("最近动态", "活动明细")),
+                Map.of("outcome", "definitions"), "检查活动明细");
+        assertNotNull(turn.correction(rules));
+    }
+
     @Test void truncatedPathIsAPlanErrorNotEvidenceOfMissingData() {
         var turn = new SetPlanCoverage();
         var filters = List.of(Map.of("level", 3, "field", "Name", "value", "Item"));

@@ -1615,7 +1615,7 @@ async function sufficient() {
 }
 
 const scenarios = {
-  ...sets({ config, tenant, output, login, read, capture, requestTurn, originHeaders }),
+  ...sets({ waitForRestart, config, tenant, output, login, read, capture, requestTurn, originHeaders }),
   ...insights({
     config,
     tenant,
