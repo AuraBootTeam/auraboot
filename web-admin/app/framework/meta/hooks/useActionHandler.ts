@@ -1165,7 +1165,33 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                     token,
                   )),
               },
-            );
+            ).catch(async (failure: unknown) => {
+              if (
+                policy?.refreshOnTargetRejection === true &&
+                targetRecordPid &&
+                !collectedInputs &&
+                context.loadData &&
+                !actionSignal?.aborted &&
+                !actionScope?.aborted &&
+                failure instanceof CommandExecutionError &&
+                (failure.httpStatus === 403 ||
+                  failure.httpStatus === 409 ||
+                  failure.code === '403' ||
+                  failure.code === '41001')
+              ) {
+                try {
+                  await context.loadData();
+                } catch {
+                  // A failed read must never turn the rejected write into a success.
+                  throw new Error(
+                    locale?.startsWith('zh')
+                      ? '本次操作未生效，记录刷新失败。请刷新页面后核对当前状态。'
+                      : 'The action was rejected and the record could not be refreshed. Reload the page to check its status.',
+                  );
+                }
+              }
+              throw failure;
+            });
             if (actionSignal?.aborted || actionScope?.aborted) return;
             submissionFeedback.completeResult(commandResult, true);
             if (

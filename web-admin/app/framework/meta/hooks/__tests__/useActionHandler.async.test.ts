@@ -2379,6 +2379,44 @@ describe('useActionHandler dynamic choices fail before submission', () => {
     }
   });
 
+  it.each([
+    ['403', true, 1], ['41001', true, 1], ['403', false, 0], ['NETWORK_ERROR', true, 0],
+  ] as const)('refreshes a rejected target without resending %s (opt-in %s)', async (code, enabled, reads) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code, context: 'Access denied: you do not have permission to view this record' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { refreshOnTargetRejection: enabled },
+    } } }) as any;
+    const loadData = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+      context: { loadData } as any, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false } } as unknown as ButtonConfig;
+    await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 2 }));
+    expect(fetchResultMock).toHaveBeenCalledTimes(1);
+    expect(loadData).toHaveBeenCalledTimes(reads);
+    if (code === '403') expect(result.current.error).toContain('本次操作未生效');
+  });
+
+  it('keeps the rejection visible when the follow-up read fails', async () => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code: '403', message: 'Access forbidden' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { refreshOnTargetRejection: true },
+    } } }) as any;
+    const loadData = vi.fn().mockRejectedValue(new Error('network down'));
+    const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+      context: { loadData } as any, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false } } as unknown as ButtonConfig;
+    await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 2 }));
+    expect(fetchResultMock).toHaveBeenCalledTimes(1);
+    expect(loadData).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toContain('记录刷新失败');
+  });
+
   it('does not retry a lost reply after the initiating page has unmounted', async () => {
     let settle!: (reply: unknown) => void;
     fetchResultMock.mockReset();

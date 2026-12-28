@@ -102,6 +102,12 @@ export function resolveCommandErrorMessage(
       body.desc,
     ) || fallbackMessage || `Command ${commandCode} failed`;
 
+  if (/^Access denied: you do not have permission to view this record\.?$/i.test(resolved.trim())) {
+    return locale?.toLowerCase().startsWith('zh')
+      ? '当前记录的状态或权限已变化，本次操作未生效。请核对最新状态。'
+      : 'The record status or your access has changed. Check the latest status before trying again.';
+  }
+
   if (/^Command permission denied: required one of\s/i.test(resolved)) {
     const key = 'common.error.commandPermissionDenied';
     const localized = translate?.(key);

@@ -8,6 +8,8 @@ export interface CommandRequestPolicy {
   newIntentAfterSuccess?: boolean;
   /** One transport retry with the original body while the caller and dialog remain active. */
   retryOnceOnNetworkError?: boolean;
+  /** Re-read a stale target on denial or conflict. Never replay the write or discard form input. */
+  refreshOnTargetRejection?: boolean;
 }
 
 export interface CommandRequestIdentity {
