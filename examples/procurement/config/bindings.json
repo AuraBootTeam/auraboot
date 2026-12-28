@@ -1,0 +1,98 @@
+[
+  {
+    "modelCode": "pofx_supplier",
+    "fieldCode": "pofx_supplier_name",
+    "sequence": 1,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "pofx_request",
+    "fieldCode": "pofx_title",
+    "sequence": 2,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "pofx_request",
+    "fieldCode": "pofx_vendor",
+    "sequence": 3,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "pofx_request",
+    "fieldCode": "pofx_status",
+    "sequence": 4,
+    "required": false,
+    "visible": true,
+    "editable": false
+  },
+  {
+    "modelCode": "pofx_request",
+    "fieldCode": "pofx_total",
+    "sequence": 5,
+    "required": false,
+    "visible": true,
+    "editable": false
+  },
+  {
+    "modelCode": "pofx_line",
+    "fieldCode": "pofx_item",
+    "sequence": 6,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "pofx_line",
+    "fieldCode": "pofx_parent",
+    "sequence": 7,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "pofx_line",
+    "fieldCode": "pofx_quantity",
+    "sequence": 8,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "pofx_line",
+    "fieldCode": "pofx_price",
+    "sequence": 9,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "pofx_line",
+    "fieldCode": "pofx_subtotal",
+    "sequence": 10,
+    "required": false,
+    "visible": true,
+    "editable": false
+  },
+  {
+    "modelCode": "pofx_notice",
+    "fieldCode": "pofx_event",
+    "sequence": 11,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "pofx_notice",
+    "fieldCode": "pofx_source",
+    "sequence": 12,
+    "required": true,
+    "visible": true,
+    "editable": true
+  }
+]

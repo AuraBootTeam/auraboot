@@ -23,6 +23,7 @@ interface InitOptions {
 export interface InitCliOptions {
   dir?: string;
   nonInteractive?: boolean;
+  quiet?: boolean;
   pluginId?: string;
   namespace?: string;
   displayName?: string;
@@ -164,8 +165,9 @@ export async function initCommand(
     process.exit(1);
   }
 
-  log.blank();
-  generatePlugin(targetDir, options);
+  if (!cli.quiet) log.blank();
+  generatePlugin(targetDir, options, cli.quiet);
+  if (cli.quiet) return { targetDir, options };
 
   log.blank();
   log.success(`Plugin created at ${chalk.cyan(targetDir)}`);
@@ -180,7 +182,8 @@ export async function initCommand(
   return { targetDir, options };
 }
 
-function generatePlugin(dir: string, opts: InitOptions): void {
+function generatePlugin(dir: string, opts: InitOptions, quiet = false): void {
+  const created = quiet ? () => {} : log.success;
   const ns = opts.namespace;
   const configDir = join(dir, 'config');
   mkdirSync(configDir, { recursive: true });
@@ -197,7 +200,7 @@ function generatePlugin(dir: string, opts: InitOptions): void {
     dependencies: [],
   };
   writeFileSync(join(dir, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n');
-  log.success('Created plugin.json');
+  created('Created plugin.json');
 
   if (opts.includeSampleModel) {
     const modelCode = `${ns}_sample`;
@@ -209,30 +212,30 @@ function generatePlugin(dir: string, opts: InitOptions): void {
       'displayName:en': opts.displayName,
       modelType: 'entity',
       modelCategory: 'master',
-      extension: { titleField: 'name', tableName: `mt_${modelCode}`, softDelete: true },
+      extension: { titleField: `${modelCode}_name`, tableName: `mt_${modelCode}`, softDelete: true },
     }], null, 2) + '\n');
-    log.success('Created config/models.json (1 sample model)');
+    created('Created config/models.json (1 sample model)');
 
     // fields.json
     const fields = [
-      { code: 'name', 'displayName:zh-CN': '名称', 'displayName:en': 'Name', dataType: 'text', constraints: { required: true, maxLength: 200 }, feature: { searchable: true } },
-      { code: 'description', 'displayName:zh-CN': '描述', 'displayName:en': 'Description', dataType: 'text', constraints: { maxLength: 500 } },
-      { code: 'status', 'displayName:zh-CN': '状态', 'displayName:en': 'Status', dataType: 'text', constraints: { maxLength: 50 } },
+      { code: `${modelCode}_name`, 'displayName:zh-CN': '名称', 'displayName:en': 'Name', dataType: 'text', constraints: { required: true, maxLength: 200 }, feature: { searchable: true } },
+      { code: `${modelCode}_description`, 'displayName:zh-CN': '描述', 'displayName:en': 'Description', dataType: 'text', constraints: { maxLength: 500 } },
+      { code: `${modelCode}_status`, 'displayName:zh-CN': '状态', 'displayName:en': 'Status', dataType: 'enum', dictCode: `${ns}_status`, defaultValue: 'draft' },
     ];
     writeFileSync(join(configDir, 'fields.json'), JSON.stringify(fields, null, 2) + '\n');
-    log.success(`Created config/fields.json (${fields.length} sample fields)`);
+    created(`Created config/fields.json (${fields.length} sample fields)`);
 
     // bindings.json
     const bindings = fields.map((f, i) => ({
       modelCode: modelCode,
       fieldCode: f.code,
       sequence: i + 1,
-      required: f.code === 'name',
+      required: f.code === `${modelCode}_name`,
       visible: true,
       editable: true,
     }));
     writeFileSync(join(configDir, 'bindings.json'), JSON.stringify(bindings, null, 2) + '\n');
-    log.success('Created config/bindings.json');
+    created('Created config/bindings.json');
 
     // dicts.json
     const dicts = [
@@ -246,38 +249,48 @@ function generatePlugin(dir: string, opts: InitOptions): void {
       },
     ];
     writeFileSync(join(configDir, 'dicts.json'), JSON.stringify(dicts, null, 2) + '\n');
-    log.success('Created config/dicts.json');
+    created('Created config/dicts.json');
 
     // permissions.json
     const permissions = [
-      { code: `${ns}.sample.manage`, 'name:zh-CN': `${opts.displayName} 管理`, 'name:en': `${opts.displayName} Manage`, resourceType: 'operation', module: ns },
+      { code: `${ns.toUpperCase()}.sample.manage`, 'name:zh-CN': `${opts.displayName} 管理`, 'name:en': `${opts.displayName} Manage`, resourceType: 'operation', module: ns },
     ];
     writeFileSync(join(configDir, 'permissions.json'), JSON.stringify(permissions, null, 2) + '\n');
-    log.success('Created config/permissions.json');
+    created('Created config/permissions.json');
 
     // menus.json — points at the model's platform-generated default list page (<model>_list)
     const menus = [
-      { code: `${modelCode}_menu`, parentCode: null, 'name:zh-CN': opts.displayName, 'name:en': opts.displayName, path: `/p/${modelCode}`, pageKey: `${modelCode}_list`, component: null, icon: 'IconList', type: 1, permissionCode: `${ns}.sample.manage`, orderNo: 100, visible: true },
+      { code: `${modelCode}_menu`, parentCode: null, 'name:zh-CN': opts.displayName, 'name:en': opts.displayName, path: `/p/${modelCode}`, pageKey: `${modelCode}_list`, component: null, icon: 'IconList', type: 1, permissionCode: `${ns.toUpperCase()}.sample.manage`, orderNo: 100, visible: true },
     ];
     writeFileSync(join(configDir, 'menus.json'), JSON.stringify(menus, null, 2) + '\n');
-    log.success('Created config/menus.json');
+    created('Created config/menus.json');
 
     // roles.json
     writeFileSync(join(configDir, 'roles.json'), JSON.stringify([], null, 2) + '\n');
-    log.success('Created config/roles.json');
+    created('Created config/roles.json');
 
-    // pages / commands / i18n — start empty. The platform auto-generates default
+    const labels = [
+      { key: `model.${modelCode}._meta.label`, 'zh-CN': opts.displayName, 'en-US': opts.displayName },
+      ...fields.map(field => ({
+        key: `model.${modelCode}.${field.code}.label`,
+        'zh-CN': field['displayName:zh-CN'], 'en-US': field['displayName:en'],
+      })),
+    ];
+    writeFileSync(join(configDir, 'i18n.json'), JSON.stringify(labels, null, 2) + '\n');
+    created('Created config/i18n.json');
+
+    // pages / commands — start empty. The platform auto-generates default
     // list/form/detail pages for the model, and dynamic models get CRUD for free.
     // Build richer pages with the Page Designer or the `auraboot-ui-builder` skill.
-    for (const empty of ['pages', 'commands', 'i18n']) {
+    for (const empty of ['pages', 'commands']) {
       writeFileSync(join(configDir, `${empty}.json`), '[]\n');
     }
-    log.success('Created config/pages.json, commands.json, i18n.json (empty — add via Page Designer / ui-builder)');
+    created('Created config/pages.json, commands.json (empty — add via Page Designer / ui-builder)');
   } else {
     // Empty config files
     for (const file of ['models', 'fields', 'bindings', 'commands', 'pages', 'permissions', 'roles', 'menus', 'dicts', 'i18n']) {
       writeFileSync(join(configDir, `${file}.json`), '[]\n');
     }
-    log.success('Created empty config files');
+    created('Created empty config files');
   }
 }

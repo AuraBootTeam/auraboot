@@ -56,6 +56,7 @@ export const TOOL_TIERS: Record<string, McpToolTier> = {
   dispatch_agent: 'read',
   ask_aurabot: 'read',
   query_dsl_capabilities: 'read',
+  query_dsl_schema: 'read',
   query_existing_models: 'read',
   query_page_schemas: 'read',
   describe_command_pipeline: 'read',

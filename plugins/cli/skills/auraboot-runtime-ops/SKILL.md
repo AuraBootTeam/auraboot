@@ -16,7 +16,7 @@ aura status && aura doctor
 ## Query and analyze
 
 ```bash
-aura query <entity> -f status=OPEN -f amount>1000 -n 50      # JSON, pipeable
+aura query <entity> -f status=OPEN -f 'amount>1000' -n 50      # JSON, pipeable
 aura query <entity> --nq <named_query_code>                  # aggregations / dashboards
 aura query <entity> | aura analyze "summarize by owner"      # stdin -> AI -> stdout
 ```

@@ -131,6 +131,14 @@ public class PluginResourceServiceImpl implements PluginResourceService {
                 byType.computeIfAbsent(resource.getResourceType(), ignored -> new ArrayList<>()).add(snapshot);
             }
         }
+        var installed = pluginRecordMapper.findIntegrationIdentity(record.getTenantId(),pluginId);
+        if (installed != null && installed.getManifest()!=null && record.getPid().equals(installed.getPid())) {
+            var manifest = installed.getManifest();
+            if (manifest.getRules()!=null && !manifest.getRules().isEmpty())
+                byType.put("rule",objectMapper.convertValue(manifest.getRules(),new TypeReference<>() {}));
+            if (manifest.getSlaConfigs()!=null && !manifest.getSlaConfigs().isEmpty())
+                byType.put("sla_config",objectMapper.convertValue(manifest.getSlaConfigs(),new TypeReference<>() {}));
+        }
         return byType;
     }
 
@@ -352,7 +360,21 @@ public class PluginResourceServiceImpl implements PluginResourceService {
             summaryCounts.merge(typeDisplay, 1, Integer::sum);
         }
 
+        List<String> policyKeys = new ArrayList<>();
+        var owner = pluginRecordMapper.findIntegrationIdentity(tenantId, plugin.getPluginId());
+        if (owner != null && pluginPid.equals(owner.getPid()) && owner.getManifest() != null) {
+            var manifest = owner.getManifest();
+            if (manifest.getRules() != null) {
+                manifest.getRules().forEach(rule -> policyKeys.add("rule:" + rule.ruleCode()));
+                summaryCounts.put("rule", manifest.getRules().size());
+            }
+            if (manifest.getSlaConfigs() != null) {
+                manifest.getSlaConfigs().forEach(sla -> policyKeys.add("sla:" + sla.slaKey()));
+                summaryCounts.put("sla", manifest.getSlaConfigs().size());
+            }
+        }
         return UninstallPreviewResult.builder()
+                .policyKeys(policyKeys)
                 .pluginPid(pluginPid)
                 .pluginId(plugin.getPluginId())
                 .pluginName(plugin.getDisplayName())
@@ -362,13 +384,14 @@ public class PluginResourceServiceImpl implements PluginResourceService {
                 .willKeep(willKeep)
                 .summaryCounts(summaryCounts)
                 .hasConflicts(!needsDecision.isEmpty())
-                .totalResources(resources.size())
+                .totalResources(resources.size() + policyKeys.size())
                 .build();
     }
 
     @Override
     @Transactional
     public UninstallResult executeUninstall(String pluginPid, Long tenantId, UninstallRequest request) {
+        pluginRecordMapper.lockIdentityIncludingDeleted(tenantId, pluginPid);
         UninstallPreviewResult preview = generateUninstallPreview(pluginPid, tenantId);
         var installed = pluginRecordMapper.findByPid(pluginPid);
         if (installed == null || !Objects.equals(installed.getTenantId(), tenantId)) {
@@ -425,6 +448,13 @@ public class PluginResourceServiceImpl implements PluginResourceService {
                         keptCount++;
                     }
                 }
+            }
+
+            if (!preview.getPolicyKeys().isEmpty()) {
+                if (pluginRecordMapper.clearPolicies(tenantId, pluginPid) != 1) {
+                    throw new IllegalStateException("Failed to clear plugin policies");
+                }
+                deletedResources.addAll(preview.getPolicyKeys());
             }
 
             // Clean up plugin resource tracking records

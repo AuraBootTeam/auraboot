@@ -12,6 +12,7 @@ import {
 interface SkillsOpts {
   client?: string;
   root?: string;
+  only?: string;
   agentMode?: boolean;
   format?: string;
 }
@@ -23,10 +24,12 @@ function isJson(opts: SkillsOpts): boolean {
 function resolveContext(opts: SkillsOpts): {
   bundleDir: string;
   root: string;
+  only?: string;
   clients: SkillClient[];
 } {
   return {
     bundleDir: resolveBundleDir(),
+    only: opts.only,
     root: opts.root ?? process.cwd(),
     clients: resolveClients(opts.client),
   };

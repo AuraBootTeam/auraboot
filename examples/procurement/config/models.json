@@ -1,0 +1,50 @@
+[
+  {
+    "code": "pofx_supplier",
+    "displayName:zh-CN": "供应商",
+    "displayName:en": "Suppliers",
+    "modelType": "entity",
+    "modelCategory": "master",
+    "extension": {
+      "titleField": "pofx_supplier_name",
+      "tableName": "mt_pofx_supplier",
+      "softDelete": true
+    }
+  },
+  {
+    "code": "pofx_request",
+    "displayName:zh-CN": "采购申请",
+    "displayName:en": "Purchase requests",
+    "modelType": "entity",
+    "modelCategory": "master",
+    "extension": {
+      "titleField": "pofx_title",
+      "tableName": "mt_pofx_request",
+      "softDelete": true
+    }
+  },
+  {
+    "code": "pofx_line",
+    "displayName:zh-CN": "采购明细",
+    "displayName:en": "Lines",
+    "modelType": "entity",
+    "modelCategory": "master",
+    "extension": {
+      "titleField": "pofx_item",
+      "tableName": "mt_pofx_line",
+      "softDelete": true
+    }
+  },
+  {
+    "code": "pofx_notice",
+    "displayName:zh-CN": "审批通知",
+    "displayName:en": "Notifications",
+    "modelType": "entity",
+    "modelCategory": "master",
+    "extension": {
+      "titleField": "pofx_event",
+      "tableName": "mt_pofx_notice",
+      "softDelete": true
+    }
+  }
+]

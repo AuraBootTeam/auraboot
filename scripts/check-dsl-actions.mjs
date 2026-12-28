@@ -23,6 +23,7 @@
  *
  * Usage: node scripts/check-dsl-actions.mjs   (exit 0 = clean, 1 = problems, 2 = parser broke)
  */
+import { WORKBENCH_BLOCK_TYPE, workbenchIssues } from '../plugins/cli/src/validation/workbench.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,10 +33,6 @@ import { commandInputSourceErrors } from './command-input-source-contract.mjs';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN_ROOT = path.join(REPO_ROOT, 'plugins');
 const CATALOG_FILE = path.join(PLUGIN_ROOT, 'schemas/dsl-action-catalog.json');
-const WORKBENCH_BLOCK_TYPE = 'workbench-action-bar';
-// Keys that betray the wrong dialect (ActionRegistry / api shape) pasted into a workbench onClick.
-const FOREIGN_SHAPE_KEYS = ['type', 'endpoint', 'body', 'method'];
-
 function rel(file) {
   return path.relative(REPO_ROOT, file);
 }
@@ -62,66 +59,6 @@ function visit(node, fn) {
   }
 }
 
-function checkWorkbenchAction(action, legalVerbs, legalArgKeys, where, errors) {
-  const oc = action?.onClick;
-  const label = action?.code || action?.id || action?.label || '(unnamed action)';
-  const at = `${where} action "${typeof label === 'object' ? JSON.stringify(label) : label}"`;
-  if (oc === undefined || oc === null) return; // display-only entry — not our concern
-
-  // Wrong shape: object-valued action, or an api/ActionRegistry shape with no string verb.
-  if (oc.action !== undefined && typeof oc.action !== 'string') {
-    errors.push(
-      `${at}: onClick.action must be a STRING verb, got ${typeof oc.action}. ` +
-        `A workbench action is { action: "command.execute", args: {…} }, not the object ` +
-        `{ type, … } shape used by table rowActions / ActionRegistry.`,
-    );
-    return;
-  }
-  if (oc.action === undefined) {
-    const foreign = FOREIGN_SHAPE_KEYS.filter((k) => k in oc);
-    if (foreign.length > 0) {
-      errors.push(
-        `${at}: onClick has no string "action" verb but carries ${foreign.join('/')} — that is an ` +
-          `api/ActionRegistry shape. There is no "api" workbench action; model a write as ` +
-          `{ action: "command.execute", args: { command, targetRecordPid, reload } }.`,
-      );
-    }
-    return;
-  }
-
-  // Unknown verb (catches a bare "api").
-  if (!legalVerbs.has(oc.action)) {
-    errors.push(
-      `${at}: unknown workbench action "${oc.action}". Legal: ${[...legalVerbs].join(' | ')}. ` +
-        `(There is no "api" action — a backend write is command.execute.)`,
-    );
-    return;
-  }
-
-  const args = oc.args;
-
-  if (oc.action === 'command.execute') {
-    const hasCommand = args && (args.command || args.commandCode);
-    if (!hasCommand) {
-      errors.push(`${at}: command.execute requires args.command (or args.commandCode).`);
-    }
-  }
-
-  // Unknown top-level arg keys are silently ignored by the runtime — the exact `refresh` footgun.
-  // state.set writes arbitrary state keys, so its args are free-form and NOT validated.
-  if (oc.action !== 'state.set' && args && typeof args === 'object' && !Array.isArray(args)) {
-    for (const key of Object.keys(args)) {
-      if (!legalArgKeys.has(key)) {
-        const hint = key === 'refresh' ? ` Did you mean "reload"? (the workbench reload key)` : '';
-        errors.push(
-          `${at}: unknown arg "${key}" on ${oc.action} — the runtime reads none of it and ` +
-            `silently ignores it.${hint}`,
-        );
-      }
-    }
-  }
-}
-
 function main() {
   const errors = [];
 
@@ -136,9 +73,6 @@ function main() {
   }
 
   const wb = catalog.surfaces[WORKBENCH_BLOCK_TYPE];
-  const legalVerbs = new Set(wb.verbs);
-  const legalArgKeys = new Set(wb.recognizedArgKeys);
-
   // 2. Every workbench-action-bar block in every plugin page.
   for (const file of jsonFiles(PLUGIN_ROOT)) {
     let doc;
@@ -155,12 +89,10 @@ function main() {
       ) {
         for (const error of commandInputSourceErrors(node)) errors.push(`${rel(file)}: ${error}`);
       }
-      const blockType = node.blockType || node.type;
-      if (blockType !== WORKBENCH_BLOCK_TYPE || !Array.isArray(node.actions)) return;
-      for (const action of node.actions) {
-        checkWorkbenchAction(action, legalVerbs, legalArgKeys, rel(file), errors);
-      }
     });
+    for (const issue of workbenchIssues(doc, wb)) {
+      errors.push(`${rel(file)}${issue.path}: ${issue.message} Expected: ${issue.expected}`);
+    }
   }
 
   if (errors.length > 0) {

@@ -37,7 +37,9 @@ export function fingerprint(files: PluginFiles): DslState {
   const resources: Record<string, string> = {};
   for (const [type, list] of files.resourceFiles) {
     for (const resource of list) {
-      resources[`${type}:${resourceId(resource)}`] = hashResource(resource);
+      const id = type === 'bindings' && resource.modelCode && resource.fieldCode
+        ? resource.modelCode + '/' + resource.fieldCode : resourceId(resource);
+      resources[`${type}:${id}`] = hashResource(resource);
     }
   }
   return { pluginId: files.manifest.pluginId, resources };

@@ -52,11 +52,12 @@ describe('MCP assembly boundary independent of profiles', () => {
     expect(registry.list().map(t => t.name)).toContain('query_entity');
     expect(registry.list().map(t => t.name)).toContain('create_model');
     for (const name of ['ask_aurabot', 'dispatch_agent', 'list_agents', 'list_tools']) expect(registry.get(name)).toBeUndefined();
-    expect(registry.size()).toBe(11);
+    expect(registry.get('query_dsl_schema')).toBeDefined();
+    expect(registry.size()).toBe(12);
   });
   it('keeps full installed discovery and rejects stale direct AI execution before writes', async () => {
     const registry = buildToolRegistry(api, { profile: 'full', agentState: 'installed' });
-    expect(registry.size()).toBe(15);
+    expect(registry.size()).toBe(16);
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(JSON.stringify({ schemaVersion: 1, agent: { state: 'not_installed' } }))));
     for (const [name, params] of [['ask_aurabot', { question: 'hello' }], ['dispatch_agent', { taskPid: 'task' }], ['list_agents', {}], ['list_tools', {}]] as const) {
       const result = await registry.get(name)!.handler(params);

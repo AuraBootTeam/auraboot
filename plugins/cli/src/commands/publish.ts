@@ -1,5 +1,6 @@
+import { extendedResources } from '../dsl/contracts.js';
 import chalk from 'chalk';
-import { readFileSync, existsSync } from 'fs';
+import { readFileSync, existsSync, realpathSync } from 'fs';
 import { resolve as resolvePath, isAbsolute, relative } from 'path';
 import { log } from '../utils/logger.js';
 import { loadPlugin, countResources } from '../utils/plugin-loader.js';
@@ -95,6 +96,7 @@ export async function publishCommand(dir: string, options: PublishOptions): Prom
     // Step 2: Import using directory-sync API
     // Build the manifest in the extended format
     const manifest = buildExtendedManifest(plugin);
+    assertImportable(manifest);
 
     log.info('Uploading manifest...');
     const importParams = new URLSearchParams({
@@ -253,36 +255,76 @@ export function inlineRuleContents(rules: any[], pluginDir: string): any[] {
         `Rule '${rule.ruleCode}' ruleContentFile not found: ${relPath}`
       );
     }
-    const content = readFileSync(drlPath, 'utf8');
-    return { ...rule, ruleContent: content };
+    const actual = realpathSync(drlPath);
+    const location = relative(realpathSync(pluginRoot), actual);
+    if (location.startsWith('..') || isAbsolute(location)) throw new Error('Rule file escapes plugin directory');
+    const content = readFileSync(actual, 'utf8');
+    const { ruleContentFile, ...inline } = rule;
+    return { ...inline, ruleContent: content };
   });
 }
 
 export function buildExtendedManifest(plugin: ReturnType<typeof loadPlugin>): any {
-  const rawRules = plugin.resourceFiles.get('rules') || [];
+  const extra: Record<string,any[]> = {};
+  for (const [name,file,key] of extendedResources) {
+    const alias = name === 'pageContribution' ? 'page-contributions' : name === 'notificationTemplate' ? 'notification-templates' : key;
+    const candidates = [...new Set([file,key,alias])].filter(k => plugin.resourceFiles.has(k));
+    const inline = (plugin.manifest as any)[key];
+    if (new Set([...candidates.map(k => JSON.stringify(plugin.resourceFiles.get(k))), ...(inline?.length ? [JSON.stringify(inline)] : [])]).size > 1) throw new Error('Ambiguous resource sources for ' + key);
+    const rows = candidates.length ? plugin.resourceFiles.get(candidates[0]) : inline;
+    if (rows) extra[key] = rows;
+  }
+  const rawRules = extra.rules ?? [];
   const rules = inlineRuleContents(rawRules, plugin.dir);
   return {
     ...plugin.manifest,
+    ...extra,
     models: plugin.resourceFiles.get('models') || [],
     fields: plugin.resourceFiles.get('fields') || [],
     modelFieldBindings: plugin.resourceFiles.get('bindings') || [],
     commands: plugin.resourceFiles.get('commands') || [],
     pages: plugin.resourceFiles.get('pages') || [],
-    pageContributions: plugin.resourceFiles.get('pageContributions') || [],
+    notificationTemplates: extra.notificationTemplates ?? [],
+    automations: extra.automations ?? [],
+    fieldMasks: extra.fieldMasks ?? [],
+    decisionDefinitions: extra.decisionDefinitions ?? [],
+    conditionFragments: extra.conditionFragments ?? [],
+    eventPolicies: extra.eventPolicies ?? [],
+    pageContributions: extra.pageContributions ?? [],
     publicResources: plugin.resourceFiles.get('publicResources') || [],
     publicQueries: plugin.resourceFiles.get('publicQueries') || [],
     permissions: plugin.resourceFiles.get('permissions') || [],
     roles: plugin.resourceFiles.get('roles') || [],
-    capabilities: plugin.resourceFiles.get('capabilities') ?? [],
+    capabilities: extra.capabilities ?? [],
     menus: plugin.resourceFiles.get('menus') || [],
     dicts: plugin.resourceFiles.get('dicts') || [],
     i18nResources: plugin.resourceFiles.get('i18n') || [],
     namedQueries: plugin.resourceFiles.get('named-queries') || [],
-    savedViews: plugin.resourceFiles.get('saved-views') || [],
+    savedViews: extra.savedViews ?? [],
     bindingRules: plugin.resourceFiles.get('bindingRules') || [],
-    dashboards: plugin.resourceFiles.get('dashboards') || [],
+    dashboards: extra.dashboards ?? [],
     processes: plugin.resourceFiles.get('processes') || [],
     rules,
-    slaConfigs: plugin.resourceFiles.get('sla') || [],
+    slaConfigs: extra.slaConfigs ?? [],
   };
+}
+
+// Validate the portable subset before uploading to the direct importer.
+export function assertImportable(manifest:any) {
+  const rules=new Map<string,any>();
+  for(const r of manifest.rules ?? []) {
+    if(rules.has(r.ruleCode)) throw new Error('Duplicate rule '+r.ruleCode);
+    rules.set(r.ruleCode,r);
+  }
+  const keys=new Set<string>();
+  for(const sla of manifest.slaConfigs ?? []) {
+    if(keys.has(sla.slaKey)) throw new Error('Duplicate SLA '+sla.slaKey);
+    keys.add(sla.slaKey);
+    if(sla.businessCalendar || sla.suspendPolicy || sla.ruleBinding) throw new Error('Use the BPM package importer for '+sla.slaKey);
+    const rule=rules.get(sla.deadlineValue);
+    const values=sla.deadlineMode==='DURATION' ? [sla.deadlineValue] :
+      sla.deadlineMode==='RULE' && rule ? [rule.onMatch,rule.otherwise] : [];
+    if(!values.length || values.some(v=>!/^\d+$/.test(v) || Number(v)<1 || Number(v)>5256000))
+      throw new Error('Invalid deadline or unresolved minute rule for '+sla.slaKey);
+  }
 }

@@ -1,0 +1,54 @@
+[
+  {
+    "code": "pofx_supplier_menu",
+    "parentCode": null,
+    "name:zh-CN": "供应商",
+    "name:en": "Suppliers",
+    "path": "/p/pofx_supplier",
+    "pageKey": "pofx_supplier_list",
+    "icon": "IconList",
+    "type": 1,
+    "permissionCode": "POFX.request.read",
+    "orderNo": 110,
+    "visible": true
+  },
+  {
+    "code": "pofx_request_menu",
+    "parentCode": null,
+    "name:zh-CN": "采购申请",
+    "name:en": "Purchase requests",
+    "path": "/p/pofx_request",
+    "pageKey": "pofx_request_list",
+    "icon": "IconList",
+    "type": 1,
+    "permissionCode": "POFX.request.read",
+    "orderNo": 111,
+    "visible": true
+  },
+  {
+    "code": "pofx_line_menu",
+    "parentCode": null,
+    "name:zh-CN": "采购明细",
+    "name:en": "Lines",
+    "path": "/p/pofx_line",
+    "pageKey": "pofx_line_list",
+    "icon": "IconList",
+    "type": 1,
+    "permissionCode": "POFX.request.read",
+    "orderNo": 112,
+    "visible": true
+  },
+  {
+    "code": "pofx_notice_menu",
+    "parentCode": null,
+    "name:zh-CN": "审批通知",
+    "name:en": "Notifications",
+    "path": "/p/pofx_notice",
+    "pageKey": "pofx_notice_list",
+    "icon": "IconList",
+    "type": 1,
+    "permissionCode": "POFX.request.read",
+    "orderNo": 113,
+    "visible": true
+  }
+]

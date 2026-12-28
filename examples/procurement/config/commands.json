@@ -1,0 +1,169 @@
+[
+  {
+    "code": "pofx:create_supplier",
+    "displayName:zh-CN": "Create Supplier",
+    "displayName:en": "Create Supplier",
+    "type": "create",
+    "modelCode": "pofx_supplier",
+    "inputFields": [
+      "pofx_supplier_name"
+    ],
+    "permissions": [
+      "POFX.request.manage"
+    ]
+  },
+  {
+    "code": "pofx:create_request",
+    "displayName:zh-CN": "Create Purchase request",
+    "displayName:en": "Create Purchase request",
+    "type": "create",
+    "modelCode": "pofx_request",
+    "inputFields": [
+      "pofx_title",
+      "pofx_vendor"
+    ],
+    "permissions": [
+      "POFX.request.manage"
+    ],
+    "autoSetFields": {
+      "pofx_status": {
+        "strategy": "fixed_value",
+        "value": "draft"
+      }
+    }
+  },
+  {
+    "code": "pofx:create_line",
+    "displayName:zh-CN": "Create Line item",
+    "displayName:en": "Create Line item",
+    "type": "create",
+    "modelCode": "pofx_line",
+    "inputFields": [
+      "pofx_item",
+      "pofx_parent",
+      "pofx_quantity",
+      "pofx_price"
+    ],
+    "permissions": [
+      "POFX.request.manage"
+    ],
+    "computedFields": {
+      "pofx_subtotal": "pofx_quantity * pofx_price"
+    },
+    "sideEffects": [
+      {
+        "actions": [
+          {
+            "type": "aggregate",
+            "function": "sum",
+            "targetModel": "pofx_request",
+            "childModel": "pofx_line",
+            "childField": "pofx_subtotal",
+            "parentField": "pofx_total",
+            "parentFk": "pofx_parent"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "code": "pofx:submit_request",
+    "displayName:zh-CN": "Submit",
+    "displayName:en": "Submit",
+    "type": "state_transition",
+    "modelCode": "pofx_request",
+    "stateField": "pofx_status",
+    "fromStates": [
+      "draft",
+      "rejected"
+    ],
+    "toState": "submitted",
+    "permissions": [
+      "POFX.request.manage"
+    ],
+    "sideEffects": [
+      {
+        "actions": [
+          {
+            "type": "create_record",
+            "modelCode": "pofx_notice",
+            "fields": {
+              "pofx_source": "${recordPid}",
+              "pofx_event": "submitted"
+            }
+          }
+        ]
+      }
+    ],
+    "validation": {
+      "rules": [
+        {
+          "type": "has_children",
+          "childModel": "pofx_line",
+          "parentField": "pofx_parent",
+          "minCount": 1,
+          "message:zh-CN": "至少需要一条明细",
+          "message:en": "Add at least one line"
+        }
+      ]
+    }
+  },
+  {
+    "code": "pofx:approve_request",
+    "displayName:zh-CN": "Approve",
+    "displayName:en": "Approve",
+    "type": "state_transition",
+    "modelCode": "pofx_request",
+    "stateField": "pofx_status",
+    "fromStates": [
+      "submitted"
+    ],
+    "toState": "approved",
+    "permissions": [
+      "POFX.request.approve"
+    ],
+    "sideEffects": [
+      {
+        "actions": [
+          {
+            "type": "create_record",
+            "modelCode": "pofx_notice",
+            "fields": {
+              "pofx_source": "${recordPid}",
+              "pofx_event": "approved"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "code": "pofx:reject_request",
+    "displayName:zh-CN": "Reject",
+    "displayName:en": "Reject",
+    "type": "state_transition",
+    "modelCode": "pofx_request",
+    "stateField": "pofx_status",
+    "fromStates": [
+      "submitted"
+    ],
+    "toState": "rejected",
+    "permissions": [
+      "POFX.request.approve"
+    ],
+    "sideEffects": [
+      {
+        "actions": [
+          {
+            "type": "create_record",
+            "modelCode": "pofx_notice",
+            "fields": {
+              "pofx_source": "${recordPid}",
+              "pofx_event": "rejected"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

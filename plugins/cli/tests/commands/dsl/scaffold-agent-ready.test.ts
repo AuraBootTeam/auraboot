@@ -1,10 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-// Contract-style tests: verify the expected output structure of scaffold
-// without invoking file I/O. We replicate the generation logic inline so
-// tests are fast, deterministic, and free of side effects.
-
-// ---- helpers mirroring scaffold.ts logic ----
+import { generateCommandsForModel } from '../../../src/commands/dsl/scaffold.js';
 
 interface ParsedField {
   code: string;
@@ -25,57 +21,7 @@ function buildModelOutput(code: string, namespace: string, fields: ParsedField[]
 }
 
 function buildCommandsOutput(code: string, namespace: string, fields: ParsedField[]) {
-  const shortName = code.replace(`${namespace}_`, '');
-  const fieldNames = fields.map(f => f.code).join(', ');
-  const createHint = fields.length > 0
-    ? `Create a new ${shortName} with ${fieldNames}`
-    : `Create a new ${shortName} with required fields`;
-
-  const commands: any[] = [
-    {
-      code: `${namespace}:create_${shortName}`,
-      type: 'create',
-      agent_hint: createHint,
-      cmd_risk_level: 'L1',
-      precondition_description: 'All required fields must be provided',
-      idempotent: false,
-      reversible: false,
-    },
-    {
-      code: `${namespace}:update_${shortName}`,
-      type: 'update',
-      agent_hint: `Update an existing ${shortName} record`,
-      cmd_risk_level: 'L1',
-      precondition_description: 'Record must exist and be accessible',
-      idempotent: true,
-      reversible: true,
-    },
-    {
-      code: `${namespace}:delete_${shortName}`,
-      type: 'delete',
-      agent_hint: `Delete a ${shortName} permanently`,
-      cmd_risk_level: 'L4',
-      precondition_description: 'Record must exist. This action is irreversible',
-      idempotent: true,
-      reversible: false,
-    },
-  ];
-
-  return commands;
-}
-
-function buildStateTransitionCommand(code: string, namespace: string, stateFieldCode: string) {
-  const shortName = code.replace(`${namespace}_`, '');
-  return {
-    code: `${namespace}:transition_${shortName}`,
-    type: 'state_transition',
-    stateField: stateFieldCode,
-    agent_hint: `Change the status of a ${shortName}`,
-    cmd_risk_level: 'L1',
-    precondition_description: 'Record must exist and current status must allow transition',
-    idempotent: false,
-    reversible: true,
-  };
+  return generateCommandsForModel(code, namespace, { fieldsByModel: new Map([[code, fields]]) });
 }
 
 // ---- tests ----
@@ -191,37 +137,19 @@ describe('scaffold agent-ready fields', () => {
     });
   });
 
-  describe('STATE_TRANSITION command agent fields', () => {
-    const transition = buildStateTransitionCommand(MODEL_CODE, NAMESPACE, 'crm_order_status');
-
-    it('has agent_hint containing "status"', () => {
-      expect(transition.agent_hint).toMatch(/status/i);
-    });
-
-    it('cmd_risk_level is L1', () => {
-      expect(transition.cmd_risk_level).toBe('L1');
-    });
-
-    it('is NOT idempotent', () => {
-      expect(transition.idempotent).toBe(false);
-    });
-
-    it('is reversible', () => {
-      expect(transition.reversible).toBe(true);
-    });
-
-    it('precondition_description mentions status transition', () => {
-      expect(transition.precondition_description).toMatch(/status/i);
-    });
-  });
+  it.each(['status', 'state', 'crm_order_status', 'crm_order_state', 'shipment_status'])(
+    'does not invent transitions for enum %s without a target or rules', code => {
+      const commands = buildCommandsOutput(MODEL_CODE, NAMESPACE, [{ code, dataType: 'enum' }]);
+      expect(commands.map(command => command.type)).toEqual(['create', 'update', 'delete']);
+      expect(commands[0].inputFields).toContain(code);
+    },
+  );
 
   describe('all commands have required agent fields', () => {
     it('every scaffolded command has all five agent fields', () => {
       const commands = buildCommandsOutput(MODEL_CODE, NAMESPACE, FIELDS);
-      const transition = buildStateTransitionCommand(MODEL_CODE, NAMESPACE, 'crm_order_status');
-      const all = [...commands, transition];
 
-      for (const cmd of all) {
+      for (const cmd of commands) {
         expect(cmd, `${cmd.type} command missing agent_hint`).toHaveProperty('agent_hint');
         expect(cmd, `${cmd.type} command missing cmd_risk_level`).toHaveProperty('cmd_risk_level');
         expect(cmd, `${cmd.type} command missing precondition_description`).toHaveProperty('precondition_description');
@@ -235,9 +163,8 @@ describe('scaffold agent-ready fields', () => {
     it('risk levels are one of the defined tiers', () => {
       const VALID_RISK_LEVELS = ['L0', 'L1', 'L2', 'L3', 'L4'];
       const commands = buildCommandsOutput(MODEL_CODE, NAMESPACE, FIELDS);
-      const transition = buildStateTransitionCommand(MODEL_CODE, NAMESPACE, 'crm_order_status');
 
-      for (const cmd of [...commands, transition]) {
+      for (const cmd of commands) {
         expect(VALID_RISK_LEVELS, `${cmd.type} has unknown risk level: ${cmd.cmd_risk_level}`)
           .toContain(cmd.cmd_risk_level);
       }

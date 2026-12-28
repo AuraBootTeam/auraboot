@@ -1,0 +1,23 @@
+[
+  {
+    "code": "POFX.request.manage",
+    "name:zh-CN": "Purchase manage",
+    "name:en": "Purchase manage",
+    "resourceType": "operation",
+    "module": "pofx"
+  },
+  {
+    "code": "POFX.request.approve",
+    "name:zh-CN": "Purchase approve",
+    "name:en": "Purchase approve",
+    "resourceType": "operation",
+    "module": "pofx"
+  },
+  {
+    "code": "POFX.request.read",
+    "name:zh-CN": "Purchase read",
+    "name:en": "Purchase read",
+    "resourceType": "operation",
+    "module": "pofx"
+  }
+]

@@ -85,3 +85,10 @@ condition = "AND"
 paths = ['''^docs/e2e/evidence/oss-review-eight-2026-10-23/mutation-restored-sha256\.json$''']
 regexTarget = "secret"
 regexes = ['''^ca56e054c561d39554c83ad30a719e10d2126521e5775d4a577088bfde9c8144$''']
+
+[[allowlists]]
+description = "Verified SHA-256 of OpenApiQueryContract.java in the DSL coverage baseline."
+condition = "AND"
+paths = ['''^scripts/dsl-coverage-baseline\.json$''']
+regexTarget = "secret"
+regexes = ['''^ed4bf705d0de158961ae10382044fbc9f092340b63bae10d757384bb98a261d2$''']

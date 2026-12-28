@@ -9,7 +9,9 @@ Design and evolve dynamic models on an AuraBoot instance. **You navigate and aut
 
 ## Before you start
 
-1. Confirm the instance is reachable and you are authenticated to the right tenant:
+Local files can be authored offline. For live MCP discovery start with the read profile. Only use dsl-authoring for authorized creation, preview first and confirm the target tenant before writing.
+
+1. For online work, confirm the instance is reachable and you are authenticated to the right tenant:
    ```bash
    aura status        # health + connection
    aura doctor        # skills + MCP + tenant pinned + command service reachable
@@ -18,7 +20,9 @@ Design and evolve dynamic models on an AuraBoot instance. **You navigate and aut
 
 ## Discover before you create (avoid collisions)
 
-- `query_dsl_capabilities` (MCP) — the canonical map of supported kinds / block types / data types. **Call this before generating any schema** so you only use real capabilities.
+Offline, use the bundled schemas and inspect local resources with `aura dsl list models`. Recheck instance capabilities before import.
+
+- `query_dsl_capabilities` (MCP) — the canonical map of supported kinds / block types / data types. For online work call this before generating a schema so you only use real capabilities.
 - `query_existing_models` (MCP) — list models already in the tenant. **Call before `create_model`** so you don't collide with an existing model code.
 
 ## Author
