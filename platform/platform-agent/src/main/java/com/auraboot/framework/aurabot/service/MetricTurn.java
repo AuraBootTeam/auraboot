@@ -22,6 +22,13 @@ final class MetricTurn {
     // Some models echo the discovery hint alongside a calculation or path inspection.
     // Only discard that redundant hint, never a filter, report or clarification.
     static Map<String, Object> normalize(Map<String, Object> input, String question) {
+        // Some providers repeat the path they just inspected alongside the final membership query.
+        // Only drop an exact duplicate. All predicates still pass coverage and authorization.
+        if (input.size() == 2 && input.get("inspect") instanceof List<?> path && !path.isEmpty()
+                && input.get("rules") instanceof List<?> rules && SetPlanCoverage.membershipOnly(question)
+                && rules.stream().anyMatch(r -> r instanceof Map<?, ?> rule && path.equals(rule.get("path")))) {
+            return Map.of("rules", rules);
+        }
         if (input.get("follow") instanceof Map<?, ?> edit && follow(question)) {
             if (edit.containsKey("reference")) return Map.of();
             var reference = Pattern.compile("第([1-9][0-9]{0,5})次分析").matcher(question);
