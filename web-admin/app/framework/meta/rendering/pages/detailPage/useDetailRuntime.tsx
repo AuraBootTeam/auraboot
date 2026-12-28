@@ -131,6 +131,7 @@ export function useDetailRuntime({
     t,
     token: token || undefined,
     showToast,
+    inlineRejectionFeedback: true,
   });
 
   // Evaluate visibleWhen against both the record and the reactive page state.

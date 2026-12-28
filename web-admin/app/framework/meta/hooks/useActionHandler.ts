@@ -472,9 +472,14 @@ export interface UseActionHandlerOptions {
   // Toast (可选)
   showToast?: (message: string, type: 'success' | 'error' | 'warning' | 'info') => void;
 
+  /** The detail page renders rejected writes in its persistent alert. */
+  inlineRejectionFeedback?: boolean;
+
   // 错误回调 (可选)
   onError?: (error: Error) => void;
 }
+
+class RejectionRefreshError extends Error {}
 
 export interface UseActionHandlerResult {
   handleAction: (button: ButtonConfig, record?: Record<string, any>) => Promise<void>;
@@ -520,6 +525,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
     token,
     showToast,
     onError,
+    inlineRejectionFeedback,
   } = options;
   const effectiveShowToast = showToast ?? runtime?.getShowToast?.();
   const notifyToast = useCallback(
@@ -1179,16 +1185,17 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                 !collectedInputs &&
                 failure instanceof CommandExecutionError &&
                 (failure.httpStatus === 403 || failure.code === '403' || conflict);
+              const reload = context.loadDataForReview ?? context.loadData;
               if (
                 (refreshTarget || refreshReview) &&
                 targetRecordPid &&
-                (context.loadData || (refreshIds?.length && dataSourceManager?.reload)) &&
+                (reload || (refreshIds?.length && dataSourceManager?.reload)) &&
                 !actionSignal?.aborted &&
                 !actionScope?.aborted
               ) {
                 try {
-                  if (context.loadData) {
-                    await context.loadData();
+                  if (reload) {
+                    await reload();
                   } else if (refreshIds?.length && dataSourceManager) {
                     await dataSourceManager.reload(refreshIds);
                     const readFailure = refreshIds
@@ -1198,19 +1205,17 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                   }
                 } catch {
                   // A failed read must never turn the rejected write into a success.
-                  throw new Error(
+                  throw new RejectionRefreshError(
                     locale?.startsWith('zh')
                       ? '本次操作未生效，记录刷新失败。请刷新页面后核对当前状态。'
                       : 'The action was rejected and the record could not be refreshed. Reload the page to check its status.',
                   );
                 }
-                if (refreshReview) {
-                  throw new Error(
-                    locale?.startsWith('zh')
-                      ? '记录已更新，本次提交未生效。已刷新，请核对最新内容后重新提交。'
-                      : 'The record changed. Your submission was rejected. Review the refreshed information before submitting again.',
-                  );
-                }
+                throw new RejectionRefreshError(
+                  locale?.startsWith('zh')
+                    ? '本次操作未生效。已刷新，请核对当前状态。'
+                    : 'The action was rejected. Check the refreshed record.',
+                );
               }
               throw failure;
             });
@@ -1660,7 +1665,9 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
         const errorObject = err instanceof Error ? err : new Error(errorMessage);
         console.error(`[useActionHandler] Action execution failed (${button.code}):`, err);
         setError(errorMessage);
-        notifyToast(errorMessage, 'error');
+        if (!inlineRejectionFeedback || !(err instanceof RejectionRefreshError)) {
+          notifyToast(errorMessage, 'error');
+        }
         if (onError) onError(errorObject);
       } finally {
         submissionFeedback.finalize();
@@ -1678,6 +1685,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
       token,
       notifyToast,
       onError,
+      inlineRejectionFeedback,
       executeCommand,
       resolveNavigateTo,
       showConfirmDialog,

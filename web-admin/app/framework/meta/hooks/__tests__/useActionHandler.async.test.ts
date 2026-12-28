@@ -2399,6 +2399,32 @@ describe('useActionHandler dynamic choices fail before submission', () => {
     if (code === '403') expect(result.current.error).toContain('本次操作未生效');
   });
 
+  it.each([true, false])('uses the strict detail read for inline conflicts (read fails %s)', async (failed) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code: '41001', message: 'Conflict' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { refreshOnTargetRejection: true },
+    } } }) as any;
+    const loadData = vi.fn();
+    const loadDataForReview = vi.fn(async () => {
+      if (failed) throw new Error('offline');
+    });
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useActionHandler({
+      runtime, navigate: vi.fn() as any, showToast, inlineRejectionFeedback: true,
+      context: { loadData, loadDataForReview }, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any,
+    }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false } } as unknown as ButtonConfig;
+    await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 2 }));
+    expect(fetchResultMock).toHaveBeenCalledTimes(1);
+    expect(loadDataForReview).toHaveBeenCalledTimes(1);
+    expect(loadData).not.toHaveBeenCalled();
+    expect(result.current.error).toContain(failed ? '刷新失败' : '已刷新');
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['41001', true, 1], ['41001', false, 0], ['403', true, 0], ['NETWORK_ERROR', true, 0],
   ] as const)('reloads pinned reviews once without replaying %s (opt-in %s)', async (code, enabled, reads) => {
