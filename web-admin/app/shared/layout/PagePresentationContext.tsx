@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useHydrated } from '~/hooks/useHydrated';
 import type { UnifiedSchema } from '~/framework/meta/schemas/types';
 import { useI18n } from '~/contexts/I18nContext';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
@@ -39,7 +40,9 @@ const PresentationContext = createContext<{
 
 export function PagePresentationProvider({ children }: { children: React.ReactNode }) {
   const [panelWidth, setSidebarWidth] = useState(216);
-  const viewportWidth = useViewportWidth();
+  const hydrated = useHydrated();
+  const width = useViewportWidth();
+  const viewportWidth = hydrated ? width : 1280;
   const [presentation, setPresentation] = useState<PagePresentation | null>(null);
   const clearPresentation = useCallback(
     (owner: string) => setPresentation((current) => (current?.owner === owner ? null : current)),
@@ -50,7 +53,7 @@ export function PagePresentationProvider({ children }: { children: React.ReactNo
   // dismissal rules in sync with CSS, including non-default browser font sizes.
   const isOverlay = shell
     ? viewportWidth <= shell.sidebar.mobileBreakpoint
-    : typeof window !== 'undefined' && window.matchMedia('(width < 64rem)').matches;
+    : hydrated && window.matchMedia('(width < 64rem)').matches;
   const sidebarWidth = shell && isOverlay ? 0 : panelWidth;
   const headerHeight = shell ? (isOverlay ? shell.mobileHeaderHeight : shell.headerHeight) : 56;
   const value = useMemo(

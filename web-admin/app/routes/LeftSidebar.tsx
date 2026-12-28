@@ -46,12 +46,11 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
   const navRef = useRef<HTMLElement>(null);
   const revalidator = useRevalidator();
 
-  const [preferredCollapsed, setCollapsed] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem(COLLAPSED_KEY) === 'true';
-    }
-    return false;
-  });
+  // Keep the first client render identical to the server's expanded markup.
+  const [preferredCollapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    setCollapsed(localStorage.getItem(COLLAPSED_KEY) === 'true');
+  }, []);
 
   const geometry = shell
     ? workspaceSidebarGeometry(shell, viewportWidth, preferredCollapsed)
