@@ -71,7 +71,7 @@ git checkout vX.Y.Z
 ./gradlew clean build
 ```
 
-If migrating from vA.B.C — see [migration guide](./docs/upgrades/A.B.C-to-X.Y.Z.md).
+For upgrades, link the migration guide for the supported source and target versions here.
 
 ### Contributors
 

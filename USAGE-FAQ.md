@@ -74,7 +74,7 @@ A plugin scaffolding CLI exists (`pnpm aura plugin init <name>`) for the basic b
 
 ### Q. Can I distribute / sell my plugin commercially?
 
-Yes — your plugin is your own work, with its own license. AuraBoot's source-available license does not propagate to plugin code (see [LICENSE-FAQ.md Q15](LICENSE-FAQ.md#q15-can-i-build-and-sell-plugins-for-auraboot)).
+For commercial distribution, check the terms of the components you ship. See [ISV delivery](LICENSE-FAQ.md#5-isv如何交付) and the [repository license](LICENSE.txt).
 
 ### Q. The command pipeline doesn't have an extension point I need.
 
