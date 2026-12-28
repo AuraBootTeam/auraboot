@@ -27,9 +27,10 @@ export function AnalysisActionPanel({ id }: { id: string }) {
     if (batch) region.current?.scrollIntoView({ block: 'nearest' });
   }, [batch]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<false | true | 'limited'>(false);
   const labels: Record<string, string> = {
     preview: t('待确认', 'Review'),
+    queued: t('后台办理中，关闭页面后继续', 'Running in background'),
     running: t('执行中', 'Running'),
     paused: t('已暂停', 'Paused'),
     partial: t('部分未完成', 'Incomplete'),
@@ -76,6 +77,10 @@ export function AnalysisActionPanel({ id }: { id: string }) {
           selected,
         } satisfies components['schemas']['AnalysisActionRequest']),
       });
+      if (res.status === 429) {
+        setError('limited');
+        return;
+      }
       const response = await res.json();
       if (!res.ok || response.code !== '0' || !Array.isArray(response.data?.rows))
         throw new Error();
@@ -141,7 +146,7 @@ export function AnalysisActionPanel({ id }: { id: string }) {
       {(!batch || error) && button('preview', t('核对可办理事项', 'Check available actions'))}
       {error && (
         <p role="alert">
-          {t(
+          {error === 'limited' ? t('查询频率已达上限，请一分钟后再核对进度。', 'Query limit reached. Check again in one minute.') : t(
             '未能核实操作，请检查权限和列表变化，再核对办理进度。',
             'Check access and data, then reload progress.',
           )}
@@ -207,6 +212,9 @@ export function AnalysisActionPanel({ id }: { id: string }) {
                 t('确认范围', 'Confirm scope') + ' (' + selected.length + ')',
                 !selected.length,
               )}
+            {state === 'running' && button('background', t('转后台办理剩余项', 'Process remaining in background'))}
+            {state === 'queued' && button('preview', t('刷新进度', 'Refresh progress'))}
+            {state === 'queued' && button('pause', t('暂停', 'Pause'))}
             {state === 'running' && button('next', t('办理下一条', 'Execute next'))}
             {state === 'running' &&
               !continuous &&

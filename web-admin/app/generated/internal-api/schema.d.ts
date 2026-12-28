@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 400d8520f54787cf3929294ea637ee1e4076d1ab522d232005a017522f16e169
+ * Contract SHA-256: 268464059cd823fcf356b954b96a14b37fd501b0762538a92264e8d5b9d6b6f9
  */
 export interface paths {
     "/api/activities": {
@@ -3306,6 +3306,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["executeAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/aurabot/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["analysisObservations"];
         delete?: never;
         options?: never;
         head?: never;
@@ -30520,6 +30536,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseObservationFeed: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ObservationFeed"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseOeeResult: {
             code?: string;
             context?: unknown;
@@ -40124,6 +40148,48 @@ export interface components {
             /** Format: int32 */
             streak?: number;
             triggered?: boolean;
+        };
+        ObservationChange: {
+            /** Format: int32 */
+            checks?: number;
+            id?: string;
+            /** Format: int32 */
+            minutes?: number;
+            op?: string;
+            /** Format: int32 */
+            revision?: number;
+        };
+        ObservationEntry: {
+            /** Format: date-time */
+            checked?: string;
+            conditions?: string;
+            /** Format: date-time */
+            due?: string;
+            /** Format: date-time */
+            expires?: string;
+            id?: string;
+            items?: components["schemas"]["ObservationItem"][];
+            kind?: string;
+            /** Format: int32 */
+            minutes?: number;
+            parent?: string;
+            /** Format: int32 */
+            remaining?: number;
+            /** Format: int32 */
+            revision?: number;
+            state?: string;
+        };
+        ObservationFeed: {
+            entries?: components["schemas"]["ObservationEntry"][];
+            reviewId?: string;
+        };
+        ObservationItem: {
+            label?: string;
+            /** Format: int32 */
+            reminders?: number;
+            /** Format: int64 */
+            since?: number;
+            status?: string;
         };
         ObserveChangeSetRequest: {
             interactionContext?: components["schemas"]["JsonNode"];
@@ -52482,6 +52548,30 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream;charset=UTF-8": components["schemas"]["SseEmitter"];
+                };
+            };
+        };
+    };
+    analysisObservations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObservationChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseObservationFeed"];
                 };
             };
         };

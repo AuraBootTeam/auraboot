@@ -13985,6 +13985,32 @@
         },
         "type": "object"
       },
+      "ApiResponseObservationFeed": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObservationFeed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseOeeResult": {
         "properties": {
           "code": {
@@ -42206,6 +42232,112 @@
         },
         "type": "object"
       },
+      "ObservationChange": {
+        "properties": {
+          "checks": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "minutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "op": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ObservationEntry": {
+        "properties": {
+          "checked": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "conditions": {
+            "type": "string"
+          },
+          "due": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationItem"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "minutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "remaining": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ObservationFeed": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationEntry"
+            },
+            "type": "array"
+          },
+          "reviewId": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ObservationItem": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "reminders": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "since": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ObserveChangeSetRequest": {
         "properties": {
           "interactionContext": {
@@ -70310,6 +70442,36 @@
         },
         "tags": [
           "aura-bot-controller"
+        ]
+      }
+    },
+    "/api/ai/aurabot/observations": {
+      "post": {
+        "operationId": "analysisObservations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObservationChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseObservationFeed"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-action-controller"
         ]
       }
     },

@@ -16,6 +16,7 @@
  */
 
 import { useState } from 'react';
+import { WatchSetup } from './ObservationDesk';
 import { AnalysisActionPanel } from './AnalysisActionPanel';
 import { ChatBiResultCard, type ChatBiResult } from './ChatBiResultCard';
 import { toolQueryPresentation } from './toolQueryPresentation';
@@ -75,6 +76,8 @@ function AnalysisActions({ data }: { data: Record<string, unknown> }) {
           {text({ 'zh-CN': '下载结果 Excel', 'en-US': 'Download results' })}
         </button>
       )}
+      {data.outcome === 'set_result' && !data.partial && data.monitorable === true &&
+        <WatchSetup repair={data.repairWatch === true} key={'watch-' + data.analysisId} id={data.analysisId} conditions={(data.watchKeyword ? '「' + String(data.watchKeyword) + '」 ' : '') + String(data.conditions)} />}
       {data.outcome === 'set_result' && !data.partial && Number(data.count) > 0 && <AnalysisActionPanel key={data.analysisId} id={data.analysisId} />}
       {state === 'failed' && <p role="alert">{text({
         'zh-CN': '结果已过期、数据或权限有变，请重新查询。',
