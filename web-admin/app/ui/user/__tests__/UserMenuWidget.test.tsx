@@ -101,6 +101,18 @@ describe('UserMenuWidget', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it.each([['1', true], ['t-2', false]])('allows return from the system tenant in single mode (%s)', (tenantId, visible) => {
+    rootLoaderData.value = {
+      ...authedRootData,
+      user: { ...authedRootData.user, tenantId },
+      spaces: [{ spaceType: 'business', tenantId: 't-2', tenantName: 'Business' }],
+      accessPolicy: { deploymentMode: 'single', actorSwitchEnabled: false },
+    };
+    render(<MemoryRouter><UserMenuWidget /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'User avatar' }));
+    expect(Boolean(screen.queryByTestId('tenant-switch-t-2'))).toBe(visible);
+  });
+
   it('uses root spaces and loads identities only when opened', async () => {
     rootLoaderData.value = {
       ...authedRootData,
