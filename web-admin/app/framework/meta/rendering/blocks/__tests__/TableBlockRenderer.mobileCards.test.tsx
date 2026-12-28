@@ -151,6 +151,14 @@ describe('TableBlockRenderer mobile cards', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it('supports a two-column grid of mobile actions without dropping controls', () => {
+    const grid = { ...block, mobileCard: { ...block.mobileCard, actionColumns: 2 } };
+    render(<TableBlockRenderer block={grid} runtime={runtime([row])} />);
+    const container = screen.getByRole('button', { name: '详情' }).parentElement;
+    expect(container).toHaveClass('grid-cols-2');
+    expect(container?.children).toHaveLength(3);
+  });
+
   it('replaces the wide table with task cards and direct actions on mobile', () => {
     render(<TableBlockRenderer block={block} runtime={runtime([row])} />);
 
