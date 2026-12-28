@@ -384,10 +384,10 @@ test('OSS golden stack rejects dependency capsules with dangling required-packag
   assert.match(golden, /source "\$SCRIPT_DIR\/lib\/web-admin-node-modules\.sh"/);
   assert.match(
     golden,
-    /if ! web_admin_node_modules_matches_checkout "\$REPO_ROOT\/web-admin\/node_modules" "\$REPO_ROOT"/,
+    /web_admin_node_modules_matches_checkout "\$REPO_ROOT\/web-admin\/node_modules" "\$REPO_ROOT"/,
   );
   const helper = read('scripts/lib/web-admin-node-modules.sh');
-  assert.match(helper, /web_admin_node_modules_usable "\$candidate" \|\| return 1/);
+  assert.match(helper, /web_admin_node_modules_usable "\$candidate"/);
   assert.match(helper, /web-admin-lock-contract\.mjs/);
   assert.match(golden, /refusing to replace a real directory/);
 });

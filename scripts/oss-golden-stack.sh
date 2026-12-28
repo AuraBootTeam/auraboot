@@ -97,7 +97,6 @@ fi
 [ -f "$WORKSPACE/dev.sh" ] || { echo "FATAL: cannot find workspace dev.sh for $REPO_ROOT"; exit 1; }
 source "$SCRIPT_DIR/lib/workspace-control.sh"
 aura_bind_workspace_control "$WORKSPACE" || exit 2
-CANONICAL="$WORKSPACE/auraboot"                      # canonical OSS checkout (for gradle wrapper / node_modules seed)
 DEV="$WORKSPACE/aura"
 [ -x "$DEV" ] || { echo "FATAL: canonical workspace aura CLI is missing" >&2; exit 1; }
 WORKSPACE_STATE_DIR="${AURA_WORKSPACE_STATE_DIR:-$WORKSPACE/.workspace}"
@@ -192,26 +191,36 @@ runtime_env() {
   grep -E "^${key}=" "$f" | head -1 | cut -d= -f2-
 }
 
-# A candidate is linked from another checkout, so it must also stay consistent once it is
-# reached through this checkout's path (web_admin_node_modules_seedable). This checkout's own
-# view cannot match here any more: step 7/9 has already tried it and removed a stale link.
-web_admin_node_modules_seed_candidate() {
-  web_admin_node_modules_matches_checkout "$1" "$REPO_ROOT" || return 1
-  web_admin_node_modules_seedable "$1" || return 1
-  echo "$1"
-}
-
-web_admin_node_modules_seed() {
-  local candidate
-  for candidate in "$CANONICAL/web-admin/node_modules" "$REPO_ROOT/web-admin/node_modules"; do
-    web_admin_node_modules_seed_candidate "$candidate" && return 0
-  done
-
-  while IFS= read -r candidate; do
-    web_admin_node_modules_seed_candidate "$candidate/web-admin/node_modules" && return 0
-  done < <(git -C "$REPO_ROOT" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0,10)}')
-
-  return 1
+# Only this checkout's installation or a capsule issued for it may be reused.
+ensure_web_admin_dependencies() {
+  local name="$1" sd="$2" modules="$REPO_ROOT/web-admin/node_modules"
+  web_admin_node_modules_matches_checkout "$modules" "$REPO_ROOT" && return 0
+  # pnpm must not write through a linked workspace or virtual store.
+  if [ -L "$REPO_ROOT/web-admin" ] || [ -L "$REPO_ROOT/node_modules" ] || [ -L "$REPO_ROOT/node_modules/.pnpm" ]; then
+    die "refusing to install through a linked web-admin, node_modules or pnpm store"
+  fi
+  if [ -L "$modules" ]; then
+    unlink "$modules" || die "cannot detach stale web-admin/node_modules link"
+  elif [ -e "$modules" ]; then
+    die "web-admin/node_modules failed validation; refusing to replace a real directory"
+  fi
+  log "    installing Web Admin dependencies in this checkout from the frozen lockfile"
+  local npm_registry="${NPM_CONFIG_REGISTRY:-https://registry.npmmirror.com}"
+  local pnpm_version="${AURA_PNPM_VERSION:-9.15.9}"
+  COREPACK_NPM_REGISTRY="$npm_registry" COREPACK_DEFAULT_TO_LATEST=0 \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    "$DEV" run "$name" --workdir "$REPO_ROOT/web-admin" -- \
+      corepack install --global "pnpm@$pnpm_version" \
+      >"$sd/logs/frontend-corepack.log" 2>&1 \
+    || die "pnpm $pnpm_version bootstrap failed — see $sd/logs/frontend-corepack.log"
+  CI=true NPM_CONFIG_REGISTRY="$npm_registry" \
+    COREPACK_NPM_REGISTRY="$npm_registry" COREPACK_DEFAULT_TO_LATEST=0 \
+    "$DEV" run "$name" --workdir "$REPO_ROOT/web-admin" -- \
+      pnpm --filter 'auraboot-app...' install --frozen-lockfile --reporter=append-only \
+      >"$sd/logs/frontend-dependencies.log" 2>&1 \
+    || die "web-admin dependency install failed — see $sd/logs/frontend-dependencies.log"
+  web_admin_node_modules_matches_checkout "$REPO_ROOT/web-admin/node_modules" "$REPO_ROOT" \
+    || die "web-admin dependency install completed without usable runtime packages"
 }
 
 # Resolve backend packages from the requested import profile/explicit plugin list,
@@ -549,6 +558,7 @@ for name in ("backend.log", "frontend.log", "bootjar.log", "import.log", "warm.l
 PYLOG
 
   if [ "$report_renderer" = "1" ]; then
+    ensure_web_admin_dependencies "$name" "$sd"
     web_admin_report_renderer_receipt "$REPO_ROOT/web-admin" >"$sd/report-renderer.env" \
       || die "report renderer requirements not met (see diagnostic above)"
     while IFS= read -r line; do renderer_env_args+=("$line"); done <"$sd/report-renderer.env"
@@ -825,37 +835,8 @@ JS
   fi
 
   if [ "$frontend" -eq 1 ]; then
-    log "7/9 frontend: reuse or provision node_modules + start Vite+BFF"
-    if ! web_admin_node_modules_matches_checkout "$REPO_ROOT/web-admin/node_modules" "$REPO_ROOT"; then
-      if [ -L "$REPO_ROOT/web-admin/node_modules" ]; then
-        rm -f "$REPO_ROOT/web-admin/node_modules"
-      elif [ -e "$REPO_ROOT/web-admin/node_modules" ]; then
-        die "web-admin/node_modules exists but required runtime packages are unreadable; refusing to replace a real directory"
-      fi
-      local node_modules_seed
-      node_modules_seed="$(web_admin_node_modules_seed || true)"
-      if [ -n "$node_modules_seed" ]; then
-        ln -sfn "$node_modules_seed" "$REPO_ROOT/web-admin/node_modules"
-      else
-        log "    no reusable node_modules found; installing from lockfile with the runtime pnpm store"
-        local npm_registry="${NPM_CONFIG_REGISTRY:-https://registry.npmmirror.com}"
-        local pnpm_version="${AURA_PNPM_VERSION:-9.15.9}"
-        COREPACK_NPM_REGISTRY="$npm_registry" COREPACK_DEFAULT_TO_LATEST=0 \
-          COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
-          "$DEV" run "$name" --workdir "$REPO_ROOT/web-admin" -- \
-            corepack install --global "pnpm@$pnpm_version" \
-            >"$sd/logs/frontend-corepack.log" 2>&1 \
-          || die "pnpm $pnpm_version bootstrap failed — see $sd/logs/frontend-corepack.log"
-        CI=true NPM_CONFIG_REGISTRY="$npm_registry" \
-          COREPACK_NPM_REGISTRY="$npm_registry" COREPACK_DEFAULT_TO_LATEST=0 \
-          "$DEV" run "$name" --workdir "$REPO_ROOT/web-admin" -- \
-            pnpm --filter 'auraboot-app...' install --frozen-lockfile --reporter=append-only \
-            >"$sd/logs/frontend-dependencies.log" 2>&1 \
-          || die "web-admin dependency install failed — see $sd/logs/frontend-dependencies.log"
-        web_admin_node_modules_matches_checkout "$REPO_ROOT/web-admin/node_modules" "$REPO_ROOT" \
-          || die "web-admin dependency install completed without usable runtime packages"
-      fi
-    fi
+    log "7/9 frontend: verify local dependencies + start Vite+BFF"
+    ensure_web_admin_dependencies "$name" "$sd"
     # A slot can be reused by a newer checkout/composition. Vite's on-disk optimized dependency
     # cache is keyed by port for this runner; keeping it across destroy→up allowed React itself and
     # a lazily optimized react-router chunk from different generations to coexist, producing an
@@ -1159,6 +1140,8 @@ cmd_resume_retained() {
     || die "cannot retain runtime file storage"
   recipe="$(node "$SCRIPT_DIR/lib/golden-resume-state.mjs" load "$name" "$REPO_ROOT" "$DEV")" \
     || die "retained launch inputs changed; resume refused"
+  web_admin_node_modules_matches_checkout "$REPO_ROOT/web-admin/node_modules" "$REPO_ROOT" \
+    || die "retained frontend dependencies are not valid for this checkout; use a fresh up"
   run_jar="$(printf '%s\n' "$recipe" | sed -n '1p')"
   local logging_args=()
   logging_config="$(printf '%s\n' "$recipe" | sed -n '3p')"
@@ -1279,8 +1262,6 @@ cmd_destroy() {
   "$DEV" infra cleanup "$name" --yes >/dev/null || die "infra cleanup failed; runtime state retained"
   "$DEV" runtime destroy "$name" --yes >/dev/null || die "runtime destroy failed; golden state retained"
   rm -rf "$(state_dir "$name")"
-  # remove the node_modules symlink we created (gitignored, but keep the worktree clean)
-  [ -L "$REPO_ROOT/web-admin/node_modules" ] && rm -f "$REPO_ROOT/web-admin/node_modules" || true
   log "destroyed '$name' ✓"
 }
 
