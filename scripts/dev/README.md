@@ -1,6 +1,6 @@
 # Per-worktree isolated dev stack
 
-Implements **P0 #1-4** of [`docs/plans/2026-05/2026-05-07-docker-per-worktree-isolation-design.md`](../../docs/plans/2026-05/2026-05-07-docker-per-worktree-isolation-design.md).
+Implements **P0 #1-4** of `docs/plans/2026-05/2026-05-07-docker-per-worktree-isolation-design.md` (original path `../../docs/plans/2026-05/2026-05-07-docker-per-worktree-isolation-design.md`).
 
 ## Why
 

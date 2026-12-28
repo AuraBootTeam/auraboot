@@ -1,5 +1,7 @@
 # AuraBoot 架构Review问题修复报告
 
+> 本文保留当轮审查的文件名与行号。源码布局和数据库迁移已经调整，排查当前版本请按类名与迁移版本定位。
+
 **修复日期**: 2025-12-31
 **基于**: [architecture-review.md](architecture-review.md)
 **修复优先级**: P0-P1 关键问题
@@ -51,7 +53,7 @@ ProjectionMapper的INSERT语句使用了不存在的字段（name, description, 
 创建覆盖索引，优化常用查询路径。
 
 **修复文件**:
-- ✅ [`V3.2.9__add_performance_indexes.sql`](../src/main/resources/database/ddl/V3.2.9__add_performance_indexes.sql)
+- ✅ `../src/main/resources/database/ddl/V3.2.9__add_performance_indexes.sql`
 
 **新增索引**:
 ```sql
@@ -119,7 +121,7 @@ JdbcTemplate绕过MyBatis租户拦截器，存在租户数据泄露风险。
 - 失败artifact不影响已成功的artifact
 
 **修复文件**:
-- ✅ [`ProjectionEngine.java:65-111`](../src/main/java/com/auraboot/framework/git/service/ProjectionEngine.java#L65-L111)
+- ✅ `ProjectionEngine.java:65-111` (original path `../src/main/java/com/auraboot/framework/git/service/ProjectionEngine.java#L65-L111`)
 
 **关键修改**:
 ```java
@@ -168,7 +170,7 @@ private void applyArtifactInternal(MetaReleaseArtifact artifact) {
 5. 指针切换 - 小事务
 
 **修复文件**:
-- ✅ [`ReleaseWorker.java:185-290`](../src/main/java/com/auraboot/framework/git/service/ReleaseWorker.java#L185-L290)
+- ✅ `ReleaseWorker.java:185-290` (original path `../src/main/java/com/auraboot/framework/git/service/ReleaseWorker.java#L185-L290`)
 
 **关键修改**:
 ```java
@@ -221,9 +223,9 @@ protected boolean tryAcquireLock(Long releaseId, String workerId) {
 创建枚举类，统一管理常量。
 
 **新增枚举**:
-- ✅ [`ArtifactType.java`](../src/main/java/com/auraboot/framework/git/enums/ArtifactType.java) - Artifact类型
-- ✅ [`ReleaseStatus.java`](../src/main/java/com/auraboot/framework/git/enums/ReleaseStatus.java) - Release状态
-- ✅ [`ArtifactStatus.java`](../src/main/java/com/auraboot/framework/git/enums/ArtifactStatus.java) - Artifact状态
+- ✅ `../src/main/java/com/auraboot/framework/git/enums/ArtifactType.java` - Artifact类型
+- ✅ `../src/main/java/com/auraboot/framework/git/enums/ReleaseStatus.java` - Release状态
+- ✅ `../src/main/java/com/auraboot/framework/git/enums/ArtifactStatus.java` - Artifact状态
 - ✅ [`ResourceStatus.java`](../src/main/java/com/auraboot/framework/meta/enums/ResourceStatus.java) - 资源状态
 
 **枚举设计**:
