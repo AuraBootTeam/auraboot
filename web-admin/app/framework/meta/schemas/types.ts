@@ -430,6 +430,8 @@ export interface EventConfig {
 
 // Column 配置（用于列表）
 export interface ColumnConfig {
+  /** Dynamic list visibility and reference lookup. APIs enforce access separately. */
+  permissionCode?: string;
   /** Optional disclosure for long read-only text; the complete value remains available. */
   textPreviewLength?: number;
   verticalAlign?: 'top' | 'middle' | 'bottom';

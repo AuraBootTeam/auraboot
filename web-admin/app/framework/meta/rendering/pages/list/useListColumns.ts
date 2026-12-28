@@ -9,6 +9,7 @@ import { type ViewConfig, type ViewFilterConfig } from '~/framework/smart/types/
 import { buildApiEndpoint } from '~/routes/_shared/dynamic-route-utils';
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
+import { deniedListFields, listColumnAccess } from './listColumnAccess';
 import { useListColumnLabel, useListTableColumns } from './listColumnModel';
 import { getSystemFieldI18nKey, resolveFieldMetaDisplayName } from './listFieldMetadata';
 import type { ListLoadDataParams, PaginationResult } from './listPageStateUtils';
@@ -24,6 +25,7 @@ import {
 import { useListCellRenderer } from './useListCellRenderer';
 
 interface ListColumnsInput {
+  hasPermission: (code: string) => boolean;
   filters: Record<string, any>;
   setFilters: (
     filters: Record<string, any> | ((prev: Record<string, any>) => Record<string, any>),
@@ -54,6 +56,7 @@ interface ListColumnsInput {
 
 /** Derive filter/table schema, reference labels and persisted column layout. */
 export function useListColumns({
+  hasPermission,
   filters,
   setFilters,
   pageContext,
@@ -278,23 +281,33 @@ export function useListColumns({
     return { ...found, buttons: [...buttons, ...actions] };
   }, [allBlocks]);
 
-  const { SYSTEM_FIELD_DEFS, tableColumns } = useListTableColumns({
+  const { SYSTEM_FIELD_DEFS, tableColumns: projectedColumns } = useListTableColumns({
     tableBlock,
     effectiveViewConfig,
     modelFieldMap,
     t,
   });
 
+  const declared = tableBlock?.table?.columns ?? tableBlock?.columns;
+  // A provider may recreate hasPermission on every render. Only changed decisions
+  // should invalidate column order and trigger reference loading.
+  const deniedKey = JSON.stringify(deniedListFields(Array.isArray(declared) ? declared : [], hasPermission));
+  const access = useMemo(() => listColumnAccess(JSON.parse(deniedKey)), [deniedKey]);
+  const tableColumns = useMemo(
+    () => projectedColumns.filter(access.showColumn),
+    [projectedColumns, access],
+  );
+
   const referenceDisplayConfigs = useMemo(
     () =>
       collectListReferenceDisplayConfigs(
         [
           ...tableColumns,
-          ...chipFilters.map((filter) => ({ field: filter.fieldCode, label: filter.fieldCode })),
+          ...chipFilters.filter(access.resolveFilter).map((filter) => ({ field: filter.fieldCode, label: filter.fieldCode })),
         ],
         modelFieldMap,
       ),
-    [tableColumns, modelFieldMap, chipFilters],
+    [tableColumns, modelFieldMap, chipFilters, access],
   );
 
   useEffect(() => {
