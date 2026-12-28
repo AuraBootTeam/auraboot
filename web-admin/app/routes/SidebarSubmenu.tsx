@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import NavigationLink, { matchesNavigationTarget } from './NavigationLink';
-import { useLocation, Link } from 'react-router';
+import { useLocation } from 'react-router';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '~/contexts/I18nContext';
 import { resolveIcon } from '~/utils/icon-resolver';

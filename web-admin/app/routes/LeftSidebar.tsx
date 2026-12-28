@@ -175,7 +175,7 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
           </button>
         )}
         {/* Collapse/Expand toggle */}
-        {(!shell || !isOverlay) && (
+        {!isOverlay && (
           <button
             onClick={toggleCollapsed}
             data-testid="sidebar-collapse-toggle"
