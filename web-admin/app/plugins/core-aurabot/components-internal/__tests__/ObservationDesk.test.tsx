@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AnalysisActionPanel } from '../AnalysisActionPanel';
 import { ObservationDesk, WatchSetup } from '../ObservationDesk';
 
 afterEach(() => {
@@ -8,6 +9,17 @@ afterEach(() => {
 });
 
 describe('Member monitoring controls', () => {
+  it('keeps progress available and explains a query limit without retrying a write', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 429 });
+    vi.stubGlobal('fetch', fetch);
+    render(<AnalysisActionPanel id="receipt" />);
+    fireEvent.click(screen.getByTestId('analysis-preview'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/一分钟|one minute/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('analysis-confirm')).toBeNull();
+    expect(screen.getByTestId('analysis-preview')).toBeTruthy();
+  });
+
   it('only submits the reference and limits after explicit opt-in', async () => {
     const request = vi.fn().mockResolvedValue({
       ok: true,

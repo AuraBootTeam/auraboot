@@ -13,12 +13,15 @@ const primary =
   'rounded-md bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50';
 const time = (value?: string) => (value ? new Date(value).toLocaleString() : '—');
 
+class QueryLimited extends Error {}
+
 async function change(payload: Change): Promise<Feed> {
   const response = await fetch('/api/ai/aurabot/observations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
+  if (response.status === 429) throw new QueryLimited();
   const body = await response.json();
   if (!response.ok || body.code !== '0' || !Array.isArray(body.data?.entries)) throw new Error();
   return body.data;
@@ -138,7 +141,7 @@ export function ObservationDesk() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [review, setReview] = useState<{ id: string; parent?: string }>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<false | true | 'limited'>(false);
   const [showWork, setShowWork] = useState(false);
   useEffect(() => {
     let live = true;
@@ -160,8 +163,8 @@ export function ObservationDesk() {
       const feed = await change({ op, id: entry?.id, revision: entry?.revision });
       setEntries(feed.entries ?? []);
       setReview(feed.reviewId ? { id: feed.reviewId, parent: entry?.id } : undefined);
-    } catch {
-      setError(true);
+    } catch (cause) {
+      setError(cause instanceof QueryLimited ? 'limited' : true);
     } finally {
       setBusy(false);
     }
@@ -239,7 +242,9 @@ export function ObservationDesk() {
       </div>
       {error && (
         <p role="alert">
-          {t('操作未核实，请刷新并核对权限和范围。', 'Refresh and check scope and permissions.')}
+          {error === 'limited'
+            ? t('查询频率已达上限，请一分钟后重试。', 'Query limit reached. Retry in one minute.')
+            : t('操作未核实，请刷新并核对权限和范围。', 'Refresh and check scope and permissions.')}
         </p>
       )}
       {!showWork && !watches.length && (

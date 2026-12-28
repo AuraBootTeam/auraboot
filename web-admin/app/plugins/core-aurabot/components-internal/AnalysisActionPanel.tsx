@@ -27,7 +27,7 @@ export function AnalysisActionPanel({ id }: { id: string }) {
     if (batch) region.current?.scrollIntoView({ block: 'nearest' });
   }, [batch]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<false | true | 'limited'>(false);
   const labels: Record<string, string> = {
     preview: t('待确认', 'Review'),
     queued: t('后台办理中，关闭页面后继续', 'Running in background'),
@@ -77,6 +77,10 @@ export function AnalysisActionPanel({ id }: { id: string }) {
           selected,
         } satisfies components['schemas']['AnalysisActionRequest']),
       });
+      if (res.status === 429) {
+        setError('limited');
+        return;
+      }
       const response = await res.json();
       if (!res.ok || response.code !== '0' || !Array.isArray(response.data?.rows))
         throw new Error();
@@ -142,7 +146,7 @@ export function AnalysisActionPanel({ id }: { id: string }) {
       {(!batch || error) && button('preview', t('核对可办理事项', 'Check available actions'))}
       {error && (
         <p role="alert">
-          {t(
+          {error === 'limited' ? t('查询频率已达上限，请一分钟后再核对进度。', 'Query limit reached. Check again in one minute.') : t(
             '未能核实操作，请检查权限和列表变化，再核对办理进度。',
             'Check access and data, then reload progress.',
           )}

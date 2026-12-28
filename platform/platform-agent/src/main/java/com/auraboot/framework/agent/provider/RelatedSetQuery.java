@@ -182,9 +182,13 @@ public class RelatedSetQuery {
     }
 
     Set<String> eligible(AnalysisHistory.Snapshot source) {
+        return eligible(source, null);
+    }
+
+    Set<String> eligible(AnalysisHistory.Snapshot source, String target) {
         var tenant = MetaContext.getCurrentTenantId();
         var root = records.node(tenant, (String) source.plan().get("page"));
-        var result = evaluate(tenant, root, (Map<?, ?>) source.plan().get("scope"), source.plan());
+        var result = evaluate(tenant, root, (Map<?, ?>) source.plan().get("scope"), source.plan(), target);
         if (!source.versions().keySet().equals(result.codes())) throw unavailable();
         return new HashSet<>(result.ids());
     }
@@ -211,6 +215,10 @@ public class RelatedSetQuery {
     }
 
     private Evaluation evaluate(Long tenant, Node root, Map<?, ?> scope, Map<String, Object> input) {
+        return evaluate(tenant, root, scope, input, null);
+    }
+
+    private Evaluation evaluate(Long tenant, Node root, Map<?, ?> scope, Map<String, Object> input, String target) {
         var model = root.model();
         var codes = new HashSet<String>();
         codes.add(model);
@@ -235,7 +243,16 @@ public class RelatedSetQuery {
         bindSharedPaths(rules);
         var base = scopeConditions(root, scope);
         if (!(scope.get("keyword") instanceof String keyword) || keyword.length() > 128) throw unavailable();
+        // A confirmed row needs fresh evidence for that row only. Intersect with every
+        // existing scope predicate rather than replacing a selection or exclusion.
+        if (target != null) {
+            if (input.containsKey("aggregate") || input.containsKey("drill")) throw unavailable();
+            base.add(QueryCondition.builder().fieldName("pid").operator(QueryCondition.Operator.IN)
+                    .values(List.of(target)).build());
+        }
         var candidates = read(model, base, keyword);
+        if (target != null && candidates.stream().anyMatch(row -> !target.equals(row.get("pid"))))
+            throw unavailable();
         int scanned = candidates.size();
         int budget = MAX_ROWS * 2 - scanned;
         rules.sort(Comparator.comparing(r -> r.route().timeline() != null));
@@ -275,10 +292,10 @@ public class RelatedSetQuery {
             candidates.removeIf(row -> rule.exclude() == ids.contains(row.get("pid")));
         }
         String drill = "";
-        if (input.get("drill") instanceof Map<?, ?> target) {
-            String field = RelatedAggregation.groupField(root, (String) target.get("field"));
-            candidates.removeIf(row -> !target.get("label").equals(RelatedAggregation.dimension(root, field, row)));
-            drill = target.get("field") + " · " + target.get("label") + "；";
+        if (input.get("drill") instanceof Map<?, ?> drillTarget) {
+            String field = RelatedAggregation.groupField(root, (String) drillTarget.get("field"));
+            candidates.removeIf(row -> !drillTarget.get("label").equals(RelatedAggregation.dimension(root, field, row)));
+            drill = drillTarget.get("field") + " · " + drillTarget.get("label") + "；";
         }
         var ids = candidates.stream().map(r -> (String) r.get("pid")).sorted().toList();
         if (input.get("aggregate") instanceof Map<?, ?> aggregate) {

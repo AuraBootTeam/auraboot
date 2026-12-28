@@ -50,6 +50,15 @@ class ObservationWorker {
         for (var claim : due) {
             try {
                 MetaContext.runWithSnapshot(null, () -> execute(claim));
+            } catch (com.auraboot.framework.meta.exception.NamedQueryRateLimitException limited) {
+                // The row transaction rolled back. Leave the original budget and revision intact.
+                db.update(
+                        """
+                    UPDATE ab_agent_analysis_monitor SET due_at=now()+interval '1 minute'
+                    WHERE pid=? AND revision=? AND state IN ('active','queued')
+                    """,
+                        claim.id(),
+                        claim.revision());
             } catch (org.springframework.dao.TransientDataAccessException retry) {
                 log.info("Observation transaction deferred: {}", claim.id());
             } catch (RuntimeException denied) {

@@ -261,7 +261,7 @@ public class AnalysisActions {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", rs -> {}, key);
         var current = catalog.inspect(batch.model(), candidate.pid(), batch.binding());
         if ("duplicate".equals(current.status())) return new Line(candidate, "duplicate", null);
-        if (!current.equals(candidate) || !sets.eligible(source).contains(candidate.pid()))
+        if (!current.equals(candidate) || !sets.eligible(source, candidate.pid()).contains(candidate.pid()))
             return new Line(candidate, "conflict", null);
         try {
             var result =
