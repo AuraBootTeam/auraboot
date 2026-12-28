@@ -2351,6 +2351,54 @@ describe('useActionHandler dynamic choices fail before submission', () => {
     },
   );
 
+  it.each([
+    ['network_error', true, true, 2],
+    ['NETWORK_ERROR', false, true, 1],
+    ['NETWORK_ERROR', true, false, 1],
+    ['403', true, true, 1],
+    ['40900', true, true, 1],
+    ['35000', true, true, 1],
+  ] as const)('bounds transport retry for %s, opt-in %s, idempotent %s', async (code, retryOnceOnNetworkError, idempotent, calls) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code, message: 'Not confirmed' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { idempotent, retryOnceOnNetworkError },
+    } } }) as any;
+    const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+      tableName: 'example', locale: 'en-US', t: ((key: string) => key) as any }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false, payload: { quantity: 6 } } } as unknown as ButtonConfig;
+    await act(async () => result.current.handleAction(action, { pid: 'original', row_version: 7 }));
+    expect(fetchResultMock).toHaveBeenCalledTimes(calls);
+    if (calls === 2) {
+      const body = fetchResultMock.mock.calls[0][1].params;
+      expect(body.clientRequestId).toBeTruthy();
+      expect(body.expectedVersion).toBe(7);
+      expect(fetchResultMock.mock.calls[1][1].params).toEqual(body);
+    }
+  });
+
+  it('does not retry a lost reply after the initiating page has unmounted', async () => {
+    let settle!: (reply: unknown) => void;
+    fetchResultMock.mockReset();
+    fetchResultMock.mockImplementation(() => new Promise(resolve => { settle = resolve; }));
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { idempotent: true, retryOnceOnNetworkError: true },
+    } } }) as any;
+    const { result, unmount } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+      tableName: 'example', locale: 'en-US', t: ((key: string) => key) as any }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false, payload: { quantity: 6 } } } as unknown as ButtonConfig;
+    const pending = result.current.handleAction(action, { pid: 'original', row_version: 7 });
+    await waitFor(() => expect(fetchResultMock).toHaveBeenCalledTimes(1));
+    unmount();
+    settle({ code: 'network_error', message: 'Reply lost' });
+    await pending;
+    expect(fetchResultMock).toHaveBeenCalledTimes(1);
+  });
+
   it('opens a new opted-in intent after a confirmed completed reply while retaining an uncertain attempt', async () => {
     fetchResultMock.mockReset();
     fetchResultMock.mockResolvedValueOnce({ code: 'NETWORK_ERROR', message: 'Reply lost' });

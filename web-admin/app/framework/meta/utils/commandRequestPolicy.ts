@@ -6,6 +6,8 @@ export interface CommandRequestPolicy {
   inputFieldsOnly?: boolean;
   /** Explicit later actions start new intents only after a confirmed completed command. */
   newIntentAfterSuccess?: boolean;
+  /** One transport retry with the original body while the caller and dialog remain active. */
+  retryOnceOnNetworkError?: boolean;
 }
 
 export interface CommandRequestIdentity {

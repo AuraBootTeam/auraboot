@@ -382,6 +382,7 @@ interface ExecuteCommandOptions {
   asyncTaskLabel?: string;
   expectedVersion?: number;
   clientRequestId?: string;
+  allowNetworkRetry?: () => boolean;
 }
 
 function notifyActionToast(
@@ -647,7 +648,23 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
           params: body,
           token,
         });
-      let result = await sendCommand();
+      let retriedNetworkFailure = false;
+      const sendWithRecovery = async () => {
+        const reply = await sendCommand();
+        // Re-opening the form reads a different version after a lost commit. Only an opted-in
+        // idempotent action can resend the original envelope, including its pinned version.
+        if (
+          !retriedNetworkFailure &&
+          String(reply?.code).toLowerCase() === 'network_error' &&
+          commandOptions.clientRequestId &&
+          commandOptions.allowNetworkRetry?.()
+        ) {
+          retriedNetworkFailure = true;
+          return sendCommand();
+        }
+        return reply;
+      };
+      let result = await sendWithRecovery();
 
       // Strict CAS contract (#1752): when no version was resolvable up front, a
       // CAS_VERSION_REQUIRED conflict names the target model — complete the
@@ -669,7 +686,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
           const version = toExpectedVersion(record?.row_version ?? record?.rowVersion);
           if (version != null) {
             body.expectedVersion = version;
-            result = await sendCommand();
+            result = await sendWithRecovery();
           }
         }
       }
@@ -1128,6 +1145,10 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
               operationType,
               {
                 ...requestMetadata,
+                allowNetworkRetry:
+                  policy?.idempotent === true && policy.retryOnceOnNetworkError === true
+                    ? () => !actionSignal?.aborted && !actionScope?.aborted
+                    : undefined,
                 suppressAsyncSubmitToast: promptUploadUsesPanelFeedback,
                 asyncTaskLabel: getLocalizedText(
                   normalizedButton.label || normalizedButton.content || normalizedButton.code,
