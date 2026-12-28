@@ -96,6 +96,6 @@ it('applies authored section spans and leaves unspecified sections full width', 
     { id: 'c', blockType: 'form-section', title: 'Third', fields: [] },
   ];
   const view = render(renderFormPageView(input));
-  expect(Array.from(view.container.querySelectorAll('[data-form-span]'), el =>
+  expect(Array.from(view.container.querySelectorAll('[data-form-span]') as NodeListOf<Element>, el =>
     el.getAttribute('data-form-span'))).toEqual(['6', '6', '12']);
 });

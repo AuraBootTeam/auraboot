@@ -122,7 +122,7 @@ describe('useDictWithExtras', () => {
       await gate;
       return { code: '0', desc: '', message: '', data: { items: [{ label: 'Old', value: 'old' }] } };
     });
-    const { result, rerender } = renderHook(({ code }) => useDictWithExtras(code),
+    const { result, rerender } = renderHook(({ code }: { code: string }) => useDictWithExtras(code),
       { initialProps: { code: 'old_dict' } });
     expect(result.current.loading).toBe(true);
     rerender({ code: '' });
