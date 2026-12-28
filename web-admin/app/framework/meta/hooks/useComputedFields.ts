@@ -69,7 +69,7 @@ export function useComputedFields(options: UseComputedFieldsOptions): UseCompute
 
   const engineRef = useRef<ComputedFieldEngine | null>(null);
   const [computedValues, setComputedValues] = useState<Record<string, any>>({});
-  const [results, setResults] = useState<Map<string, ComputedFieldResult>>(new Map());
+  const [results, setResults] = useState<Map<string, ComputedFieldResult>>(() => new Map());
   const [cyclicError, setCyclicError] = useState<string[] | null>(null);
   const prevFormDataRef = useRef<Record<string, any>>({});
   const onChangeRef = useRef(onChange);
@@ -80,7 +80,9 @@ export function useComputedFields(options: UseComputedFieldsOptions): UseCompute
   // Initialize/reinitialize engine when field definitions change
   useEffect(() => {
     if (!enabled || fields.length === 0) {
-      engineRef.current?.dispose();
+      // Cleanup already disposed the previous engine. On a plain form there
+      // is no computed state to clear and allocating empty results rerenders it.
+      if (!engineRef.current) return;
       engineRef.current = null;
       setComputedValues({});
       setResults(new Map());

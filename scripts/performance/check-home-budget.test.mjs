@@ -100,14 +100,25 @@ test('production gate requires both matching variants and an actual list route',
   emit({ root, home });
   assert.throws(() => productionBudget(dir), /Missing list/);
   emit({ root, home, list });
+  assert.throws(() => productionBudget(dir), /Missing form/);
+  const form = { ...home, id: 'form', path: '/p/:pageKey/new' };
+  emit({ root, home, list, form });
+  assert.throws(() => productionBudget(dir), /Missing form control manifest/);
+  form.imports = ['/assets/runtime-component-loaders-test.js'];
+  writeFileSync(join(dir, form.imports[0]), 'export {}');
+  emit({ root, home, list, form });
   writeFileSync(file + '.br', brotliCompressSync(bytes));
   assert.throws(() => productionBudget(dir), /ENOENT/);
   writeFileSync(file + '.gz', gzipSync('stale'));
   assert.throws(() => productionBudget(dir), /Stale/);
   writeFileSync(file + '.gz', gzipSync(bytes));
   assert.equal(productionBudget(dir).variants, 1);
+  emit({ root, home, list, form: { ...form, imports: ['/assets/FilePreviewModal-test.js'] } });
+  assert.throws(() => productionBudget(dir), /Eager/);
+  emit({ root, home, list: { ...list, imports: ['/assets/runtime-component-loaders-test.js'] }, form });
+  assert.throws(() => productionBudget(dir), /Eager form manifest/);
   list.imports = ['/assets/echarts-test.js'];
-  emit({ root, home, list });
+  emit({ root, home, list, form });
   assert.throws(() => productionBudget(dir), /Eager/);
 });
 

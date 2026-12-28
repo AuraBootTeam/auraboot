@@ -14,6 +14,9 @@ it('keeps the icon catalog and optional features out of eager groups', () => {
 
 it('groups shell inputs without pulling route or dialog implementations into the document', () => {
   expect(shellChunk('/app/contexts/AuthContext.tsx')).toBe('shell-contexts');
+  expect(shellChunk('/app/contexts/I18nContext.tsx')).toBe('shell-contexts');
+  expect(shellChunk('/app/contexts/TimezoneContext.tsx')).toBe('shell-contexts');
+  expect(shellChunk('/app/contexts/EditorContext.tsx')).toBeUndefined();
   expect(shellChunk('/app/home-wire.ts')).toBe('shell-document');
   expect(shellChunk('/app/shared/services/inboxService.ts')).toBe('shell-services');
   expect(shellChunk('/app/framework/meta/runtime/actions/FormDialog.tsx')).toBeUndefined();

@@ -97,6 +97,7 @@ export function FormPageContent(props: PageContentProps) {
     hasPermission,
     kindCapabilities,
     pageContext,
+    staticFieldContext,
   } = useFormPageRuntime({
     schema,
     isEditMode,
@@ -245,7 +246,7 @@ export function FormPageContent(props: PageContentProps) {
     setFormData,
     pageContext,
     fieldErrors,
-    syncRuntimeFieldValue,
+    staticFieldContext,
     runtime,
     dirtyFieldsRef,
     clearFieldError,

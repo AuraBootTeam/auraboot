@@ -727,8 +727,8 @@ describe('ControlledFieldRenderer', () => {
     vi.doMock('~/contexts/AuthContext', () => ({ usePermission: () => allowed }));
     vi.doMock('~/framework/meta/hooks/useActionHandler', () => ({ useActionHandler: () => ({ executeCommand }) }));
     vi.doMock('~/framework/meta/contexts/DataSourceContext', () => ({ useDataSourceManagerOptional: () => null }));
-    vi.doMock('~/framework/meta/runtime/reference-create/ReferenceCreateDialog', () => ({
-      ReferenceCreateDialog: (props: Record<string, any>) => {
+    vi.doMock('~/framework/meta/runtime/reference-create/LazyReferenceCreateDialog', () => ({
+      LazyReferenceCreateDialog: (props: Record<string, any>) => {
         Object.assign(dialogProps, props);
         return props.open ? <div data-testid="controlled-create-dialog" /> : null;
       },
@@ -760,6 +760,16 @@ describe('ControlledFieldRenderer', () => {
     expect(screen.getByTestId('controlled-create-dialog')).toBeInTheDocument();
     act(() => staleClose());
     expect(screen.getByTestId('controlled-create-dialog')).toBeInTheDocument();
+    for (const lock of [{ readOnly: true }, { disableWhen: 'true' }]) {
+      const pending = dialogProps.onCreated;
+      rerender(<ControlledFieldRenderer field={{ ...field, ...lock }} value={undefined} onChange={onChange} context={context} />);
+      expect(latestProps().onCreateNew).toBeUndefined();
+      expect(screen.queryByTestId('controlled-create-dialog')).toBeNull();
+      act(() => pending({ value: 'late', label: 'Late' }));
+      expect(onChange).not.toHaveBeenCalled();
+      rerender(node());
+      act(() => latestProps().onCreateNew());
+    }
     expect(executeCommand).not.toHaveBeenCalled();
   });
 
@@ -804,8 +814,8 @@ describe('ControlledFieldRenderer', () => {
     vi.doMock('~/framework/meta/contexts/DataSourceContext', () => ({
       useDataSourceManagerOptional: () => manager,
     }));
-    vi.doMock('~/framework/meta/runtime/reference-create/ReferenceCreateDialog', () => ({
-      ReferenceCreateDialog: (props: Record<string, any>) => {
+    vi.doMock('~/framework/meta/runtime/reference-create/LazyReferenceCreateDialog', () => ({
+      LazyReferenceCreateDialog: (props: Record<string, any>) => {
         Object.assign(dialogProps, props);
         return props.open ? (
           <button
@@ -847,6 +857,7 @@ describe('ControlledFieldRenderer', () => {
           } as any
         }
       />,
+      { reactStrictMode: true },
     );
 
     await waitFor(() => {
@@ -909,8 +920,8 @@ describe('ControlledFieldRenderer', () => {
     vi.doMock('~/framework/meta/contexts/DataSourceContext', () => ({
       useDataSourceManagerOptional: () => null,
     }));
-    vi.doMock('~/framework/meta/runtime/reference-create/ReferenceCreateDialog', () => ({
-      ReferenceCreateDialog: (props: Record<string, any>) => {
+    vi.doMock('~/framework/meta/runtime/reference-create/LazyReferenceCreateDialog', () => ({
+      LazyReferenceCreateDialog: (props: Record<string, any>) => {
         Object.assign(dialogProps, props);
         return null;
       },

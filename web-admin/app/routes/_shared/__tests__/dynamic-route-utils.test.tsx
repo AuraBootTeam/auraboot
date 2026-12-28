@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DynamicField, resolveLocalMenuRedirect } from '../dynamic-route-utils';
+import { DynamicField } from '../DynamicField';
+import { resolveLocalMenuRedirect } from '../dynamic-route-utils';
 const fileMocks = vi.hoisted(() => ({ fetchResult: vi.fn() }));
 vi.mock('~/shared/services/http-client', () => ({ fetchResult: fileMocks.fetchResult }));
 

@@ -166,3 +166,23 @@ describe('controlled form linkage', () => {
     expect(applyFormFieldChange(null, 'name', 'draft')).toEqual({ name: 'draft' });
   });
 });
+
+it('reuses dependency paths until a replacement schema is installed', () => {
+  const runtime = makeRuntime(false);
+  let reads = 0;
+  runtime.getSchema().blocks = [{ id: 'block', blockType: 'form-section', fields: [
+    { field: 'zone', get dependsOn() { reads++; return 'warehouse'; } },
+  ] }] as any;
+  try {
+    applyFormFieldChange(runtime, 'warehouse', 'A');
+    expect(reads).toBe(1);
+    applyFormFieldChange(runtime, 'warehouse', 'B');
+    expect(reads).toBe(1);
+    runtime.getSchema().blocks = [{ id: 'other', blockType: 'form-section', fields: [
+      { field: 'location', dependsOn: 'warehouse' },
+    ] }] as any;
+    expect(applyFormFieldChange(runtime, 'warehouse', 'C')).toMatchObject({ location: null });
+  } finally {
+    runtime.destroy();
+  }
+});

@@ -687,7 +687,7 @@ export class BffProxyService {
     // A native preload cannot set X-Timezone. Use the same validated
     // preference as SSR, without overriding an explicit client header.
     if (!req.headers['x-timezone'] && req.method === 'GET' &&
-        /^\/api\/dynamic\/\w+_list\/page-initial\?firstPage=true$/.test(path)) {
+        /^\/api\/dynamic\/\w+_(?:list\/page-initial\?firstPage=true|form\/page-initial)$/.test(path)) {
       const timezone = getTimezoneFromCookie(req.headers.cookie ?? '');
       if (timezone) sanitized['x-timezone'] = timezone;
     }

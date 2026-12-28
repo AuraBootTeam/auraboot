@@ -20,6 +20,14 @@ export function bundleBudget(root, limit = 500000, page = 'home') {
     requireBudget(record?.module && Array.isArray(record.imports), 'Missing route module or imports');
     for (const name of [record.module, ...record.imports]) {
       requireBudget(/^\/assets\/[\w.-]+\.js$/.test(name), 'Unexpected module ' + name);
+      if (page !== 'form') {
+        requireBudget(!/\/(runtime-component-loaders|ComponentRuntimeManifest|form-manifest)-/i.test(name),
+          'Eager form manifest ' + name);
+      }
+      if (page === 'form' || page === 'home') {
+        requireBudget(!/\/(FilePreviewModal|ReferenceCreateDialog|MemberPicker|FileAttachmentField)-/i.test(name),
+          'Eager dependency ' + name);
+      }
       const forbidden = page === 'home' ? /\/(ajv|schema-compiler|FormDialog)-/i
         : /\/(ajv|schema-compiler|FormDialog|echarts|EChartsHost|ImportModal|ViewAnalysisDrawer|ColumnSettingsPanel|downloadListExport)-/i;
       requireBudget(!forbidden.test(name), 'Eager dependency ' + name);
@@ -27,7 +35,7 @@ export function bundleBudget(root, limit = 500000, page = 'home') {
     }
   }
   add(entry);
-  const routePath = page === 'home' ? 'home' : 'p/:pageKey';
+  const routePath = { home: 'home', list: 'p/:pageKey', form: 'p/:pageKey/new' }[page];
   let route = Object.values(routes).find(r => r.path === '/' + routePath || r.path === routePath);
   const seen = new Set();
   while (route) {
@@ -36,7 +44,11 @@ export function bundleBudget(root, limit = 500000, page = 'home') {
     add(route);
     route = routes[route.parentId];
   }
-  requireBudget(seen.has('root'), page === 'home' ? 'Missing home route or root' : 'Missing list route or root');
+  requireBudget(seen.has('root'), 'Missing ' + page + ' route or root');
+  if (page === 'form') {
+    requireBudget([...assets].some(name => /\/runtime-component-loaders-/.test(name)),
+      'Missing form control manifest in the create route');
+  }
   let bytes = 0;
   for (const name of assets) {
     bytes += brotliCompressSync(readFileSync(join(root, name)), {
@@ -51,7 +63,9 @@ export function bundleBudget(root, limit = 500000, page = 'home') {
 export function productionBudget(root) {
   const home = bundleBudget(root);
   const list = bundleBudget(root, 720000, 'list');
-  requireBudget(home.files <= 120 && list.files <= 175, 'Static route file budget exceeded');
+  // The manifest covers hydration, not schema-selected controls loaded afterwards.
+  const form = bundleBudget(root, 450000, 'form');
+  requireBudget(home.files <= 80 && list.files <= 145 && form.files <= 85, 'Static route file budget exceeded');
   const dir = join(root, 'assets');
   let variants = 0;
   for (const name of readdirSync(dir)) {
@@ -65,7 +79,7 @@ export function productionBudget(root) {
     variants++;
   }
   requireBudget(variants > 0, 'No compressed assets');
-  return { home, list, variants };
+  return { home, list, form, variants };
 }
 
 // Optional authenticated warm run from measure-home.mjs on a dedicated runner.
