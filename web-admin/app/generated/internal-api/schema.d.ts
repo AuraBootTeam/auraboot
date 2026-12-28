@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 268464059cd823fcf356b954b96a14b37fd501b0762538a92264e8d5b9d6b6f9
+ * Contract SHA-256: b2a6eb9f7aadc923aab3cfe2be1a53071fd69d296f079d5857d89ccb713da2be
  */
 export interface paths {
     "/api/activities": {
@@ -19655,6 +19655,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/plugins/{pluginId}/{kind}/{key}/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["evaluatePluginPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plugins/{pluginPid}/resources": {
         parameters: {
             query?: never;
@@ -20831,6 +20847,22 @@ export interface paths {
         get: operations["getResourceOwnership"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/role-grants/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upgradePluginRoleGrants"];
         delete?: never;
         options?: never;
         head?: never;
@@ -42314,6 +42346,19 @@ export interface components {
             pluginName?: string;
             summary?: string;
         };
+        PluginGrantChange: {
+            after?: string[];
+            before?: string[];
+            code?: string;
+            rolePid?: string;
+        };
+        PluginGrantUpgradeRequest: {
+            changes?: components["schemas"]["PluginGrantChange"][];
+            pluginId?: string;
+            pluginPid?: string;
+            tenant?: string;
+            version?: string;
+        };
         PluginHandoverContractSummary: {
             capabilities?: string[];
             contractId?: string;
@@ -42466,9 +42511,31 @@ export interface components {
                 [key: string]: string;
             };
             roles?: components["schemas"]["RoleDefinitionDTO"][];
+            rules?: components["schemas"]["PluginPolicyRule"][];
             savedViews?: components["schemas"]["SavedViewDefinitionDTO"][];
+            slaConfigs?: components["schemas"]["PluginSlaConfig"][];
             upgradesFrom?: string[];
             version?: string;
+        };
+        PluginPolicyInput: {
+            /** Format: date-time */
+            asOf?: string;
+            facts?: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            startedAt?: string;
+            version?: string;
+        };
+        PluginPolicyRule: {
+            field?: string;
+            onMatch?: string;
+            operator?: string;
+            otherwise?: string;
+            ruleCode?: string;
+            ruleContent?: string;
+            ruleContentFile?: string;
+            threshold?: number;
         };
         PluginResource: {
             action?: string;
@@ -42512,6 +42579,26 @@ export interface components {
             userModified?: boolean;
             /** Format: date-time */
             userModifiedAt?: string;
+        };
+        PluginSlaConfig: {
+            businessCalendar?: boolean;
+            deadlineMode?: string;
+            deadlineValue?: string;
+            enabled?: boolean;
+            name?: string;
+            ruleBinding?: {
+                [key: string]: unknown;
+            };
+            slaKey?: string;
+            suspendPolicy?: string;
+            targetKey?: string;
+            targetType?: string;
+            warningRules?: components["schemas"]["PluginSlaWarning"][];
+        };
+        PluginSlaWarning: {
+            action?: string;
+            recipients?: string;
+            threshold?: string;
         };
         PluginValidationMessage: {
             category?: string;
@@ -46415,6 +46502,7 @@ export interface components {
             pluginName?: string;
             pluginPid?: string;
             pluginVersion?: string;
+            policyKeys?: string[];
             summaryCounts?: {
                 [key: string]: number;
             };
@@ -80397,6 +80485,34 @@ export interface operations {
             };
         };
     };
+    evaluatePluginPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                kind: string;
+                pluginId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": Record<string, never>;
+                };
+            };
+        };
+    };
     listPluginResources: {
         parameters: {
             query?: never;
@@ -81966,6 +82082,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResourceOwnershipInfo"];
+                };
+            };
+        };
+    };
+    upgradePluginRoleGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginGrantUpgradeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInteger"];
                 };
             };
         };

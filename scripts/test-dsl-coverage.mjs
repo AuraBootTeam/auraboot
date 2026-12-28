@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { drift, signature } from './audit-dsl-coverage.mjs';
+import { readFileSync } from 'node:fs';
+const table = JSON.parse(readFileSync(process.argv[2],'utf8')).table;
+const before = signature(table);
+table.resources.fields.emitted = false;
+table.plugins.pop();
+delete table.lifecycle.rules;
+table.sources['new-validator.java'] = 'changed';
+assert.deepEqual(drift(signature(table),before),['lifecycle.rules','plugins','resources.fields','sources.new-validator.java']);
+console.log('Verified DSL drift detection for importer, validator and plugin inventory.');

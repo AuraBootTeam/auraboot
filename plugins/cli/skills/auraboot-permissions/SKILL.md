@@ -9,8 +9,10 @@ Author roles and permissions as plugin config; the platform is the sole authorit
 
 ## Before you start
 
+Local files can be authored offline. For live MCP discovery start with the read profile. Only use dsl-authoring for authorized creation, preview first and confirm the target tenant before writing.
+
 ```bash
-aura status && aura doctor
+# Live instance only: aura status && aura doctor
 aura plugin --help
 ```
 

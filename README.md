@@ -106,6 +106,8 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ## Quick Start
 
+Building plugins or integrating with an agent? Follow the [OSS agent quick start](AGENTS.md) for CLI setup, Skills, offline validation and delivery checks.
+
 This branch targets **v1.0.0**. It is not published yet. The earlier 1.1 preview has a higher numeric version. Use a fresh installation for 1.0 and keep the preview database separate.
 
 ### AuraBoot 1.0 installation from source

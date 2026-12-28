@@ -1,0 +1,814 @@
+[
+  {
+    "pageKey": "pofx_supplier_list",
+    "name:zh-CN": "供应商",
+    "name:en": "Suppliers",
+    "kind": "list",
+    "schemaVersion": 4,
+    "modelCode": "pofx_supplier",
+    "title": {
+      "en": "Suppliers",
+      "zh-CN": "供应商"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_supplier_toolbar",
+        "blockType": "toolbar",
+        "area": "toolbar",
+        "buttons": [
+          {
+            "code": "create",
+            "action": "create",
+            "primary": true,
+            "icon": "Plus",
+            "commandCode": "pofx:create_supplier",
+            "navigateTo": "pofx_supplier_form",
+            "permissionCode": "POFX.request.manage",
+            "label": {
+              "zh-CN": "新建",
+              "en": "Create"
+            }
+          }
+        ]
+      },
+      {
+        "id": "pofx_supplier_table",
+        "blockType": "table",
+        "area": "main",
+        "columns": [
+          {
+            "field": "pofx_supplier_name",
+            "label": {
+              "en": "Supplier name",
+              "zh-CN": "供应商名称"
+            },
+            "width": 150,
+            "sortable": true
+          }
+        ],
+        "rowActions": [
+          {
+            "code": "view",
+            "action": "detail",
+            "navigateTo": "pofx_supplier_detail",
+            "label": {
+              "zh-CN": "查看",
+              "en": "View"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_supplier_form",
+    "name:zh-CN": "供应商",
+    "name:en": "Suppliers",
+    "kind": "form",
+    "schemaVersion": 4,
+    "modelCode": "pofx_supplier",
+    "title": {
+      "en": "Suppliers",
+      "zh-CN": "供应商"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_supplier_basic",
+        "blockType": "form-section",
+        "area": "main",
+        "title": {
+          "zh-CN": "基本信息",
+          "en-US": "Basic Information"
+        },
+        "fields": [
+          {
+            "field": "pofx_supplier_name",
+            "label": {
+              "en": "Supplier name",
+              "zh-CN": "供应商名称"
+            },
+            "colSpan": 12,
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "pofx_supplier_buttons",
+        "blockType": "form-buttons",
+        "area": "footer",
+        "buttons": [
+          {
+            "code": "submit",
+            "action": "save",
+            "commandCode": "pofx:create_supplier",
+            "primary": true,
+            "label": {
+              "zh-CN": "提交",
+              "en": "Submit"
+            }
+          },
+          {
+            "code": "cancel",
+            "action": "cancel",
+            "label": {
+              "zh-CN": "取消",
+              "en": "Cancel"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_supplier_detail",
+    "name:zh-CN": "供应商",
+    "name:en": "Suppliers",
+    "kind": "detail",
+    "schemaVersion": 4,
+    "modelCode": "pofx_supplier",
+    "title": {
+      "en": "Suppliers",
+      "zh-CN": "供应商"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_supplier_detail_basic",
+        "blockType": "form-section",
+        "area": "main",
+        "readOnly": true,
+        "title": {
+          "zh-CN": "基本信息",
+          "en-US": "Basic Information"
+        },
+        "fields": [
+          {
+            "field": "pofx_supplier_name",
+            "label": {
+              "en": "Supplier name",
+              "zh-CN": "供应商名称"
+            },
+            "colSpan": 12,
+            "required": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_request_list",
+    "name:zh-CN": "采购申请",
+    "name:en": "Purchase requests",
+    "kind": "list",
+    "schemaVersion": 4,
+    "modelCode": "pofx_request",
+    "title": {
+      "en": "Purchase requests",
+      "zh-CN": "采购申请"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_request_toolbar",
+        "blockType": "toolbar",
+        "area": "toolbar",
+        "buttons": [
+          {
+            "code": "create",
+            "action": "create",
+            "primary": true,
+            "icon": "Plus",
+            "commandCode": "pofx:create_request",
+            "navigateTo": "pofx_request_form",
+            "permissionCode": "POFX.request.manage",
+            "label": {
+              "zh-CN": "新建",
+              "en": "Create"
+            }
+          }
+        ]
+      },
+      {
+        "id": "pofx_request_table",
+        "blockType": "table",
+        "area": "main",
+        "columns": [
+          {
+            "field": "pofx_title",
+            "label": {
+              "en": "Title",
+              "zh-CN": "申请标题"
+            },
+            "width": 150,
+            "sortable": true
+          },
+          {
+            "field": "pofx_vendor",
+            "label": {
+              "en": "Supplier",
+              "zh-CN": "供应商"
+            },
+            "width": 150,
+            "sortable": true
+          },
+          {
+            "field": "pofx_status",
+            "label": {
+              "en": "Status",
+              "zh-CN": "审批状态"
+            },
+            "dictCode": "pofx_status_values",
+            "width": 150,
+            "sortable": true
+          },
+          {
+            "field": "pofx_total",
+            "label": {
+              "en": "Total",
+              "zh-CN": "总金额"
+            },
+            "width": 150,
+            "sortable": true
+          }
+        ],
+        "rowActions": [
+          {
+            "code": "view",
+            "action": "detail",
+            "navigateTo": "pofx_request_detail",
+            "label": {
+              "zh-CN": "查看",
+              "en": "View"
+            }
+          },
+          {
+            "code": "submit",
+            "permissionCode": "POFX.request.manage",
+            "label": {
+              "en": "Submit",
+              "zh-CN": "提交"
+            },
+            "visibleWhen": "['draft', 'rejected'].includes(row.pofx_status)",
+            "action": {
+              "type": "command",
+              "command": "pofx:submit_request"
+            }
+          },
+          {
+            "code": "approve",
+            "permissionCode": "POFX.request.approve",
+            "label": {
+              "en": "Approve",
+              "zh-CN": "通过"
+            },
+            "visibleWhen": "['submitted'].includes(row.pofx_status)",
+            "action": {
+              "type": "command",
+              "command": "pofx:approve_request"
+            }
+          },
+          {
+            "code": "reject",
+            "permissionCode": "POFX.request.approve",
+            "label": {
+              "en": "Reject",
+              "zh-CN": "驳回"
+            },
+            "visibleWhen": "['submitted'].includes(row.pofx_status)",
+            "action": {
+              "type": "command",
+              "command": "pofx:reject_request"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_request_form",
+    "name:zh-CN": "采购申请",
+    "name:en": "Purchase requests",
+    "kind": "form",
+    "schemaVersion": 4,
+    "modelCode": "pofx_request",
+    "title": {
+      "en": "Purchase requests",
+      "zh-CN": "采购申请"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_request_basic",
+        "blockType": "form-section",
+        "area": "main",
+        "title": {
+          "zh-CN": "基本信息",
+          "en-US": "Basic Information"
+        },
+        "fields": [
+          {
+            "field": "pofx_title",
+            "label": {
+              "en": "Title",
+              "zh-CN": "申请标题"
+            },
+            "colSpan": 12,
+            "required": true
+          },
+          {
+            "field": "pofx_vendor",
+            "label": {
+              "en": "Supplier",
+              "zh-CN": "供应商"
+            },
+            "colSpan": 6,
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "pofx_request_buttons",
+        "blockType": "form-buttons",
+        "area": "footer",
+        "buttons": [
+          {
+            "code": "submit",
+            "action": "save",
+            "commandCode": "pofx:create_request",
+            "primary": true,
+            "label": {
+              "zh-CN": "提交",
+              "en": "Submit"
+            }
+          },
+          {
+            "code": "cancel",
+            "action": "cancel",
+            "label": {
+              "zh-CN": "取消",
+              "en": "Cancel"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_request_detail",
+    "name:zh-CN": "采购申请",
+    "name:en": "Purchase requests",
+    "kind": "detail",
+    "schemaVersion": 4,
+    "modelCode": "pofx_request",
+    "title": {
+      "en": "Purchase requests",
+      "zh-CN": "采购申请"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_request_detail_basic",
+        "blockType": "form-section",
+        "area": "main",
+        "readOnly": true,
+        "title": {
+          "zh-CN": "基本信息",
+          "en-US": "Basic Information"
+        },
+        "fields": [
+          {
+            "field": "pofx_title",
+            "label": {
+              "en": "Title",
+              "zh-CN": "申请标题"
+            },
+            "colSpan": 12,
+            "required": true
+          },
+          {
+            "field": "pofx_vendor",
+            "label": {
+              "en": "Supplier",
+              "zh-CN": "供应商"
+            },
+            "colSpan": 6,
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "lines",
+        "blockType": "sub-table",
+        "area": "sub-tables",
+        "title": {
+          "en": "Line items",
+          "zh-CN": "采购明细"
+        },
+        "modelCode": "pofx_line",
+        "foreignKey": "pofx_parent",
+        "columns": [
+          {
+            "field": "pofx_item",
+            "width": 140,
+            "label": {
+              "en": "Item",
+              "zh-CN": "物料"
+            }
+          },
+          {
+            "field": "pofx_quantity",
+            "width": 140,
+            "label": {
+              "en": "Quantity",
+              "zh-CN": "数量"
+            }
+          },
+          {
+            "field": "pofx_price",
+            "width": 140,
+            "label": {
+              "en": "Price",
+              "zh-CN": "单价"
+            }
+          },
+          {
+            "field": "pofx_subtotal",
+            "width": 140,
+            "label": {
+              "en": "Subtotal",
+              "zh-CN": "小计"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_line_list",
+    "name:zh-CN": "采购明细",
+    "name:en": "Lines",
+    "kind": "list",
+    "schemaVersion": 4,
+    "modelCode": "pofx_line",
+    "title": {
+      "en": "Lines",
+      "zh-CN": "采购明细"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_line_toolbar",
+        "blockType": "toolbar",
+        "area": "toolbar",
+        "buttons": [
+          {
+            "code": "create",
+            "action": "create",
+            "primary": true,
+            "icon": "Plus",
+            "commandCode": "pofx:create_line",
+            "navigateTo": "pofx_line_form",
+            "permissionCode": "POFX.request.manage",
+            "label": {
+              "zh-CN": "新建",
+              "en": "Create"
+            }
+          }
+        ]
+      },
+      {
+        "id": "pofx_line_table",
+        "blockType": "table",
+        "area": "main",
+        "columns": [
+          {
+            "field": "pofx_item",
+            "label": {
+              "en": "Item",
+              "zh-CN": "物料"
+            },
+            "width": 150,
+            "sortable": true
+          },
+          {
+            "field": "pofx_parent",
+            "label": {
+              "en": "Request",
+              "zh-CN": "采购申请"
+            },
+            "width": 150,
+            "sortable": true
+          },
+          {
+            "field": "pofx_quantity",
+            "label": {
+              "en": "Quantity",
+              "zh-CN": "数量"
+            },
+            "width": 150,
+            "sortable": true
+          },
+          {
+            "field": "pofx_price",
+            "label": {
+              "en": "Price",
+              "zh-CN": "单价"
+            },
+            "width": 150,
+            "sortable": true
+          },
+          {
+            "field": "pofx_subtotal",
+            "label": {
+              "en": "Subtotal",
+              "zh-CN": "小计"
+            },
+            "width": 150,
+            "sortable": true
+          }
+        ],
+        "rowActions": [
+          {
+            "code": "view",
+            "action": "detail",
+            "navigateTo": "pofx_line_detail",
+            "label": {
+              "zh-CN": "查看",
+              "en": "View"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_line_form",
+    "name:zh-CN": "采购明细",
+    "name:en": "Lines",
+    "kind": "form",
+    "schemaVersion": 4,
+    "modelCode": "pofx_line",
+    "title": {
+      "en": "Lines",
+      "zh-CN": "采购明细"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_line_basic",
+        "blockType": "form-section",
+        "area": "main",
+        "title": {
+          "zh-CN": "基本信息",
+          "en-US": "Basic Information"
+        },
+        "fields": [
+          {
+            "field": "pofx_item",
+            "label": {
+              "en": "Item",
+              "zh-CN": "物料"
+            },
+            "colSpan": 12,
+            "required": true
+          },
+          {
+            "field": "pofx_parent",
+            "label": {
+              "en": "Request",
+              "zh-CN": "采购申请"
+            },
+            "colSpan": 6,
+            "required": true
+          },
+          {
+            "field": "pofx_quantity",
+            "label": {
+              "en": "Quantity",
+              "zh-CN": "数量"
+            },
+            "colSpan": 6,
+            "required": true
+          },
+          {
+            "field": "pofx_price",
+            "label": {
+              "en": "Price",
+              "zh-CN": "单价"
+            },
+            "colSpan": 6,
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "pofx_line_buttons",
+        "blockType": "form-buttons",
+        "area": "footer",
+        "buttons": [
+          {
+            "code": "submit",
+            "action": "save",
+            "commandCode": "pofx:create_line",
+            "primary": true,
+            "label": {
+              "zh-CN": "提交",
+              "en": "Submit"
+            }
+          },
+          {
+            "code": "cancel",
+            "action": "cancel",
+            "label": {
+              "zh-CN": "取消",
+              "en": "Cancel"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_line_detail",
+    "name:zh-CN": "采购明细",
+    "name:en": "Lines",
+    "kind": "detail",
+    "schemaVersion": 4,
+    "modelCode": "pofx_line",
+    "title": {
+      "en": "Lines",
+      "zh-CN": "采购明细"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_line_detail_basic",
+        "blockType": "form-section",
+        "area": "main",
+        "readOnly": true,
+        "title": {
+          "zh-CN": "基本信息",
+          "en-US": "Basic Information"
+        },
+        "fields": [
+          {
+            "field": "pofx_item",
+            "label": {
+              "en": "Item",
+              "zh-CN": "物料"
+            },
+            "colSpan": 12,
+            "required": true
+          },
+          {
+            "field": "pofx_parent",
+            "label": {
+              "en": "Request",
+              "zh-CN": "采购申请"
+            },
+            "colSpan": 6,
+            "required": true
+          },
+          {
+            "field": "pofx_quantity",
+            "label": {
+              "en": "Quantity",
+              "zh-CN": "数量"
+            },
+            "colSpan": 6,
+            "required": true
+          },
+          {
+            "field": "pofx_price",
+            "label": {
+              "en": "Price",
+              "zh-CN": "单价"
+            },
+            "colSpan": 6,
+            "required": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_notice_list",
+    "name:zh-CN": "审批通知",
+    "name:en": "Notifications",
+    "kind": "list",
+    "schemaVersion": 4,
+    "modelCode": "pofx_notice",
+    "title": {
+      "en": "Notifications",
+      "zh-CN": "审批通知"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_notice_table",
+        "blockType": "table",
+        "area": "main",
+        "columns": [
+          {
+            "field": "pofx_event",
+            "label": {
+              "en": "Event",
+              "zh-CN": "通知类型"
+            },
+            "width": 150,
+            "sortable": true
+          },
+          {
+            "field": "pofx_source",
+            "label": {
+              "en": "Request",
+              "zh-CN": "采购申请"
+            },
+            "width": 150,
+            "sortable": true
+          }
+        ],
+        "rowActions": [
+          {
+            "code": "view",
+            "action": "detail",
+            "navigateTo": "pofx_notice_detail",
+            "label": {
+              "zh-CN": "查看",
+              "en": "View"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "pageKey": "pofx_notice_detail",
+    "name:zh-CN": "审批通知",
+    "name:en": "Notifications",
+    "kind": "detail",
+    "schemaVersion": 4,
+    "modelCode": "pofx_notice",
+    "title": {
+      "en": "Notifications",
+      "zh-CN": "审批通知"
+    },
+    "layout": {
+      "type": "stack"
+    },
+    "blocks": [
+      {
+        "id": "pofx_notice_detail_basic",
+        "blockType": "form-section",
+        "area": "main",
+        "readOnly": true,
+        "title": {
+          "zh-CN": "基本信息",
+          "en-US": "Basic Information"
+        },
+        "fields": [
+          {
+            "field": "pofx_event",
+            "label": {
+              "en": "Event",
+              "zh-CN": "通知类型"
+            },
+            "colSpan": 12,
+            "required": true
+          },
+          {
+            "field": "pofx_source",
+            "label": {
+              "en": "Request",
+              "zh-CN": "采购申请"
+            },
+            "colSpan": 6,
+            "required": true
+          }
+        ]
+      }
+    ]
+  }
+]

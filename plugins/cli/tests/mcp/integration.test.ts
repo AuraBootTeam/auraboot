@@ -1,3 +1,4 @@
+import { catalog } from '../../src/dsl/contracts.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -70,6 +71,7 @@ describe('MCP server integration (in-memory transport)', () => {
         'run_named_query',
         // Discovery tools (D2)
         'query_dsl_capabilities',
+        'query_dsl_schema',
         'query_existing_models',
         'query_page_schemas',
         // Static doc (D3)
@@ -242,6 +244,14 @@ describe('MCP server integration (in-memory transport)', () => {
     const parsed = JSON.parse(text);
     expect(parsed.totalTransactionalStages).toBe(20);
     expect(parsed.afterCommit).toHaveLength(4);
+  });
+
+  it('returns the same bundled schema as the CLI without contacting a tenant', async () => {
+    const result = await client.callTool({ name: 'query_dsl_schema', arguments: { name: 'command' } });
+    expect(JSON.parse((result.content as any)[0].text)).toEqual(catalog().get('command'));
+    expect((await client.callTool({ name: 'query_dsl_schema', arguments: { name: 'missing' } })).isError).toBe(true);
+    expect(apiGet).not.toHaveBeenCalled();
+    expect(apiPost).not.toHaveBeenCalled();
   });
 
   it('routes query_dsl_capabilities to GET /api/dsl/registry', async () => {

@@ -1,10 +1,15 @@
+import { validateStructural } from '../validation/structural.js';
+import { loadDependencies } from '../validation/strict.js';
+import { validateSemantic } from '../validation/semantic.js';
 import chalk from 'chalk';
-import { log } from '../utils/logger.js';
+import { log as logger } from '../utils/logger.js';
 import { loadPlugin, countResources } from '../utils/plugin-loader.js';
-import { ApiClient } from '../client/api-client.js';
+import { assertImportable, buildExtendedManifest } from './publish.js';
 import { resolveBaseUrl, resolveToken } from '../client/auth.js';
 
 interface ImportOptions {
+  agentMode?: boolean;
+  dependency?: string[];
   target?: string;
   user?: string;
   password?: string;
@@ -47,8 +52,18 @@ interface DryRunResult {
  * Without --dry-run: imports the plugin (calls execute-direct).
  */
 export async function pluginImportCommand(dir: string, options: ImportOptions): Promise<void> {
+  const log = options.agentMode ? { header:console.error, success:console.error, dim:console.error,
+    blank:console.error, info:console.error, error:console.error } : logger;
   try {
     const plugin = loadPlugin(dir);
+    const structure = validateStructural(plugin);
+    const checks = structure.valid ? validateSemantic(plugin, options.dependency?.length ? loadDependencies(plugin, options.dependency) : undefined) : structure;
+    if (!checks.valid) {
+      for (const issue of checks.messages.filter(m => m.severity === 'error')) {
+        log.error([issue.code, issue.path, issue.message, issue.agentInstruction].filter(Boolean).join(' '));
+      }
+      process.exit(1);
+    }
     const resourceCount = countResources(plugin);
     const baseUrl = options.target ?? resolveBaseUrl(options.env);
     const token = options.token ?? resolveToken(options);
@@ -89,6 +104,7 @@ export async function pluginImportCommand(dir: string, options: ImportOptions): 
 
     // Build the extended manifest
     const manifest = buildExtendedManifest(plugin);
+    assertImportable(manifest);
 
     // ── DRY RUN ──────────────────────────────────────────────────────────────
     if (options.dryRun) {
@@ -111,7 +127,8 @@ export async function pluginImportCommand(dir: string, options: ImportOptions): 
         process.exit(1);
       }
 
-      const validateData = await validateResp.json() as any;
+      const body = await validateResp.json() as any;
+      const validateData = body.data ?? body;
 
       // Build the dry-run result report
       const resources = plugin.resourceFiles;
@@ -137,6 +154,11 @@ export async function pluginImportCommand(dir: string, options: ImportOptions): 
         validationErrors: validateData.errors ?? [],
       };
 
+      if (options.agentMode) {
+        console.log(JSON.stringify({ pluginId:plugin.manifest.pluginId, dryRun:true, ...dryRun, ok:dryRun.valid }));
+        if (!dryRun.valid) process.exitCode = 1;
+        return;
+      }
       printDryRunReport(plugin.manifest.pluginId, dryRun);
 
       process.exit(dryRun.valid ? 0 : 1);
@@ -173,7 +195,7 @@ export async function pluginImportCommand(dir: string, options: ImportOptions): 
       }
     }
 
-    const conflictStrategy = options.conflictStrategy ?? 'overwrite';
+    const conflictStrategy = options.conflictStrategy ?? 'error';
     const importParams = new URLSearchParams({
       conflictStrategy,
       autoPublishModels: 'true',
@@ -204,7 +226,7 @@ export async function pluginImportCommand(dir: string, options: ImportOptions): 
     const importResult = await importResp.json() as any;
     const data = importResult.data ?? importResult;
 
-    if (data.success === false) {
+    if (data.success !== true) {
       log.error(`Import failed: ${data.errorMessage ?? 'Unknown error'}`);
       if (data.errors) {
         for (const err of data.errors) log.error(`  ${err}`);
@@ -212,6 +234,11 @@ export async function pluginImportCommand(dir: string, options: ImportOptions): 
       process.exit(1);
     }
 
+    if (options.agentMode) {
+      console.log(JSON.stringify({ pluginId:plugin.manifest.pluginId,version:plugin.manifest.version,
+        dryRun:false, success:true, resourceCounts:data.resourceCounts }));
+      return;
+    }
     log.success('Import complete!');
     if (data.resourceCounts) {
       for (const [type, val] of Object.entries(data.resourceCounts)) {
@@ -234,6 +261,7 @@ export async function pluginImportCommand(dir: string, options: ImportOptions): 
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
+const log = logger;
 function printDryRunReport(pluginId: string, result: DryRunResult): void {
   console.log(chalk.bold('Dry-Run Report') + chalk.dim(` — ${pluginId}`));
   log.blank();
@@ -285,24 +313,4 @@ function printDryRunReport(pluginId: string, result: DryRunResult): void {
   } else {
     console.log(chalk.dim('  Fix the errors above before importing.'));
   }
-}
-
-function buildExtendedManifest(plugin: ReturnType<typeof loadPlugin>): any {
-  return {
-    ...plugin.manifest,
-    models:              plugin.resourceFiles.get('models')        ?? [],
-    fields:              plugin.resourceFiles.get('fields')        ?? [],
-    modelFieldBindings:  plugin.resourceFiles.get('bindings')      ?? [],
-    commands:            plugin.resourceFiles.get('commands')      ?? [],
-    pages:               plugin.resourceFiles.get('pages')         ?? [],
-    permissions:         plugin.resourceFiles.get('permissions')   ?? [],
-    roles:               plugin.resourceFiles.get('roles')         ?? [],
-    capabilities: plugin.resourceFiles.get('capabilities') ?? [],
-    menus:               plugin.resourceFiles.get('menus')         ?? [],
-    dicts:               plugin.resourceFiles.get('dicts')         ?? [],
-    i18nResources:       plugin.resourceFiles.get('i18n')          ?? [],
-    namedQueries:        plugin.resourceFiles.get('named-queries') ?? [],
-    savedViews:          plugin.resourceFiles.get('saved-views')   ?? [],
-    dashboards:          plugin.resourceFiles.get('dashboards')    ?? [],
-  };
 }

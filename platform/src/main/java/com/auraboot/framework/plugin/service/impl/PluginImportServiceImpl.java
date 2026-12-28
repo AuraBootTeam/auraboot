@@ -174,6 +174,8 @@ public class PluginImportServiceImpl implements PluginImportService {
     private final PluginPublicPublicationLifecycle publicPublicationLifecycle;
     @org.springframework.beans.factory.annotation.Autowired
     private PluginPackageReplacements packageReplacements;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.plugin.service.PluginPolicyRuntime policyRuntime;
 
     // Another node may win the database sweep. Expire this node's retained ZIPs independently.
     private final Map<String, ImportContext> importContextCache = Caffeine.newBuilder()
@@ -802,7 +804,7 @@ public class PluginImportServiceImpl implements PluginImportService {
 
             boolean publicImport = (manifest.getPublicResources() != null && !manifest.getPublicResources().isEmpty())
                     || (manifest.getPublicQueries() != null && !manifest.getPublicQueries().isEmpty());
-            boolean trackedMetadataImport = publicImport
+            boolean trackedMetadataImport = publicImport || manifest.hasPolicies()
                     || (manifest.getAgentDefinitions() != null && !manifest.getAgentDefinitions().isEmpty());
             PluginMetadataRollbackSnapshot.Metadata previousMetadata = null;
             if (trackedMetadataImport) {
@@ -1072,6 +1074,8 @@ public class PluginImportServiceImpl implements PluginImportService {
                 .requiredPermissions(extended.getRequiredPermissions())
                 .providedModels(extended.getProvidedModels())
                 .providedCommands(extended.getProvidedCommands())
+                .rules(extended.getRules())
+                .slaConfigs(extended.getSlaConfigs())
                 .metadata(extended.getMetadata())
                 .build();
     }
@@ -1779,11 +1783,15 @@ public class PluginImportServiceImpl implements PluginImportService {
 
     @Override
     public List<String> validateManifest(PluginManifestExtended manifest) {
-        return manifestValidator().validateManifest(manifest);
+        List<String> errors = new ArrayList<>(manifestValidator().validateManifest(manifest));
+        if (manifest != null && manifest.hasPolicies()) errors.addAll(policyRuntime.validateProvider(manifest));
+        return errors;
     }
 
     public List<String> validateManifest(PluginManifestExtended manifest, boolean deferReferenceValidation) {
-        return manifestValidator().validateManifest(manifest, deferReferenceValidation);
+        List<String> errors = new ArrayList<>(manifestValidator().validateManifest(manifest, deferReferenceValidation));
+        if (manifest != null && manifest.hasPolicies()) errors.addAll(policyRuntime.validateProvider(manifest));
+        return errors;
     }
 
     public List<String> findDanglingCommandModelRefs(List<CommandDefinitionDTO> commands, Set<String> providedModels) {

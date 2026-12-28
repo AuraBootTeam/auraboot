@@ -11,7 +11,7 @@ const AUDIT_FILE = join(AURA_DIR, 'mcp-audit.log');
 export interface AuditEntry {
   ts: string;
   tool: string;
-  tenantId: number;
+  tenantId: TenantContext['tenantId'];
   email?: string;
   durationMs: number;
   success: boolean;

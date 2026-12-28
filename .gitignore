@@ -119,6 +119,7 @@ tests/load/results/
 # Shared Claude Code config (symlinks to auraboot-enterprise)
 CLAUDE.md
 AGENTS.md
+!/AGENTS.md
 .claude
 .claude/.worktrees/
 .worktrees/
@@ -151,3 +152,4 @@ docs/standards/
 plugins/cli/schemas/
 .gradle/
 build/
+.aura-tests/

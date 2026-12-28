@@ -1,3 +1,4 @@
+import { definitionName, extendedResources } from '../dsl/contracts.js';
 import Ajv from 'ajv';
 import { readFileSync, existsSync } from 'fs';
 import { join, resolve } from 'path';
@@ -15,6 +16,7 @@ const SCHEMA_DIR = [
 
 const RESOURCE_SCHEMAS: Record<string, string> = {
   models: 'models.schema.json',
+  i18n: 'i18n.schema.json',
   fields: 'fields.schema.json',
   commands: 'commands.schema.json',
   pages: 'pages.schema.json',
@@ -24,6 +26,18 @@ const RESOURCE_SCHEMAS: Record<string, string> = {
   dicts: 'dicts.schema.json',
   bindings: 'bindings.schema.json',
 };
+
+const manifestDefinitions = new Map([
+  ['publicResources', 'publicResourceContract'], ['publicQueries', 'publicQueryContract'],
+  ['bindingRules', 'bindingRuleDefinition'], ['processes', 'processDefinition'],
+  ['named-queries', 'namedQueryDefinition'],
+]);
+
+for (const [name,file,key] of extendedResources) {
+  for (const alias of [file,key]) manifestDefinitions.set(alias, definitionName(name));
+}
+manifestDefinitions.set('notification-templates','notificationTemplateDefinition');
+manifestDefinitions.set('page-contributions','pageContributionDefinition');
 
 /**
  * Layer 1: Structural validation.
@@ -104,13 +118,16 @@ export function validateStructural(plugin: PluginFiles): ValidationResult {
 
   // 3. Validate resource files against their schemas
   for (const [resourceType, resources] of plugin.resourceFiles) {
-    const publicDefinition = resourceType === 'publicResources' ? 'publicResourceContract'
-      : resourceType === 'publicQueries' ? 'publicQueryContract' : undefined;
+    const publicDefinition = manifestDefinitions.get(resourceType);
     const schemaFile = publicDefinition ? 'plugin-manifest.schema.json' : RESOURCE_SCHEMAS[resourceType];
     if (!schemaFile) continue;
 
     const schemaPath = join(SCHEMA_DIR, schemaFile);
-    if (!existsSync(schemaPath)) continue;
+    if (!existsSync(schemaPath)) {
+      addMessage(result, { code: 'L1-RESOURCE-SCHEMA', category: 'structural', severity: 'error',
+        message: 'Missing schema ' + schemaFile, agentInstruction: 'Rebuild or reinstall the CLI with the schema bundle.' });
+      continue;
+    }
 
     try {
       const schema = publicDefinition
@@ -135,7 +152,7 @@ export function validateStructural(plugin: PluginFiles): ValidationResult {
       addMessage(result, {
         code: 'L1-RESOURCE-SCHEMA',
         category: 'structural',
-        severity: publicDefinition ? 'error' : 'warning',
+        severity: 'error',
         message: `Could not validate ${resourceType}: ${(e as Error).message}`,
       });
     }

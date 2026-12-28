@@ -48044,6 +48044,52 @@
         },
         "type": "object"
       },
+      "PluginGrantChange": {
+        "properties": {
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "code": {
+            "type": "string"
+          },
+          "rolePid": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PluginGrantUpgradeRequest": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PluginGrantChange"
+            },
+            "type": "array"
+          },
+          "pluginId": {
+            "type": "string"
+          },
+          "pluginPid": {
+            "type": "string"
+          },
+          "tenant": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PluginHandoverContractSummary": {
         "properties": {
           "capabilities": {
@@ -48580,9 +48626,21 @@
             },
             "type": "array"
           },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/PluginPolicyRule"
+            },
+            "type": "array"
+          },
           "savedViews": {
             "items": {
               "$ref": "#/components/schemas/SavedViewDefinitionDTO"
+            },
+            "type": "array"
+          },
+          "slaConfigs": {
+            "items": {
+              "$ref": "#/components/schemas/PluginSlaConfig"
             },
             "type": "array"
           },
@@ -48594,6 +48652,55 @@
           },
           "version": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PluginPolicyInput": {
+        "properties": {
+          "asOf": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "facts": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PluginPolicyRule": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "onMatch": {
+            "type": "string"
+          },
+          "operator": {
+            "type": "string"
+          },
+          "otherwise": {
+            "type": "string"
+          },
+          "ruleCode": {
+            "type": "string"
+          },
+          "ruleContent": {
+            "type": "string"
+          },
+          "ruleContentFile": {
+            "type": "string"
+          },
+          "threshold": {
+            "type": "number"
           }
         },
         "type": "object"
@@ -48716,6 +48823,62 @@
           },
           "userModifiedAt": {
             "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PluginSlaConfig": {
+        "properties": {
+          "businessCalendar": {
+            "type": "boolean"
+          },
+          "deadlineMode": {
+            "type": "string"
+          },
+          "deadlineValue": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ruleBinding": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "slaKey": {
+            "type": "string"
+          },
+          "suspendPolicy": {
+            "type": "string"
+          },
+          "targetKey": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string"
+          },
+          "warningRules": {
+            "items": {
+              "$ref": "#/components/schemas/PluginSlaWarning"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "PluginSlaWarning": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "recipients": {
+            "type": "string"
+          },
+          "threshold": {
             "type": "string"
           }
         },
@@ -60544,6 +60707,12 @@
           },
           "pluginVersion": {
             "type": "string"
+          },
+          "policyKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "summaryCounts": {
             "additionalProperties": {
@@ -113443,6 +113612,36 @@
         ]
       }
     },
+    "/api/plugins/role-grants/upgrade": {
+      "post": {
+        "operationId": "upgradePluginRoleGrants",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginGrantUpgradeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseInteger"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "plugin-role-upgrade-controller"
+        ]
+      }
+    },
     "/api/plugins/version-check": {
       "get": {
         "description": "Check all installed plugins against the current platform version. Returns COMPATIBLE / WARN_OLDER / WARN_NEWER / INCOMPATIBLE per plugin.",
@@ -113558,6 +113757,62 @@
         "summary": "Enable plugin",
         "tags": [
           "Plugin Management"
+        ]
+      }
+    },
+    "/api/plugins/{pluginId}/{kind}/{key}/evaluate": {
+      "post": {
+        "operationId": "evaluatePluginPolicy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pluginId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginPolicyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "plugin-policy-controller"
         ]
       }
     },

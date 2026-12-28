@@ -1,6 +1,6 @@
 {
     "version": "2.0",
-    "exportedAt": "2026-08-09T17:50:38.000000Z",
+    "exportedAt": "2026-12-28T13:37:00.000000Z",
     "enums": {
         "ModelType": [
             {
@@ -406,6 +406,11 @@
                 "code": "ends_with",
                 "label": "Ends with",
                 "since": "1.0"
+            },
+            {
+                "code": "not_empty",
+                "label": "Has non-empty content",
+                "since": "1.0"
             }
         ],
         "AggregateFunction": [
@@ -628,8 +633,8 @@
                 "since": "1.3"
             },
             {
-                "code": "bpm-panel",
-                "label": "BPM panel block",
+                "code": "workflow-panel",
+                "label": "Workflow panel block",
                 "since": "1.3"
             },
             {
@@ -721,6 +726,21 @@
                 "code": "custom",
                 "label": "Custom block",
                 "since": "1.0"
+            },
+            {
+                "code": "dag-canvas",
+                "label": "Delivery DAG canvas block (ordered nodes with conditional gates)",
+                "since": "1.9"
+            },
+            {
+                "code": "prerequisite-table",
+                "label": "Prerequisite status table (declared inputs with first-match status rules)",
+                "since": "1.9"
+            },
+            {
+                "code": "report-embed",
+                "label": "Published report with record parameter bindings",
+                "since": "1.2"
             }
         ],
         "PageSuffix": [
@@ -968,8 +988,8 @@
                 "since": "1.0"
             },
             {
-                "code": "on_bpm_event",
-                "label": "On BPM event",
+                "code": "on_workflow_event",
+                "label": "On workflow event",
                 "since": "1.1"
             },
             {

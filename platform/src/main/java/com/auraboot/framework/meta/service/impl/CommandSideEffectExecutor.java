@@ -643,11 +643,16 @@ public class CommandSideEffectExecutor {
         String sql = "SELECT " + childField + " FROM " + childTable
                 + " WHERE " + parentFk + " = #{params.parentId} AND tenant_id = #{params.tenantId}";
 
+        // Deleted children remain physically present until retention cleanup.
+        if (metaModelService.getModelDefinition(childModel).map(ModelDefinition::isSoftDelete).orElse(false)) {
+            sql += " AND deleted_flag = FALSE";
+        }
+
         // Optional childFilter: static SQL condition appended to the WHERE clause
         String childFilter = (String) effectConfig.get("childFilter");
         if (childFilter != null && !childFilter.isBlank()) {
             CommandExecutorUtils.validateSqlFragment(childFilter, "AGGREGATE childFilter");
-            sql += " AND " + childFilter;
+            sql += " AND (" + childFilter + ")";
         }
 
         List<Map<String, Object>> children = dynamicDataMapper.selectByQuery(

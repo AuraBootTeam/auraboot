@@ -1,3 +1,4 @@
+import { localFailure, localReport } from '../../output/local-report.js';
 import chalk from 'chalk';
 import { writeFileSync } from 'fs';
 import { join } from 'path';
@@ -48,12 +49,14 @@ function loadPlan(dir: string): { pluginId: string; hasBaseline: boolean; plan: 
 }
 
 export async function dslPlanCommand(dir: string, opts: ReconcileOpts): Promise<void> {
-  const { pluginId, hasBaseline, plan } = loadPlan(dir);
-  if (isJson(opts)) {
-    console.log(JSON.stringify({ pluginId, hasBaseline, ...plan }));
-    return;
+  try {
+    const { pluginId, hasBaseline, plan } = loadPlan(dir);
+    if (isJson(opts)) return localReport('dsl.plan', { pluginId, hasBaseline, ...plan });
+    printPlan(plan, hasBaseline);
+  } catch (error) {
+    if (!isJson(opts)) throw error;
+    localFailure('dsl.plan', 'E-PLAN', error);
   }
-  printPlan(plan, hasBaseline);
 }
 
 export async function dslDriftCommand(dir: string, opts: ReconcileOpts): Promise<void> {
