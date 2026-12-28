@@ -1008,12 +1008,7 @@ public class DynamicController {
      */
     @PostMapping("/{pageKey}/export")
     @Operation(summary = "导出数据", description = "根据页面定义导出数据")
-    // Export is gated by read: exporting is just packaging data the user can already
-    // read, and the page-permission metadata already advertises canExport = canRead ||
-    // canExport (see getPagePermissions). A separate model.<model>.export permission is
-    // not auto-created on model publish (only the E2E test seed makes it), so requiring
-    // it here 403s for every real model while the UI shows the export button — an
-    // endpoint-vs-metadata inconsistency. Align to read.
+    // Read is the default. Models can additionally require an explicit export grant.
     @RequirePermission("model.{pageKey}.read")
     @com.auraboot.framework.permission.annotation.DomainAuthorizationDelegated
     public ApiResponse<Map<String, Object>> exportData(
@@ -1024,6 +1019,12 @@ public class DynamicController {
         // Parse export params
         String modelCode = resolveModelCode(pageKey);
         ExportProfile profile = exportProfileResolver.requireEnabled(modelCode);
+        if (profile.isRequireExportPermission()) {
+            Long actor = MetaContext.exists() ? MetaContext.getCurrentUserId() : null;
+            if (actor == null || !userPermissionService.hasPermission(actor, "model." + modelCode + ".export")) {
+                throw new org.springframework.security.access.AccessDeniedException("Model export permission required");
+            }
+        }
         DataExportRequest.ExportFormat format = parseExportFormat(exportParams.getFormat());
         if (!profile.getScopes().contains(exportParams.getScope())) {
             throw new com.auraboot.framework.exception.BusinessException(
@@ -1281,7 +1282,7 @@ public class DynamicController {
         }
 
         // 4. Permissions — check programmatically using resolved codes
-        PageMetaResponse.Permissions permissions = resolvePermissions(pageKey);
+        PageMetaResponse.Permissions permissions = resolvePermissions(pageKey, model);
 
         return ApiResponse.success(PageMetaResponse.builder()
                 .pageKey(pageKey)
@@ -1372,7 +1373,7 @@ public class DynamicController {
     }
 
     /** Check current user's CRUD+export permissions for a given pageKey. */
-    private PageMetaResponse.Permissions resolvePermissions(String pageKey) {
+    private PageMetaResponse.Permissions resolvePermissions(String pageKey, ModelDefinition model) {
         Long userId = MetaContext.getCurrentUserId();
         if (userId == null) {
             return PageMetaResponse.Permissions.builder()
@@ -1385,13 +1386,15 @@ public class DynamicController {
         boolean canCreate = userPermissionService.hasPermission(userId, "model." + permissionModelCode + ".create");
         boolean canUpdate = userPermissionService.hasPermission(userId, "model." + permissionModelCode + ".update");
         boolean canDelete = userPermissionService.hasPermission(userId, "model." + permissionModelCode + ".delete");
-        boolean canExport = userPermissionService.hasPermission(userId, "model." + permissionModelCode + ".export");
+        boolean restricted = model != null && ExportProfileResolver.requiresExportPermission(model);
+        String exportModel = restricted ? model.getCode() : permissionModelCode;
+        boolean canExport = userPermissionService.hasPermission(userId, "model." + exportModel + ".export");
 
         return PageMetaResponse.Permissions.builder()
                 .canCreate(canCreate)
                 .canUpdate(canUpdate)
                 .canDelete(canDelete)
-                .canExport(canRead || canExport)
+                .canExport(restricted ? canRead && canExport : canRead || canExport)
                 .build();
     }
 
@@ -1798,7 +1801,7 @@ public class DynamicController {
                 .title(schemaTitle(pageSchema, modelCode))
                 .fields(Collections.emptyList())
                 .schema(schemaJson(pageSchema))
-                .permissions(resolvePermissions(pageKey))
+                .permissions(resolvePermissions(pageKey, null))
                 .availableViews(pageSchema == null ? List.of("table") : deriveAvailableViews(pageSchema))
                 .build();
     }

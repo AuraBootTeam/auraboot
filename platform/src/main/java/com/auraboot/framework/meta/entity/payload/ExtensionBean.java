@@ -80,7 +80,7 @@ public class ExtensionBean {
             "tableName", "modelCode", "pageType", "schemaType",
             "uiSchema", "querySchema", "tags", "metadata",
             "enableNba", "skipTableCreation", "dataScope",
-            "titleField", "subtitleField",
+            "titleField", "subtitleField", "exportPolicy",
             "endpointAdapter", "softDelete", "immutable", "commandOnlyCreate", "commandOnlyDelete", "recordCommandWriters", "recordMutationLock", "inheritParentMutationLock");
 
     /**

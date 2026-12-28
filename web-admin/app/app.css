@@ -12,6 +12,17 @@
 @source './framework/**/*.ts';
 @source './routes/**/*.tsx';
 @source './routes/**/*.ts';
+/* Nested, ignored worktrees can skip directory globs. Pin the shared navigation
+   and table controls so icon sizes and responsive widths survive those builds. */
+@source './routes/Header.tsx';
+@source './ui/CommandPalette.tsx';
+@source './framework/smart/components/view/ViewSelector.tsx';
+@source './framework/meta/rendering/pages/list/ListPageHeader.tsx';
+@source './framework/meta/rendering/pages/list/ListToolbar.tsx';
+@source './framework/meta/rendering/pages/list/ListTable.tsx';
+@source './framework/meta/rendering/pages/list/ToolbarActionGroup.tsx';
+@source './framework/meta/rendering/pages/formPage/renderFormPageView.tsx';
+@source './framework/meta/rendering/pages/detailPage/DetailActionButtons.tsx';
 
 /* RTL/LTR direction variants — enables rtl:pl-4 / ltr:ml-2 utility classes */
 @variant rtl ([dir="rtl"] &);
