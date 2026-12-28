@@ -43,6 +43,7 @@ describe('download diagnostics', () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('hidden-value', { status })));
       render(<ReaderFile job={job} />);
       const button = screen.getByTestId('reader-download');
+      expect(button.classList.contains('report-reader-primary')).toBe(true);
       fireEvent.click(button);
       await screen.findByText(new RegExp(text));
       expect(button).toBeDisabled();

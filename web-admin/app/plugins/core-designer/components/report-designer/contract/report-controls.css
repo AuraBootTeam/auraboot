@@ -1,0 +1,43 @@
+/* Keep selected filters and file actions legible even without a theme utility. */
+button.report-reader-primary {
+  background-color: #1d4ed8;
+  color: #fff;
+}
+button.report-reader-primary:hover:not(:disabled) {
+  background-color: #1e40af;
+}
+button.report-reader-primary:focus-visible {
+  outline: 2px solid #1e40af;
+  outline-offset: 2px;
+}
+.report-local-date {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.report-local-date > input {
+  min-width: 12rem;
+  max-width: 100%;
+}
+.report-local-date > input[type='month'] {
+  min-width: 10rem;
+}
+.report-local-date > input:not(:focus) {
+  color: transparent;
+}
+.report-local-date > input:not(:focus)::-webkit-datetime-edit {
+  opacity: 0;
+}
+.report-local-date > span {
+  position: absolute;
+  inset: 0 auto 0 0.5rem;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.report-local-date > input:focus + span {
+  display: none;
+}

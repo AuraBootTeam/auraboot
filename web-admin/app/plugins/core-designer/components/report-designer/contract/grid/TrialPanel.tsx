@@ -1,3 +1,4 @@
+import { ReportDateInput } from '../ReportDateInput';
 import { QuickDates } from '../ReaderTools';
 import { StudioPreview, useTrialParameters } from '../StudioPreview';
 import { ReadTimings, type Timing } from './ReadTimings';
@@ -338,7 +339,7 @@ export function ParameterFields({
                 />
               )}
               {(['start', 'end'] as const).map((key) => (
-                <input
+                <ReportDateInput
                   className={inputClass}
                   type="date"
                   key={key}
@@ -371,7 +372,7 @@ export function ParameterFields({
                 ))}
               </select>
             ) : (
-              <input
+              <ReportDateInput
                 className={inputClass}
                 type={param.kind === 'date' ? 'date' : 'text'}
                 value={String(v)}
