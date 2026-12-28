@@ -18,7 +18,7 @@ import type { NavigationResource, RouteRegistry } from '@auraboot/nav-model'
 import type { DataSourceRef } from '@auraboot/dsl-types'
 
 import type { SlotRegistry } from '../extensions/slot-registry.js'
-import type { WidgetRegistry, ColumnRendererRegistry } from '../widgets/widget-registry.js'
+import type { WidgetRegistry, ColumnRendererRegistry } from '../widgets/registry-core.js'
 import type { DataSourceRegistry } from '../data-source/registry.js'
 import type { ContributionRegistry } from '../extensions/contribution-registry.js'
 
@@ -140,7 +140,23 @@ export class PluginLoader {
       record.state = 'licensed'
 
       try {
-        await record.definition.setup(this.makeContext(code))
+        // Registration is synchronous for schema-free plugins. When the first
+        // schema appears, preserve order and validate before marking active.
+        const registrations: Array<() => void> = []
+        let settingUp = true
+        const context = this.makeContext(code, (schema, register) => {
+          if (settingUp && (registrations.length || (schema && !(this.opts.widgetRegistry.schemasReady && this.opts.columnRegistry.schemasReady)))) registrations.push(register)
+          else register()
+        })
+        await record.definition.setup(context)
+        settingUp = false
+        if (registrations.length) {
+          await Promise.all([
+            this.opts.widgetRegistry.prepareSchemas(),
+            this.opts.columnRegistry.prepareSchemas(),
+          ])
+          for (const register of registrations) register()
+        }
         record.state = 'active'
         activated.push(code)
       } catch (err) {
@@ -260,7 +276,10 @@ export class PluginLoader {
     return order
   }
 
-  private makeContext(pluginCode: string): PluginContext {
+  private makeContext(
+    pluginCode: string,
+    schedule: (schema: unknown, register: () => void) => void,
+  ): PluginContext {
     const {
       routeRegistry,
       slotRegistry,
@@ -283,10 +302,10 @@ export class PluginLoader {
         routeRegistry.registerBatch(resources.map(r => ({ ...r, plugin: r.plugin ?? pluginCode })))
       },
       registerWidget: (reg) => {
-        widgetRegistry.register({ ...reg, plugin: pluginCode })
+        schedule(reg.propsSchema, () => widgetRegistry.register({ ...reg, plugin: pluginCode }))
       },
       registerColumnRenderer: (reg) => {
-        columnRegistry.register({ ...reg, plugin: pluginCode })
+        schedule(reg.propsSchema, () => columnRegistry.register({ ...reg, plugin: pluginCode }))
       },
       registerAction: (reg) => {
         if (this.actions.has(reg.code)) {

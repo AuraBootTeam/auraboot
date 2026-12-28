@@ -218,7 +218,7 @@ private static final String TEST_USER_PID = "01K6FKASY1R3CAR53PPR9X19P3";
 
 ## 参考文档
 
-- [集成测试计划](../../../../../../../../.kiro/specs/dict-rbac-git-platform/integration-test-plan.md)
-- [AuraBoot架构文档](../../../../../../../../docs/documents/AuraBootDesignDocs_V1.0.md)
+- 集成测试计划（原路径 `../../../../../../../../.kiro/specs/dict-rbac-git-platform/integration-test-plan.md`）
+- AuraBoot架构文档（原路径 `../../../../../../../../docs/documents/AuraBootDesignDocs_V1.0.md`）
 - [Spring Boot测试指南](https://spring.io/guides/gs/testing-web/)
 - [JUnit 5用户指南](https://junit.org/junit5/docs/current/user-guide/)

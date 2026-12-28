@@ -1,3 +1,4 @@
+import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Plot, type PaperPlot } from './Plot';
@@ -25,4 +26,24 @@ describe('sealed paper plot', () => {
     expect(html).not.toContain('data-sector=');
     expect(html.match(/role="button"/g)).toHaveLength(labels.length);
   });
+});
+
+it('picks the clicked measure even when series have the same value', () => {
+  const pick = vi.fn();
+  const sales = { label: 'Sales', color: '#335577', mark: 'bar' as const, values: ['400'] };
+  const view = render(
+    <Plot
+      shape="bar"
+      labels={['Central']}
+      series={[sales, { ...sales, label: 'Cost' }]}
+      legend
+      onPick={pick}
+    />,
+  );
+  const cost = view.getByRole('button', { name: /Cost 400/ });
+  fireEvent.click(cost);
+  expect(pick).toHaveBeenCalledWith(0, 1);
+  fireEvent.keyDown(cost, { key: 'Enter' });
+  expect(pick).toHaveBeenLastCalledWith(0, 1);
+  view.unmount();
 });

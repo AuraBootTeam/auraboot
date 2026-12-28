@@ -603,3 +603,112 @@ it('keeps narrow authored headers, business values and summaries on compact padd
     expect(screen.getByTestId(`summary-cell-${field}`)).toHaveClass('px-3');
   }
 });
+
+describe('opt-in mobile list cards', () => {
+  it('keeps labels, original cell values and keyboard activation in narrow read-only lists', () => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    try {
+      const onRowClick = vi.fn();
+      renderListTable({ mobileLayout: 'cards', onRowClick });
+      const row = screen.getByTestId('table-row-0');
+      expect(row).toHaveAttribute('data-mobile-card', 'true');
+      expect(row).toHaveTextContent('页面名称');
+      expect(row).toHaveTextContent('Mission Control');
+      fireEvent.keyDown(row, { key: 'Enter' });
+      expect(onRowClick).toHaveBeenCalledTimes(1);
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  it.each([
+    [360, undefined, false],
+    [641, 'cards', false],
+    [360, 'cards', true],
+  ] as const)(
+    'retains the table at %i with layout %s and selection %s',
+    (size, mobileLayout, enableSelection) => {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(size);
+      try {
+        renderListTable({ mobileLayout, enableSelection });
+        expect(screen.getByTestId('table-row-0')).not.toHaveAttribute('data-mobile-card');
+      } finally {
+        width.mockRestore();
+      }
+    },
+  );
+});
+
+it.each([50, 100])('reads row identity independently of the %i visible columns', count => {
+  const read = vi.fn(() => 'row-1');
+  const fields = Array.from({ length: count }, (_, i) => ({ field: 'field_' + i, label: 'Column ' + i }));
+  renderListTable({
+    columns: fields,
+    data: [{ get pid() { return read(); } }],
+    renderCellContent: (_, column) => column.field,
+  });
+  expect(screen.getByTestId('table-row-0')).toHaveTextContent('field_' + (count - 1));
+  expect(read.mock.calls.length).toBeLessThan(count);
+});
+
+describe.each([50, 100])('wide table body window (%i columns)', (count) => {
+  const wide = Array.from({ length: count }, (_, i) => ({
+    field: 'field' + i,
+    width: 150,
+    fixed: i === 0 ? ('left' as const) : i === count - 1 ? ('right' as const) : undefined,
+    editable: i === 23,
+    ellipsis: i !== 24,
+  }));
+
+  it('keeps the logical grid, pinned cells and active controls across horizontal jumps', () => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(900);
+    try {
+      const renderCellContent = vi.fn(() => 'value');
+      const onInlineSave = vi.fn().mockResolvedValue(undefined);
+      renderListTable({ columns: wide, enableSelection: true, renderCellContent, onInlineSave });
+      const row = screen.getByTestId('table-row-0');
+      const scroll = row.closest('table')!.parentElement!;
+      const cell = (i: number) => screen.queryByTestId('table-cell-0-field' + i);
+      const checkGrid = () => {
+        expect(row.querySelectorAll('td').length).toBeLessThan(22);
+        expect([...row.querySelectorAll('td')].reduce((n, c) => n + c.colSpan, 0)).toBe(count + 1);
+        for (const i of [0, 23, 24, count - 1]) expect(cell(i)).toBeInTheDocument();
+      };
+      checkGrid();
+      expect(cell(1)).toBeInTheDocument();
+      expect(cell(count - 2)).toBeNull();
+      const persistent = cell(23);
+      renderCellContent.mockClear();
+      fireEvent.scroll(scroll, { target: { scrollTop: 100, scrollLeft: 20 } });
+      expect(renderCellContent).not.toHaveBeenCalled();
+      const shared = cell(4);
+      fireEvent.scroll(scroll, { target: { scrollLeft: 480 } });
+      expect(cell(4)).toBe(shared);
+      expect(renderCellContent).toHaveBeenCalled();
+      expect(renderCellContent.mock.calls.length).toBeLessThan(5);
+      fireEvent.scroll(scroll, { target: { scrollLeft: 3450 } });
+      checkGrid();
+      expect(cell(23)).toBe(persistent);
+      expect(cell(25)).toBeInTheDocument();
+      fireEvent.doubleClick(screen.getByTestId('inline-edit-cell-field23'));
+      const input = screen.getByTestId('inline-edit-text-field23');
+      fireEvent.change(input, { target: { value: 'draft' } });
+      fireEvent.scroll(scroll, { target: { scrollLeft: count * 150 + 40 - 900 } });
+      checkGrid();
+      expect(input).toHaveFocus();
+      expect(input).toHaveValue('draft');
+      expect(onInlineSave).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(cell(1)).toBeNull();
+      expect(cell(count - 2)).toBeInTheDocument();
+      fireEvent(window, new Event('beforeprint'));
+      expect(row.querySelectorAll('td')).toHaveLength(count + 1);
+      fireEvent(window, new Event('afterprint'));
+      checkGrid();
+      fireEvent.scroll(scroll, { target: { scrollLeft: 0 } });
+      expect(cell(1)).toBeInTheDocument();
+    } finally {
+      width.mockRestore();
+    }
+  });
+});

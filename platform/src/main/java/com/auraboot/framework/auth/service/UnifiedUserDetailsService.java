@@ -27,6 +27,55 @@ public class UnifiedUserDetailsService implements UserDetailsService {
     @Autowired
     private UserService userService;
 
+    public record Login(CustomUserDetails details, Long memberId, String status, java.util.List<Long> roles,
+                        SessionSnapshotValidator.State session, Long defaultEnvironmentId) {}
+    private record Version(Long tenant, Long user, Long member, int securityVersion, String bindings) {}
+
+    // Only immutable persisted IDs are reused. The database proves the exact version on every hit.
+    private final com.github.benmanes.caffeine.cache.Cache<Version, java.util.List<Long>> bindings =
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder().maximumSize(4096)
+                    .expireAfterAccess(java.time.Duration.ofMinutes(5)).build();
+
+    private final PageLoginReads<LoginGeneration.Verified> pageReads = new PageLoginReads<>();
+    @Autowired
+    private LoginGeneration generations;
+
+    public void beginPageReads(String pid, Long tenantId, String sid) {
+        pageReads.begin(new PageLoginReads.Key(pid, tenantId, sid));
+    }
+
+    public Login loadTenantLogin(String pid, Long tenantId, String sid) {
+        return loadTenantLogin(pid, tenantId, sid, false);
+    }
+
+    public Login loadTenantLogin(String pid, Long tenantId, String sid, boolean readOnlyRequest) {
+        return loadTenantLogin(pid, tenantId, sid, readOnlyRequest, LoginGeneration.Scope.IDENTITY);
+    }
+
+    public Login loadTenantLogin(String pid, Long tenantId, String sid, boolean readOnlyRequest, LoginGeneration.Scope scope) {
+        if (!(userService instanceof com.auraboot.framework.user.service.impl.UserServiceImpl users)) return null;
+        java.util.function.Supplier<LoginGeneration.Verified> load = () -> generations == null
+                ? new LoginGeneration.Verified(users.findLoginRow(pid, tenantId, sid), null, null)
+                : generations.read(pid, tenantId, sid, () -> users.findLoginRow(pid, tenantId, sid), scope);
+        var verified = readOnlyRequest && scope == LoginGeneration.Scope.IDENTITY
+                ? pageReads.read(new PageLoginReads.Key(pid, tenantId, sid), load) : load.get();
+        var row = verified.row();
+        if (row == null) throw new UsernameNotFoundException("Unknown subject");
+        var details = new CustomUserDetails(pid, null, row.userId(), row.pid(), null,
+                Boolean.TRUE.equals(row.accountValid()), Boolean.TRUE.equals(row.unlocked()),
+                Boolean.TRUE.equals(row.credentialsValid()), Boolean.TRUE.equals(row.enabled()));
+        details.setSecurityVersion(row.securityVersion() == null ? 0 : row.securityVersion());
+        details.setAccessStamp(verified.stamp());
+        details.setShell(verified.shell());
+        details.setProfile(new CustomUserDetails.Profile(row.name(), row.email(), row.mobile(), row.imgId()));
+        var key = new Version(tenantId, row.userId(), row.memberId(), details.getSecurityVersion(), row.bindings());
+        return new Login(details, row.memberId(), row.memberStatus(), bindings.get(key, version ->
+                version.bindings() == null ? java.util.List.of() : java.util.Arrays.stream(version.bindings().split(","))
+                        .map(Long::valueOf).distinct().toList()),
+                sid == null ? null : new SessionSnapshotValidator.State(row.sessionId(), row.revoked(),
+                        row.impersonationExpiresAt()), row.defaultEnvironmentId());
+    }
+
     @Override
     public UserDetails loadUserByUsername(String identifier) throws UsernameNotFoundException {
         User user = findUserByIdentifier(identifier);
@@ -45,7 +94,9 @@ public class UnifiedUserDetailsService implements UserDetailsService {
         if (user == null) {
             throw new UsernameNotFoundException("Invalid user PID: " + userPid);
         }
-        return snapshot(userPid, user);
+        CustomUserDetails details = snapshot(userPid, user);
+        details.setProfile(CustomUserDetails.Profile.from(user));
+        return details;
     }
 
     private CustomUserDetails snapshot(String identifier, User user) {

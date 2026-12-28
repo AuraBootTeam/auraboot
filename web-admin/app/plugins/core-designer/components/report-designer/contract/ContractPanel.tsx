@@ -1,3 +1,4 @@
+import { TeamSections } from './TeamSections';
 import { OutputCheck } from './OutputCheck';
 import { inspectOutput } from './outputPolicy';
 import { Dialogue } from './Dialogue';
@@ -18,6 +19,8 @@ import { Coordinates } from './grid/coordinates';
 import { SharedPicker } from './SharedPicker';
 import { reportFrom } from './catalog';
 import { BlockEditor } from './BlockEditor';
+import { WorkbookComparison } from './grid/WorkbookComparison';
+import { compareWorkbook } from './grid/workbookProof';
 import { PublicationPanel } from './PublicationPanel';
 import { GridEditor } from './grid/GridEditor';
 import { GridSetup } from './grid/GridSetup';
@@ -368,6 +371,24 @@ export function ContractPanel({
   const [repairInputs, keepInputs] = useState<{ schema: string; params: string }>();
   const inputSchema = JSON.stringify([code, doc?.parameters, doc?.panel]);
   const [trialParams, setTrialParams] = useState<string>();
+  const imported =
+    doc?.layout.kind === 'cellGrid' && (doc as CellGridReport).workbookProof
+      ? (doc as CellGridReport)
+      : undefined;
+  const [verified, verify] = React.useState<{
+    doc?: CellGridReport;
+    code: string;
+    params?: string;
+  }>();
+  const structuralMismatch = React.useMemo(
+    () => imported && compareWorkbook(imported).some((d) => d.critical),
+    [imported],
+  );
+  const mismatch =
+    imported &&
+    (structuralMismatch ||
+      ((verified?.doc !== imported || verified.params !== trialParams || verified.code !== code) &&
+        imported.workbookProof!.sheets.some((s) => s.checks.some((c) => c.locked))));
   const [audit, setAudit] = useState<HTMLDivElement | null>(null);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<HTMLDivElement | null>(null);
@@ -402,12 +423,12 @@ export function ContractPanel({
       {reading && <div ref={setPreview} className="mx-auto max-w-screen-2xl" />}
       <div
         hidden={reading}
-        className={'mx-auto space-y-5 ' + (layout ? 'max-w-screen-2xl' : 'max-w-5xl')}
+        className={'mx-auto space-y-2 ' + (layout ? 'max-w-screen-2xl' : 'max-w-5xl')}
       >
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-medium text-blue-700">Report DSL · 2.1.0</p>
-            <h1 className="mt-1 text-2xl font-semibold">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <p className="order-last text-xs text-slate-500">Report DSL · 2.1.0</p>
+            <h1 className="text-xl font-semibold">
               {doc?.title || text({ zh: '导入报表模板', en: 'Import report template' })}
             </h1>
           </div>
@@ -478,71 +499,91 @@ export function ContractPanel({
             restore={loadDraft}
           />
         )}
-        {manage && !recover.entry && doc && (
-          <BatchBindings
-            key={JSON.stringify([doc, code, trialParams])}
-            doc={doc}
-            code={code}
-            params={trialParams}
-            disabled={editing || busy || conflict || !!recover.newer || reading || !recover.online}
-            apply={(next) => {
-              journal.replace(record(journal.log, doc, next, 'repair'));
-              edit(next);
-              remount((g) => g + 1);
-            }}
-          />
-        )}
-        {manage && !recover.entry && doc && (
-          <QualityPanel
-            context={{ pid: initial.pid, revision, params: trialParams }}
-            quality={quality}
-            doc={doc}
-            code={code}
-            rollback={
-              !saved && journal.log.past.at(-1)?.action === 'repair'
-                ? () => {
-                    if (journal.move(doc, -1)) remount((g) => g + 1);
-                  }
-                : undefined
-            }
-            disabled={busy || conflict || !!recover.newer || reading || !recover.online}
-            editing={editing}
-            locate={inspectTarget}
-            focusInput={() =>
-              root.current?.querySelector<HTMLInputElement>('[data-formula-input]')?.focus()
-            }
-            apply={({ next, after, decision }) => {
-              if (busy || editing || decision !== 'ok' || after.diagnostic || !after.digest) return;
-              if (trialParams) keepInputs({ schema: inputSchema, params: trialParams });
-              journal.replace(record(journal.log, doc, next, 'repair'));
-              edit(next);
-              setPlan(after);
-              remount((g) => g + 1);
-            }}
-          />
-        )}
-        {manage && !recover.entry && doc && <div ref={setAudit} />}
-        {manage && (
-          <RevisionDesk
-            doc={doc}
-            revision={revision}
-            pid={initial.pid}
-            log={journal.log}
-            recover={recover}
-            disabled={busy || editing}
-            restore={loadDraft}
-            move={(delta) => {
-              if (doc && journal.move(doc, delta)) remount((g) => g + 1);
-            }}
-            apply={(snapshot) => {
-              if (doc) {
-                journal.replace(record(journal.log, doc, snapshot, 'restore'));
-                edit(snapshot);
-                remount((g) => g + 1);
+        <div className="flex flex-wrap items-center gap-2 empty:hidden [&>details[open]]:basis-full [&>div:has(details[open])]:basis-full">
+          {manage && !recover.entry && doc && (
+            <>
+              <TeamSections
+                key={'team' + JSON.stringify([doc, code, trialParams])}
+                doc={doc}
+                disabled={
+                  editing || busy || conflict || !!recover.newer || reading || !recover.online
+                }
+                apply={(next) => {
+                  journal.replace(record(journal.log, doc, next, 'repair'));
+                  edit(next);
+                  remount((g) => g + 1);
+                }}
+              />
+              <BatchBindings
+                locate={locate}
+                key={JSON.stringify([doc, code, trialParams])}
+                doc={doc}
+                code={code}
+                params={trialParams}
+                disabled={
+                  editing || busy || conflict || !!recover.newer || reading || !recover.online
+                }
+                apply={(next) => {
+                  journal.replace(record(journal.log, doc, next, 'repair'));
+                  edit(next);
+                  remount((g) => g + 1);
+                }}
+              />
+            </>
+          )}
+          {manage && !recover.entry && doc && (
+            <QualityPanel
+              context={{ pid: initial.pid, revision, params: trialParams }}
+              quality={quality}
+              doc={doc}
+              code={code}
+              rollback={
+                !saved && journal.log.past.at(-1)?.action === 'repair'
+                  ? () => {
+                      if (journal.move(doc, -1)) remount((g) => g + 1);
+                    }
+                  : undefined
               }
-            }}
-          />
-        )}
+              disabled={busy || conflict || !!recover.newer || reading || !recover.online}
+              editing={editing}
+              locate={inspectTarget}
+              focusInput={() =>
+                root.current?.querySelector<HTMLInputElement>('[data-formula-input]')?.focus()
+              }
+              apply={({ next, after, decision }) => {
+                if (busy || editing || decision !== 'ok' || after.diagnostic || !after.digest)
+                  return;
+                if (trialParams) keepInputs({ schema: inputSchema, params: trialParams });
+                journal.replace(record(journal.log, doc, next, 'repair'));
+                edit(next);
+                setPlan(after);
+                remount((g) => g + 1);
+              }}
+            />
+          )}
+          {manage && !recover.entry && doc && <div ref={setAudit} />}
+          {manage && (
+            <RevisionDesk
+              doc={doc}
+              revision={revision}
+              pid={initial.pid}
+              log={journal.log}
+              recover={recover}
+              disabled={busy || editing}
+              restore={loadDraft}
+              move={(delta) => {
+                if (doc && journal.move(doc, delta)) remount((g) => g + 1);
+              }}
+              apply={(snapshot) => {
+                if (doc) {
+                  journal.replace(record(journal.log, doc, snapshot, 'restore'));
+                  edit(snapshot);
+                  remount((g) => g + 1);
+                }
+              }}
+            />
+          )}
+        </div>
         {manage && doc && !recover.entry && (
           <div ref={setDock} className="relative z-20 lg:sticky lg:top-0" />
         )}
@@ -613,15 +654,35 @@ export function ContractPanel({
             <OutputCheck {...output} />
           </div>
         )}
+        {!recover.entry && manage && imported && (
+          <WorkbookComparison
+            doc={imported}
+            code={code}
+            params={trialParams}
+            verify={(candidate) => verify({ doc: candidate, code, params: trialParams })}
+          />
+        )}
         {!recover.entry && manage && saved && initial.pid && revision && doc && (
           <PublicationPanel
-            blocked={!!output?.blocked || !quality.ready || !!recover.newer || conflict || busy}
+            blocked={
+              !!mismatch ||
+              !!output?.blocked ||
+              !quality.ready ||
+              !!recover.newer ||
+              conflict ||
+              busy
+            }
             status={
               recover.newer || conflict
                 ? text({ zh: '版本已变化，请先对比', en: 'Compare the newer revision first' })
-                : output?.blocked
-                  ? text({ zh: '请处理输出预检问题', en: 'Resolve output issues first' })
-                  : quality.status
+                : mismatch
+                  ? text({
+                      zh: '请先核对原始工作簿并解决关键差异',
+                      en: 'Resolve critical workbook differences first',
+                    })
+                  : output?.blocked
+                    ? text({ zh: '请处理输出预检问题', en: 'Resolve output issues first' })
+                    : quality.status
             }
             key={initial.pid + revision}
             pid={initial.pid}

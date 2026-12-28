@@ -38,10 +38,10 @@ it('uses localized column titles and expands without opening the parent record',
 it('reads past the API page limit to join children to later parents', async () => {
   const find = vi.mocked(dynamicService.findByPage);
   const records = Array.from({ length: 500 }, (_, i) => ({ pid: String(i), name: String(i), parent: 'last' }));
-  find.mockResolvedValueOnce({ records, total: 501, page: 0, pageSize: 500, totalPages: 2 })
-    .mockResolvedValueOnce({ records: [{ pid: 'last', name: 'Parent' }], total: 501, page: 1, pageSize: 500, totalPages: 2 });
+  find.mockResolvedValueOnce({ records, total: null, page: 1, pageSize: 500, totalPages: null, hasNext: true, hasPrevious: false })
+    .mockResolvedValueOnce({ records: [{ pid: 'last', name: 'Parent' }], total: 501, page: 2, pageSize: 500, totalPages: 2, hasNext: false, hasPrevious: true });
   render(<TreeView modelCode="items" viewConfig={{ treeParentField: 'parent' }} />);
   expect(await screen.findByText('Parent')).toBeVisible();
   expect(screen.getByTestId('tree-node-count')).toHaveTextContent('501');
-  expect(find).toHaveBeenLastCalledWith('items', { page: 1, size: 500 });
+  expect(find).toHaveBeenLastCalledWith('items', { pageNum: 2, pageSize: 500, countMode: 'exact' });
 });

@@ -18,6 +18,34 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class StepLoopSkillApprovalTest {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void uncertainCommandStopsTheRestOfTheBatchOnTheOriginalStep(boolean parallel) {
+        var tools = mock(ToolLoopService.class);
+        var config = new AgentProperties();
+        config.getParallel().setEnabled(parallel);
+        var service = new StepLoopService(tools, mock(DynamicDataMapper.class), new ObjectMapper(),
+                mock(LlmProviderFactory.class), mock(AiTraceService.class), mock(AgentApprovalGateService.class),
+                config, work -> { throw new AssertionError("write dispatched away from its step"); },
+                mock(ParallelToolMetrics.class), mock(DurableWorkflowCheckpointStore.class));
+        var save = AgentToolDefinition.builder().name("save").toolType("dsl_command").build();
+        var next = AgentToolDefinition.builder().name("next").toolType("dsl_command").build();
+        when(tools.executeToolCall(any(), any(), any(), any(), eq("save"), any(), any(), any())).thenAnswer(inv -> {
+            assertThat(StepContext.getStepIndex()).isEqualTo(4);
+            return "{\"success\":false,\"errorCode\":\"unverified_command\",\"retryable\":false}";
+        });
+        StepContext.setStepIndex(4);
+        try {
+            var results = service.processToolUseBlocksParallel(List.of(block("1", "save"), block("2", "next")),
+                    List.of(save, next), 7L, "run", "task", "agent", null);
+            assertThat(results).extracting(StepLoopService.ToolResult::toolUseId).containsExactly("1", "2");
+            assertThat(results.get(1).result()).contains("not executed");
+            verify(tools, never()).executeToolCall(any(), any(), any(), any(), eq("next"), any(), any(), any());
+        } finally {
+            StepContext.clear();
+        }
+    }
+
     @Test void skillPreviewCreatesDurableApprovalWithoutExecutingTheSkill() {
         var tools = mock(ToolLoopService.class);
         var gate = mock(AgentApprovalGateService.class);
@@ -89,6 +117,12 @@ class StepLoopSkillApprovalTest {
         assertThat(step.getOutput()).containsEntry("approvalPreviewToken", "token-1");
         var original = Map.<String,Object>of("code", "sample");
         assertThat(step.getOutput()).containsEntry("approvalInput", original);
+        var changed = skill();
+        changed.setInputSchema(Map.of("type", "object", "required", List.of("newField")));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class, () ->
+                service.executePlanSteps(plan, 0, 7L, "run-2", "task-1", "aurabot", "system", "user",
+                        List.of(changed), Map.of(), provider, config, null, true));
+        verify(gate, never()).consumeResumeGrant(any(), any(), any(), any(), any());
         when(gate.consumeResumeGrant(7L, "task-1", "approval-1", "skill", original)).thenReturn(true);
         when(tools.confirmAuraBotSkill(eq(7L), eq("run-2"), eq("task-1"), eq("aurabot"),
                 eq("skill"), eq(original), anyList(), eq("token-1"), isNull())).thenReturn("{\"success\":true}");

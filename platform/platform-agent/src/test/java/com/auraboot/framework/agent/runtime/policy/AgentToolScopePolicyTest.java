@@ -21,6 +21,19 @@ class AgentToolScopePolicyTest {
 
     private final AgentToolScopePolicy policy = new AgentToolScopePolicy(new ObjectMapper());
 
+    @Test void workbookRequiresExplicitExportScopeAndCannotInferSourceModels() {
+        var workbook = ToolDefinition.builder().toolCode("xlsx:customer_balance").toolType("named_query_xlsx")
+                .sourceCode("xlsx:customer_balance").operationKind("export").build();
+        for (String allowed : List.of("query", "create", "delete")) {
+            var scope = policy.scopeOf(Map.of("allowed_operations", List.of(allowed)));
+            assertThat(policy.filterDefinitions(scope, List.of(workbook), "test")).isEmpty();
+        }
+        var scoped = policy.scopeOf(Map.of("allowed_models", List.of("customer"), "allowed_operations", List.of("export")));
+        assertThat(policy.filterDefinitions(scoped, List.of(workbook), "test")).isEmpty();
+        var allowed = policy.scopeOf(Map.of("allowed_operations", List.of("export")));
+        assertThat(policy.filterDefinitions(allowed, List.of(workbook), "test")).containsExactly(workbook);
+    }
+
     private ToolDefinition dslCommand(String toolCode, String sourceCode, String modelCode, String kind) {
         return ToolDefinition.builder()
                 .toolCode(toolCode).toolName(toolCode).toolType("dsl_command")

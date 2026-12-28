@@ -29,6 +29,7 @@ public class CommandAutoSetExecutor {
     private final TenantClock tenantClock;
     private final com.auraboot.framework.user.mapper.UserMapper userMapper;
     private final CommandSpelEvaluator spelEvaluator;
+    private final CommandCodeCounter counter;
 
     @SuppressWarnings("unchecked")
     public void executeAutoSetPhase(Map<String, Object> execConfig, Map<String, Object> payload,
@@ -106,6 +107,10 @@ public class CommandAutoSetExecutor {
      * Uses date prefix + sequence from existing records.
      */
     private String generateAutoCode(String modelCode, String fieldCode, Map<String, Object> config) {
+        // A failed allocation must abort the command, never switch numbering schemes.
+        if (Boolean.TRUE.equals(config.get("atomicSequence"))) {
+            return generateRequiredAutoCode(modelCode, fieldCode, config);
+        }
         try {
             return generateRequiredAutoCode(modelCode, fieldCode, config);
         } catch (Exception e) {
@@ -155,6 +160,11 @@ public class CommandAutoSetExecutor {
             }
         }
 
+        if (Boolean.TRUE.equals(config.get("atomicSequence"))) {
+            // Concurrent creators can observe the same maximum. Reserve a distinct value
+            // outside its snapshot, keeping imported numbers as a lower bound.
+            nextSeq = counter.reserve(tableName, fieldCode, fullPrefix, nextSeq);
+        }
         return fullPrefix + String.format("%03d", nextSeq);
     }
 

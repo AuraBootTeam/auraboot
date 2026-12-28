@@ -21,8 +21,8 @@ vi.mock('~/framework/meta/rendering/components/ComponentLoader', () => ({
   },
 }));
 // Light stub of the create dialog: invoke onCreated immediately when open.
-vi.mock('~/framework/meta/runtime/reference-create/ReferenceCreateDialog', () => ({
-  ReferenceCreateDialog: (props: any) => {
+vi.mock('~/framework/meta/runtime/reference-create/LazyReferenceCreateDialog', () => ({
+  LazyReferenceCreateDialog: (props: any) => {
     Object.assign(dialogProps, props);
     return props.open ? (
       <button

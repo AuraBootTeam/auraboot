@@ -1,3 +1,4 @@
+import { ReportDateInput } from '../ReportDateInput';
 import { QuickDates } from '../ReaderTools';
 import { EventDebug } from './EventFlow';
 import {
@@ -112,7 +113,7 @@ function Control({ p, c, ctx }: { p: Parameter; c: PanelControl; ctx: Context })
     if (spec)
       return (
         <div className="flex flex-wrap items-center gap-1">
-          <input
+          <ReportDateInput
             type="date"
             min="0001-01-01"
             max="9999-12-31"
@@ -145,7 +146,7 @@ function Control({ p, c, ctx }: { p: Parameter; c: PanelControl; ctx: Context })
           change={update}
         />
         {(['start', 'end'] as const).map((k) => (
-          <input
+          <ReportDateInput
             className={input}
             key={k}
             type="date"
@@ -158,7 +159,7 @@ function Control({ p, c, ctx }: { p: Parameter; c: PanelControl; ctx: Context })
           />
         ))}
         {c.widget === 'monthRange' && (
-          <input
+          <ReportDateInput
             className={input}
             aria-label={p.label + t('整月', ' month')}
             type="month"
@@ -194,7 +195,7 @@ function Control({ p, c, ctx }: { p: Parameter; c: PanelControl; ctx: Context })
         {choices.map((o) => (
           <button
             key={o.value}
-            className={v === o.value ? 'rounded-md bg-blue-700 px-3 py-1 text-white' : button}
+            className={v === o.value ? 'report-reader-primary rounded-md px-3 py-1' : button}
             aria-pressed={v === o.value}
             onClick={() => update(v === o.value && !required(p, state.values) ? '' : o.value)}
           >
@@ -236,7 +237,7 @@ function Control({ p, c, ctx }: { p: Parameter; c: PanelControl; ctx: Context })
       {c.widget === 'search' ? (
         <Search key={v} p={p} choices={choices} value={v} update={update} id={id} />
       ) : (
-        <input
+        <ReportDateInput
           aria-label={p.label}
           className={input + (c.widget === 'slider' ? ' w-24' : ' w-full')}
           type={p.kind === 'number' ? 'number' : p.kind === 'date' ? 'date' : 'text'}
@@ -353,7 +354,7 @@ export function PanelFields({
             r.event === 'click' &&
             r.enabled !== false && (
               <button
-                className="rounded-md bg-blue-700 px-3 py-1.5 text-white"
+                className="report-reader-primary rounded-md px-3 py-1.5"
                 key={i}
                 onClick={() => send({ event: 'click', index: i })}
               >

@@ -46,6 +46,9 @@ public class PreInvariantPhase implements CommandPhase {
     @Autowired(required = false)
     private I18nService i18nService;
 
+    @Autowired
+    private com.auraboot.framework.meta.service.QuantityGapGuard quantityGapGuard;
+
     @Override
     public String name() {
         return "pre_invariant";
@@ -78,6 +81,10 @@ public class PreInvariantPhase implements CommandPhase {
                 ctx.getTenantId(), ctx.getCommand().getCode(), ctx.getCommand().getModelCode(),
                 ctx.getPayload(), ctx.getRequest() != null ? ctx.getRequest().getTargetRecordId() : null,
                 currentState);
+
+        if (com.auraboot.framework.meta.service.QuantityGapGuard.enabled(ctx.getExecConfig())) {
+            quantityGapGuard.enforce(ctx.getExecConfig(), ctx.getCommand().getModelCode(), ctx.getPayload());
+        }
 
         // Cross-field rules
         executeCrossFieldRules(ctx.getCommand(), ctx.getPayload(), ctx.getExecConfig());
@@ -121,8 +128,15 @@ public class PreInvariantPhase implements CommandPhase {
         RuleEvaluationResult result = engine.evaluate(modelRules, overrides, payload);
 
         if (result.hasErrors()) {
+            var fields = new java.util.LinkedHashMap<String, String>();
+            for (var error : result.errors()) {
+                String field = error.targetField();
+                if (field != null && !field.isBlank() && payload.containsKey(field) && error.message() != null) {
+                    fields.putIfAbsent(field, error.message());
+                }
+            }
             throw new ValidationException(ResponseCode.CommonValidationFailed,
-                    result.formatErrorMessages());
+                    result.formatErrorMessages(), fields);
         }
         if (result.hasWarnings()) {
             for (var w : result.warnings()) {

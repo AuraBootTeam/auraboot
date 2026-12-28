@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useAuth } from '~/contexts/AuthContext';
 import { useLocation } from 'react-router';
 import { pdaActorIdentity } from './pdaOperationScope';
 import {
@@ -11,12 +12,16 @@ import {
 /** Schedule inventory replay only while an authenticated PDA route is active. */
 export function PdaOfflineShell({ user }: { user: { pid?: unknown; tenantId?: unknown } | null }) {
   const { pathname, search } = useLocation();
-  const actor = pdaActorIdentity(user);
+  const { hasPermission } = useAuth();
+  const warehouse = hasPermission('inv.warehouse.manage');
+  const countOnly = !warehouse && pathname === '/inventory/pda-stockcheck' && hasPermission('inv.stock_count.record');
+  const actor = warehouse || countOnly ? pdaActorIdentity(user) : null;
   useEffect(() => {
     if (!actor || !isPdaShellPath(pathname, search)) return;
-    startPdaOfflineShell(actor);
+    if (countOnly) startPdaOfflineShell(actor, 'count');
+    else startPdaOfflineShell(actor);
     if (navigator.onLine) void replayNow('route-entry');
     return suspendPdaOfflineShell;
-  }, [actor, pathname, search]);
+  }, [actor, countOnly, pathname, search]);
   return null;
 }

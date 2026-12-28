@@ -49,7 +49,7 @@ export function resolveTableBlockRowActions(tableBlock: any): ButtonConfig[] {
  * (e.g. a singleton "新建" button that hides once a record exists) evaluate.
  */
 export function buildToolbarConditionContext(
-  list: { total: number; records: unknown[] },
+  list: { total: number | null; records: unknown[] },
   base: Record<string, any>,
   runtimeContext: Record<string, any> = {},
 ): Record<string, any> {
@@ -58,7 +58,7 @@ export function buildToolbarConditionContext(
     ...runtimeContext,
     state: { ...runtimeContext.state, ...base.state },
     recordCount: list.records?.length ?? 0,
-    total: list.total ?? 0,
+    total: list.total,
   };
 }
 

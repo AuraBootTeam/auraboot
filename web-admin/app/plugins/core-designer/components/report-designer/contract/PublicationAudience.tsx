@@ -26,11 +26,13 @@ export function useScopes() {
   } as Record<string, string>;
 }
 export function PublicationAudience({
+  locked = false,
   role,
   grant,
   api,
   revision,
 }: {
+  locked?: boolean;
   role: string;
   grant: (role: string) => void;
   api: string;
@@ -42,40 +44,42 @@ export function PublicationAudience({
   const [simulate, toggle] = useState(false);
   return (
     <div className="space-y-3">
-      <label>
-        {t('分享对象', 'Share with')}{' '}
-        <select
-          className={inputClass}
-          value={kind}
-          onChange={(e) => {
-            const k = e.target.value;
-            grant(k === 'role' ? '' : k === 'all' ? '*' : '@' + k + ':');
-          }}
-        >
-          {Object.entries(scopes).map(([k, name]) => (
-            <option key={k} value={k}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {kind === 'role' && (
-        <label className="ml-3">
-          {t('可读角色编码', 'Reader role code')}{' '}
-          <input className={inputClass} value={role} onChange={(e) => grant(e.target.value)} />
+      <fieldset disabled={locked} className="space-y-3">
+        <label>
+          {t('分享对象', 'Share with')}{' '}
+          <select
+            className={inputClass}
+            value={kind}
+            onChange={(e) => {
+              const k = e.target.value;
+              grant(k === 'role' ? '' : k === 'all' ? '*' : '@' + k + ':');
+            }}
+          >
+            {Object.entries(scopes).map(([k, name]) => (
+              <option key={k} value={k}>
+                {name}
+              </option>
+            ))}
+          </select>
         </label>
-      )}
-      {kind !== 'all' && (
-        <div data-testid="share-target">
-          <GrantPicker
-            key={kind}
-            kind={kind}
-            single={kind === 'role'}
-            subject={kind === 'role' ? role : role.slice(kind.length + 2)}
-            onChange={(v) => grant(kind === 'role' ? v : '@' + kind + ':' + v)}
-          />
-        </div>
-      )}
+        {kind === 'role' && (
+          <label className="ml-3">
+            {t('可读角色编码', 'Reader role code')}{' '}
+            <input className={inputClass} value={role} onChange={(e) => grant(e.target.value)} />
+          </label>
+        )}
+        {kind !== 'all' && (
+          <div data-testid="share-target">
+            <GrantPicker
+              key={kind}
+              kind={kind}
+              single={kind === 'role'}
+              subject={kind === 'role' ? role : role.slice(kind.length + 2)}
+              onChange={(v) => grant(kind === 'role' ? v : '@' + kind + ':' + v)}
+            />
+          </div>
+        )}
+      </fieldset>
       <button
         type="button"
         className={buttonClass}

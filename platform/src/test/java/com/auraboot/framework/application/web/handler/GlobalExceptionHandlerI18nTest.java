@@ -8,6 +8,7 @@ import com.auraboot.framework.i18n.util.I18nLocaleResolver;
 import com.auraboot.framework.meta.controller.CommandPipelineController;
 import com.auraboot.framework.meta.exception.MetaApiExceptionHandler;
 import com.auraboot.framework.meta.service.impl.CommandPhaseRegistry;
+import com.auraboot.framework.plugin.extension.PluginCommandRejectionException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -303,6 +304,26 @@ class GlobalExceptionHandlerI18nTest {
     }
 
     @Test
+    void commandFieldErrorsKeepTheOriginalReason() {
+        org.springframework.test.util.ReflectionTestUtils.setField(handler, "activeProfile", "prod");
+        when(localeResolver.resolveLocale(request)).thenReturn("zh-CN");
+        when(i18nService.getValue("zh-CN", "common.error.badParam")).thenReturn("参数错误");
+        var fields = Map.of("end_date", "结束日期无效");
+        var validation = handler.handleValidationException(
+                new ValidationException(ResponseCode.CommonValidationFailed, "结束日期无效", fields), request);
+        assertThat(validation.getStatusCode().value()).isEqualTo(422);
+        var context = (Map<?, ?>) validation.getBody().getContext();
+        assertThat(context.get("fieldErrors")).isEqualTo(fields);
+        assertThat(context.get("error")).isNotNull();
+
+        var rule = handler.handleBusinessException(
+                new com.auraboot.framework.exception.FieldRuleException("结束日期无效", "end_date"), request);
+        var reason = (Map<?, ?>) rule.getBody().getContext();
+        assertThat(reason.get("fieldErrors")).isEqualTo(fields);
+        assertThat(reason.get("detail")).isEqualTo("结束日期无效");
+    }
+
+    @Test
     void businessValidationEnvelopeCarriesLocalizedBadParamMessage() {
         when(localeResolver.resolveLocale(request)).thenReturn("zh-CN");
         when(i18nService.getValue("zh-CN", "common.error.badParam")).thenReturn("参数错误");
@@ -347,5 +368,57 @@ class GlobalExceptionHandlerI18nTest {
             assertThat(response.getBody().getCode()).isEqualTo("35000");
             assertThat(response.getBody().getContext()).isEqualTo(entry.getValue());
         }
+    }
+
+    @Test
+    void pluginRejectionPublishesTheLocalizedReasonInBothProfiles() {
+        var cause = new PluginCommandRejectionException(
+                PluginCommandRejectionException.Code.BUSINESS_RULE_BLOCKED, "inventory.error.handoff_owner");
+        var failure = new BusinessException(ResponseCode.BadParam, cause.getMessage(), cause, cause.messageArgs());
+        for (var entry : Map.of("zh-CN", "请刷新待办", "en-US", "Refresh the task list").entrySet()) {
+            when(localeResolver.resolveLocale(request)).thenReturn(entry.getKey());
+            when(i18nService.getValue(entry.getKey(), cause.messageKey())).thenReturn(entry.getValue());
+            for (String profile : new String[]{"dev", "prod"}) {
+                ReflectionTestUtils.setField(handler, "activeProfile", profile);
+                var response = handler.handleBusinessException(failure, request);
+                var body = response.getBody();
+                assertThat(response.getStatusCode().value()).isEqualTo(400);
+                assertThat(body.getCode()).isEqualTo("35000");
+                assertThat(body.getMessage()).isEqualTo(entry.getValue());
+                assertThat(body.getData()).isNull();
+                if ("dev".equals(profile)) {
+                    var context = (Map<?, ?>) body.getContext();
+                    assertThat(context.get("messageKey")).isEqualTo(cause.getMessage());
+                    assertThat(context.get("detail")).isEqualTo(body.getMessage());
+                } else {
+                    assertThat(body.getContext()).isEqualTo(body.getMessage());
+                }
+            }
+        }
+    }
+
+    @Test
+    void pluginRejectionFormatsArgumentsAndFallsBackWithoutPublishingMissingKeys() {
+        ReflectionTestUtils.setField(handler, "activeProfile", "prod");
+        when(localeResolver.resolveLocale(request)).thenReturn("en-US");
+        var cause = new PluginCommandRejectionException(
+                PluginCommandRejectionException.Code.INVALID_ARGUMENT, "inventory.error.quantity", 3);
+        var failure = new BusinessException(ResponseCode.BadParam, cause.getMessage(), cause, cause.messageArgs());
+        when(i18nService.getValue("en-US", "common.error.badParam")).thenReturn("Invalid input");
+        var missing = handler.handleBusinessException(failure, request).getBody();
+        assertThat(missing.getMessage()).isEqualTo("Invalid input");
+        assertThat(missing.getContext()).isEqualTo("Invalid input");
+        when(i18nService.getMessage("zh-CN", cause.messageKey(), 3)).thenReturn("可用数量为 3");
+        assertThat(handler.handleBusinessException(failure, request).getBody().getMessage()).isEqualTo("可用数量为 3");
+    }
+
+    @Test
+    void unrelatedBusinessMessagesDoNotReplaceThePublicEnvelope() {
+        ReflectionTestUtils.setField(handler, "activeProfile", "prod");
+        var cause = new PluginCommandRejectionException(
+                PluginCommandRejectionException.Code.INVALID_ARGUMENT, "inventory.error.quantity");
+        var failure = new BusinessException(ResponseCode.BadParam, "internal detail", cause, cause.messageArgs());
+        assertThat(handler.handleBusinessException(failure, request).getBody().getMessage())
+                .isEqualTo(ResponseCode.BadParam.getDesc());
     }
 }

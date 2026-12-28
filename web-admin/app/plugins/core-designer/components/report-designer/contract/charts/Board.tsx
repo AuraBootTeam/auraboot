@@ -1,3 +1,4 @@
+import type { InitialBoard } from '../grid/dashboardPreview';
 import { GeoSummary } from './GeoSummary';
 import { mapView } from './geoAudit';
 import { heatPage } from './heatmap';
@@ -53,7 +54,7 @@ export function SealedPlot({
 }
 
 type State = { board?: Board; stamp?: Date; busy?: boolean; error?: boolean };
-function useBoard(id: string) {
+function useBoard(id: string, initial?: InitialBoard) {
   const [version, reload] = useState(0);
   const [paused, pause] = useState(false);
   const [state, set] = useState<State>({});
@@ -63,10 +64,17 @@ function useBoard(id: string) {
     async function read() {
       set((s) => ({ ...s, busy: true }));
       try {
-        const board = await request<Board>('/api/report-runs/' + id + '/charts', {
-          signal: controller.signal,
-        });
+        const board =
+          initial && version === 0
+            ? await initial
+            : await request<Board>('/api/report-runs/' + id + '/charts', {
+                signal: controller.signal,
+              });
         if (controller.signal.aborted) return;
+        if (!board) {
+          set({ error: true });
+          return;
+        }
         set({ board, stamp: new Date() });
       } catch {
         if (!controller.signal.aborted) set({ error: true });
@@ -74,7 +82,7 @@ function useBoard(id: string) {
     }
     void read();
     return () => controller.abort();
-  }, [id, version]);
+  }, [id, version, initial]);
   useEffect(() => {
     const interval = state.board?.refreshSeconds;
     if (paused || state.busy || !interval) return;
@@ -377,17 +385,19 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
 }
 
 export function ChartArea({
+  initial,
   scope,
   id,
   children,
   rotation,
 }: {
+  initial?: InitialBoard;
   scope: string;
   rotation: Rotation;
   id: string;
   children: ReactNode;
 }) {
-  const { state, paused, pause, refresh } = useBoard(id);
+  const { state, paused, pause, refresh } = useBoard(id, initial);
   const t = useLabel(),
     bus = useBus();
   const [frozen, mark] = useState<Selection>();

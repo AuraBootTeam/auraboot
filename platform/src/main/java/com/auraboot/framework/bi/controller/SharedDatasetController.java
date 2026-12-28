@@ -11,16 +11,19 @@ import com.auraboot.framework.bi.report.runtime.SharedDatasets.*;
 import com.auraboot.framework.bi.service.ReportAggregateQueryService;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.meta.dto.AggregateQueryRequest;
+import com.auraboot.framework.meta.entity.NamedQuery;
+import com.auraboot.framework.meta.mapper.NamedQueryMapper;
 import com.auraboot.framework.meta.service.NamedQueryService;
 import com.auraboot.framework.permission.annotation.RequirePermission;
-import com.auraboot.framework.permission.engine.PermissionEvaluator;
 import com.auraboot.framework.permission.constants.MetaPermission;
+import com.auraboot.framework.permission.engine.PermissionEvaluator;
 import com.auraboot.framework.permission.service.UserPermissionService;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.auraboot.framework.semantic.entity.AbSemanticMetric;
 import com.auraboot.framework.semantic.mapper.AbSemanticMetricMapper;
 import com.auraboot.framework.semantic.mapper.AbSemanticModelMapper;
 import com.auraboot.framework.semantic.parser.SemanticYamlParser;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.fasterxml.jackson.databind.JsonNode;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -48,6 +51,7 @@ public class SharedDatasetController {
     }
 
     private final NamedQueryService named;
+    private final NamedQueryMapper queryGrants;
     private final PermissionEvaluator permissions;
     private final AbSemanticMetricMapper metrics;
     private final AbSemanticModelMapper models;
@@ -83,14 +87,24 @@ public class SharedDatasetController {
 
     @GetMapping("/explore/published")
     @RequirePermission(MetaPermission.REPORT_ANALYSIS_EXPLORE)
-    public ApiResponse<List<ExplorationSource>> explorationSources() {
-        return readableCatalog();
+    public ApiResponse<SourcePage> explorationSources(
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "all") String filter,
+            @RequestParam(defaultValue = "") String code,
+            @RequestParam(defaultValue = "") String cursor,
+            @RequestParam(defaultValue = "8") int size) {
+        return readableCatalog(query, filter, code, cursor, size);
     }
 
     @GetMapping("/business")
     @RequirePermission(REPORT_DEFINITION_MANAGE)
-    public ApiResponse<List<ExplorationSource>> businessSources() {
-        return readableCatalog();
+    public ApiResponse<SourcePage> businessSources(
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "all") String filter,
+            @RequestParam(defaultValue = "") String code,
+            @RequestParam(defaultValue = "") String cursor,
+            @RequestParam(defaultValue = "8") int size) {
+        return readableCatalog(query, filter, code, cursor, size);
     }
 
     @PostMapping("/{code}/{revision}/certification")
@@ -100,19 +114,49 @@ public class SharedDatasetController {
         return ApiResponse.success(catalog.certify(code, revision, decision));
     }
 
-    private ApiResponse<List<ExplorationSource>> readableCatalog() {
+    private ApiResponse<SourcePage> readableCatalog(
+            String query, String filter, String code, String cursor, int size) {
+        var decisions = new HashMap<List<String>, Boolean>();
         var member = MetaContext.getCurrentMemberId();
-        var reads = new HashMap<String, Boolean>();
-        var queries = readableQueries().stream().map(Source::code).collect(java.util.stream.Collectors.toSet());
-        boolean semantic = userPermissions.hasPermission(
-                MetaContext.getCurrentUserId(), MetaPermission.META_SEMANTIC_USE);
-        return ApiResponse.success(catalog.discover(src -> switch (src.path("kind").asText()) {
-            case "model" -> reads.computeIfAbsent(src.path("modelCode").asText(),
-                    model -> permissions.canAction(member, model, "read"));
-            case "namedQuery" -> queries.contains(src.path("queryCode").asText());
-            case "semantic" -> semantic;
-            default -> false;
-        }));
+        return ApiResponse.success(
+                catalog.discover(
+                        codes -> {
+                            var grants =
+                                    codes.isEmpty()
+                                            ? List.<NamedQuery>of()
+                                            : queryGrants.selectList(
+                                                    new QueryWrapper<NamedQuery>()
+                                                            .select(
+                                                                    "code",
+                                                                    "resource_code",
+                                                                    "action_code",
+                                                                    "status",
+                                                                    "connector_pid")
+                                                            .in("code", codes)
+                                                            .eq("status", "published")
+                                                            .isNull("connector_pid"));
+                            return SourceGrants.forRequest(
+                                    grants,
+                                    (resource, action) ->
+                                            decisions.computeIfAbsent(
+                                                    List.of(resource, action),
+                                                    k ->
+                                                            permissions.canAction(
+                                                                    member, resource, action)),
+                                    () ->
+                                            decisions.computeIfAbsent(
+                                                    List.of("semantic"),
+                                                    k ->
+                                                            userPermissions.hasPermission(
+                                                                    MetaContext.getCurrentUserId(),
+                                                                    MetaPermission
+                                                                            .META_SEMANTIC_USE)));
+                        },
+                        query,
+                        filter,
+                        code,
+                        cursor,
+                        size));
     }
 
     @GetMapping("/explore/{code}/{revision}/check")

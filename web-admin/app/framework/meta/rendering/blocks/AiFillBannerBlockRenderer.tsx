@@ -34,6 +34,25 @@ export const AiFillBannerBlockRenderer: React.FC<AiFillBannerBlockProps> = ({ bl
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [notice, setNotice] = useState('');
+  const suggestions = block.props?.suggestedFields;
+  const proposed = Object.create(null) as Record<string, unknown>;
+  if (Array.isArray(suggestions)) {
+    for (const entry of suggestions) {
+      if (typeof entry?.field === 'string' && entry.field && entry.value !== undefined) {
+        proposed[entry.field] = entry.value;
+      }
+    }
+  }
+  const applySuggestions = () => {
+    const result = applyFields(proposed);
+    setNotice(Object.keys(result.applied).length
+      ? getLocalizedText(block.props?.feedback, locale) ||
+        (locale.startsWith('zh') ? '已应用建议' : 'Suggestions applied')
+      : getLocalizedText(block.props?.emptyText, locale) ||
+        (locale.startsWith('zh') ? '没有可填写的字段' : 'No editable fields'));
+  };
+
   const endpoint = (block as any).endpoint;
   const placeholder =
     getLocalizedText((block as any).placeholder, locale) ||
@@ -98,10 +117,10 @@ export const AiFillBannerBlockRenderer: React.FC<AiFillBannerBlockProps> = ({ bl
       <div className="flex items-center justify-between gap-4">
         <div>
           <div className="font-medium text-text">
-            {t('ai.fill.banner_title') || (locale === 'zh-CN' ? '智能填写' : 'AI Fill')}
+            {getLocalizedText(block.title, locale) || t('ai.fill.banner_title') || (locale === 'zh-CN' ? '智能填写' : 'AI Fill')}
           </div>
           <div className="text-accent text-sm">
-            {t('ai.fill.banner_hint') ||
+            {getLocalizedText(block.props?.description, locale) || t('ai.fill.banner_hint') ||
               (locale === 'zh-CN'
                 ? '用自然语言描述,AI 帮你填好表单'
                 : 'Describe in natural language; AI fills the form for you')}
@@ -117,6 +136,17 @@ export const AiFillBannerBlockRenderer: React.FC<AiFillBannerBlockProps> = ({ bl
         </button>
       </div>
 
+      {Array.isArray(suggestions) && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+          {Object.keys(proposed).length ? (
+            <button type="button" data-testid="apply-form-suggestions" className="text-accent underline"
+              onClick={applySuggestions}>
+              {locale.startsWith('zh') ? '应用建议' : 'Apply suggestions'}
+            </button>
+          ) : getLocalizedText(block.props?.emptyText, locale)}
+          <span role="status">{notice}</span>
+        </div>
+      )}
       {open && (
         <div
           role="dialog"

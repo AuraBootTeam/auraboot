@@ -31,6 +31,7 @@ import com.auraboot.framework.agent.provider.LlmProviderFactory;
 import com.auraboot.framework.agent.port.AgentChatPort;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.dto.ApiResponse;
+import com.auraboot.framework.agent.service.RunProgress;
 import com.auraboot.framework.common.util.UniqueIdGenerator;
 import com.auraboot.framework.permission.annotation.AuthenticatedAccess;
 import com.auraboot.framework.permission.annotation.RequirePermission;
@@ -261,16 +262,16 @@ public class AgentRuntimeController {
         Map<String, Object> task = taskRows.get(0);
         String taskStatus = (String) task.get("task_status");
 
-        // Reset task to TODO if it's not in a terminal success/cancel state
-        if (!"done".equals(taskStatus) && !"cancelled".equals(taskStatus)) {
-            int retryCount = task.get("retry_count") != null ? ((Number) task.get("retry_count")).intValue() : 0;
-            int maxRetries = task.get("max_retries") != null ? ((Number) task.get("max_retries")).intValue() : 3;
-
-            if (retryCount >= maxRetries) {
-                return ApiResponse.error("Max retries exceeded (" + maxRetries + ") for task: " + taskPid);
-            }
-
-            runtimeDataService.resetTaskForRetry(taskPid, retryCount + 1);
+        if (!"blocked".equals(taskStatus) || agentCode == null || agentCode.isBlank()) {
+            return ApiResponse.error("Only blocked tasks with an assigned agent can be retried");
+        }
+        int retryCount = task.get("retry_count") instanceof Number n ? n.intValue() : 0;
+        int maxRetries = task.get("max_retries") instanceof Number n ? n.intValue() : 3;
+        if (retryCount >= maxRetries) {
+            return ApiResponse.error("Max retries exceeded (" + maxRetries + ") for task: " + taskPid);
+        }
+        if (!runtimeDataService.claimTaskRetry(tenantId, taskPid, runPid, agentCode, retryCount)) {
+            return ApiResponse.error("Retry unavailable. Review the current run and prior actions.");
         }
 
         // Re-dispatch the task
@@ -280,6 +281,28 @@ public class AgentRuntimeController {
                 "taskPid", taskPid,
                 "originalRunPid", runPid,
                 "agentCode", agentCode));
+    }
+
+    @GetMapping("/run/{runPid}/progress")
+    public ApiResponse<RunProgress> progress(@PathVariable String runPid) {
+        return runtimeDataService.progress(MetaContext.getCurrentTenantId(), MetaContext.getCurrentUserId(), runPid)
+                .map(ApiResponse::success).orElseGet(() -> ApiResponse.error("Run unavailable"));
+    }
+
+    @PostMapping("/run/{runPid}/pause")
+    @RequirePermission(MetaPermission.ACP_RUNTIME_MANAGE)
+    public ApiResponse<String> pauseRun(@PathVariable String runPid) {
+        return runtimeDataService.requestPause(MetaContext.getCurrentTenantId(), MetaContext.getCurrentUserId(), runPid)
+                ? ApiResponse.success("Pause requested at the next step boundary")
+                : ApiResponse.error("Run unavailable for pause");
+    }
+
+    @PostMapping("/run/{runPid}/instruction")
+    @RequirePermission(MetaPermission.ACP_RUNTIME_MANAGE)
+    public ApiResponse<String> addInstruction(@PathVariable String runPid, @RequestBody Map<String, String> body) {
+        return runtimeDataService.amendPausedStep(MetaContext.getCurrentTenantId(), MetaContext.getCurrentUserId(),
+                runPid, body.get("instruction")) ? ApiResponse.success("Updated pending step")
+                : ApiResponse.error("A paused run and a valid instruction are required");
     }
 
     /** Resume a FAILED/TIMEOUT/PENDING run from where it left off (using saved execution plan) */
@@ -305,7 +328,24 @@ public class AgentRuntimeController {
         String taskPid = (String) run.get("task_id");
         String agentCode = (String) run.get("agent_id");
 
-        dispatchHandler.dispatchWithResume(tenantId, taskPid, agentCode, runPid);
+        if ("pending".equals(status) && "WAITING_USER".equals(run.get("error_message"))) {
+            String claim = UniqueIdGenerator.generate();
+            long user = MetaContext.getCurrentUserId();
+            if (!runtimeDataService.claimPausedRun(tenantId, user, runPid, claim)) {
+                return ApiResponse.error("Paused run unavailable for resume");
+            }
+            try {
+                dispatchHandler.dispatchClaimedResume(tenantId, taskPid, agentCode, runPid, claim);
+            } catch (RuntimeException dispatchFailure) {
+                runtimeDataService.releasePausedRun(tenantId, user, runPid, claim);
+                throw dispatchFailure;
+            }
+        } else if ("pending".equals(status) && ("RESUME_DISPATCHED".equals(run.get("error_message"))
+                || "RESUMED".equals(run.get("error_message")))) {
+            return ApiResponse.error("Paused run unavailable for resume");
+        } else {
+            dispatchHandler.dispatchWithResume(tenantId, taskPid, agentCode, runPid);
+        }
 
         return ApiResponse.success(Map.of(
                 "taskPid", taskPid,

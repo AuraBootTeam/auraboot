@@ -7,7 +7,7 @@
   "schemaVersion": 4,
   "title": {
     "zh-CN": "交付报价单",
-    "en-US": "交付报价单"
+    "en-US": "Delivery quote"
   },
   "layout": {
     "type": "stack"
@@ -23,7 +23,7 @@
           "primary": true,
           "label": {
             "zh-CN": "新建报价单",
-            "en-US": "新建报价单"
+            "en-US": "New quote"
           }
         }
       ]
@@ -33,25 +33,53 @@
       "blockType": "table",
       "columns": [
         {
-          "field": "atq_name"
+          "field": "atq_name",
+          "label": {
+            "zh-CN": "报价主题",
+            "en": "Quote title"
+          }
         },
         {
-          "field": "atq_customer"
+          "field": "atq_customer",
+          "label": {
+            "zh-CN": "客户",
+            "en": "Customer"
+          }
         },
         {
-          "field": "atq_owner"
+          "field": "atq_owner",
+          "label": {
+            "zh-CN": "交付负责人",
+            "en": "Delivery lead"
+          }
         },
         {
-          "field": "atq_date"
+          "field": "atq_date",
+          "label": {
+            "zh-CN": "报价日期",
+            "en": "Quote date"
+          }
         },
         {
-          "field": "atq_due"
+          "field": "atq_due",
+          "label": {
+            "zh-CN": "交付日期",
+            "en": "Delivery date"
+          }
         },
         {
-          "field": "atq_budget"
+          "field": "atq_budget",
+          "label": {
+            "zh-CN": "预算上限（元）",
+            "en": "Budget limit (CNY)"
+          }
         },
         {
-          "field": "atq_phase"
+          "field": "atq_phase",
+          "label": {
+            "zh-CN": "当前阶段",
+            "en": "Current stage"
+          }
         }
       ],
       "rowActions": [
@@ -60,7 +88,7 @@
           "action": "view",
           "label": {
             "zh-CN": "查看",
-            "en-US": "查看"
+            "en-US": "View"
           }
         },
         {
@@ -68,7 +96,7 @@
           "action": "edit",
           "label": {
             "zh-CN": "编辑",
-            "en-US": "编辑"
+            "en-US": "Edit"
           }
         }
       ]

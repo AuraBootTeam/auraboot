@@ -29,10 +29,8 @@ PLAYWRIGHT_BASE_URL=http://localhost:5174 PW_SKIP_WEBSERVER=1 \
   npx playwright test ...
 ```
 
-Operator details, the five first-boot traps (wrapper jar, frontend
-Dockerfile pnpm/npm mismatch, _public-routes stub, pnpm-lock cwd,
-SSR BFF_INTERNAL_URL), and the diagnostic table live in
-[`docs/operations/ga-e2e-docker-stack.md`](../../../docs/operations/ga-e2e-docker-stack.md).
+See the [E2E documentation](../../../docs/e2e/README.md) for the test profiles and evidence included in this checkout.
+
 
 Always tee the run log:
 

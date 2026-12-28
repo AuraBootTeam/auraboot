@@ -272,6 +272,7 @@ describe('actual FormDialog and native executor result handshake', () => {
     fireEvent.click(screen.getByTestId('form-dialog-close-refresh'));
     await waitFor(() => expect(screen.queryByTestId('form-dialog')).not.toBeInTheDocument());
     expect(fixture.refresh).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('native-error')).not.toBeInTheDocument();
     expect(fixture.requests).toEqual([request]);
   });
   it.each([
@@ -372,6 +373,7 @@ describe('actual FormDialog and native executor result handshake', () => {
     );
     expect(screen.getByTestId('form-dialog-field-note')).toHaveValue('Retain this exact note');
     expect(screen.getByTestId('form-dialog-submit')).toBeDisabled();
+    expect(screen.getByTestId('native-error')).toBeInTheDocument();
     expect(refresh).toHaveBeenCalledOnce();
     expect(fixture.requests).toHaveLength(1);
   });
@@ -583,7 +585,7 @@ function Bulk({ refresh, ids = ['A'] }: { refresh: () => Promise<void>; ids?: st
   const actions = useListBulkActions({
     setImportOpen: vi.fn(),
     loadData: refresh,
-    pagination: { current: 1, pageSize: 20, total: ids.length },
+    pagination: { current: 1, pageSize: 20, total: ids.length, hasNext: false, hasPrevious: false },
     filters: {},
     setSelectionState: vi.fn(),
     pageRowIds: ids,

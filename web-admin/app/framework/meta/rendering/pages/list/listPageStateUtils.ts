@@ -11,7 +11,17 @@ import {
 import { type QuickFilterPresetKey } from './quickFilterPresets';
 import { encodeSorts } from './useListUrlState';
 
+export interface ListPaginationState {
+  current: number;
+  pageSize: number;
+  total: number | null;
+  hasNext: boolean;
+  hasPrevious: boolean;
+}
+
 export interface ListLoadDataParams {
+  exact?: boolean;
+  tabCondition?: import('./listFilterConditions').ListQueryFilterCondition | null;
   background?: boolean;
   page?: number;
   size?: number;
@@ -162,13 +172,8 @@ export function applyLocalSortUpdate(
   return next;
 }
 
-export interface PaginationResult<T> {
-  records: T[];
-  total: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
-}
+import type { PaginationResult } from '~/types/dynamic';
+export type { PaginationResult };
 
 export const INVITE_LABELS = {
   title: { 'zh-CN': '成员邀请', en: 'Member Invite' },

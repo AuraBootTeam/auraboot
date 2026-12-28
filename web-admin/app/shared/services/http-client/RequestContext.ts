@@ -124,7 +124,10 @@ function getEffectiveTimezone(): string | undefined {
 
 /** The same validated preference is used by SSR rendering and outbound requests. */
 export function getTimezoneFromRequest(request: Request): string | undefined {
-  const cookie = request.headers.get('Cookie') ?? '';
+  return getTimezoneFromCookie(request.headers.get('Cookie') ?? '');
+}
+
+export function getTimezoneFromCookie(cookie: string): string | undefined {
   const match = cookie.match(/(?:^|;\s*)effective-timezone=([^;]+)/);
   if (!match?.[1]) return undefined;
   try {

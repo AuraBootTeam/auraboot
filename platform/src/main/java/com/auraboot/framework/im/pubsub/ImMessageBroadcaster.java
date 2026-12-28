@@ -24,6 +24,11 @@ public interface ImMessageBroadcaster {
      */
     void publish(List<Long> targetUserIds, WsFrame frame);
 
+    /** Never downgrade a tenant-bound receipt to an account-wide notification. */
+    default void publishToTenantUser(long tenantId, long userId, WsFrame frame) {
+        throw new UnsupportedOperationException("Tenant-scoped push unavailable");
+    }
+
     /**
      * Convenience method to deliver a WebSocket frame to a single user.
      */

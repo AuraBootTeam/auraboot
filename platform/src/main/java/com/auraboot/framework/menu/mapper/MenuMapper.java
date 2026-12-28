@@ -3,17 +3,96 @@ package com.auraboot.framework.menu.mapper;
 import com.auraboot.framework.menu.entity.Menu;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Menu Mapper
  */
 @Mapper
 public interface MenuMapper extends BaseMapper<Menu> {
+
+    // Same platform-space marker as UserSpaceService.listForUser. Never authorizes a backend operation.
+    @Select("""
+        SELECT EXISTS (
+            SELECT 1 FROM ab_tenant_member m
+            JOIN ab_tenant t ON t.id = m.tenant_id AND t.deleted_flag = false
+            JOIN ab_user_role ur ON ur.member_id = m.id AND ur.tenant_id = m.tenant_id
+            JOIN ab_role r ON r.id = ur.role_id AND (r.tenant_id = m.tenant_id OR r.tenant_id IS NULL)
+            WHERE m.user_id = #{userId} AND m.status = 'active' AND m.deleted_flag = false
+              AND t.name = 'System' AND ur.deleted_flag = false
+              AND r.deleted_flag = false AND r.code = 'platform_admin'
+        )
+        """)
+    boolean hasPlatformConsoleEntry(@Param("userId") Long userId);
+
+    record ActorRole(Long roleId, boolean baseline) {}
+
+    // Keep binding dates aligned with UserRoleMapper.findEffectiveByMemberIdAndTenantId.
+    // The baseline role also requires a live membership and enabled account.
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    @Select("""
+        SELECT r.id AS role_id, (r.code = 'tenant_member') IS TRUE AS baseline
+        FROM ab_role r
+        WHERE r.tenant_id = #{tenant} AND r.deleted_flag IS NOT TRUE AND lower(r.status) = 'active'
+          AND EXISTS (
+            SELECT 1 FROM ab_tenant_member m JOIN ab_user u ON u.id = m.user_id
+            WHERE m.id = #{member} AND m.tenant_id = #{tenant} AND u.id = #{user}
+              AND m.status = 'active' AND m.deleted_flag = FALSE
+              AND u.is_enabled = TRUE AND u.deleted_flag = FALSE
+          )
+          AND (r.code = 'tenant_member' OR r.id IN (
+            SELECT ur.role_id FROM ab_user_role ur
+            WHERE ur.tenant_id = #{tenant} AND ur.member_id = #{member}
+              AND ur.status = 'active' AND ur.deleted_flag = FALSE
+              AND (ur.effective_date IS NULL OR ur.effective_date <= #{today})
+              AND (ur.expiry_date IS NULL OR ur.expiry_date >= #{today})
+          ))
+        """)
+    List<ActorRole> findActorRoles(@Param("tenant") Long tenant, @Param("member") Long member,
+                                   @Param("user") Long user, @Param("today") java.time.LocalDate today);
+
+    record RoleSelection(Long roleId, String menuPid) {}
+
+    // A null menu PID represents an explicit empty selection, never legacy fallback.
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    @Select("""
+        <script>
+        SELECT s.role_id, m.menu_pid
+        FROM ab_role_navigation_state s
+        LEFT JOIN ab_role_navigation_menu m ON m.tenant_id = s.tenant_id AND m.role_id = s.role_id
+        WHERE s.tenant_id = #{tenantId} AND s.role_id IN
+        <foreach collection="roleIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </script>
+        """)
+    List<RoleSelection> findRoleSelections(@Param("tenantId") Long tenantId,
+                                           @Param("roleIds") Set<Long> roleIds);
+
+    // Only for the union of legacy navigation entries. Preserve the active grant predicates
+    // of findPermissionIdsByRole and the tenant scope of findResolvableDefinitions.
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    @Select("""
+        <script>
+        SELECT DISTINCT p.code
+        FROM ab_role_permission rp
+        JOIN ab_role r ON r.id = rp.role_id AND r.tenant_id = rp.tenant_id
+        JOIN ab_permission p ON p.id = rp.permission_id AND p.tenant_id = rp.tenant_id
+        WHERE rp.tenant_id = #{tenantId} AND rp.role_id IN
+        <foreach collection="roleIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND r.status = 'active' AND r.deleted_flag = false
+          AND p.status = 'active' AND p.deleted_flag = false AND p.code IS NOT NULL
+          AND rp.grant_type = 'grant' AND rp.status = 'active' AND rp.deleted_flag = false
+          AND (rp.effective_date IS NULL OR rp.effective_date &lt;= CURRENT_DATE)
+          AND (rp.expiry_date IS NULL OR rp.expiry_date &gt;= CURRENT_DATE)
+        </script>
+        """)
+    Set<String> findLegacyNavigationCodes(@Param("tenantId") Long tenantId,
+                                          @Param("roleIds") Set<Long> roleIds);
 
     /**
      * 查询可见的目录和菜单(type=0或1)

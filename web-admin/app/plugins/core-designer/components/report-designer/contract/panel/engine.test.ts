@@ -649,3 +649,30 @@ it('detects feedback through lookup edges, skips disabled writes and rejects mix
     initialize(panel, [child, { ...common, id: 'area', kind: 'text', defaultFrom: 'child' }]).error,
   ).toBe('CYCLE');
 });
+
+it('projects dashboard keys into global parameters without using the brush count', () => {
+  const panel = config();
+  panel.dashboard = { group: 'sales', field: 'name', pid: 'board', parameter: 'area' };
+  const signal = (...keys: string[]) => ({
+    event: 'dashboard' as const,
+    value: String(keys.length),
+    region: { group: 'sales', keys },
+  });
+  const both = dispatch(panel, parameters, initialize(panel, parameters), signal('East', 'West'));
+  expect(both.values.area).toBe('');
+  expect(both.region?.keys).toEqual(['East', 'West']);
+  const one = dispatch(panel, parameters, both, signal('West'));
+  expect(one.values.area).toBe('West');
+  const reverse = dispatch(panel, parameters, one, {
+    event: 'change',
+    source: 'area',
+    value: 'East',
+  });
+  expect(reverse.region).toBeUndefined();
+  expect(reverse.values.area).toBe('East');
+  expect(dispatch(panel, parameters, one, signal()).values.area).toBe('');
+  const many: Parameter[] = [{ ...common, id: 'area', kind: 'text', multiple: true }];
+  expect(
+    dispatch(panel, many, initialize(panel, many), signal('East', 'West')).values.area,
+  ).toEqual(['East', 'West']);
+});

@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { networkInterfaces } from 'node:os'
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { openWorker } from './runtime.mjs'
@@ -14,7 +14,8 @@ const inputs = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
 const send = (data) => process.stdout.write(JSON.stringify(data) + '\n')
 const next = async () => JSON.parse((await inputs.next()).value)
 const { scope, model } = await next()
-await writeFile('/tmp/owner', scope, { flag: 'wx' })
+const ownerFile = (await mkdtemp('/tmp/scope-')) + '/owner'
+await writeFile(ownerFile, scope, { flag: 'wx', mode: 0o600 })
 const key = randomUUID()
 const server = createServer(async (req, res) => {
   try {
@@ -85,7 +86,7 @@ try {
   for (;;) {
     const request = await next()
     if (request.kind === 'close') break
-    assert.equal(await readFile('/tmp/owner', 'utf8'), scope)
+    assert.equal(await readFile(ownerFile, 'utf8'), scope)
     const result = await worker.turn({
       scope,
       prompt:

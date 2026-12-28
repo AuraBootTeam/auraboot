@@ -11,10 +11,8 @@ import LeftSidebar from '~/routes/LeftSidebar';
 import PageContent from '~/routes/PageContent';
 import { useAuraBot } from '~/plugins/core-aurabot/components-shell/AuraBotProvider';
 import { recordVisit } from '~/plugins/core-dashboard/widgets/workbench/useRecentVisits';
-// Eagerly import AuraBotPanel (non-lazy) — the panel is small, always needed
-// for logged-in users, and lazy loading caused a race in dev mode where the
-// chunk had not finished transpiling when the user clicked the toggle,
-// leaving the panel invisible after the first click. See GAP-262.
+// Keep the dock and panel header synchronous for the first toggle (GAP-262).
+// Only the chat body is deferred, and it stays mounted after the first open.
 import { AuraBotPanel } from '~/plugins/core-aurabot/components-shell/AuraBotPanel';
 import { sanitizeRoute } from '@auraboot/track';
 import { getTracker } from '~/shared/services/trackerInstance';

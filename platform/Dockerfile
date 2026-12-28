@@ -18,7 +18,8 @@
 
 # ── Stage 1: Build ──────────────────────────────────────────
 ARG BUILD_JDK_IMAGE=eclipse-temurin:21-jdk
-ARG RUNTIME_JRE_IMAGE=eclipse-temurin:21-jre-alpine@sha256:b6ea71e690a72ba240b3d1b5c477410014862f9ea2cc73ab40e41ff21b03ba1c
+# Pin the linux/amd64 + linux/arm64 image index so BuildKit resolves the target architecture.
+ARG RUNTIME_JRE_IMAGE=eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
 FROM ${BUILD_JDK_IMAGE} AS builder
 ARG AURA_GRADLE_REPOSITORY_POLICY=project
 # Optional HTTPS mirror for all dependency configurations, including child modules.

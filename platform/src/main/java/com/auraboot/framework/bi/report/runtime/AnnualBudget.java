@@ -13,7 +13,12 @@ import java.util.*;
 
 /** Annual assignment and sealing snapshots share the entry transaction and period mutex. */
 public final class AnnualBudget {
-    public record Dispatch(List<String> employees, LocalDate due, String dataset, String field) {}
+    public record Dispatch(
+            List<String> employees,
+            LocalDate due,
+            String dataset,
+            String field,
+            String controlTotal) {}
 
     record Department(String pid, String name) {}
 
@@ -25,7 +30,18 @@ public final class AnnualBudget {
             String dataset,
             String field,
             int reminders,
-            Map<Long, Integer> notified) {}
+            Map<Long, Integer> notified,
+            String controlTotal) {
+        Assignment(
+                List<Owner> owners,
+                LocalDate due,
+                String dataset,
+                String field,
+                int reminders,
+                Map<Long, Integer> notified) {
+            this(owners, due, dataset, field, reminders, notified, null);
+        }
+    }
 
     public record Progress(String name, List<String> departments, String state, String amount) {}
 
@@ -40,7 +56,24 @@ public final class AnnualBudget {
             boolean sealed,
             int version,
             List<Progress> tasks,
-            List<Total> totals) {}
+            List<Total> totals,
+            String controlTotal,
+            String difference) {
+        Panel(
+                LocalDate due,
+                String dataset,
+                String field,
+                int reminders,
+                boolean assigned,
+                boolean sealed,
+                int version,
+                List<Progress> tasks,
+                List<Total> totals) {
+            this(
+                    due, dataset, field, reminders, assigned, sealed, version, tasks, totals, null,
+                    null);
+        }
+    }
 
     record Snapshot(
             int version, Assignment assignment, Panel seal, List<EntryAccess.RecordRef> sources) {}
@@ -343,8 +376,40 @@ select member,employee,pid,parent from chain order by depth desc
                         owners.stream().map(Owner::member).distinct().count() == owners.size(),
                         422,
                         "BUDGET_DUPLICATE");
-                a = new Assignment(owners, input.due, input.dataset, input.field, 0, Map.of());
+                require(
+                        input.controlTotal == null
+                                || input.controlTotal.matches("-?[0-9]{1,32}([.][0-9]{1,12})?"),
+                        422,
+                        "BUDGET_CONTROL");
+                a =
+                        new Assignment(
+                                owners,
+                                input.due,
+                                input.dataset,
+                                input.field,
+                                0,
+                                Map.of(),
+                                input.controlTotal);
                 validateAssignments(a);
+            }
+            case "EXTEND" -> {
+                require(a != null && !locked, 409, "BUDGET_INACTIVE");
+                validateAssignments(a);
+                require(
+                        req.dispatch() != null
+                                && req.dispatch().due != null
+                                && req.dispatch().due.isAfter(a.due),
+                        422,
+                        "BUDGET_DUE");
+                a =
+                        new Assignment(
+                                a.owners,
+                                req.dispatch().due,
+                                a.dataset,
+                                a.field,
+                                a.reminders,
+                                a.notified,
+                                a.controlTotal);
             }
             case "REMIND" -> {
                 require(a != null && !locked, 409, "BUDGET_INACTIVE");
@@ -355,7 +420,15 @@ select member,employee,pid,parent from chain order by depth desc
                     if (!tasks.get(i).state.equals("POSTED"))
                         counts.merge(a.owners.get(i).member, 1, Integer::sum);
                 require(!counts.equals(a.notified), 409, "BUDGET_COMPLETE");
-                a = new Assignment(a.owners, a.due, a.dataset, a.field, a.reminders + 1, counts);
+                a =
+                        new Assignment(
+                                a.owners,
+                                a.due,
+                                a.dataset,
+                                a.field,
+                                a.reminders + 1,
+                                counts,
+                                a.controlTotal);
             }
             case "SEAL" -> {
                 require(a != null && !locked, 409, "BUDGET_INACTIVE");
@@ -366,6 +439,11 @@ select member,employee,pid,parent from chain order by depth desc
                         409,
                         "BUDGET_PENDING");
                 frozen = panel(a, rows, false, true, next);
+                require(
+                        frozen.difference == null
+                                || new BigDecimal(frozen.difference).signum() == 0,
+                        409,
+                        "BUDGET_UNBALANCED");
             }
             case "UNLOCK" -> require(sealed() && locked, 409, "BUDGET_INACTIVE");
             default -> throw new Problem(422, "ENTRY_ACTION");
@@ -445,7 +523,13 @@ select member,employee,pid,parent from chain order by depth desc
                 sealed,
                 version,
                 rows,
-                List.copyOf(totals.values()));
+                List.copyOf(totals.values()),
+                a.controlTotal,
+                a.controlTotal == null || totals.isEmpty()
+                        ? null
+                        : new BigDecimal(totals.get(List.of()).amount)
+                                .subtract(new BigDecimal(a.controlTotal))
+                                .toPlainString());
     }
 
     Panel view(long member, boolean review) {

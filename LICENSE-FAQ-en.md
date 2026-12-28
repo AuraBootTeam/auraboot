@@ -1,6 +1,6 @@
-# AuraBoot 1.1 license FAQ
+# AuraBoot 1.0 license FAQ
 
-This FAQ covers **AuraBoot 1.1**, including v1.1.0-rc.1. A review branch is not a
+This FAQ covers **AuraBoot 1.0** (v1.0.0). Earlier releases retain their own license files. A review branch is not a
 published stable release. The published RC11 keeps its original LICENSE,
 NOTICE, tag and assets. The [license](LICENSE.txt), [scope](LICENSE-SCOPE.md)
 and named written commercial order govern their respective subjects.
@@ -94,5 +94,5 @@ require the named written order. No support response SLA is implied.
 It records historical grants and notices, without automatically licensing
 new work under Apache or withdrawing earlier rights. The
 [historical FAQ](LICENSE-FAQ-LEGACY-en.md) concerns those older distributions.
-A new 1.1 candidate requires its own exact source, package, checksum and
+A new 1.0 build requires its own exact source, package, checksum and
 verification evidence; renaming RC11 does not qualify it.

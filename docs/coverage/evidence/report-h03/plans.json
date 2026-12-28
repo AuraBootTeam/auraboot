@@ -1,0 +1,38 @@
+{
+  "oss": {
+    "metadataBefore": {
+      "medianMs": 2.893,
+      "medianBlocks": 6895
+    },
+    "policyBefore": {
+      "medianMs": 7.443,
+      "medianBlocks": 77
+    },
+    "metadataAfter": {
+      "medianMs": 0.024,
+      "medianBlocks": 9
+    },
+    "policyAfter": {
+      "medianMs": 3.018,
+      "medianBlocks": 77
+    }
+  },
+  "enterprise": {
+    "metadataBefore": {
+      "medianMs": 2.144,
+      "medianBlocks": 6833
+    },
+    "policyBefore": {
+      "medianMs": 8.795,
+      "medianBlocks": 73
+    },
+    "metadataAfter": {
+      "medianMs": 0.013,
+      "medianBlocks": 9
+    },
+    "policyAfter": {
+      "medianMs": 4.158,
+      "medianBlocks": 73
+    }
+  }
+}

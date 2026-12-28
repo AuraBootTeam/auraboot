@@ -28,6 +28,7 @@ import com.auraboot.framework.agent.trace.SpanContext;
 import com.auraboot.framework.agent.trace.TraceContext;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.util.LogSanitizer;
+import com.auraboot.framework.meta.service.QuantityGapGuard;
 import com.auraboot.framework.conversation.ResponseSink;
 import com.auraboot.framework.conversation.ResponseSinkContext;
 import com.auraboot.framework.conversation.TurnContext;
@@ -42,6 +43,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
+import com.auraboot.framework.agent.runtime.policy.AgentProfile;
+import com.auraboot.framework.agent.runtime.policy.DefaultAgentProfileResolver;
+import com.auraboot.framework.agent.service.AgentReleaseDeploymentService;
+import com.auraboot.framework.permission.service.UserPermissionService;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * AuraBot-backed implementation for chat pending continuations.
@@ -62,6 +70,53 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
     private final ChatTurnRuntime chatTurnRuntime;
     private final PendingToolSnapshotFactory pendingToolSnapshotFactory;
 
+    @Autowired
+    private UserPermissionService permissionService;
+
+    @Autowired
+    private QuantityGapGuard quantityGuard;
+
+    @Autowired
+    private AgentReleaseDeploymentService deployments;
+
+    // Only new named-agent snapshots carry a catalog already narrowed by the
+    // initial round. A snapshot is an upper bound, never a permission grant.
+    private boolean filtered(PendingToolSnapshot pending) {
+        return pending.getExtension() != null &&
+                Boolean.TRUE.equals(pending.getExtension().get("filteredAgentCatalog"));
+    }
+
+    record Access(Set<String> permissions, AgentProfile profile) {}
+
+    Access currentAccess(TurnContext ctx, PendingToolSnapshot pending, List<ToolDefinition> tools) {
+        if (!filtered(pending)) return new Access(Set.of(), null);
+        var binding = deployments.requireActive(ctx.tenantId(), pending.getAgentCode());
+        var principal = pending.getExecutionPrincipal();
+        if (principal == null || principal.tenantId() != ctx.tenantId()
+                || !binding.releasePid().equals(principal.agentReleasePid())
+                || !binding.deploymentPid().equals(principal.deploymentPid())
+                || !Long.valueOf(principal.actorUserId()).equals(ctx.executionUserId())
+                || !Long.valueOf(principal.actorMemberId()).equals(ctx.executionMemberId())) {
+            throw new IllegalStateException("Execution identity or deployment changed. Start a new request.");
+        }
+        AgentProfile profile = DefaultAgentProfileResolver.INSTANCE.resolve(objectMapper, binding.releaseSpec());
+        Set<String> granted = new HashSet<>();
+        for (var tool : tools) {
+            if (tool.getRequiredPermissions() == null) continue;
+            for (String permission : tool.getRequiredPermissions()) {
+                if ((profile.profilePermissions() == null || profile.profilePermissions().contains(permission))
+                        && permissionService.hasPermission(ctx.tenantId(), ctx.executionUserId(),
+                                ctx.executionMemberId(), permission)) granted.add(permission);
+            }
+        }
+        var selected = tools.stream().filter(t -> pending.getToolName().equals(t.getToolName()))
+                .findFirst().orElseThrow(() -> new IllegalStateException("Action unavailable"));
+        if (selected.getRequiredPermissions() != null && !granted.containsAll(selected.getRequiredPermissions())) {
+            throw new IllegalStateException("Permission to perform this action was revoked.");
+        }
+        return new Access(Set.copyOf(granted), profile);
+    }
+
     @Value("${aurabot.max-tool-rounds:20}")
     private int maxToolRounds;
 
@@ -76,6 +131,19 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
                 "success", false, "notExecuted", true, "error", reason));
         chatMessageTapeStore.storeConversationMessages(pending.getSessionId(),
                 LlmMessageTapeSupport.serializeMessages(messages));
+    }
+
+    int completeUnstartedCalls(List<LlmChatRequest.Message> messages, boolean confirmedSucceeded) {
+        if (!confirmedSucceeded) {
+            return LlmMessageTapeSupport.completeDanglingToolResults(objectMapper, messages);
+        }
+        // A second proposal still requires its own authorization. Never automatically replay a call.
+        return LlmMessageTapeSupport.completeDanglingToolResults(objectMapper, messages, Map.of(
+                "success", false, "notExecuted", true, "status", "not_started",
+                "error", "This separate action was not executed. Only the confirmed action ran. "
+                        + "For a distinct outstanding action explicitly requested by the user, propose it "
+                        + "separately for its own confirmation. Never repeat a completed, failed, denied "
+                        + "or uncertain write. If the distinction is unclear, ask the user."));
     }
 
     @Override
@@ -111,14 +179,44 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
 
         List<LlmChatRequest.Message> messages = LlmMessageTapeSupport.deserializeMessages(pending.getMessages());
 
+        List<ToolDefinition> toolDefinitions = toolDefinitionsFromPendingSnapshot(pending);
+        Access access = currentAccess(ctx, pending, toolDefinitions);
+        var revision = reviewQuantity(ctx, pending, messages, sink);
+        if (revision != null) return revision;
         aiTraceService.updateSpanStatus(pending.getToolSpanId(), "confirmed");
         sink.onToolStart(toolId, pending.getToolName(), pending.getInput());
 
         Map<String, Object> result = executeResumeTool(pending);
         boolean success = Boolean.TRUE.equals(result.get("success"));
 
+        if (!success && quantityGuard != null && pending.getAgentToolDefinitions() != null) {
+            // A competing transaction can win after preview. Never ask the model to retry a
+            // failed write. A second authorized read can identify an existing request.
+            var command = selectedCommand(pending);
+            if (command != null) {
+                String reason = "COMMAND_UNVERIFIED";
+                try {
+                    quantityGuard.preview(command.getSourceCode(), pending.getInput());
+                } catch (QuantityGapGuard.DuplicateRequest duplicate) {
+                    reason = duplicate.getMessage();
+                } catch (RuntimeException unavailable) {
+                    log.debug("Post-failure check unavailable: {}", unavailable.getClass().getSimpleName());
+                }
+                sink.onError(reason, tid);
+                return new TurnOutcome.Failed(reason, null);
+            }
+        }
         sink.onToolResult(toolId, result, success);
-        LlmChatRequest.ContentBlock toolResultBlock = LlmMessageTapeSupport.buildToolResultBlock(objectMapper, toolId, result);
+        // The verified result card owns the download. Do not put private file URLs or task IDs
+        // back into the model's continuation, where they can become duplicate Markdown links.
+        Map<String, Object> modelResult = result;
+        if (success && pending.getToolName() != null && pending.getToolName().startsWith("xlsx_")
+                && "xlsx".equals(result.get("format"))
+                && result.get("rows") instanceof Number rows) {
+            modelResult = Map.of("success", true, "rows", rows, "format", "xlsx", "downloadCardShown", true);
+        }
+        LlmChatRequest.ContentBlock toolResultBlock =
+                LlmMessageTapeSupport.buildToolResultBlock(objectMapper, toolId, modelResult);
 
         messages.add(LlmMessageTapeSupport.buildToolResultMessage(List.of(toolResultBlock)));
 
@@ -127,7 +225,7 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
         // before going back to the model — OpenAI-compatible providers reject a tape
         // with unanswered tool_call_ids outright (DeepSeek: "insufficient tool
         // messages following tool_calls message"), killing the whole resumed turn.
-        int synthesized = LlmMessageTapeSupport.completeDanglingToolResults(objectMapper, messages);
+        int synthesized = completeUnstartedCalls(messages, success);
         if (synthesized > 0) {
             log.info("Resume tape: answered {} unexecuted sibling tool call(s) for turn {}",
                     synthesized, ctx != null ? ctx.turnId() : null);
@@ -154,7 +252,7 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
         }
 
         List<LlmChatRequest.Tool> tools = toolsFromPendingSnapshot(pending);
-        List<ToolDefinition> toolDefinitions = toolDefinitionsFromPendingSnapshot(pending);
+
         int remainingRounds = Math.max(0, maxToolRounds - pending.getCurrentLoop());
 
         return chatTurnRuntime.runToolLoop(
@@ -172,17 +270,68 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
                         messages,
                         tools,
                         toolDefinitions,
-                        null,
-                        null,
+                        access.permissions(),
+                        access.profile(),
                         sessionId,
                         sink,
-                        false,
+                        filtered(pending) && Boolean.TRUE.equals(pending.getExtension().get("persistTape")),
                         false,
                         remainingRounds,
                         null,
                         tid,
                         objectMapper),
                 pendingResumeCallbacks(ctx, pending, trace));
+    }
+
+    private AgentToolDefinition selectedCommand(PendingToolSnapshot pending) {
+        return pending.getAgentToolDefinitions().stream()
+                .filter(t -> "dsl_command".equals(t.getToolType()) && pending.getToolName().equals(t.getName()))
+                .findFirst().orElse(null);
+    }
+
+    /** Keep the task identity, but never allow a stale click to accept a different quantity. */
+    private TurnOutcome reviewQuantity(TurnContext ctx, PendingToolSnapshot pending,
+                                       List<LlmChatRequest.Message> messages, ResponseSink sink) {
+        if (quantityGuard == null || pending.getAgentToolDefinitions() == null) return null;
+        var command = selectedCommand(pending);
+        if (command == null) return null;
+        var revision = quantityGuard.preview(command.getSourceCode(), pending.getInput());
+        if (revision == null) return null;
+        String summary = revision.summary() + (revision.needed() ? "。数据已变化，请重新确认。" : "。无需补货，未创建申请。");
+        sink.onTextChunk(summary);
+        if (!revision.needed()) {
+            completeRejectedChatTool(pending, "No shortfall remaining");
+            sink.onDone(summary, null);
+            return new TurnOutcome.Interrupted(summary, "quantity_fulfilled");
+        }
+        String token = com.auraboot.framework.common.util.UniqueIdGenerator.generate();
+        String toolId = "call_" + token;
+        // Replace only the suspended invocation on the provider tape; earlier tool receipts stay intact.
+        for (var message : messages) {
+            if (!"assistant".equals(message.getRole()) || !(message.getContent() instanceof List<?> blocks)) continue;
+            var updated = new ArrayList<Object>();
+            for (var block : blocks) {
+                if (block instanceof Map<?,?> call && "tool_use".equals(call.get("type"))
+                        && pending.getToolId().equals(call.get("id"))) {
+                    var copy = new LinkedHashMap<Object,Object>(call);
+                    copy.put("input", revision.input());
+                    copy.put("id", toolId);
+                    updated.add(copy);
+                } else updated.add(block);
+            }
+            message.setContent(updated);
+        }
+        var next = pendingToolSnapshotFactory.buildFromBasis(pending,
+                PendingToolSnapshotFactory.BasisSnapshot.builder().ctx(ctx)
+                        .toolId(toolId).toolName(pending.getToolName()).toolVersion(pending.getToolVersion())
+                        .toolSchemaHash(pending.getToolSchemaHash()).toolSpanId(pending.getToolSpanId())
+                        .input(revision.input()).description(summary).preview(summary)
+                        .expiresAt(pending.getExpiresAt()).messages(messages).extension(pending.getExtension())
+                        .policyDecisionReason(pending.getPolicyDecisionReason()).build());
+        pendingToolStore.storePending(token, next);
+        sink.onConfirmRequired(toolId, pending.getToolName(), summary, revision.input(), token);
+        sink.onDone(summary, null);
+        return new TurnOutcome.PendingConfirmation(token, summary, toolId);
     }
 
     private Map<String, Object> executeResumeTool(PendingToolSnapshot pending) {
@@ -300,7 +449,7 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
                 String safeError = safeExceptionMessage(error);
                 log.error("Resume LLM call failed: errorType={}, message={}",
                         error != null ? error.getClass().getSimpleName() : "ProviderError", safeError);
-                return "LLM request failed: " + safeError;
+                return "助手暂时无法继续回复。请查看本次操作的执行回执，核实结果后再决定是否重试。";
             }
 
             @Override
@@ -344,6 +493,8 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
                         basis,
                         PendingToolSnapshotFactory.BasisSnapshot.builder()
                                 .ctx(ctx)
+                                .extension(filtered(basis) ? Map.of("filteredAgentCatalog", true,
+                                        "persistTape", pending.persistTape()) : null)
                                 .toolId(pending.toolId())
                                 .toolName(pending.toolName())
                                 .input(pending.input())

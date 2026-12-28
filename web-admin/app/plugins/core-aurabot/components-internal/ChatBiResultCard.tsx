@@ -57,6 +57,7 @@ export interface ChatBiResult {
   chartType?: string;
   chartConfig?: Record<string, unknown>;
   columnLabels?: Record<string, Record<string, string>>;
+  fieldLabels?: Record<string, string>;
   columns?: string[];
   records?: Record<string, unknown>[];
   // Aggregate spec carried by the chat-bi tool — lets an ad-hoc chart be persisted as a
@@ -404,7 +405,7 @@ export function ChatBiResultCard({
     );
     const governed = text(result.columnLabels?.[column]);
     columnLabels[column] =
-      governed ||
+      governed || result.fieldLabels?.[column] ||
       (metric && aggregations[metric.aggregation]
         ? metric.aggregation === 'count' && field === 'pid'
           ? aggregations.count

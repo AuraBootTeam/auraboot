@@ -171,6 +171,12 @@ public final class ReportCompiler {
         for (var m : d.path("measures")) {
             String ds = str(m, "dataset");
             var deps = new ArrayList<>(List.of("read/" + ds));
+            var criteria = new HashSet<String>();
+            for (var match : m.path("groupMatch")) {
+                String key = str(match, "field");
+                require(fields.getOrDefault(ds, Set.of()).contains(key) && criteria.add(key),
+                        "GROUP_MATCH_FIELD", "/measures/" + i + "/groupMatch");
+            }
             if (m.has("field"))
                 require(
                         fields.getOrDefault(ds, Set.of()).contains(str(m, "field")),
@@ -287,6 +293,35 @@ public final class ReportCompiler {
             b.path("series").forEach(s -> deps.add("measure/" + str(s, "measure")));
             add(Op.BLOCK, str(b, "id"), deps, "/layout/blocks/" + i++, b);
         }
+        if (d.has("analysisBuckets") || d.path("analysisOrder").has("remainder")) {
+            var ds = d.at("/datasets/0");
+            require(
+                    fields.size() == 1
+                            && Set.of("shared", "model").contains(ds.at("/source/kind").asText())
+                            && !l.has("sheetPlans")
+                            && !l.has("analytics")
+                            && !d.has("fill"),
+                    "PARTITION_SOURCE",
+                    "/analysisBuckets");
+            Set<String> text = new HashSet<>();
+            for (var f : ds.path("fields"))
+                if ("string".equals(str(f, "type"))) text.add(str(f, "id"));
+            for (var rule : d.path("analysisBuckets"))
+                require(
+                        text.contains(str(rule, "field"))
+                                && (!rule.has("label") || !str(rule, "label").isBlank()),
+                        "PARTITION_FIELD",
+                        "/analysisBuckets");
+            var ranked = d.path("analysisOrder");
+            if (ranked.has("remainder")) {
+                require(
+                        ranked.path("top").asInt() > 0 && !str(ranked, "remainder").isBlank(),
+                        "PARTITION_TOP",
+                        "/analysisOrder");
+                for (var axis : ranked.path("axes"))
+                    require(text.contains(axis.asText()), "PARTITION_FIELD", "/analysisOrder/axes");
+            }
+        }
         if (d.has("analysisOrder")) {
             var order = d.path("analysisOrder");
             var axes = new ArrayList<String>();
@@ -297,15 +332,21 @@ public final class ReportCompiler {
                 require(l.path("blocks").size() == 1 && "groupedTable".equals(str(block, "kind")),
                         "ANALYSIS_LAYOUT", "/analysisOrder");
                 for (var group : block.path("groups")) {
-                    require(!group.path("subtotal").asBoolean(), "ANALYSIS_SUBTOTAL", "/analysisOrder");
+                    require(
+                            !group.path("subtotal").asBoolean(),
+                            "ANALYSIS_SUBTOTAL",
+                            "/analysisOrder");
                     actual.add(str(group, "field"));
                 }
             } else {
                 for (var cell : l.path("cells")) {
                     var content = cell.path("content");
                     if ("dimension".equals(str(content, "kind"))) {
-                        require("down".equals(str(content, "expand")) && "source".equals(content.path("order").asText("source")),
-                                "ANALYSIS_AXIS", "/analysisOrder");
+                        require(
+                                "down".equals(str(content, "expand"))
+                                        && "source".equals(content.path("order").asText("source")),
+                                "ANALYSIS_AXIS",
+                                "/analysisOrder");
                         actual.add(str(content, "field"));
                     }
                 }

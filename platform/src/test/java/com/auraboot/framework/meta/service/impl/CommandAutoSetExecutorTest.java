@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 class CommandAutoSetExecutorTest {
 
     private final CommandAutoSetExecutor executor =
-            new CommandAutoSetExecutor(null, null, null, null, new CommandSpelEvaluator());
+            new CommandAutoSetExecutor(null, null, null, null, new CommandSpelEvaluator(), null);
 
     private Map<String, Object> autoSet(String field, Map<String, Object> config) {
         return Map.of("autoSetFields", Map.of(field, config));
@@ -105,7 +105,7 @@ class CommandAutoSetExecutorTest {
         MetaModelService models = mock(MetaModelService.class);
         TenantClock clock = mock(TenantClock.class);
         CommandAutoSetExecutor autoCodeExecutor =
-                new CommandAutoSetExecutor(mapper, models, clock, null, new CommandSpelEvaluator());
+                new CommandAutoSetExecutor(mapper, models, clock, null, new CommandSpelEvaluator(), null);
 
         CommandDefinition command = new CommandDefinition();
         command.setModelCode("xy_student");
@@ -139,7 +139,7 @@ class CommandAutoSetExecutorTest {
         when(models.getTableName("supplier")).thenReturn("mt_supplier");
         when(clock.businessDate(any())).thenReturn(LocalDate.of(2026,11,19));
         when(mapper.selectByQuery(anyString(),any())).thenThrow(new IllegalStateException("sequence unavailable"));
-        var codes=new CommandAutoSetExecutor(mapper,models,clock,null,new CommandSpelEvaluator());
+        var codes=new CommandAutoSetExecutor(mapper,models,clock,null,new CommandSpelEvaluator(), null);
         MetaContext.setContext(42L,7L,"buyer","Buyer");
         try {
             org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
@@ -147,4 +147,32 @@ class CommandAutoSetExecutorTest {
         } finally {MetaContext.clear();}
     }
 
+
+    @Test
+    void atomicSequenceUsesTenantDateAndExistingFloorAndNeverFallsBack() {
+        DynamicDataMapper mapper = mock(DynamicDataMapper.class);
+        MetaModelService models = mock(MetaModelService.class);
+        TenantClock clock = mock(TenantClock.class);
+        var counter = mock(CommandCodeCounter.class);
+        var executor = new CommandAutoSetExecutor(mapper, models, clock, null, new CommandSpelEvaluator(), counter);
+        var command = new CommandDefinition();
+        command.setModelCode("xy_student");
+        when(models.getTableName("xy_student")).thenReturn("mt_xy_student");
+        when(clock.businessDate(42L)).thenReturn(LocalDate.of(2026, 9, 18));
+        when(mapper.selectByQuery(anyString(), any())).thenReturn(List.of(Map.of("max_seq", 7)));
+        when(counter.reserve("mt_xy_student", "xy_stu_code", "STU-20260918-", 8L))
+                .thenReturn(9L).thenThrow(new IllegalStateException("allocation unavailable"));
+        var config = autoSet("xy_stu_code", Map.of("strategy", "auto_generate",
+                "pattern", "STU-{yyyyMMdd}-{seq}", "atomicSequence", true));
+        var payload = new HashMap<String, Object>();
+        MetaContext.setContext(42L, 7L, "user-pid", "user@example.com");
+        try {
+            executor.executeAutoSetPhase(config, payload, 42L, 7L, command);
+            assertEquals("STU-20260918-009", payload.get("xy_stu_code"));
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                    executor.executeAutoSetPhase(config, new HashMap<>(), 42L, 7L, command));
+        } finally {
+            MetaContext.clear();
+        }
+    }
 }

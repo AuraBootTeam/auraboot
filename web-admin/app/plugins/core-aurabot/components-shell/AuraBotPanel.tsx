@@ -1,7 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useAuraBot } from './AuraBotProvider';
-import { AuraBotChat } from '../components-internal/AuraBotChat';
-import { ContextSuggestions } from '../components-internal/ContextSuggestions';
+import { PanelChat } from './PanelChat';
 import { ActionBar } from '../components-internal/ActionBar';
 import {
   XMarkIcon,
@@ -14,8 +13,17 @@ import {
 } from '@heroicons/react/24/outline';
 import { useNavigate } from 'react-router';
 import { useI18n } from '~/contexts/I18nContext';
+import { toast } from 'sonner';
 import { useSmartText } from '~/utils/i18n';
 import { contextLabel } from './contextLabel';
+
+// The suggestions provider imports the plugin kernel. Keep the dock and
+// header synchronous, without loading that graph for a closed panel.
+const ContextSuggestions = lazy(() =>
+  import('../components-internal/ContextSuggestions').then(module => ({
+    default: module.ContextSuggestions,
+  })),
+);
 
 interface AgentOption {
   agent_code: string;
@@ -67,28 +75,32 @@ export function AuraBotPanel() {
   const selectorRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
 
+  const loadError = text({ 'zh-CN': '未能加载可用的 AI 同事', 'en-US': 'Unable to load available AI colleagues' });
   // Fetch available ACP agents when panel expands
   useEffect(() => {
     if (state.panelState !== 'expanded') return;
 
+    const abort = new AbortController();
+    setAgents([AURABOT_DEFAULT]);
     const loadAgents = async () => {
       try {
-        const res = await fetch(
-          '/api/dynamic/agent-definition/list?pageSize=50&sortField=agent_code&sortOrder=ASC',
-          {
-            credentials: 'include',
-          },
-        );
-        if (!res.ok) return;
+        const res = await fetch('/api/ai/aurabot/colleagues', {
+          credentials: 'include',
+          signal: abort.signal,
+        });
+        if (!res.ok) throw new Error(String(res.status));
         const json = await res.json();
-        const records: AgentDefinitionRecord[] = json?.data?.records || [];
-        setAgents([AURABOT_DEFAULT, ...normalizeAgentOptions(records)]);
-      } catch (error) {
-        // Silently ignore — keep default AuraBot only
- console.warn('[AuraBotPanel] previously-silent catch', error);      }
+        if (json.code !== '0' || !Array.isArray(json.data)) throw new Error('Invalid colleague list');
+        if (!abort.signal.aborted) setAgents([AURABOT_DEFAULT, ...normalizeAgentOptions(json.data)]);
+      } catch {
+        if (!abort.signal.aborted) {
+          toast.error(loadError);
+        }
+      }
     };
-    loadAgents();
-  }, [state.panelState]);
+    void loadAgents();
+    return () => abort.abort();
+  }, [state.panelState, loadError]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -334,18 +346,24 @@ export function AuraBotPanel() {
       )}
 
       {/* Suggestions */}
-      <ContextSuggestions
-        pageContext={state.pageContext}
-        onSuggestionClick={handleSuggestionClick}
-      />
+      {state.panelState === 'expanded' && (
+        <Suspense fallback={null}>
+          <ContextSuggestions
+            pageContext={state.pageContext}
+            onSuggestionClick={handleSuggestionClick}
+          />
+        </Suspense>
+      )}
 
       {/* Chat */}
       <div className="flex-1 overflow-hidden">
-        <AuraBotChat />
+        <PanelChat expanded={state.panelState === 'expanded'} />
       </div>
 
       {/* Actions */}
-      <ActionBar pageContext={state.pageContext} onSendPrompt={handleSendPrompt} />
+      {state.panelState === 'expanded' && (
+        <ActionBar pageContext={state.pageContext} onSendPrompt={handleSendPrompt} />
+      )}
     </div>
   );
 }

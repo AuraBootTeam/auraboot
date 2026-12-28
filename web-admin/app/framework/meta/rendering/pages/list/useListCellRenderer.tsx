@@ -1,4 +1,5 @@
-import React, { useCallback, type RefObject } from 'react';
+import { findListDictionaryItem } from './listDictionaries';
+import React, { useCallback, useMemo, type RefObject } from 'react';
 import type { ColumnConfig } from '~/framework/meta/schemas/types';
 import type { ExpressionContext } from '~/framework/meta/runtime/expression/context';
 import type { UsePageRuntimeResult } from '../hooks/usePageRuntime';
@@ -42,11 +43,10 @@ export function useListCellRenderer({
   dateTimeFormats,
   effectiveTimezone,
 }: ListCellRendererOptions) {
-  const inferValueType = useCallback(
-    (column: ColumnConfig, value: any, record?: DynamicEntity): ColumnConfig['valueType'] => {
-      if (column.valueType) {
-        return column.valueType;
-      }
+  // Metadata is immutable within a page. Never cache a record's inferred
+  // type, display value, permissions or evaluated expressions.
+  const planFor = useMemo(() => {
+    function compile(column: ColumnConfig) {
       const field = column.field || '';
       // renderComponent-driven visual type (colorpicker/progress/rating/money): the field's
       // control comes from extension.renderComponent, not its dataType, so the name-suffix
@@ -58,20 +58,39 @@ export function useListCellRenderer({
             ? (column as any).renderType.toLowerCase()
             : undefined,
         );
-      if (byRenderComponent) {
-        return byRenderComponent;
-      }
       const declaredTemporalType = resolveTemporalType(
         undefined,
         modelFieldMap.get(field)?.dataType,
         undefined,
       );
-      if (declaredTemporalType) return declaredTemporalType;
+      const referenceConfig = collectListReferenceDisplayConfigs([column], modelFieldMap)[0];
+      return {
+        referenceConfig,
+        cacheKey: referenceConfig && buildListReferenceDisplayCacheKey(referenceConfig),
+        type: column.valueType || byRenderComponent || declaredTemporalType,
+        declaredDataType: modelFieldMap.get(field)?.dataType,
+      };
+    }
+    const plans = new WeakMap<ColumnConfig, ReturnType<typeof compile>>();
+    return (column: ColumnConfig) => {
+      let plan = plans.get(column);
+      if (!plan) {
+        plan = compile(column);
+        plans.set(column, plan);
+      }
+      return plan;
+    };
+  }, [modelFieldMap]);
+
+  const inferValueType = useCallback(
+    (column: ColumnConfig, value: any, record: DynamicEntity, plan: ReturnType<typeof planFor>): ColumnConfig['valueType'] => {
+      const { type, declaredDataType } = plan;
+      if (type) return type;
+      const field = column.field || '';
       // REFERENCE field: either ends with _id, or has a {field}_display sibling in the record
       if (field.endsWith('_id') || (record && record[`${field}_display`] !== undefined)) {
         return 'reference';
       }
-      const declaredDataType = modelFieldMap.get(field)?.dataType;
       const temporalType = resolveTemporalType(field, declaredDataType, value);
       if (temporalType) return temporalType;
       // Detect boolean values (native boolean or string "true"/"false")
@@ -80,7 +99,7 @@ export function useListCellRenderer({
       }
       return undefined;
     },
-    [modelFieldMap],
+    [],
   );
 
   // Render cell content using CellRendererRegistry
@@ -91,10 +110,8 @@ export function useListCellRenderer({
       const recordWithAliasedField = Object.prototype.hasOwnProperty.call(record, column.field)
         ? record
         : { ...record, [column.field]: value };
-      const referenceConfig = collectListReferenceDisplayConfigs([column], modelFieldMap)[0];
-      const cacheKey = referenceConfig
-        ? buildListReferenceDisplayCacheKey(referenceConfig)
-        : undefined;
+      const plan = planFor(column);
+      const { referenceConfig, cacheKey } = plan;
       const referenceDisplayValue =
         referenceConfig && value !== null && value !== undefined
           ? recordWithAliasedField[referenceConfig.displayKey] ||
@@ -105,7 +122,7 @@ export function useListCellRenderer({
         : recordWithAliasedField;
       const effectiveValueType = referenceConfig
         ? 'reference'
-        : inferValueType(column, value, recordForRenderer);
+        : inferValueType(column, value, recordForRenderer, plan);
 
       // Null/undefined handling
       if (
@@ -119,7 +136,7 @@ export function useListCellRenderer({
       if (column.dictCode) {
         const dictItems = dictDataCache.current.get(column.dictCode);
         if (dictItems) {
-          const item = dictItems.find((i) => String(i.value) === String(value));
+          const item = findListDictionaryItem(dictItems, value);
           if (item) {
             // §3 / §1.3: dict-coded status renders as 色点 + 文字, not a filled pill.
             // A dict item may carry `extension.icon` (category dims like lead source)
@@ -190,8 +207,9 @@ export function useListCellRenderer({
       inferValueType,
       dateTimeFormats,
       effectiveTimezone,
-      modelFieldMap,
+      planFor,
       referenceDisplayCache,
+      dictDataCache,
     ],
   );
 

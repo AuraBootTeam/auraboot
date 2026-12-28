@@ -1224,6 +1224,9 @@ describe('FormDialog structured record lists', () => {
     fireEvent.change(screen.getByLabelText(/^名称/), { target: { value: '颜色' } });
     fireEvent.change(screen.getByLabelText(/^字典版本/), { target: { value: '3.5' } });
     fireEvent.click(screen.getByTestId('form-dialog-submit'));
+    expect(screen.getByText('请检查整数格式和取值范围。')).toBeVisible();
+    expect(screen.getByText('请检查清单中的各行内容和行数。')).toBeVisible();
+    expect(screen.queryByText('请填写属性声明')).not.toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(/^字典版本/), { target: { value: '3' } });
     fireEvent.click(screen.getByTestId('form-dialog-submit'));

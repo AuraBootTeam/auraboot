@@ -1,3 +1,5 @@
+import { dimensions, ordering, MAX_TOP, sorts } from './analysisOrder';
+export { dimensions, ranked } from './analysisOrder';
 import { z } from 'zod';
 import {
   blank,
@@ -58,6 +60,18 @@ const schema = z.object({
     ),
     orderBy: z.array(z.object({ field: name, direction: z.enum(['asc', 'desc']) })),
   }),
+  buckets: z
+    .array(
+      z.object({
+        field: name,
+        label: name.optional(),
+        members: z.array(z.string().min(1).max(256)).min(1).max(256),
+      }),
+    )
+    .max(64)
+    .optional(),
+  remainder: name.optional(),
+  levels: z.array(name).max(10).optional(),
   rows: z.array(name),
   columns: z.array(name),
   measures: z
@@ -79,9 +93,9 @@ const schema = z.object({
     )
     .min(1)
     .max(8),
-  sort: z.enum(['source', 'asc', 'desc']),
+  sort: z.enum(sorts),
   rank: name.optional(),
-  top: z.number().int().min(0).max(10000),
+  top: z.number().int().min(0).max(MAX_TOP),
   view: z.enum(['table', 'bar', 'line']),
 });
 export type Plan = Omit<z.infer<typeof schema>, 'ds' | 'measures'> & {
@@ -90,15 +104,13 @@ export type Plan = Omit<z.infer<typeof schema>, 'ds' | 'measures'> & {
 };
 export type Group = { key: (Scalar | null)[]; values: Record<string, number | null> };
 export type Result = {
+  digest?: string;
   sources?: { id: string; strategy: string; rows: number }[];
   groups: Group[];
   totals: Group['values'];
 };
 export function start(title: string, ds: Dataset): Plan {
   return { title, ds, rows: [], columns: [], measures: [], sort: 'source', top: 0, view: 'table' };
-}
-export function dimensions(p: Plan) {
-  return [...p.rows, ...p.columns];
 }
 export function plan(input: unknown): Plan {
   const p = schema.parse(input);
@@ -120,6 +132,23 @@ export function plan(input: unknown): Plan {
     ].some((f) => !fields.has(f))
   )
     throw Error('AXES');
+  const text = new Set(p.ds.fields.filter((f) => f.type === 'string').map((f) => f.id));
+  if (p.remainder && (!p.top || axes.some((a) => !text.has(a)))) throw Error('REMAINDER');
+  const levels = p.levels ?? [];
+  if (
+    levels.some((f) => !fields.has(f) || axes.includes(f)) ||
+    new Set(levels).size !== levels.length
+  )
+    throw Error('LEVELS');
+  const used = new Set<string>();
+  for (const r of p.buckets ?? []) {
+    if (!text.has(r.field) || new Set(r.members).size !== r.members.length) throw Error('MEMBERS');
+    for (const m of r.label ? r.members : [null]) {
+      const k = JSON.stringify([r.field, m]);
+      if (used.has(k)) throw Error('OVERLAPPING_GROUPS');
+      used.add(k);
+    }
+  }
   const doc = { ...blank(p.title, p.ds), measures: p.measures };
   for (const m of p.measures) {
     if (
@@ -132,18 +161,13 @@ export function plan(input: unknown): Plan {
   }
   return p;
 }
-function ordering(p: Plan): BlockReport['analysisOrder'] {
-  if (!p.top && p.sort === 'source') return;
-  return {
-    axes: dimensions(p),
-    measure: p.rank ?? p.measures[0].id,
-    direction: p.sort === 'asc' ? 'asc' : 'desc',
-    top: p.top,
-  };
+// All execution paths rank after aggregation, retaining population totals.
+export function execution(p: Plan) {
+  return block(plan(p), true);
 }
 
 export function block(p: Plan, report = false): BlockReport {
-  const order = report && ordering(p);
+  const order = (report || p.remainder) && ordering(p);
   const base = {
     id: 'analysis',
     dataset: p.ds.id,
@@ -154,6 +178,7 @@ export function block(p: Plan, report = false): BlockReport {
   return {
     ...blank(p.title, p.ds),
     ...(order ? { analysisOrder: order } : {}),
+    ...(p.buckets?.length ? { analysisBuckets: p.buckets } : {}),
     measures: p.measures,
     layout: {
       kind: 'block',
@@ -181,6 +206,7 @@ export function grid(p: Plan) {
     layout = doc.layout;
   const order = ordering(p);
   if (order) doc.analysisOrder = order;
+  if (p.buckets?.length) doc.analysisBuckets = p.buckets;
   doc.measures = p.measures;
   layout.repeatHeaderRows = 1;
   let parent: string | undefined;
@@ -219,22 +245,34 @@ export function grid(p: Plan) {
 export function drill(p: Plan, g: Group): Plan {
   const axes = dimensions(p);
   if (g.key.length !== axes.length || g.key.includes(null)) throw Error('EMPTY_KEY');
-  const filters = [
-    ...p.ds.filters,
-    ...axes.map(
-      (field, i) =>
-        ({
-          field,
-          operator: 'eq',
-          missing: 'reject',
-          value: { kind: 'literal', value: g.key[i]! },
-        }) as const,
-    ),
-  ];
+  if (p.remainder && g.key.every((k) => k === p.remainder)) throw Error('REMAINDER');
+  const filters = [...p.ds.filters];
+  let buckets = [...(p.buckets ?? [])];
+  for (const [i, field] of axes.entries()) {
+    const member = g.key[i]!;
+    const group = buckets.find((r) => r.field === field && r.label && r.label === member);
+    if (group) {
+      const allowed = buckets.find((r) => r.field === field && !r.label);
+      const members = group.members.filter((v) => !allowed || allowed.members.includes(v));
+      if (!members.length) throw Error('EMPTY_KEY');
+      buckets = buckets.filter((r) => r.field !== field);
+      buckets.push({ field, members });
+    } else {
+      filters.push({
+        field,
+        operator: 'eq',
+        missing: 'reject',
+        value: { kind: 'literal', value: member },
+      });
+    }
+  }
   return {
     ...p,
     ds: { ...p.ds, filters },
-    rows: p.ds.grain,
+    buckets,
+    remainder: undefined,
+    levels: p.levels?.slice(1),
+    rows: p.levels?.length ? [p.levels[0]] : p.ds.grain,
     columns: [],
     top: 0,
     sort: 'source',
@@ -245,17 +283,6 @@ export type DisplayPlan = Pick<Plan, 'top' | 'sort' | 'rank' | 'view' | 'rows' |
   ds: { fields: { id: string; label: string }[] };
   measures: { id: string; label: string; format: { kind: string; scale?: number } }[];
 };
-export function ranked(p: DisplayPlan, groups: Group[]) {
-  const id = p.rank ?? p.measures[0].id;
-  if (!p.top && p.sort === 'source') return groups;
-  return [...groups]
-    .sort((a, b) => {
-      const x = a.values[id],
-        y = b.values[id];
-      return x == null ? Number(y != null) : y == null ? -1 : p.sort === 'asc' ? x - y : y - x;
-    })
-    .slice(0, p.top || groups.length);
-}
 export function pivot(groups: Group[], offset: number) {
   const rows = new Map<string, Group['key']>(),
     cols = new Map<string, Group['key']>(),

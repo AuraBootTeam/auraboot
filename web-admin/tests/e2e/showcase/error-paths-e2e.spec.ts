@@ -1,3 +1,4 @@
+import { navigateToShowcaseListViaMenu } from './helpers/showcase-navigation';
 /**
  * D11 — Error path E2E for the `showcase_all_fields` plugin.
  *
@@ -23,10 +24,9 @@
  *     (4xx contract checks) and short.
  */
 
-import { test, expect, type Page, type APIRequestContext, request as pwRequest } from '@playwright/test';
+import { test, expect, type APIRequestContext, request as pwRequest } from '@playwright/test';
 
 const MODEL_CODE = 'showcase_all_fields';
-const LIST_URL = `/p/${MODEL_CODE}`;
 const FORM_NEW_URL_RE = new RegExp(`/p/${MODEL_CODE}/new(?:$|\\?)`);
 
 const createdPids: string[] = [];
@@ -60,35 +60,6 @@ async function seedRecord(
   const pid: string | undefined = body?.data?.data?.recordPid;
   expect(pid).toBeTruthy();
   return pid!;
-}
-
-async function navigateToShowcaseListViaMenu(page: Page): Promise<void> {
-  await page.goto('/dashboards', { waitUntil: 'domcontentloaded' }).catch(() => {});
-  await page.evaluate(() => localStorage.removeItem('sidebar-collapsed'));
-  await page.reload({ waitUntil: 'domcontentloaded' });
-
-  const parent = page
-    .locator('button, [role="menuitem"]', {
-      hasText: /字段展示|能力展示|Field Showcase|Showcase|menu\.sc_root/i,
-    })
-    .first();
-  await parent.waitFor({ state: 'visible', timeout: 10_000 });
-  await parent.evaluate((el: HTMLElement) => el.click());
-
-  const listResp = page.waitForResponse(
-    (r) => r.url().includes(`/api/dynamic/${MODEL_CODE}/list`) && r.status() === 200,
-    { timeout: 15_000 },
-  );
-
-  const leaf = page.locator(`a[href="${LIST_URL}"], a[href*="${LIST_URL}"]`).first();
-  await leaf.waitFor({ state: 'attached', timeout: 5_000 });
-  await leaf.evaluate((el: HTMLElement) => el.click());
-  await listResp;
-
-  await expect(page).toHaveURL(new RegExp(`${LIST_URL}(?:$|\\?)`), { timeout: 10_000 });
-  await page.evaluate(() => {
-    document.querySelectorAll('vite-error-overlay').forEach((el) => el.remove());
-  });
 }
 
 test.describe('D11 — showcase_all_fields error paths', () => {
@@ -157,7 +128,6 @@ test.describe('D11 — showcase_all_fields error paths', () => {
     const status = resp.status();
     const body = await resp.json().catch(() => null);
     const respCode = body?.code;
-    const respMsg: string = body?.message || body?.msg || '';
 
     const isHttpError = status >= 400 && status < 500;
     const isLogicalError = status === 200 && respCode !== '0' && respCode != null;

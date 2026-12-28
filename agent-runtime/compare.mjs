@@ -1,3 +1,4 @@
+import { receiptFields } from './probe-data.mjs'
 // Opt-in live comparison. No general HTTP proxy, model-supplied URLs or production tenant.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -22,7 +23,9 @@ const hints = ['lead', 'contact', 'account', 'opportunity']
 const random = () => randomBytes(6).toString('hex')
 const receipts = env.AURA_COMPARE_LOG
 async function record(value) {
-  await appendFile(receipts, JSON.stringify(value) + '\n', { mode: 0o600 })
+  await appendFile(receipts, JSON.stringify(receiptFields(value)) + '\n', {
+    mode: 0o600,
+  })
 }
 async function api(user, path, payload) {
   const r = await fetch(url + path, {
@@ -355,14 +358,7 @@ async function transport(user) {
         await verify(f, state.calls, text)
         passed = true
       } catch (e) {
-        error =
-          e.name +
-          ':' +
-          e.stack
-            .split('\n')
-            .find((x) => x.includes('compare.mjs'))
-            ?.split('compare.mjs:')
-            .pop()
+        error = e instanceof assert.AssertionError ? 'assertion' : 'runtime'
       } finally {
         if (engine === 'cold' || !passed) {
           await worker?.close()

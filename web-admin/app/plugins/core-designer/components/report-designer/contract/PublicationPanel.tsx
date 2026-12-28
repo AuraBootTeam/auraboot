@@ -25,6 +25,7 @@ export function PublicationPanel({
 }) {
   const api = '/api/report-publications/' + encodeURIComponent(pid);
   const [managed, lock] = useState(false);
+  const [intent, setIntent] = useState<{ name: string; role: string }>();
   const [entries, set] = useState<Entry[]>();
   const [busy, wait] = useState(false),
     [error, fail] = useState(false),
@@ -38,11 +39,19 @@ export function PublicationPanel({
   }, [direct, loaded]);
   useEffect(() => {
     let live = true;
-    request<Entry[]>(api)
-      .then((list) => {
+    set(undefined);
+    setIntent(undefined);
+    Promise.all([
+      request<Entry[]>(api),
+      request<{ reader?: { name: string; role: string } }>(
+        '/api/report-analysis/intent/' + encodeURIComponent(pid),
+      ),
+    ])
+      .then(([list, target]) => {
         if (live) {
           set(list);
-          grant(list[0]?.role ?? '');
+          setIntent(target.reader);
+          grant(target.reader?.role ?? list[0]?.role ?? '');
         }
       })
       .catch(() => {
@@ -51,7 +60,7 @@ export function PublicationPanel({
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, pid]);
   const head = entries?.[0],
     active = head && head.action !== 'WITHDRAW';
   const names = {
@@ -97,7 +106,14 @@ export function PublicationPanel({
         {t('发布前质量检查', 'Pre-publication checks')} · {status}
       </p>
       <fieldset disabled={busy || !entries} className="mt-4 space-y-3">
+        {intent && (
+          <p data-testid="publication-intent" className="rounded bg-blue-50 p-2">
+            {t('申请指定读者，仅可按此角色发布', 'Requested role required for publication')} ·{' '}
+            {intent.name} ({intent.role})
+          </p>
+        )}
         <PublicationAudience
+          locked={!!intent}
           key={head?.generation ?? 0}
           role={role}
           grant={grant}
@@ -107,7 +123,7 @@ export function PublicationPanel({
         <div className="flex flex-wrap items-center gap-3">
           <button
             className={buttonClass}
-            disabled={blocked || managed || !complete(role)}
+            disabled={blocked || managed || !complete(role) || (!!intent && role !== intent.role)}
             onClick={() => change('PUBLISH')}
           >
             {t('发布当前版本', 'Publish revision')} v{revision}

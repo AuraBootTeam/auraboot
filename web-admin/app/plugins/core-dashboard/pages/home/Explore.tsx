@@ -1,7 +1,9 @@
+import { MAX_TOP } from './analysisOrder';
 import { DraftShelf, Reconcile, PersonalDraft, type Item, type Mode } from './ReportDrafts';
 import { RecordActions } from './AnalysisActions';
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { savedPlans as list, planKey as key } from './savedPlans';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '~/contexts/AuthContext';
 import { userPreferenceService as prefs } from '~/shared/services/userPreferenceService';
 import {
@@ -23,20 +25,23 @@ import { dashboardService } from '../../services/dashboardService';
 import { BusinessCatalog } from './BusinessCatalog';
 import { AnswerEvidence } from './AnswerEvidence';
 import { SharedQuestion } from './SharedQuestion';
+import { Segments } from './Segments';
 import { ExploreFields } from './ExploreFields';
 import { run, Results, recommendation } from './ExploreWidget';
 import { start, plan, dimensions, drill, block, type Plan, type Result } from './exploration';
 
-const key = 'report_explorations';
-async function list() {
-  const data = await prefs.get<unknown[]>(key, { strict: true });
-  return (data ?? []).map(plan);
-}
 export default function Explore({
   catalog = false,
   assistant = false,
   quick = false,
 }: { catalog?: boolean; assistant?: boolean; quick?: boolean } = {}) {
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const memory = useRef<import('./CatalogPager').Navigation | undefined>(
+    catalog && typeof state?.sourceSearch === 'string'
+      ? { query: state.sourceSearch, filter: 'all', trail: [''] }
+      : undefined,
+  );
   const l = useLabel();
   const { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
@@ -53,7 +58,13 @@ export default function Explore({
     let active = true;
     list()
       .then((v) => {
-        if (active) store(v);
+        if (!active) return;
+        store(v);
+        if (state?.planTitle && !catalog && !quick) {
+          const chosen = v.find((item) => item.title === state.planTitle);
+          if (chosen) open(chosen);
+          else warn(true);
+        }
       })
       .catch(() => {
         if (active) warn(true);
@@ -61,7 +72,7 @@ export default function Explore({
     return () => {
       active = false;
     };
-  }, []);
+  }, [catalog, quick, state]);
   async function persist(title: string, next?: Plan) {
     lock(true);
     warn(false);
@@ -76,6 +87,11 @@ export default function Explore({
   }
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-4 rounded-xl border bg-white p-4">
+      {state?.fromSearch && (
+        <button className={btn} onClick={() => navigate(-1)}>
+          {l('返回搜索结果', 'Back to search results')}
+        </button>
+      )}
       {error && (
         <p role="alert">
           {l('方案不可用，请检查文件、版本或权限。', 'Check the plan file, version or access.')}
@@ -115,6 +131,7 @@ export default function Explore({
           {quick && manage && <DraftShelf reviewing open={() => {}} />}
           {directory && (
             <BusinessCatalog
+              remember={memory}
               quick={quick}
               manage={manage}
               open={(next, fast) => {
@@ -134,14 +151,15 @@ export default function Explore({
                 {l('选择业务模型', 'Choose business model')}
               </button>
             )}
-            <SharedPicker
-              exploreOnly={!manage}
-              append
-              actionLabel={
-                assistant ? l('开始问数', 'Ask about data') : l('开始分析', 'Start analysis')
-              }
-              choose={(entry, r) => open(start(entry.title, shared(entry, r)))}
-            />
+            {manage && (
+              <SharedPicker
+                append
+                actionLabel={
+                  assistant ? l('开始问数', 'Ask about data') : l('开始分析', 'Start analysis')
+                }
+                choose={(entry, r) => open(start(entry.title, shared(entry, r)))}
+              />
+            )}
             <label className={btn + ' cursor-pointer'}>
               {l('导入方案', 'Import plan')}
               <input
@@ -213,15 +231,57 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
     { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
   const [mode, review] = useState<Mode>();
+  const [inspected, inspect] = useState('');
+
   const [p, update] = useState(initial),
     [draft, saveDraft] = useState<string>(),
     [result, show] = useState<Result>(),
-    [parent, back] = useState<Plan>(),
+    [parents, back] = useState<Plan[]>([]),
     [busy, lock] = useState(false),
     [note, message] = useState(''),
     [error, warn] = useState(''),
     [link, to] = useState('');
+  const parent = parents.at(-1);
+  const selectedMetric = parent?.measures.find((m) => m.id === inspected) ?? parent?.measures[0];
+  const [past, remember] = useState<Plan[]>([]),
+    [future, redo] = useState<Plan[]>([]);
+  function restore(previous: boolean) {
+    const source = previous ? past : future;
+    const target = source.at(-1);
+    if (!target) return;
+    if (previous) {
+      remember(past.slice(0, -1));
+      redo([...future, p]);
+    } else {
+      redo(future.slice(0, -1));
+      remember([...past, p]);
+    }
+    update(target);
+    back([]);
+    show(undefined);
+    review(undefined);
+    saveDraft(undefined);
+    to('');
+    message('');
+    warn('');
+  }
   function set(next: Plan) {
+    if (
+      !next.top ||
+      dimensions(next).some((a) => next.ds.fields.find((f) => f.id === a)?.type !== 'string')
+    )
+      next = { ...next, remainder: undefined };
+    if (next.levels?.some((f) => dimensions(next).includes(f)))
+      next = { ...next, levels: next.levels.filter((f) => !dimensions(next).includes(f)) };
+    if (next !== p && JSON.stringify({ ...next, title: p.title }) !== JSON.stringify(p)) {
+      remember([...past.slice(-29), p]);
+      redo([]);
+    }
+    if (
+      (p.top || p.sort !== 'source') &&
+      (next.top !== p.top || next.sort !== p.sort || next.rank !== p.rank)
+    )
+      show(undefined);
     update(next);
     review(undefined);
     saveDraft(undefined);
@@ -284,11 +344,11 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
       to('/dashboards/view/' + encodeURIComponent(board.code));
     } else {
       const dsl = {
-          ...block(v),
+          ...block(v, !!v.remainder),
           readerView: {
             view: v.view,
-            sort: v.sort,
-            top: v.top,
+            sort: v.remainder ? 'source' : v.sort,
+            top: v.remainder ? 0 : v.top,
             rank: Math.max(
               0,
               v.measures.findIndex((m) => m.id === v.rank),
@@ -312,7 +372,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
   const source = p.ds.source,
     recommend = recommendation(p);
   return (
-    <fieldset className="min-w-0 space-y-4" disabled={busy}>
+    <fieldset className="@container min-w-0 space-y-4" disabled={busy}>
       <div className="flex flex-wrap items-center gap-3">
         <button className={btn} onClick={close}>
           {l('返回方案', 'Back to plans')}
@@ -333,7 +393,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
           <button
             className={btn}
             onClick={() => {
-              back(undefined);
+              back(parents.slice(0, -1));
               void execute(parent);
             }}
           >
@@ -360,7 +420,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
               to('');
             }}
             apply={(next, answer) => {
-              back(undefined);
+              back([]);
               set(next);
               show(answer);
             }}
@@ -378,7 +438,21 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
           </p>
         </div>
       )}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={btn} disabled={!past.length} onClick={() => restore(true)}>
+          {l('撤销分析操作', 'Undo analysis change')}
+        </button>
+        <button
+          type="button"
+          className={btn}
+          disabled={!future.length}
+          onClick={() => restore(false)}
+        >
+          {l('重做分析操作', 'Redo analysis change')}
+        </button>
+      </div>
       <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
+      <Segments p={p} change={change} />
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         <button
           disabled={!dimensions(p).length || !p.measures.length || !p.title.trim()}
@@ -417,11 +491,11 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             className={input + ' w-20'}
             type="number"
             min={0}
-            max={10000}
+            max={MAX_TOP}
             value={p.top || ''}
             placeholder={l('全部', 'All')}
             onChange={(e) =>
-              set({ ...p, top: Math.min(10000, Math.max(0, Math.floor(Number(e.target.value)))) })
+              set({ ...p, top: Math.min(MAX_TOP, Math.max(0, Math.floor(Number(e.target.value)))) })
             }
           />
         </label>
@@ -481,17 +555,55 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             result={result}
           />
           {parent && (
-            <RecordActions key={JSON.stringify([manage, p.ds])} dataset={p.ds} manage={manage} />
+            <div className="space-y-2">
+              {p.ds.source.kind === 'shared' && (
+                <select
+                  value={selectedMetric?.id}
+                  aria-label={l('核查指标', 'Review measure')}
+                  className={input}
+                  onChange={(e) => inspect(e.target.value)}
+                >
+                  {parent.measures.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {selectedMetric?.kind === 'derived' && (
+                <p>{l('衍生指标仅追溯来源行数', 'Derived metrics show source row counts only')}</p>
+              )}
+              <RecordActions
+                key={JSON.stringify([manage, p.ds, selectedMetric?.id])}
+                dataset={p.ds}
+                manage={manage}
+                metric={
+                  selectedMetric?.kind === 'aggregate'
+                    ? { field: selectedMetric.field, op: selectedMetric.op }
+                    : undefined
+                }
+              />
+            </div>
           )}
           <Results
             key={JSON.stringify([p.rank, p.sort, p.view, p.top])}
             data={result}
             p={p}
             onDrill={
-              parent
+              parent && !p.levels?.length
                 ? undefined
-                : (g) => {
-                    back(p);
+                : (g, measure) => {
+                    if (p.remainder && g.key.every((k) => k === p.remainder)) {
+                      warn(
+                        l(
+                          '取消合并其他并重新运行后可下钻。',
+                          'Turn off Other and run again to drill.',
+                        ),
+                      );
+                      return;
+                    }
+                    inspect(measure ?? p.measures[0].id);
+                    back([...parents, p]);
                     void execute(drill(p, g));
                   }
             }

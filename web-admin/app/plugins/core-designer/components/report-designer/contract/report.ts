@@ -403,6 +403,7 @@ export type Measure =
       op: 'sum' | 'avg' | 'min' | 'max' | 'count';
       field: SymbolId;
       rules?: Array<Threshold>;
+      groupMatch?: Array<GroupMatch>;
     }
   | {
       id: SymbolId;
@@ -748,14 +749,22 @@ export type Policy = {
   formats: Array<OutputFormat>;
 };
 
+export type AnalysisBucket = {
+  field: SymbolId;
+  members: Array<string>;
+  label?: string;
+};
+
 export type AnalysisOrder = {
   axes: Array<SymbolId>;
   measure: SymbolId;
   direction: 'asc' | 'desc';
   top: number;
+  remainder?: string;
 };
 
 export type BlockReport = {
+  analysisBuckets?: Array<AnalysisBucket>;
   analysisOrder?: AnalysisOrder;
   $schema: 'auraboot://schemas/report/v2.1';
   version: '2.1.0';
@@ -784,6 +793,7 @@ export type BlockReport = {
 };
 
 export type CellGridReport = {
+  analysisBuckets?: Array<AnalysisBucket>;
   analysisOrder?: AnalysisOrder;
   $schema: 'auraboot://schemas/report/v2.1';
   version: '2.1.0';
@@ -803,6 +813,7 @@ export type CellGridReport = {
   chartRefreshSeconds?: number;
   fill?: EntryForm;
   stage?: ReportStage;
+  workbookProof?: WorkbookProof;
 };
 
 export type ReportDocument = BlockReport | CellGridReport;
@@ -1320,4 +1331,47 @@ export type AnalysisQuery = {
     to?: string;
   };
   limit: number;
+};
+
+export type ImportCheck = {
+  id: SymbolId;
+  ref: string;
+  content: Content;
+  chart?: GridChart;
+  field?: SymbolId;
+  fieldType?: 'integer' | 'decimal';
+  original?: DecimalText;
+  locked?: boolean;
+  formula?: string;
+  groupMatch?: Array<GroupMatch>;
+  appearance?: Style;
+  format?: Format;
+};
+
+export type ImportSheet = {
+  name: string;
+  dataset: SymbolId;
+  page: Page;
+  headers: number;
+  breaks: Array<SymbolId>;
+  merges: Array<Merge>;
+  checks: Array<ImportCheck>;
+  widths?: Array<number>;
+  heights?: Array<number>;
+};
+
+export type WorkbookProof = {
+  sheets: Array<ImportSheet>;
+  omissions: Array<string>;
+  archive?: string;
+  digest?: string;
+  inputs?: Array<{
+    id: SymbolId;
+    value: string;
+  }>;
+};
+
+export type GroupMatch = {
+  field: SymbolId;
+  value: string;
 };

@@ -54,6 +54,26 @@ function makeRuntime(overrides: Partial<any> = {}): SchemaRuntime {
 }
 
 describe('workbenchBlockUtils action runner', () => {
+  it.each([['zh-CN', '请勿重复提交。联网后用原账号核对作业状态'], ['en-US', 'Do not submit again. Reconnect with the same account']])(
+    'keeps device captures pending without running success or failure actions in %s',
+    async (locale, text) => {
+      const toast = vi.fn();
+      const runtime = makeRuntime({ getShowToast: () => toast }) as any;
+      runtime.getContext().locale = locale;
+      fetchResultMock.mockResolvedValueOnce({ code: 'OFFLINE_QUEUED', message: 'Gateway error' });
+      await executeSimpleWorkbenchAction(runtime, {
+        action: 'command.execute',
+        args: {
+          command: 'inv:confirm_warehouse_in', reload: ['receipts'], reloadOnError: ['exceptions'],
+          feedback: { successMessage: 'Posted', errorMessage: 'Rejected' },
+        },
+      });
+      expect(toast).toHaveBeenCalledTimes(1);
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining(text), 'info');
+      expect(runtime.__reload).not.toHaveBeenCalled();
+    },
+  );
+
   it('does not interpret a resolved business value again when opening an input form', async () => {
     const runtime = makeRuntime() as any;
     runtime.getContext().state.selectedLine.altText = '\$\{state.secret}';

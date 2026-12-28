@@ -73,7 +73,9 @@ function applyTheme(theme: TenantTheme | null) {
 const TenantThemeContext = createContext<TenantTheme | null>(null);
 
 export function TenantThemeProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user, preferences } = useAuth();
+  const tenantId = user?.tenantId;
+  const display = preferences?.tenantDisplay;
   const [theme, setTheme] = useState<TenantTheme | null>(null);
 
   useEffect(() => {
@@ -84,6 +86,12 @@ export function TenantThemeProvider({ children }: { children: ReactNode }) {
       return () => {
         cancelled = true;
       };
+    }
+    // An absent theme in a resolved snapshot means the tenant has no override.
+    if (tenantId != null && display?.tenantId === String(tenantId)) {
+      setTheme(display.theme ?? null);
+      applyTheme(display.theme ?? null);
+      return;
     }
     tenantPreferenceService
       .get<TenantTheme>('ui.theme')
@@ -101,7 +109,7 @@ export function TenantThemeProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, tenantId, display]);
 
   return <TenantThemeContext.Provider value={theme}>{children}</TenantThemeContext.Provider>;
 }

@@ -76,6 +76,7 @@ const formSectionFields: PropertySchema<string>[] = [
   { key: 'props.collapsible', label: 'Collapsible', type: 'boolean' },
   { key: 'props.defaultCollapsed', label: 'Default collapsed', type: 'boolean' },
   { key: 'props.visibleWhen', label: 'Visible when JSON', type: 'json' },
+  { key: 'layout.gap', label: 'Gap', type: 'number', min: 0 },
   { key: 'layout.columns', label: 'Columns', type: 'number' },
   { key: 'layout.span', label: 'Span', type: 'number', min: 1, max: 24 },
 ];
@@ -415,6 +416,7 @@ const subTableFields: PropertySchema<string>[] = [
   { key: 'dataSource.model', label: 'Model', type: 'model' },
   { key: 'dataSource.parentField', label: 'Parent field', type: 'text' },
   { key: 'dataSource.childField', label: 'Child field', type: 'text' },
+  { key: 'dataSource.pageSize', label: 'Page size', type: 'number', min: 1, max: 200 },
   { key: 'props.rows', label: 'Preview rows JSON', type: 'json' },
   { key: 'layout.span', label: 'Span', type: 'number', min: 1, max: 24 },
 ];
@@ -493,6 +495,7 @@ const bpmPanelFields: PropertySchema<string>[] = [
 ];
 
 const activityTimelineFields: PropertySchema<string>[] = [
+  { key: 'props.description', label: 'Description', type: 'text' },
   { key: 'title', label: 'Title', type: 'localizedText' },
   { key: 'props.items', label: 'Items JSON', type: 'json' },
   { key: 'props.emptyText', label: 'Empty text', type: 'text' },
@@ -501,6 +504,7 @@ const activityTimelineFields: PropertySchema<string>[] = [
 ];
 
 const fieldHistoryFields: PropertySchema<string>[] = [
+  { key: 'props.description', label: 'Description', type: 'text' },
   { key: 'title', label: 'Title', type: 'localizedText' },
   { key: 'props.entries', label: 'Entries JSON', type: 'json' },
   { key: 'props.emptyText', label: 'Empty text', type: 'text' },
@@ -1149,7 +1153,10 @@ function getActionInspectorFields(block: DslBlockV3): PropertySchema<string>[] {
   const actionType = block.actionType || 'command';
 
   if (actionType === 'submit') return [...actionBaseFields, ...submitActionFields];
-  if (actionType === 'create') return [...actionBaseFields, ...createActionFields];
+  if (actionType === 'create') {
+    const overlay = block.props?.openMode === 'modal' || block.props?.openMode === 'drawer';
+    return [...actionBaseFields, ...createActionFields, ...(overlay ? overlayActionFields.slice(0, 3) : [])];
+  }
   if (actionType === 'workflow') return [...actionBaseFields, ...workflowActionFields];
   if (actionType === 'navigate') return [...actionBaseFields, ...navigateActionFields];
   if (actionType === 'modal' || actionType === 'drawer') {

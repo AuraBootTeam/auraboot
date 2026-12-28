@@ -1,10 +1,13 @@
+import { Signal } from './DeliveryPolicy';
 import { useEffect, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
 import { entryUrl, type EntryLink } from './grid/entry';
 import { request } from '../services/reportDesignerService';
 import { useLabel, inputClass, buttonClass } from './grid/GridSetup';
 
+import { Expiry } from './Expiry';
 type Activity = {
+  expiresAt?: string;
   pid: string;
   title: string;
   revision: number;
@@ -18,6 +21,8 @@ type Activity = {
     attempts: number;
     reason?: string;
     receipt?: string;
+    opened?: string;
+    watched?: boolean;
     retryable: boolean;
   };
 };
@@ -240,7 +245,12 @@ export function TaskCenter({
                       </span>
                     )}
                     <span className="rounded bg-slate-100 px-2 py-1">
-                      {labels[r.state] ?? t('状态未知', 'Unknown')}
+                      {'expiresAt' in r &&
+                      r.expiresAt &&
+                      r.state === 'EXPIRED' &&
+                      Date.parse(r.expiresAt) > Date.now()
+                        ? t('授权已失效', 'Access revoked')
+                        : (labels[r.state] ?? t('状态未知', 'Unknown'))}
                     </span>
                     {'period' in r ? (
                       <time className="text-slate-600" dateTime={r.updated}>
@@ -257,6 +267,11 @@ export function TaskCenter({
                         {new Date(r.nextAt ?? r.createdAt).toLocaleString()}
                       </time>
                     )}
+                    {'expiresAt' in r &&
+                      r.expiresAt &&
+                      (r.state !== 'EXPIRED' || Date.parse(r.expiresAt) <= Date.now()) && (
+                        <Expiry value={r.expiresAt} />
+                      )}
                     {'delivery' in r && r.delivery && (
                       <div
                         className="flex w-full flex-wrap items-center gap-2 text-xs text-slate-700"
@@ -269,11 +284,23 @@ export function TaskCenter({
                         {r.delivery.reason && (
                           <span className="text-amber-800">{labels[r.delivery.reason]}</span>
                         )}
+                        {r.delivery.watched && <Signal key={r.delivery.job} job={r.delivery.job} />}
+                        {r.delivery.receipt && (
+                          <span>
+                            {r.delivery.opened
+                              ? t('已打开', 'Opened') +
+                                ' ' +
+                                new Date(r.delivery.opened).toLocaleString()
+                              : t('未打开', 'Unopened')}
+                          </span>
+                        )}
                         {r.delivery.receipt && (
                           <span className="break-all" data-testid="delivery-receipt">
                             {t('交付回执', 'Delivery receipt')} ·{' '}
-                            {t('已接收，未确认阅读', 'Received, reading unconfirmed')} ·{' '}
-                            {new Date(r.delivery.receipt).toLocaleString()} · {r.delivery.job}
+                            {r.delivery.opened
+                              ? t('已接收并打开', 'Received and opened')
+                              : t('已接收，未确认阅读', 'Received, reading unconfirmed')}{' '}
+                            · {new Date(r.delivery.receipt).toLocaleString()} · {r.delivery.job}
                           </span>
                         )}
                         {r.delivery.retryable && (

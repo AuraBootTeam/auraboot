@@ -123,9 +123,42 @@ public class NavigationConfigurationService {
         return snapshot();
     }
 
-    /** Fresh database reads: customization changes and removals do not depend on a stale menu cache. */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.meta.mapper.MetadataRevisionMapper revisions;
+
+    private record Generation(Long tenant, Long environment, long revision) {}
+    private final com.github.benmanes.caffeine.cache.Cache<Generation, List<Menu>> definitions =
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
+                    .maximumWeight(20000).weigher((Generation key, List<Menu> value) -> 1 + value.size()).build();
+
+    /** Cache definitions only. Application, role and actor projections run on every request. */
     public List<Menu> effectiveMenus(Long tenant) {
-        return catalogPolicy.read(tenant).menus(allEffectiveMenus(tenant));
+        var policy = catalogPolicy.read(tenant);
+        if (tenant == null || revisions == null ||
+                org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            return policy.menus(allEffectiveMenus(tenant));
+        }
+        var generation = new Generation(tenant, MetaContext.getCurrentEnvironmentId(),
+                ShellReads.navigation(tenant, () -> revisions.current(tenant, "navigation")));
+        var raw = definitions.get(generation, key -> allEffectiveMenus(key.tenant()));
+        var copy = new ArrayList<Menu>(raw.size());
+        for (var source : raw) {
+            var target = new Menu();
+            org.springframework.beans.BeanUtils.copyProperties(source, target, "extension", "children");
+            if (source.getExtension() != null) {
+                var extension = new ExtensionBean();
+                var original = source.getExtension();
+                extension.setExtension(copyMap(original.getExtension()));
+                extension.setDynamicProperties(copyMap(original.getDynamicProperties()));
+                target.setExtension(extension);
+            }
+            copy.add(target);
+        }
+        return policy.menus(copy);
+    }
+
+    private Map<String, Object> copyMap(Map<String, Object> value) {
+        return value == null ? null : json.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<>() {});
     }
 
     /** Full stored navigation is retained for target protection and preservation during edits. */
@@ -147,7 +180,8 @@ public class NavigationConfigurationService {
 
     /** Preserve legacy target protection independently of navigation ordering and overrides. */
     public Menu targetAccessMenu(Long tenant, String path) {
-        return selectTargetAccessMenu(defaultTargetMenus(tenant), path);
+        var targets = ShellReads.read(tenant, "default-targets", tenant, () -> defaultTargetMenus(tenant));
+        return selectTargetAccessMenu(targets, path);
     }
 
     static Menu selectTargetAccessMenu(List<Menu> defaults, String path) {

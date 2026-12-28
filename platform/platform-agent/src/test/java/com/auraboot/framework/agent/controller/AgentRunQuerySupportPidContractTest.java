@@ -15,6 +15,16 @@ import static org.mockito.Mockito.mock;
 class AgentRunQuerySupportPidContractTest {
 
     @Test
+    void reusedReceiptIsAReadOnlySuccessWithTheOriginalRecordReference() {
+        var support = new AgentRunQuerySupport(mock(JdbcTemplate.class), new ObjectMapper());
+        var action = AgentActionItem.builder().pid("receipt").actionType("read")
+                .commandResult("replayed").actionStatus("success").targetRecordPid("original").build();
+        var contract = support.buildResultContracts(java.util.List.of(action)).getFirst().getContract();
+        assertThat(contract).containsEntry("status", "success").containsEntry("actionability", "read_only");
+        assertThat(((Map<?, ?>) contract.get("data")).get("targetRecordPid")).isEqualTo("original");
+    }
+
+    @Test
     void resultContractExposesTargetRecordPidOnly() {
         AgentRunQuerySupport support = new AgentRunQuerySupport(mock(JdbcTemplate.class), new ObjectMapper());
         AgentActionItem action = AgentActionItem.builder()

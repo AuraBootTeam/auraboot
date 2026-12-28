@@ -314,6 +314,23 @@ class PermissionPolicyServiceImplTest {
     }
 
     @Test
+    void snapshotSaveJoinsAuthorizationMutationBeforeReadingTheGrant() {
+        RolePermission grant = new RolePermission();
+        grant.setId(900L);
+        grant.setPid("grant-900");
+        grant.setPolicyRevision(1L);
+        when(rolePermissionMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(grant);
+        when(rolePermissionMapper.update(eq(grant), any())).thenReturn(1);
+
+        service.savePolicySnapshot(7L, 50L, "grant-900:1", Map.of("maxAmount", 400));
+
+        var order = org.mockito.Mockito.inOrder(authorizationWriteLock, rolePermissionMapper);
+        order.verify(authorizationWriteLock).mutate();
+        order.verify(rolePermissionMapper).selectOne(any(LambdaQueryWrapper.class));
+        order.verify(rolePermissionMapper).update(eq(grant), any());
+    }
+
+    @Test
     void setPolicyWritesJsonViaMapper() {
         RolePermission rp = new RolePermission();
         rp.setId(900L);

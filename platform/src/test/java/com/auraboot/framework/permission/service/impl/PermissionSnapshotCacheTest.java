@@ -1,5 +1,10 @@
 package com.auraboot.framework.permission.service.impl;
 
+import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.permission.engine.evaluator.RolePermissionEvaluator;
+import com.auraboot.framework.permission.engine.model.EvaluationVerdict;
+import com.auraboot.framework.permission.service.DomainCommandAuthorization;
+import com.auraboot.framework.permission.service.UserPermissionService;
 import com.auraboot.framework.permission.entity.Permission;
 import com.auraboot.framework.permission.mapper.PermissionMapper;
 import com.auraboot.framework.rbac.entity.Role;
@@ -75,6 +80,80 @@ class PermissionSnapshotCacheTest {
         manager.setAllowNullValues(false);
         cache = new PermissionSnapshotCache(
                 permissionMapper, userRoleMapper, rolePermissionMapper, roleMapper, List.of(), manager);
+    }
+
+    @Test
+    void writableAliasDecisionLoadsOnceAndSeesChangedDefinitionsOnNextCheck() {
+        var service = org.mockito.Mockito.mock(UserPermissionService.class);
+        var evaluator = new RolePermissionEvaluator(service);
+        var domains = new DomainCommandAuthorization(cache, rolePermissionMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(evaluator, "snapshots", cache);
+        org.springframework.test.util.ReflectionTestUtils.setField(evaluator, "domains", domains);
+        var aliases = List.of("stock:read", "stock.read", "model.stock.read");
+        when(permissionMapper.findResolvableDomainDefinitions(100L)).thenReturn(List.of());
+        when(permissionMapper.findLatestByCodes(100L, aliases))
+                .thenReturn(List.of(permission(901L, "stock.read"))).thenReturn(List.of());
+        when(service.firstGrantedAlias(1L, aliases, domains)).thenAnswer(call -> {
+            assertThat(cache.hasDomainModel(100L, "stock")).isFalse();
+            return aliases.stream().filter(code -> cache.resolvePermissionId(100L, code) != null)
+                    .findFirst().orElse(null);
+        });
+        MetaContext.setContext(100L, 1L, "actor", "actor");
+        MetaContext.setMemberId(5L);
+        var user = org.mockito.Mockito.mock(com.auraboot.framework.auth.dto.CustomUserDetails.class);
+        when(user.getUserId()).thenReturn(1L);
+        var stamp = new com.auraboot.framework.auth.service.LoginGeneration.Stamp(100, 1, 1, 1, 1, 1);
+        when(user.getAccessStamp()).thenReturn(stamp);
+        var security = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        security.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(user, null));
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
+        try {
+            assertThat(evaluator.evaluate(5L, "stock", "read").verdict()).isEqualTo(EvaluationVerdict.ALLOW);
+            assertThat(evaluator.evaluate(5L, "stock", "read").verdict()).isEqualTo(EvaluationVerdict.DENY);
+            verify(permissionMapper, times(2)).findResolvableDomainDefinitions(100L);
+            verify(permissionMapper, times(2)).findLatestByCodes(100L, aliases);
+            verify(permissionMapper, never()).findResolvableDefinitions(any());
+            verify(permissionMapper, never()).findByTenantIdAndCode(any(), any());
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+            when(permissionMapper.findResolvableDefinitions(100L)).thenReturn(List.of(permission(901L, "stock.read")));
+            assertThat(cache.resolvePermissionId(100L, "stock.read")).isEqualTo(901L);
+            TransactionSynchronizationManager.setActualTransactionActive(true);
+            assertThat(cache.shouldBatchWritableAliases()).isFalse();
+            assertThat(evaluator.evaluate(5L, "stock", "read").verdict()).isEqualTo(EvaluationVerdict.ALLOW);
+            verify(permissionMapper).findResolvableDefinitions(100L);
+            verify(permissionMapper, times(2)).findLatestByCodes(100L, aliases);
+            when(user.getAccessStamp()).thenReturn(new com.auraboot.framework.auth.service.LoginGeneration.Stamp(100, 1, 1, 1, 2, 1));
+            assertThat(cache.shouldBatchWritableAliases()).isTrue();
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            TransactionSynchronizationManager.clear();
+            MetaContext.clear();
+        }
+    }
+
+    @Test
+    void backgroundWriteChecksCurrentDomainsWithoutLoadingOrPublishingTheTenantCatalog() {
+        var read = permission(901L, "example.cap.read");
+        read.setResourceType("operation");
+        read.setResourceCode("example");
+        read.setAction("read");
+        read.setExtension(Map.of("domainModels", Map.of("example_record", List.of("read"))));
+        when(permissionMapper.findResolvableDomainDefinitions(100L)).thenReturn(List.of(read), List.of());
+        when(permissionMapper.findResolvableDomainDefinitions(200L)).thenReturn(List.of());
+        beginTransaction(false, TransactionDefinition.ISOLATION_READ_COMMITTED);
+        try {
+            assertThat(cache.hasDomainModel(100L, "example_record")).isTrue();
+            assertThat(cache.hasDomainModel(200L, "example_record")).isFalse();
+            assertThat(cache.hasDomainModel(100L, "example_record")).isFalse();
+            verify(permissionMapper, times(2)).findResolvableDomainDefinitions(100L);
+            verify(permissionMapper, never()).findResolvableDefinitions(any());
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+        when(permissionMapper.findResolvableDefinitions(100L)).thenReturn(List.of());
+        assertThat(cache.hasDomainModel(100L, "example_record")).isFalse();
+        verify(permissionMapper).findResolvableDefinitions(100L);
     }
 
     @Test
@@ -540,13 +619,16 @@ class PermissionSnapshotCacheTest {
     @Test
     void readAliasesLoadOncePerTenantIncludingAbsentCodes() {
         var codes = List.of("invoice:read", "invoice.read", "model.invoice.read");
-        when(permissionMapper.findLatestByCodes(100L, codes))
+        var batch = new java.util.ArrayList<>(codes);
+        batch.add("*");
+        when(permissionMapper.findLatestByCodes(100L, batch))
                 .thenReturn(List.of(permission(51L, "model.Invoice.read")));
         beginTransaction(true, TransactionDefinition.ISOLATION_REPEATABLE_READ);
         try {
             for (long tenant : List.of(100L, 200L, 100L)) {
                 cache.withFreshReads(() -> {
                     assertThat(cache.resourcePermissionCodes(tenant, "invoice", "read")).isEqualTo(codes);
+                    assertThat(cache.resolvePermissionId(tenant, "*")).isNull();
                     assertThat(cache.resolvePermissionId(tenant, "invoice:read")).isNull();
                     assertThat(cache.resolvePermissionId(tenant, "invoice.read")).isNull();
                     assertThat(cache.resolvePermissionId(tenant, "model.invoice.read"))
@@ -557,8 +639,8 @@ class PermissionSnapshotCacheTest {
         } finally {
             TransactionSynchronizationManager.clear();
         }
-        verify(permissionMapper).findLatestByCodes(100L, codes);
-        verify(permissionMapper).findLatestByCodes(200L, codes);
+        verify(permissionMapper).findLatestByCodes(100L, batch);
+        verify(permissionMapper).findLatestByCodes(200L, batch);
         verify(permissionMapper, never()).findByTenantIdAndCode(any(), any());
     }
 

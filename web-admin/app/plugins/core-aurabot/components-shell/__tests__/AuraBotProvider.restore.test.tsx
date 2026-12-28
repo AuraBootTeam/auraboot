@@ -69,3 +69,20 @@ it('keeps the conversation open while an analysis review owns Escape', () => {
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(state).toHaveTextContent('"panelState":"collapsed"');
 });
+
+it('retains manually supplied context on a query-only navigation', () => {
+  function ContextProbe() {
+    const { state, setPageContext } = useAuraBot();
+    return <button onClick={() => setPageContext({ recordData: { note: 'draft' } })}>
+      {state.pageContext.recordData?.note ?? 'empty'}
+    </button>;
+  }
+  const view = () => <AuraBotProvider><ContextProbe /></AuraBotProvider>;
+  const { rerender } = render(view());
+  fireEvent.click(screen.getByText('empty'));
+  router.params = {};
+  router.location = { ...router.location, search: '?keyword=demo' };
+  rerender(view());
+  expect(screen.getByText('draft')).toBeVisible();
+  router.location = { ...router.location, search: '' };
+});

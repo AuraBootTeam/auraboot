@@ -16,6 +16,11 @@ public class NoOpEntitlementSnapshotService implements EntitlementSnapshotServic
     }
 
     @Override
+    public boolean disabledAndEmpty() {
+        return entitlementChecker instanceof NoOpEntitlementChecker && !entitlementChecker.isEnabled();
+    }
+
+    @Override
     public Map<String, Object> getSnapshot() {
         return Map.of(
                 "enabled", entitlementChecker.isEnabled(),

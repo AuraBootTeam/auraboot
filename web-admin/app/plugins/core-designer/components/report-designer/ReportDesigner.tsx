@@ -1,3 +1,5 @@
+import { ReaderReview } from '~/plugins/core-dashboard/pages/home/ReaderReview';
+import { PersonalQueries } from './contract/panel/PersonalQueries';
 import { resolvePeriod } from './contract/businessPeriod';
 import { SourceStatus, type Trust } from './contract/ReaderTools';
 import { readerQuery } from './contract/readerQuery';
@@ -108,6 +110,23 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
   );
   const requiresAxis = !!selection && !axis;
   const params = r.panel ? ctx.state.values : plain;
+  const writable = r.parameters.filter((p) => p.input === 'user' && !p.readOnly);
+  const displayed: Values = {};
+  const labels: string[] = [];
+  for (const p of writable) {
+    if (r.panel && ctx.state.hidden[p.id]) continue;
+    const v = params[p.id] ?? p.default ?? '';
+    displayed[p.id] = v;
+    if (!v) continue;
+    const text = Array.isArray(v)
+      ? v.join(', ')
+      : typeof v === 'object'
+        ? v.start + ' – ' + v.end
+        : p.kind === 'select'
+          ? (p.options.find((o) => o.value === v)?.label ?? v)
+          : v;
+    labels.push(p.label + ' · ' + text);
+  }
   return (
     <PanelContext.Provider value={r.panel ? ctx : null}>
       <main
@@ -123,6 +142,7 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
             {r.title} · v{r.revision}
           </h1>
           <SourceStatus value={r} />
+          {!route && !r.fill && !r.analysis && <ReaderReview key={axis} />}
           {selection && (
             <div className="flex flex-wrap gap-2 text-sm">
               {targets.length > 1 && (
@@ -161,6 +181,25 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
               setParams={setParams}
             />
           )}
+          {!route && !r.panel && !r.fill && !r.analysis && writable.length > 0 && !requiresAxis && (
+            <PersonalQueries
+              scope={[r.pid, r.revision, r.generation].join('.')}
+              ctx={{
+                ...ctx,
+                invalid: readerQuery(r.parameters, plain) !== 'ready',
+                parameters: writable,
+                state: { ...ctx.state, values: displayed },
+                restore: (values) => {
+                  const next: Params = {};
+                  for (const p of writable) {
+                    const v = values[p.id];
+                    if (v !== undefined && !Array.isArray(v)) next[p.id] = v;
+                  }
+                  setParams(next);
+                },
+              }}
+            />
+          )}
           {!route && !r.panel && Object.keys(plain).length > 0 && (
             <button className="text-sm text-blue-700 hover:underline" onClick={() => setParams({})}>
               {t('恢复默认条件', 'Reset filters')}
@@ -182,6 +221,8 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
             />
           )}
           <RuntimePanel
+            embedded={!!route}
+            conditions={labels.join(' / ')}
             key={axis}
             reader={
               !route && !r.fill && !r.analysis

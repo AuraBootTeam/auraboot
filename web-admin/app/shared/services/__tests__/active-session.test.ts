@@ -2,6 +2,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startActiveSessionRenewal } from '../active-session';
 afterEach(() => vi.useRealTimers());
 describe('active session renewal', () => {
+  it('honors a fresh server check but resumes checks after the normal interval', async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    const renew = vi.fn().mockResolvedValue(undefined);
+    const stop = startActiveSessionRenewal(window, document, renew, Date.now());
+    try {
+      window.dispatchEvent(new Event('focus'));
+      expect(renew).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(renew).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
+  });
+
   it('throttles active visible tabs and stops when idle or hidden', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-01-01'));
     Object.defineProperty(document, 'visibilityState', {value:'visible', configurable:true});

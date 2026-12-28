@@ -115,6 +115,22 @@ describe('useActionHandler - explicit command payload', () => {
     fetchResultMock.mockReset();
   });
 
+  it('reports an offline row command as pending without running success or failure handlers', async () => {
+    fetchResultMock.mockResolvedValue({ code: 'OFFLINE_QUEUED', message: 'Saved on this device', httpStatus: 503 });
+    const showToast = vi.fn();
+    const onError = vi.fn();
+    const runtime = makeRuntime({ state: {}, form: {} });
+    const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any, showToast,
+      tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any, onError }));
+    await act(async () => result.current.handleAction({ code: 'pick', action: {
+      type: 'command', command: 'inv:record_issue_pick', operationType: 'update', payload: { quantity: 1 },
+    } } as unknown as ButtonConfig, { pid: 'line', row_version: 7 }));
+    expect(result.current.error).toBeNull();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('请勿重复提交'), 'info');
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it('projects rich selected rows through the canonical sandbox without leaking display fields', async () => {
     fetchResultMock.mockResolvedValue({ code: '0', data: {} });
     const selected = [{ applicationPid: 'app-A', revisionPid: 'rev-A', sourceSnapshotPid: 'source-A', templatePid: 'template-A', applicationName: 'Private display', tupleKey: 'row-key' }];

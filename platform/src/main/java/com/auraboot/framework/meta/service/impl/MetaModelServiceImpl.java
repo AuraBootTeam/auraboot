@@ -192,6 +192,7 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
         if (model != null) {
             // 转换Entity为DTO
             ModelDefinition modelDefinition = convertToModelDefinition(model);
+            modelDefinition.setBindingModelPid(model.getPid());
 
             // 加载字段定义
             var loaded = fieldDefinitionAssembler().loadFieldDefinitions(model.getId());
@@ -763,6 +764,15 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
      *
      * @return the DTO, or {@code null} if no model with the given code exists
      */
+    @Override
+    public String findTableNameByCode(String code) {
+        if (!StringUtils.hasText(code)) {
+            return null;
+        }
+        Model model = metaModelMapper.findCurrentByCode(code);
+        return model == null ? null : resolveTableName(model);
+    }
+
     @Override
     public MetaModelDTO findByCode(String code) {
         if (!StringUtils.hasText(code)) {

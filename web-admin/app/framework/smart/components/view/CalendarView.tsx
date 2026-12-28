@@ -134,8 +134,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
     try {
       const result = await dynamicService.findByPage(modelCode, {
-        page: 0,
-        size: 500, // Fetch enough records for calendar display
+        countMode: 'exact',
+        pageNum: 1,
+        pageSize: 500, // Fetch enough records for calendar display
       });
 
       if (controller.signal.aborted) return;

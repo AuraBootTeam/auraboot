@@ -15,11 +15,11 @@ import static org.mockito.Mockito.*;
 class DynamicDataListingSupportTest {
     @Test void recordsOnlyIsInternalAndDoesNotOverridePublicPagination() throws Exception {
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
-        var request = DynamicQueryRequest.builder().pageNum(1).pageSize(20).build();
+        var request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(20).build();
         json.readerForUpdating(request).readValue("{\"recordsOnly\":true,\"pageNum\":2}");
         assertThat(request.getPageNum()).isEqualTo(2);
         assertThat(request.isRecordsOnly()).isFalse();
-        assertThat(json.valueToTree(DynamicQueryRequest.builder().recordsOnly(true).build())
+        assertThat(json.valueToTree(DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).recordsOnly(true).build())
                 .has("recordsOnly")).isFalse();
     }
 
@@ -37,7 +37,7 @@ class DynamicDataListingSupportTest {
         return projection;
     }
     @Test void namedQueryReceivesScalarSetAndRangeConditionsAndRequestedSort() {
-        var request=DynamicQueryRequest.builder().pageNum(2).pageSize(15).auditUserDisplayFields(List.of("created_by"))
+        var request=DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(2).pageSize(15).auditUserDisplayFields(List.of("created_by"))
                 .conditions(List.of(QueryCondition.builder().fieldName("status").operator(QueryCondition.Operator.IN).values(List.of("open","paid")).build(),QueryCondition.builder().fieldName("amount").operator(QueryCondition.Operator.BETWEEN).values(List.of(10,100)).build(),QueryCondition.builder().fieldName("owner").operator(QueryCondition.Operator.EQ).value("u-42").build()))
                 .sortFields(List.of(SortField.builder().fieldName("amount").direction(SortField.SortDirection.DESC).build())).build();
         var rows=List.<Map<String,Object>>of(Map.of("pid","invoice-42")); var page=PaginationResult.of(rows,1L,2,15);
@@ -54,7 +54,7 @@ class DynamicDataListingSupportTest {
     @Test void namedQueryWithoutOptionalFiltersAndCustomParametersHaveDeterministicDefaults() {
         var page=PaginationResult.<Map<String,Object>>of(List.of(),0L,1,20);
         when(queries.executeQuery(eq("invoice_summary"),any())).thenReturn(page);
-        support.listByQueryCode("invoice_summary",DynamicQueryRequest.builder().pageNum(1).pageSize(20).build());
+        support.listByQueryCode("invoice_summary",DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(20).build());
         verify(queries).executeQuery(eq("invoice_summary"),argThat(q -> q.getWhereConditions()==null && q.getOrderConditions()==null));
         assertThat(support.executeCustomQuery("invoice","invoice_summary",Map.of("owner","u-42"))).isEmpty();
         verify(queries).executeQuery(eq("invoice_summary"),argThat(q -> Map.of("owner","u-42").equals(q.getParameters()) && q.getSize()==1000 && q.getPage()==1));
@@ -82,6 +82,62 @@ class DynamicDataListingSupportTest {
                         FieldDefinition.builder().code("publicKey").columnName("public_ref").dataType("string").build(),
                         FieldDefinition.builder().code("amount").columnName("stored_amount").dataType("integer").build()))
                 .build();
+    }
+
+    @Test void ordinaryAndKeywordSlicesNeverCountAndRespectStride() {
+        var mapper = mock(DynamicDataMapper.class);
+        var masks = mock(FieldMaskService.class);
+        when(masks.applyMaskingForList(anyString(),anyList(),any())).thenAnswer(call -> call.getArgument(1));
+        var listing = new DynamicDataListingSupport(new QueryBuilderServiceImpl(mapper), queries,
+                new SecureSqlRewriter(), mapper, mock(DataPermissionEngine.class), masks,
+                mock(DataDomainService.class), models, mock(ExecutorRegistry.class), projection(),
+                (m,r,a) -> r, (m,r) -> r, audit, m -> physicalModel());
+        var row = new LinkedHashMap<String,Object>(Map.of("pid", "row1"));
+        var next = new LinkedHashMap<String,Object>(Map.of("pid", "row2"));
+        var extra = new LinkedHashMap<String,Object>(Map.of("pid", "hidden"));
+        when(mapper.selectByQuery(anyString(), anyMap())).thenReturn(
+                new ArrayList<>(List.of(row, next, extra)), new ArrayList<>(List.of(row, next)), new ArrayList<>());
+        var request = DynamicQueryRequest.builder().pageNum(1).pageSize(2).build();
+        var first = listing.list("ledger_sort", request);
+        assertThat(first.getRecords()).containsExactly(row, next);
+        assertThat(first.getTotal()).isNull();
+        assertThat(first.getTotalPages()).isNull();
+        assertThat(first.isHasNext()).isTrue();
+        request.setKeyword("needle");
+        request.setPageNum(3);
+        var last = listing.list("ledger_sort", request);
+        assertThat(last.getTotal()).isEqualTo(6L);
+        assertThat(last.isHasPrevious()).isTrue();
+        assertThat(last.isHasNext()).isFalse();
+        request.setPageNum(6000);
+        assertThat(listing.list("ledger_sort", request).getTotal()).isNull();
+        verify(mapper).selectByQuery(contains("LIMIT 3 OFFSET 4"), anyMap());
+        verify(mapper,never()).countByQuery(anyString(), anyMap());
+    }
+
+    @Test void shortPagesProveTheTotalExceptAnEmptyLaterPage() {
+        var mapper = mock(DynamicDataMapper.class);
+        var listing = new DynamicDataListingSupport(new QueryBuilderServiceImpl(mapper), queries,
+                new SecureSqlRewriter(), mapper, mock(DataPermissionEngine.class), mock(FieldMaskService.class),
+                mock(DataDomainService.class), models, mock(ExecutorRegistry.class), projection(),
+                (m,r,a) -> r, (m,r) -> r, audit, m -> physicalModel());
+        var first = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(2).keyword("needle").build();
+        var later = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(3).pageSize(2).keyword("needle").build();
+        var row = new LinkedHashMap<String,Object>(Map.of("pid", "row1"));
+        when(mapper.selectByQuery(anyString(), anyMap()))
+                .thenReturn(new ArrayList<>())
+                .thenReturn(new ArrayList<>(List.of(row)))
+                .thenReturn(new ArrayList<>(List.of(row, new LinkedHashMap<>(Map.of("pid", "row2")))))
+                .thenReturn(new ArrayList<>())
+                .thenReturn(new ArrayList<>(List.of(row)));
+        when(mapper.countByQuery(anyString(), anyMap())).thenReturn(3L);
+        assertThat(listing.list("ledger_sort", first).getTotal()).isZero();
+        assertThat(listing.list("ledger_sort", first).getTotal()).isEqualTo(1L);
+        verify(mapper, never()).countByQuery(anyString(), anyMap());
+        assertThat(listing.list("ledger_sort", first).getTotal()).isEqualTo(3L);
+        assertThat(listing.list("ledger_sort", later).getTotal()).isEqualTo(3L);
+        assertThat(listing.list("ledger_sort", later).getTotal()).isEqualTo(5L);
+        verify(mapper, times(2)).countByQuery(contains("ILIKE"), anyMap());
     }
 
     @Test void defaultPhysicalPagingKeepsUpdatedOrderAndAddsUniqueRecordIdentity() {
@@ -120,14 +176,14 @@ class DynamicDataListingSupportTest {
             return new ArrayList<>(List.of(new LinkedHashMap<>(Map.<String,Object>of("pid",allowed)))); });
         when(mapper.countByQuery(anyString(),anyMap())).thenAnswer(call->{assertThat((String)call.getArgument(0)).contains(predicate);return 1L;});
         MetaContext.runWithCommandPermitScope("ALL",()->{
-            var offset=listing.list("fixture_bundle",DynamicQueryRequest.builder().pageNum(1).pageSize(2).build());
+            var offset=listing.list("fixture_bundle",DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(2).build());
             assertThat(offset.getTotal()).isEqualTo(1L);assertThat(offset.getRecords()).hasSize(1);
-            var rows = listing.list("fixture_bundle", DynamicQueryRequest.builder()
+            var rows = listing.list("fixture_bundle", DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                     .pageNum(1).pageSize(2).recordsOnly(true).build());
             assertThat(rows.getRecords()).isEqualTo(offset.getRecords());
             verify(mapper, times(1)).countByQuery(anyString(), anyMap());
-            var cursor=listing.list("fixture_bundle",DynamicQueryRequest.builder().pageNum(1).pageSize(2).cursor(RequiredReadReferencesTest.id(1)).build());
-            assertThat(cursor.getTotal()).isEqualTo(1L);assertThat(cursor.getNextCursor()).isEqualTo(allowed);
+            var cursor=listing.list("fixture_bundle",DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).pageNum(1).pageSize(2).cursor(RequiredReadReferencesTest.id(1)).build());
+            assertThat(cursor.getTotal()).isEqualTo(1L);assertThat(cursor.getNextCursor()).isNull();
         });
         verify(policies,never()).buildRowFilter(any(),anyString(),any());
         verify(policies,times(3)).buildRequiredReadFilterForQuery(42L,"fixture_bundle",43L,null,null);
@@ -158,10 +214,10 @@ class DynamicDataListingSupportTest {
             for(int n:List.of(9,10)) {
                 String pid=RequiredReadReferencesTest.id(n);
                 var condition=QueryCondition.builder().fieldName("pid").operator(QueryCondition.Operator.EQ).value(pid).build();
-                var page=listing.list("fixture_bundle",DynamicQueryRequest.builder().conditions(List.of(condition))
+                var page=listing.list("fixture_bundle",DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact).conditions(List.of(condition))
                         .keyword(n==9?"first":"second").pageNum(1).pageSize(1).cursor(RequiredReadReferencesTest.id(1)).build());
                 assertThat(page.getTotal()).isEqualTo(1L);assertThat(page.getRecords()).extracting(r->r.get("pid")).containsExactly(pid);
-                assertThat(page.getNextCursor()).isEqualTo(pid);
+                assertThat(page.getNextCursor()).isNull();
             }
         }
         verify(policies,times(2)).buildRowFilterForQuery(eq(42L),eq("fixture_bundle"),eq(43L),anyList(),anyString());

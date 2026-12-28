@@ -20,7 +20,8 @@ export interface ListToolbarProps {
   workspace?: boolean;
   inlineFilters?: React.ReactNode;
   /** Current keyword search value */
-  keyword: string;
+  keyword?: string;
+  bindSearchInput?: React.Ref<HTMLInputElement>;
   /** Localized search guidance supplied by the table configuration. */
   searchPlaceholder?: string;
   onKeywordChange: (keyword: string) => void;
@@ -84,6 +85,7 @@ export function ListToolbar({
   workspace = false,
   inlineFilters,
   keyword,
+  bindSearchInput,
   searchPlaceholder,
   onKeywordChange,
   onSearch,
@@ -150,6 +152,7 @@ export function ListToolbar({
         {!hideSearch && <div className="relative min-w-0 flex-1 basis-full sm:flex-none sm:basis-auto" style={workspace ? { marginInlineEnd: 'auto' } : undefined}>
           <input
             type="text"
+            ref={bindSearchInput}
             value={keyword}
             onChange={(e) => onKeywordChange(e.target.value)}
             onKeyDown={handleKeyDown}

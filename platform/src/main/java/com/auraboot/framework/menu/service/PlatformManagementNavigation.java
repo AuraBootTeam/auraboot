@@ -2,7 +2,7 @@ package com.auraboot.framework.menu.service;
 
 import com.auraboot.framework.menu.entity.Menu;
 import com.auraboot.framework.meta.entity.payload.ExtensionBean;
-import com.auraboot.framework.tenant.service.UserSpaceService;
+import com.auraboot.framework.menu.mapper.MenuMapper;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -10,13 +10,11 @@ import java.util.List;
 @org.springframework.stereotype.Service
 @lombok.RequiredArgsConstructor
 public class PlatformManagementNavigation {
-    private final UserSpaceService spaces;
+    private final MenuMapper menus;
     public List<Menu> append(List<Menu> business, Long userId, Long tenantId) {
         if (tenantId == null || userId == null) return business;
         List<Menu> children = new ArrayList<>();
-        boolean platform = spaces.listForUser(userId).stream().anyMatch(space ->
-                "platform".equals(space.getSpaceType()) && space.getRoleCodes().contains("platform_admin"));
-        if (platform) {
+        if (ShellReads.platformEntry(tenantId, userId, () -> menus.hasPlatformConsoleEntry(userId))) {
             Menu console = entry("platform_console_entry", "Platform Console", "header.platform_console", "/platform/plugins", "settings");
             ExtensionBean extension = new ExtensionBean(); extension.setDynamicProperty("navigationOpening", "platform");
             console.setExtension(extension); children.add(console);

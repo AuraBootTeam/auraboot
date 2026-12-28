@@ -126,7 +126,8 @@ public class DefaultPreGroundingTriage implements PreGroundingTriage {
 
         String message = BUSINESS_VALUE_PATTERN.matcher(
                 request.userMessage() == null ? "" : request.userMessage()).replaceAll(" ");
-        boolean platformActionKeyword = PLATFORM_ACTION_PATTERN.matcher(message).find();
+        boolean platformActionKeyword = PLATFORM_ACTION_PATTERN.matcher(message).find()
+                || com.auraboot.framework.agent.service.IntentParser.REGISTRATION.matcher(message).find();
         boolean platformDurableKeyword = PLATFORM_DURABLE_PATTERN.matcher(message).find();
         boolean platformReadOnlyKeyword = PLATFORM_READONLY_PATTERN.matcher(message).find();
         boolean explainKeyword = EXPLAIN_VERB_PATTERN.matcher(message).find();
@@ -138,6 +139,24 @@ public class DefaultPreGroundingTriage implements PreGroundingTriage {
         }
 
         // Rule 4: keyword match
+        // A quantifier inside a page statistic describes the population, not a batch command.
+        // Keep real mutations, approvals, exports and explicit lifecycle flags on their normal paths.
+        if (platformDurableKeyword && "web".equals(request.channel()) && request.hasPageContext()
+                && !platformActionKeyword && message.matches("(?s).*(统计|分组|汇总|合计).*")
+                && !PLATFORM_DURABLE_PATTERN.matcher(message.replace("全部", "").replace("全量", "")).find()) {
+            return new TriageVerdict(TriageBucket.CONTEXTUAL_ANSWER, 0.85,
+                    List.of("rule:page_population_read"), READONLY_CONTEXT_TOOLS);
+        }
+        // Only the single page-local spreadsheet action may use the confirmed file tool.
+        // Explicit lifecycle flags still win in TurnExecutionPlanner.
+        if (platformDurableKeyword && "web".equals(request.channel()) && request.hasPageContext()
+                && !platformActionKeyword && message.matches("(?is).*(?:Excel|xlsx).*")
+                && message.matches("(?is).*(?:导出|\\bexport\\b).*")
+                && !PLATFORM_DURABLE_PATTERN.matcher(message.replaceAll("(?i)导出|\\bexport\\b", "")).find()
+                && !message.matches("(?is).*(?:发送|邮件|转发|定时|每天|共享|分享|send|mail|schedule|share).*")) {
+            return new TriageVerdict(TriageBucket.SYNC_ACTION, 0.85,
+                    List.of("rule:page_workbook_confirmation"), Set.of());
+        }
         if (platformDurableKeyword) {
             return new TriageVerdict(
                     TriageBucket.ACP_RUN, 0.85,

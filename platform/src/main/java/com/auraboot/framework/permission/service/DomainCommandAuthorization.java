@@ -13,6 +13,9 @@ import java.util.function.Supplier;
 @Service
 @RequiredArgsConstructor
 public class DomainCommandAuthorization {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.permission.service.RuntimeAccessReads runtimeAccess;
+
     private final PermissionSnapshotCache snapshots;
     private final RolePermissionMapper bindings;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -29,7 +32,10 @@ public class DomainCommandAuthorization {
                         binding.employeeId(), binding.agentCode());
             }
         }
-        return bindings.findBusinessGrants(tenant, user, member, code);
+        if (runtimeAccess == null || member == null || user == null || code == null)
+            return bindings.findBusinessGrants(tenant, user, member, code);
+        return runtimeAccess.read(tenant, List.of("business-grants", user, member, code),
+                () -> bindings.findBusinessGrants(tenant, user, member, code));
     }
 
     private static final ThreadLocal<Frame> CURRENT = new ThreadLocal<>();
@@ -71,10 +77,11 @@ public class DomainCommandAuthorization {
     }
     /** Shared application boundary for public native CRUD, including empty results. */
     public void requireResource(String model, String action) {
-        if (!MetaContext.exists() || !snapshots.hasDomainModel(MetaContext.getCurrentTenantId(), model)) return;
+        // An existing permit already governs this model. Other models still require a fresh lookup.
+        if (!MetaContext.exists() || MetaContext.hasCommandPermitScopeFor(model)) return;
+        if (!snapshots.hasDomainModel(MetaContext.getCurrentTenantId(), model)) return;
         if (com.auraboot.framework.application.security.MachineDataAccessContext.isActive()
-                || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()
-                || MetaContext.hasCommandPermitScopeFor(model)) return;
+                || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) return;
         if (MetaContext.getCurrentUserId() == null || MetaContext.getCurrentMemberId() == null) throw denied();
         for (String code : snapshots.resourcePermissionCodes(MetaContext.getCurrentTenantId(), model, action)) {
             var rows = grants(code);

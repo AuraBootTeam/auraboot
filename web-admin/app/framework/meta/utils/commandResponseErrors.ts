@@ -45,6 +45,11 @@ export function resolveCommandErrorMessage(
     body.context?.errorCode || (String(body.code) === '40900' ? 'CAS_VERSION_CONFLICT' : ''),
   ).toUpperCase();
   const conflictMessages: Record<string, { key: string; zh: string; en: string }> = {
+    SERIALIZATION_ROLLBACK: {
+      key: 'common.error.serializationRollback',
+      zh: '其他操作同时修改了相关数据，本次提交未生效。请刷新并核对最新结果，避免重复提交。',
+      en: 'Another operation changed related data. Your changes were rolled back. Refresh and check the result before retrying.',
+    },
     CAS_VERSION_CONFLICT: {
       key: 'common.error.recordVersionConflict',
       zh: '这条记录已被其他操作更新，请刷新查看最新内容后再提交。',
@@ -96,6 +101,15 @@ export function resolveCommandErrorMessage(
       body.message,
       body.desc,
     ) || fallbackMessage || `Command ${commandCode} failed`;
+
+  if (/^Command permission denied: required one of\s/i.test(resolved)) {
+    const key = 'common.error.commandPermissionDenied';
+    const localized = translate?.(key);
+    if (localized && localized !== key) return localized;
+    return locale?.toLowerCase().startsWith('zh')
+      ? '当前账号没有执行此操作的权限。请刷新页面，或联系管理员核对岗位授权。'
+      : 'Your account cannot perform this action. Refresh the page or ask an administrator to check your role.';
+  }
 
   // Engine configuration errors must remain actionable on every DSL business
   // surface. The original response and server audit retain the technical cause.

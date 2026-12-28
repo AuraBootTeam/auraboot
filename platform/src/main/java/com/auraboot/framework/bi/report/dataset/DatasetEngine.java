@@ -34,7 +34,9 @@ public class DatasetEngine {
 
     /** Reuse parameter resolution without exporting any literal or default value. */
     public Set<String> boundParameterNames(JsonNode doc, Map<String, JsonNode> supplied) {
-        return Set.copyOf(parameters(doc.path("parameters"), supplied == null ? Map.of() : supplied).keySet());
+        return Set.copyOf(
+                parameters(doc.path("parameters"), supplied == null ? Map.of() : supplied)
+                        .keySet());
     }
 
     public ScaledGroup.Output grouped(
@@ -95,6 +97,16 @@ public class DatasetEngine {
             reads.add(
                     new ReportReadTiming(
                             sheet, dataset, history, scanned, (System.nanoTime() - start) / 1000));
+    }
+
+    /** The surrounding publication transaction holds the revision lock at READ_COMMITTED.
+     * Read model fields and rows in a separate, coherent snapshot using the same actor. */
+    @Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
+            isolation = Isolation.REPEATABLE_READ,
+            timeout = 30)
+    public List<ReportInstances.Cell> publicationValues(String code, JsonNode candidate, Map<String, JsonNode> parameters) {
+        return calculate(new Trial(code, candidate, parameters, null, null)).preview().instances();
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
@@ -205,24 +217,42 @@ public class DatasetEngine {
                 long start = System.nanoTime();
                 var sample = ReportAudit.start(grain);
                 // A repair must compare detail with detail even when only one side can push SUM.
-                boolean forceDetail = evidence != null && "namedQuery".equals(ds.at("/source/kind").asText());
+                boolean forceDetail =
+                        evidence != null && "namedQuery".equals(ds.at("/source/kind").asText());
+                var buckets =
+                        doc.has("analysisBuckets") || doc.path("analysisOrder").has("remainder")
+                                ? new AnalysisBuckets(doc)
+                                : null;
                 var proof =
                         reader.read(
                                 ds,
                                 reducer.measures(id),
                                 params,
-                                forceDetail ? null : reducer,
+                                forceDetail || buckets != null ? null : reducer,
                                 projections,
                                 batch,
                                 (int) Math.min(budget, cells / width),
                                 row -> {
                                     if (evidence != null) evidence.add(sheet.name, id, false, row);
                                     if (sample != null) sample.accept(row);
+                                    if (buckets != null) {
+                                        reducer.checkGrain(id, grain, row);
+                                        buckets.add(row);
+                                        return;
+                                    }
                                     reducer.accept(id, grain, row);
                                     calendar.accept(id, row, false);
                                     if (facts != null) facts.add(id, row);
                                     else instances.add(id, row);
                                 });
+                if (buckets != null) {
+                    for (var row : buckets.finish(reducer, id)) {
+                        reducer.aggregate(id, row);
+                        calendar.accept(id, row, false);
+                        if (facts != null) facts.add(id, row);
+                        else instances.add(id, row);
+                    }
+                }
                 ReportAudit.finish(sheet.name, doc, id, false, proof, start);
                 measured(timings, sheet.name, id, false, proof.scanned(), start);
                 budget -= Math.toIntExact(proof.scanned());

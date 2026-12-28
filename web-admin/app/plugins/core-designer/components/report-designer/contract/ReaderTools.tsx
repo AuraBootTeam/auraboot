@@ -1,3 +1,5 @@
+import { ReportDateInput } from './ReportDateInput';
+import { address } from './grid/coordinates';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLabel, buttonClass } from './grid/GridSetup';
 import { periodRange } from './panel/period';
@@ -95,7 +97,7 @@ export function QuickDates({
         </button>
       ))}
       {showMonth && (
-        <input
+        <ReportDateInput
           className="max-w-full rounded border bg-white p-1 text-sm"
           type="month"
           min="0001-01"
@@ -112,9 +114,18 @@ export function QuickDates({
   );
 }
 
-export function ReadingMode({ plan, children }: { plan: Plan; children: ReactNode }) {
+export function ReadingMode({
+  plan,
+  children,
+  manual,
+  pick,
+}: {
+  plan: Plan;
+  children: ReactNode;
+  manual: boolean | undefined;
+  pick: (value: boolean) => void;
+}) {
   const t = useLabel();
-  const [manual, pick] = useState<boolean>();
   const [narrow, resize] = useState(
     () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 640px)').matches,
   );
@@ -166,6 +177,7 @@ export function ReadingMode({ plan, children }: { plan: Plan; children: ReactNod
               {line.boxes.map((b, k) =>
                 b.ink?.text?.trim() ? (
                   <span
+                    data-physical={address({ r: page.lines.indexOf(line), c: b.x })}
                     className="block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap tabular-nums last:font-semibold max-md:text-[15px]"
                     key={k}
                   >

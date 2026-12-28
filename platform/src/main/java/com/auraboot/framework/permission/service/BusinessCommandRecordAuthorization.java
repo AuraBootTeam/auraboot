@@ -165,20 +165,25 @@ public class BusinessCommandRecordAuthorization {
     public BusinessGrantDecision resolveDeclaredRootWriteOrNull(Long member, String code, String model,
                                                                Map<String,Object> record, String action) {
         if (code == null || code.isBlank()) throw new org.springframework.security.access.AccessDeniedException("Current command authority is unavailable");
-        return snapshots.withFreshReads(() -> {
-            var permission = snapshots.resolvePermissionDefinition(MetaContext.getCurrentTenantId(), code);
+        return snapshots.withDeclaredWriteOwner(MetaContext.getCurrentTenantId(), code, permission -> {
             if (permission == null) throw new org.springframework.security.access.AccessDeniedException("Current command permission is unavailable");
             if (DomainPermissionPolicy.permits(permission, model, action))
-                return resolveInternal(member, List.of(code), model, record, action);
+                return resolveInSnapshot(member, List.of(code), model, record, action, false);
             if (!("operation".equalsIgnoreCase(permission.getResourceType()) || "data".equalsIgnoreCase(permission.getResourceType()))
                     || !Objects.equals(model, permission.getResourceCode())
                     || !(action.equals(permission.getAction()) || "manage".equals(permission.getAction()))) return null;
-            return resolveInternal(member, List.of(code), model, record, action);
+            return resolveInSnapshot(member, List.of(code), model, record, action, false);
         });
     }
 
+    public static final class PartialRead extends java.util.LinkedHashMap<String,Object> {
+        public PartialRead(Map<String,Object> values) { super(values); }
+    }
+
+    public static final class FullRecordRequired extends RuntimeException {}
+
     /** Native model reads retain their existing permission aliases and record-share exceptions. */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, noRollbackFor = FullRecordRequired.class)
     public BusinessGrantDecision resolveOrdinaryRead(Long memberId, String model, Map<String,Object> record) {
         return resolveInternal(memberId,
                 snapshots.resourcePermissionCodes(MetaContext.getCurrentTenantId(), model, "read"),
@@ -234,6 +239,17 @@ public class BusinessCommandRecordAuthorization {
     private BusinessGrantDecision resolveInternal(Long memberId, List<String> declaredPermissions,
                                                   String recordModel, Map<String, Object> record, String nativeAction,
                                                   boolean ordinaryModelAction) {
+        // A projection already has a fresh scope. Other decisions must never inherit one.
+        if (readProjection.get() != null)
+            return resolveInSnapshot(memberId, declaredPermissions, recordModel, record, nativeAction, ordinaryModelAction);
+        return snapshots.withFreshReads(() -> resolveInSnapshot(memberId, declaredPermissions, recordModel,
+                record, nativeAction, ordinaryModelAction));
+    }
+
+    /** The declared write owner check and its grant evaluation share one decision, including negative lookups. */
+    private BusinessGrantDecision resolveInSnapshot(Long memberId, List<String> declaredPermissions,
+                                                     String recordModel, Map<String, Object> record, String nativeAction,
+                                                     boolean ordinaryModelAction) {
         if (com.auraboot.framework.application.security.MachineDataAccessContext.isActive()
                 || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()
                 || !MetaContext.exists() || memberId == null
@@ -256,11 +272,9 @@ public class BusinessCommandRecordAuthorization {
                     || "meta.command.execute".equals(code))) {
             return decision(denied("A declared business permission is required", List.of()), memberId, recordModel, record, List.of());
         }
-        // The complete decision uses the same database snapshot, including membership and policy
-        // rows. Shared caches must not splice a stale grant into a freshly changed scope.
-        var projection=readProjection.get();
-        if(projection!=null) { projection.verify();return evaluateSnapshot(memberId,declaredPermissions,recordModel,record,nativeAction,ordinaryModelAction); }
-        return snapshots.withFreshReads(() -> evaluateSnapshot(memberId, declaredPermissions, recordModel, record, nativeAction, ordinaryModelAction));
+        var projection = readProjection.get();
+        if (projection != null) projection.verify();
+        return evaluateSnapshot(memberId, declaredPermissions, recordModel, record, nativeAction, ordinaryModelAction);
     }
 
     private BusinessGrantDecision evaluateSnapshot(Long member, List<String> codes, String model, Map<String, Object> record,
@@ -290,6 +304,8 @@ public class BusinessCommandRecordAuthorization {
                     ? readConfiguration(List.of("release-grant", member, model, code),
                         () -> releaseGrants.resolve(member, model, nativeAction, code)) : null;
             var permission = release == null ? localPermission : release.permission();
+            if (record instanceof PartialRead && (release != null || !DomainPermissionPolicy.models(permission).isEmpty()))
+                throw new FullRecordRequired();
             boolean documentEffect = com.auraboot.framework.meta.security.DocumentArtifactCommandScope.permits(permission, model, record, nativeAction);
             boolean domain = DomainPermissionPolicy.owns(permission, model) || documentEffect;
             if (!DomainPermissionPolicy.models(permission).isEmpty() && !DomainPermissionPolicy.permits(permission, model, nativeAction)
@@ -346,6 +362,10 @@ public class BusinessCommandRecordAuthorization {
                                 : scopes.resolveOrdinaryUpdateScopeForRole(member,grant.getRoleId(),model))
                         : scopes.resolveScopeForRole(member, grant.getRoleId(), permission.getResourceCode(),
                             permission.getAction(), model));
+                if (record instanceof PartialRead && (domain || scope == null
+                        || !("all".equals(scope.scopeType()) || "not_configured".equals(scope.scopeType()))
+                        || grant.getDataScopeAstJson() != null && !grant.getDataScopeAstJson().isBlank()
+                        && !"null".equals(grant.getDataScopeAstJson().strip()))) throw new FullRecordRequired();
                 var scopeStep = (ordinaryModelAction || objectBoundScope) && scope != null && "not_configured".equals(scope.scopeType())
                         ? step(EvaluationVerdict.NOT_APPLICABLE, "Legacy native-model scope is not configured", code, grant.getRoleId(), grant.getId())
                         : domain || ordinaryModelAction ? scopeEvaluator.evaluateCurrentGrantScope(scope, member, model, Objects.requireNonNullElse(nativeAction, permission.getAction()), record)
@@ -353,8 +373,12 @@ public class BusinessCommandRecordAuthorization {
                 if (scopeStep == null || scopeStep.verdict() == null) continue;
                 trace.add(scopeStep);
                 if (scopeStep.verdict() == EvaluationVerdict.DENY && !sharedRecord.get()) continue;
-                var policy = policyEvaluator.evaluateGrant(member, grant.getPermissionCode(), model, record, release == null
-                        ? conditionGuard(member,grant) : policies.loadedConditionGuard(permission,grant.getId(),null,null));
+                var guard = release == null ? conditionGuard(member,grant)
+                        : policies.loadedConditionGuard(permission,grant.getId(),null,null);
+                if (record instanceof PartialRead && (guard == null || !guard.unconditional()
+                        || guard.conditionsJson() != null || guard.validationError() != null))
+                    throw new FullRecordRequired();
+                var policy = policyEvaluator.evaluateGrant(member, grant.getPermissionCode(), model, record, guard);
                 if (policy == null || policy.verdict() == null) continue;
                 trace.add(policy);
                 if (policy.verdict() == EvaluationVerdict.DENY) continue;

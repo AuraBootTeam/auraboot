@@ -61,6 +61,8 @@ public final class PublicRecordSanitizer {
         );
         sanitized.setTotalPages(result.getTotalPages());
         sanitized.setNextCursor(result.getNextCursor());
+        sanitized.setHasNext(result.isHasNext());
+        sanitized.setHasPrevious(result.isHasPrevious());
         return sanitized;
     }
 

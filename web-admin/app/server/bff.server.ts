@@ -1,3 +1,4 @@
+import { compressedAssets } from './middlewares/compressed-assets';
 import { safeLoginRedirect } from './auth/login-redirect';
 import { trustedProxyPolicy } from './auth/trusted-proxies';
 import express from 'express';
@@ -434,6 +435,10 @@ app.use('/assets', (_req, res, next) => {
   next();
 });
 
+if (process.env.NODE_ENV === 'production') {
+  app.use('/assets', compressedAssets('build/client/assets'));
+}
+
 // Static file serving with default 1-day cache for non-hashed files
 app.use(express.static('build/client', {
   maxAge: '1d',
@@ -444,6 +449,12 @@ app.use(express.static('build/client', {
     }
   },
 }));
+
+// The authenticated home document and loader data include per-request installation facts.
+app.use(['/home', '/home.data', '/p'], (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 
 // Non-API route handler.
 // - Dev: BFF returns 404; Vite/react-router dev middleware (in pnpm dev:full)

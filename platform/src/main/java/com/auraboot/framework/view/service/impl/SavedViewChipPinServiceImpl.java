@@ -99,13 +99,20 @@ public class SavedViewChipPinServiceImpl implements SavedViewChipPinService {
         chipPinMapper.delete(teamPinQuery(tenantId, teamId, viewPid));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.permission.service.RuntimeAccessReads runtimeReads;
+
+    private record PersonalPins(String user, String model, String page) {}
+
     @Override
     public List<ChipPinDTO> listEffectivePins(String modelCode, String pageKey) {
         String userPid = requireUserPid();
         Long tenantId = requireTenantId();
 
-        List<SavedViewChipPin> rows = new ArrayList<>(
-                chipPinMapper.selectList(personalListQuery(tenantId, userPid, modelCode, pageKey)));
+        java.util.function.Supplier<List<SavedViewChipPin>> personal =
+                () -> chipPinMapper.selectList(personalListQuery(tenantId, userPid, modelCode, pageKey));
+        List<SavedViewChipPin> rows = new ArrayList<>(runtimeReads == null ? personal.get()
+                : runtimeReads.readView(tenantId, new PersonalPins(userPid, modelCode, pageKey), personal));
 
         List<String> teamIds = currentUserTeamResolver.resolveCurrentUserTeamIds();
         if (teamIds != null && !teamIds.isEmpty()) {

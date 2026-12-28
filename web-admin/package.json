@@ -1,13 +1,16 @@
 {
   "name": "auraboot-app",
   "private": true,
-  "sideEffects": false,
+  "sideEffects": [
+    "./app/framework/meta/rendering/pages/formControlManifest.client.ts",
+    "./app/framework/meta/rendering/components/runtime-component-loaders.ts"
+  ],
   "type": "module",
   "scripts": {
     "test:report-output": "playwright test -c playwright.report-output.config.ts",
     "sync-plugins": "bash ../scripts/sync-platform-plugins.sh && node ../scripts/generate-plugin-routes.mjs",
     "sync-registry": "bash ../scripts/sync-dsl-registry.sh",
-    "build": "pnpm sync-plugins && pnpm typecheck && react-router build && pnpm verify:production-react-runtime",
+    "build": "pnpm sync-plugins && pnpm typecheck && react-router build && pnpm verify:production-react-runtime && node scripts/verify-entry-chunks.mjs",
     "dev": "node --import ./instrumentation.server.mjs ./node_modules/@react-router/dev/bin.js dev",
     "dev:web": "node --import ./instrumentation.server.mjs ./node_modules/@react-router/dev/bin.js dev",
     "dev:test": "node --import ./instrumentation.server.mjs ./node_modules/@react-router/dev/bin.js dev --mode test",

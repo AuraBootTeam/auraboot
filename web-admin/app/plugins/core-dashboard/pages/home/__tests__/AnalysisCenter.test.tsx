@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   auth.user = { tenantId: 1, pid: 'first' };
   auth.impersonation = false;
-  read.mockResolvedValue([]);
+  read.mockResolvedValue({ items: [] });
   list.mockResolvedValue([]);
   get.mockResolvedValue([]);
 });
@@ -92,23 +92,25 @@ it('drops stale requests across a tenant change, including late results', async 
   const { rerender } = render(view());
   const old = read.mock.calls[0][1].signal;
   auth.user.tenantId = 2;
-  read.mockResolvedValueOnce([{ pid: '2', title: 'Second' }]);
+  read.mockResolvedValueOnce({
+    items: [{ report: { pid: '2', title: 'Second' }, favorite: false }],
+  });
   rerender(view());
   expect(old.aborted).toBe(true);
   expect(await screen.findByText('Second')).toBeVisible();
-  await act(async () => finish([{ pid: '1', title: 'First' }]));
+  await act(async () =>
+    finish({ items: [{ report: { pid: '1', title: 'First' }, favorite: false }] }),
+  );
   expect(screen.queryByText('First')).toBeNull();
   expect(screen.queryByText('Report designs')).toBeNull();
 });
 it('clears the mounted catalog on refresh and never renders unauthorized history', async () => {
-  read
-    .mockResolvedValueOnce([{ pid: 'r', title: 'Revenue' }])
-    .mockResolvedValueOnce([{ pid: 'r', favorite: true }]);
+  read.mockResolvedValueOnce({
+    items: [{ report: { pid: 'r', title: 'Revenue' }, favorite: true }],
+  });
   render(view('favorite'));
   expect(await screen.findByText('Revenue')).toBeVisible();
-  read
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([{ pid: 'r', title: 'Revenue', favorite: true }]);
+  read.mockResolvedValueOnce({ items: [] });
   fireEvent.click(screen.getByLabelText('Refresh assets'));
   expect(await screen.findByText('No matching assets')).toBeVisible();
   expect(screen.queryByText('Revenue')).toBeNull();
@@ -177,13 +179,118 @@ it('prioritizes favorites then recent reads ahead of other content without chang
   expect(selectAssets(rows, 'all', 'design', 'West').map(assetKey)).toEqual(['draft']);
 });
 it('keeps authorized reports readable when personal metadata fails without offering unsafe writes', async () => {
-  read
-    .mockResolvedValueOnce([{ pid: 'x', title: 'Orders' }])
-    .mockRejectedValueOnce(Error('private'));
+  read.mockResolvedValueOnce({ items: [{ report: { pid: 'x', title: 'Orders' } }] });
   render(view());
   expect(await screen.findByText('Orders')).toBeVisible();
   expect(screen.getByRole('alert')).toHaveTextContent('Refresh');
   expect(screen.queryByRole('button', { name: 'Favorite Orders' })).toBeNull();
   expect(screen.queryByText('Designs')).toBeNull();
   expect(screen.queryByText('Dashboards')).toBeNull();
+});
+
+it('requests bounded pages with the same period and search, stopping at the visible limit', async () => {
+  read
+    .mockResolvedValueOnce({
+      items: [{ report: { pid: 'p', title: 'A' }, favorite: true }],
+      next: 'next',
+    })
+    .mockResolvedValueOnce({
+      items: [{ report: { pid: 'q', title: 'A' }, favorite: true }],
+      next: 'more',
+    });
+  const result = await loadCatalog(access, signal(), false, {
+    section: 'favorite',
+    query: 'A',
+    period: true,
+    currentOnly: true,
+    limit: 2,
+  });
+  expect(result.rows.map(assetKey)).toEqual(['p', 'q']);
+  expect(result.reportMore).toBe(true);
+  expect(read.mock.calls.at(-1)?.[0]).toContain(
+    'section=favorite&query=A&period=true&currentOnly=true&size=1&cursor=next',
+  );
+});
+
+it('shows permitted reports before slower dashboard discovery completes', async () => {
+  let finish!: () => void;
+  list.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve([]);
+      }),
+  );
+  read.mockResolvedValueOnce({ items: [{ report: { pid: 'a', title: 'Sales' }, favorite: true }] });
+  const early = vi.fn();
+  const result = loadCatalog({ ...access, boards: true }, signal(), false, undefined, early);
+  await vi.waitFor(() =>
+    expect(early).toHaveBeenCalledWith(
+      expect.objectContaining({ rows: [expect.objectContaining({ pid: 'a' })] }),
+    ),
+  );
+  finish();
+  expect((await result).rows.map(assetKey)).toEqual(['a']);
+});
+
+it('keeps metric-only hits only while the server query matches', async () => {
+  read.mockResolvedValue({ items: [{ report: { pid: 'r', title: 'June' }, favorite: false }] });
+  const result = await loadCatalog(access, signal(), false, {
+    section: 'all',
+    query: 'Profit',
+    period: false,
+    currentOnly: false,
+    limit: 24,
+  });
+  expect(selectAssets(result.rows, 'all', '', ' PROFIT ').map(assetKey)).toEqual(['r']);
+  expect(selectAssets(result.rows, 'all', '', 'different')).toEqual([]);
+});
+it('scopes folder navigation to the permitted catalog and clears the cursor', async () => {
+  read.mockResolvedValue({
+    items: [
+      { report: { pid: 'r', title: 'Sales', place: { folder: 'Orders/West' } }, favorite: false },
+    ],
+  });
+  render(view());
+  fireEvent.click(await screen.findByRole('button', { name: 'Orders/West' }));
+  expect(read.mock.lastCall?.[0]).toContain('folder=Orders%2FWest');
+  expect(read.mock.lastCall?.[0]).toMatch(/cursor=$/);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(read.mock.lastCall?.[0]).not.toContain('folder=');
+  expect(screen.getByTestId('workspace-role')).toHaveTextContent('Reader workspace');
+});
+it('distinguishes drafts from administrative privileges', async () => {
+  const prior = auth.hasPermission;
+  try {
+    auth.hasPermission = (p) =>
+      ['report.definition.view', 'report.analysis.explore', 'report.analysis.draft'].includes(p);
+    render(view());
+    expect(screen.getByTestId('workspace-role')).toHaveTextContent('Author workspace');
+    expect(screen.getByTestId('center-quick')).toBeVisible();
+    expect(screen.queryByTestId('center-manage')).toBeNull();
+    expect(await screen.findByText('No matching assets')).toBeVisible();
+  } finally {
+    auth.hasPermission = prior;
+  }
+});
+
+it('counts matching dashboards and retains period controls when collapsed', async () => {
+  const previous = auth.hasPermission;
+  try {
+    auth.hasPermission = (p) => previous(p) || p === 'dashboard.read';
+    list.mockResolvedValue([{ code: 'west', title: 'West dashboard' }]);
+    render(view());
+    const shortcuts = screen.getByTestId('center-shortcuts');
+    await screen.findByText('West dashboard');
+    expect(shortcuts).toHaveTextContent('Dashboards1');
+    const toggle = screen.getByRole('button', { name: /Period and certification/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing matches' } });
+    expect(await screen.findByText('No matching assets')).toBeVisible();
+    expect(shortcuts).toHaveTextContent('Dashboards0');
+  } finally {
+    auth.hasPermission = previous;
+  }
 });

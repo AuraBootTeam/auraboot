@@ -70,6 +70,7 @@ export default function RoleMemberTab({
     setLoadError(false);
     try {
       const data = await permissionService.getRoleMembers(rolePid, { pageNum, pageSize });
+      if (data.total == null) throw new Error('Role member count is required');
       setMembers(data.records);
       setTotal(data.total);
     } catch {

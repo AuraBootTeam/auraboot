@@ -15,12 +15,74 @@
  * @since 1.0.0
  */
 
+import { useState } from 'react';
+import { AnalysisActionPanel } from './AnalysisActionPanel';
 import { ChatBiResultCard, type ChatBiResult } from './ChatBiResultCard';
 import { toolQueryPresentation } from './toolQueryPresentation';
 import { useSmartText } from '~/utils/i18n';
 import { formatParamName } from './ConfirmCard';
 import { CheckCircle, AlertCircle, XCircle, Clock } from 'lucide-react';
 import type { ResultContract, ResultContractStatus } from '../types/ResultContract';
+
+function ChangeEvidence({ value }: { value: unknown }) {
+  const text = useSmartText();
+  const diagnosis = value as { summary?: string; note?: string; details?: { group: string; prior: string; current: string; delta: string; outlier: boolean }[] } | undefined;
+  if (!diagnosis?.summary || !Array.isArray(diagnosis.details)) return null;
+  return (
+    <div className="space-y-1 rounded-lg bg-surface-secondary p-2 text-xs" data-testid="change-evidence">
+      <strong>{text({ 'zh-CN': '变化分析', 'en-US': 'Change analysis' })}</strong>
+      <p>{diagnosis.summary}</p>
+      {diagnosis.details.map(row => (
+        <p key={row.group} className="break-words tabular-nums">
+          {row.outlier && <strong>{text({ 'zh-CN': '异常 · ', 'en-US': 'Outlier · ' })}</strong>}
+          {row.group} · {row.prior} → {row.current} ({row.delta})
+        </p>
+      ))}
+      <p className="text-text-secondary">{diagnosis.note}</p>
+    </div>
+  );
+}
+
+function AnalysisActions({ data }: { data: Record<string, unknown> }) {
+  const text = useSmartText();
+  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
+  if (typeof data.analysisId !== 'string' || !/^[0-9a-f]{32}$/.test(data.analysisId)) return null;
+  async function download() {
+    setState('busy');
+    try {
+      const response = await fetch(`/api/ai/aurabot/analysis/${data.analysisId}/download`, { cache: 'no-store' });
+      if (!response.ok || !response.headers.get('content-type')?.includes('spreadsheetml')) throw new Error();
+      const href = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = 'analysis.xlsx';
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(href), 30000);
+      setState('idle');
+    } catch {
+      setState('failed');
+    }
+  }
+  return (
+    <div className="space-y-1 text-xs text-text-secondary" data-testid="analysis-actions">
+      {typeof data.sequence === 'number' && (
+        <span>{text({ 'zh-CN': `第${data.sequence}次分析 · `, 'en-US': `Analysis ${data.sequence} · ` })}</span>
+      )}
+      <span>{text({ 'zh-CN': '30 分钟内可引用', 'en-US': 'Reference for 30 minutes' })}</span>
+      {data.downloadable === true && (
+        <button type="button" className="ml-2 underline" onClick={download}
+          disabled={state === 'busy'} data-testid="analysis-download">
+          {text({ 'zh-CN': '下载结果 Excel', 'en-US': 'Download results' })}
+        </button>
+      )}
+      {data.outcome === 'set_result' && !data.partial && Number(data.count) > 0 && <AnalysisActionPanel key={data.analysisId} id={data.analysisId} />}
+      {state === 'failed' && <p role="alert">{text({
+        'zh-CN': '结果已过期、数据或权限有变，请重新查询。',
+        'en-US': 'Result expired, data or access changed. Query again.',
+      })}</p>}
+    </div>
+  );
+}
 
 // ============================================================================
 // Helpers
@@ -220,6 +282,93 @@ export function ResultContractView({
   narrativePending,
 }: ResultContractViewProps) {
   const text = useSmartText();
+  if (/^platform[.:_](?:related_records|filter_set)$/.test(contract.skillCode || '')) {
+    const data = contract.data;
+    if (data?.outcome === 'definitions' || data?.outcome === 'metric_notice') return null;
+    if (contract.status === 'success' && data?.outcome === 'aggregate_result'
+        && Array.isArray(data.rows) && Array.isArray(data.columns)) {
+      const columns = data.columns.map(String);
+      return (
+        <section className="min-w-0 max-w-full space-y-2 break-words text-sm" data-testid="aggregate-evidence">
+          <details className="text-xs">
+            <summary className="cursor-pointer font-medium">
+              {text({ 'zh-CN': '计算依据', 'en-US': 'Calculation details' })} · {String(data.dimension)}
+            </summary>
+            <p className="mt-2">{String(data.conditions)}</p>
+            <ol className="list-decimal space-y-1 pl-5">
+              {columns.map((column, i) => <li key={i}>{column}</li>)}
+            </ol>
+          </details>
+          <ChangeEvidence value={data.diagnosis} />
+          <div className="max-h-80 space-y-2 overflow-y-auto">
+            {data.rows.map((row, i) => (
+              <div key={i} className="rounded-lg border border-border-subtle p-2" data-testid="aggregate-group">
+                <strong>{String(row.group)}</strong>
+                <dl className="mt-1 space-y-1">
+                  {Array.isArray(row.values) && row.values.map((value: unknown, j: number) => (
+                    <div key={j} className="flex flex-wrap justify-between gap-x-2 text-xs">
+                      <dt className="min-w-0 flex-1 text-text-secondary">
+                        {columns[j]?.split(' → ').at(-1)?.replace(/（[^）]*） · /, ' · ')}
+                      </dt>
+                      <dd className="max-w-full shrink-0 font-medium tabular-nums [overflow-wrap:anywhere]">{String(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
+          </div>
+          <AnalysisActions data={data} />
+        </section>
+      );
+    }
+    if (contract.status === 'success' && data?.outcome === 'set_result' && Array.isArray(data.rows)) {
+      return (
+        <details className="max-w-full text-sm" data-testid="set-evidence">
+          <summary className="cursor-pointer break-words">{String(data.scope)} · {String(data.count)} / {String(data.scanned)}</summary>
+          <div className="max-h-72 overflow-y-auto break-words text-xs">
+            <p>{String(data.conditions)}</p>
+            <p>{String(data.coverage)}</p>
+            {(data.rows as string[]).map((label, index) => <div key={index}>{label}</div>)}
+          </div>
+          <AnalysisActions data={data} />
+        </details>
+      );
+    }
+    if (contract.status !== 'success' || data?.outcome !== 'visible_records' || !Array.isArray(data.route)
+        || !Array.isArray(data.rows)) {
+      return (
+        <div role="status" data-testid="related-unavailable">
+          {data?.outcome === 'clarify'
+            ? text({ 'zh-CN': '请先确认关联字段', 'en-US': 'Choose a relationship first' })
+            : text({ 'zh-CN': '无法核实关联，请检查业务定义和权限', 'en-US': 'Check the relationship and access' })}
+        </div>
+      );
+    }
+    const rows = data.rows as Array<Record<string, unknown>>;
+    return (
+      <details className="max-w-full text-sm" data-testid="related-evidence">
+        <summary className="cursor-pointer break-words">
+          {data.route.join(' → ')}
+          <span className="mt-1 block text-xs text-gray-600 dark:text-gray-300">
+            {text({ 'zh-CN': '当前可见明细', 'en-US': 'Visible rows' })} · {rows.length}
+            {data.partial === true && text({ 'zh-CN': ' · 部分结果', 'en-US': ' · Partial results' })}
+          </span>
+        </summary>
+        <div className="max-h-72 overflow-y-auto">
+          {rows.map((row, index) => (
+            <dl className="mt-2 border-t pt-2 text-xs" key={index}>
+              {Object.entries(row).map(([key, value]) => (
+                <div className="flex flex-wrap justify-between gap-1 py-0.5" key={key}>
+                  <dt className="text-gray-500">{key}</dt>
+                  <dd className="break-all">{String(value ?? '—')}</dd>
+                </div>
+              ))}
+            </dl>
+          ))}
+        </div>
+      </details>
+    );
+  }
   // Older persisted previews were incorrectly emitted as failed execution results.
   // Keep their diagnostic bytes inspectable without inventing a current execution status.
   if (
@@ -251,6 +400,30 @@ export function ResultContractView({
       </div>
     );
   }
+  if (/^xlsx[:_]/.test(contract.skillCode || '')) {
+    const receipt = contract.data;
+    const task = receipt?.exportTaskPid;
+    const rows = receipt?.rows;
+    const href = receipt?.downloadUrl;
+    const model = receipt?.modelCode;
+    const modelReceipt = typeof model === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,52}$/.test(model)
+      && (contract.skillCode === 'xlsx_model_' + model || contract.skillCode === 'xlsx_model:' + model);
+    const expectedUrl = modelReceipt
+      ? `/api/dynamic/${model}/exports/${task}/download`
+      : model === undefined ? `/api/meta/named-queries/export-tasks/${task}/download` : null;
+    if (contract.status !== 'success' || receipt?.success !== true || receipt.format !== 'xlsx'
+        || typeof task !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(task)
+        || typeof rows !== 'number' || !Number.isSafeInteger(rows) || rows < 0
+        || typeof href !== 'string' || href !== expectedUrl) {
+      return <p role="alert">{text({ 'zh-CN': '无法核实工作簿，请检查导出任务。', 'en-US': 'Unable to verify this workbook. Check the export task.' })}</p>;
+    }
+    return (
+      <a href={href} download data-testid="workbook-download"
+        className="block rounded-lg border border-emerald-200 p-3 text-sm font-medium text-emerald-800 hover:underline">
+        {text({ 'zh-CN': `下载 Excel · ${rows} 行`, 'en-US': `Download Excel · ${rows} rows` })}
+      </a>
+    );
+  }
   // AuraBot skills return an execution envelope; render the analytics data, not protocol fields.
   if (contract.skillCode === 'aurabot:chat-bi' && contract.status === 'success') {
     const envelope = contract.data;
@@ -269,6 +442,18 @@ export function ResultContractView({
         />
       );
     }
+  }
+
+  if (contract.status === 'failed' && contract.errorCode !== 'TOOL_ACCESS_DENIED'
+      && /^platform[.:_]resolve_reference$/.test(contract.skillCode || '')) {
+    return (
+      <div role="alert">
+        {text({
+          'zh-CN': '未能确认关联记录。请核对名称和访问权限，如有同名记录，请选择具体记录。',
+          'en-US': 'Could not verify the reference. Check the name and access, and select a specific record if names match.',
+        })}
+      </div>
+    );
   }
 
   // Reference resolution exposes the business label; storage identity remains diagnostic.
@@ -356,6 +541,15 @@ export function ResultContractView({
       : null;
   const businessModel = createdModel ?? queriedModel;
 
+  // Only a single successful insert provides an unambiguous detail target.
+  const inserted = Object.entries(contract.data ?? {}).filter(
+    ([key, count]) => /^[a-z][a-z0-9_]*_inserted$/.test(key) && count === 1,
+  );
+  const pid = contract.data?.recordPid;
+  const createdRecord = contract.status === 'success' && /^cmd[:_]/.test(contract.skillCode || '')
+    && typeof pid === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(pid) && inserted.length === 1
+    ? inserted[0][0].slice(0, -'_inserted'.length) : null;
+
   // Command/read envelopes are diagnostic; business facts remain in the assistant's readback.
   const diagnosticPayload =
     !businessModel && !modelQuery && /^(cmd|get)[:_]/.test(contract.skillCode || '');
@@ -386,6 +580,13 @@ export function ResultContractView({
           })}
         </span>
       </div>
+      {createdRecord && (
+        <a className="block text-sm font-medium text-blue-700 hover:underline"
+          data-testid="created-record" target="_blank" rel="noopener noreferrer"
+          href={`/p/${createdRecord}/view/${pid}`}>
+          {text({ 'zh-CN': '查看新建记录 ↗', 'en-US': 'View created record ↗' })}
+        </a>
+      )}
       <details className="min-w-0 text-xs text-gray-500" data-testid="rc-diagnostics">
         <summary className="cursor-pointer py-1">
           {text({ 'zh-CN': '执行详情', 'en-US': 'Execution details' })}

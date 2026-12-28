@@ -3,65 +3,14 @@
  * 支持动态加载 Smart 组件,带缓存机制
  */
 
-import React, { useState, useEffect, type ComponentType } from 'react';
-import {
-  componentRegistry,
-  initializeComponentRegistry,
-} from '~/framework/meta/registry/components';
-import { getRuntimeComponentEntry } from '~/framework/meta/rendering/components/runtime-component-loaders';
-import Input from '~/ui/smart/form/Input';
-import NumberInput from '~/ui/smart/form/NumberInput';
-import DatePicker from '~/ui/smart/datetime/DatePicker';
-import Select from '~/ui/smart/form/Select';
-import Switch from '~/ui/smart/form/Switch';
-import Textarea from '~/ui/smart/form/Textarea';
-import JsonEditor from '~/ui/smart/form/JsonEditor';
-import TimezoneSelect from '~/ui/TimezoneSelect';
+import React, { useState, useEffect, useMemo, type ComponentType } from 'react';
+import type { InitialPage } from '../../hooks/useSchemaLoader';
+import type { UnifiedSchema } from '../../schemas/types';
 
 // LRU-style component cache with max size
 const MAX_CACHE_SIZE = 100;
 const componentCache = new Map<string, ComponentType<any>>();
 const nameResolutionCache = new Map<string, string>();
-let registryInitialized = false;
-
-const NON_RUNTIME_COMPONENT_PROP_NAMES = new Set(['uiSchema']);
-
-const EAGER_CORE_COMPONENTS: Record<string, ComponentType<any>> = {
-  datepicker: DatePicker,
-  smartdatepicker: DatePicker,
-  DatePicker,
-  SmartDatePicker: DatePicker,
-  input: Input,
-  smartinput: Input,
-  Input,
-  SmartInput: Input,
-  numberinput: NumberInput,
-  smartnumberinput: NumberInput,
-  number: NumberInput,
-  NumberInput,
-  SmartNumberInput: NumberInput,
-  textarea: Textarea,
-  smarttextarea: Textarea,
-  Textarea,
-  SmartTextarea: Textarea,
-  jsoneditor: JsonEditor,
-  'json-editor': JsonEditor,
-  json_editor: JsonEditor,
-  JsonEditor,
-  SmartJsonEditor: JsonEditor,
-  smartjsoneditor: JsonEditor,
-  select: Select,
-  smartselect: Select,
-  Select,
-  SmartSelect: Select,
-  switch: Switch,
-  smartswitch: Switch,
-  Switch,
-  SmartSwitch: Switch,
-  timezoneselect: TimezoneSelect,
-  timezone: TimezoneSelect,
-  TimezoneSelect,
-};
 
 function cacheSet(key: string, value: ComponentType<any>) {
   if (componentCache.size >= MAX_CACHE_SIZE) {
@@ -74,28 +23,47 @@ function cacheSet(key: string, value: ComponentType<any>) {
   componentCache.set(key, value);
 }
 
-function ensureRegistryInitialized() {
-  if (!registryInitialized && componentRegistry.getAllComponents().length === 0) {
-    initializeComponentRegistry();
-    registryInitialized = true;
-  }
-}
-
 export function sanitizeRuntimeComponentProps<T extends Record<string, any>>(props: T): Partial<T> {
-  return Object.fromEntries(
-    Object.entries(props).filter(([key]) => !NON_RUNTIME_COMPONENT_PROP_NAMES.has(key)),
-  ) as Partial<T>;
+  if (!Object.prototype.hasOwnProperty.call(props, 'uiSchema')) return props;
+  const { uiSchema: _ignored, ...runtimeProps } = props;
+  return runtimeProps as Partial<T>;
 }
 
-export function isCoreComponentRegisteredForTest(name: string): boolean {
-  const normalizedName = name.trim();
-  const compactName = normalizedName.replace(/[-_]/g, '');
-  return Boolean(
-    EAGER_CORE_COMPONENTS[normalizedName] ||
-    EAGER_CORE_COMPONENTS[normalizedName.toLowerCase()] ||
-    EAGER_CORE_COMPONENTS[compactName] ||
-    EAGER_CORE_COMPONENTS[compactName.toLowerCase()],
-  );
+// A cold form can mount hundreds of instances before the first import resolves.
+// Share module work only, never instance props, and let a failed load retry.
+const pending = new Map<string, Promise<ComponentType<any>>>();
+
+function loadControl(name: string) {
+  const active = pending.get(name);
+  if (active) return active;
+  const request = import('./runtime-component-loaders').then(async ({ getRuntimeComponentEntry }) => {
+    const key = resolveComponentName(name, getRuntimeComponentEntry);
+    const cached = componentCache.get(key);
+    if (cached) return cached;
+    const entry = getRuntimeComponentEntry(key) || getRuntimeComponentEntry(key.toLowerCase());
+    if (!entry) throw new Error(`Unknown component: ${name} (normalized: ${key})`);
+    const module = await entry.loader();
+    const component = module[entry.exportName];
+    if (!component) throw new Error(`Component ${key} not found in module export ${entry.exportName}`);
+    cacheSet(key, component);
+    return component;
+  }).finally(() => pending.delete(name));
+  pending.set(name, request);
+  return request;
+}
+
+export async function prepareFormControls(schema: UnifiedSchema, initial: InitialPage, signal?: AbortSignal) {
+  const fields = initial.settings?.metadata?.fields;
+  if (schema.kind !== 'form' || (schema.profile && schema.profile !== 'admin') ||
+      !schema.modelCode || initial.page?.modelCode !== schema.modelCode ||
+      !Array.isArray(fields) || !fields.length || signal?.aborted) return;
+
+  const { initialFormControls } = await import('./runtime-component-loaders');
+  if (signal?.aborted) return;
+  const names = initialFormControls(schema.blocks, fields);
+  await Promise.allSettled(Array.from(names, name =>
+    componentCache.has(nameResolutionCache.get(name) ?? name) ? undefined : loadControl(name),
+  ));
 }
 
 export interface ComponentLoaderProps {
@@ -112,95 +80,34 @@ export const ComponentLoader: React.FC<ComponentLoaderProps> = ({
   props = {},
   fallback = null,
 }) => {
-  const [Component, setComponent] = useState<ComponentType<any> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
+  // Keep the same subtree after a pending import resolves, even if a parent
+  // re-renders. A live cache lookup here would remount it and drop focus.
+  const Ready = useMemo(
+    () => componentCache.get(nameResolutionCache.get(componentName) ?? componentName),
+    [componentName],
+  );
+  if (Ready) return <Ready {...sanitizeRuntimeComponentProps(props)} />;
+  return <PendingControl key={componentName} componentName={componentName} props={props} fallback={fallback} />;
+};
+
+function PendingControl({ componentName, props = {}, fallback }: ComponentLoaderProps) {
+  const [{ component: Component, error }, setResult] = useState<{
+    component?: ComponentType<any>;
+    error?: Error;
+  }>({});
 
   useEffect(() => {
     let mounted = true;
-
-    const loadComponent = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-
-        ensureRegistryInitialized();
-        let normalizedName = resolveComponentName(componentName);
-
-        const eagerComponent =
-          EAGER_CORE_COMPONENTS[normalizedName] ||
-          EAGER_CORE_COMPONENTS[normalizedName.toLowerCase()] ||
-          EAGER_CORE_COMPONENTS[componentName] ||
-          EAGER_CORE_COMPONENTS[componentName.toLowerCase()];
-        if (eagerComponent) {
-          cacheSet(normalizedName, eagerComponent);
-          if (mounted) {
-            setComponent(() => eagerComponent);
-            setLoading(false);
-          }
-          return;
-        }
-
-        if (componentCache.has(normalizedName)) {
-          if (mounted) {
-            setComponent(() => componentCache.get(normalizedName)!);
-            setLoading(false);
-          }
-          return;
-        }
-
-        let entry =
-          getRuntimeComponentEntry(normalizedName) ||
-          getRuntimeComponentEntry(normalizedName.toLowerCase());
-        if (!entry) {
-          throw new Error(`Unknown component: ${componentName} (normalized: ${normalizedName})`);
-        }
-
-        const module = await entry.loader();
-        const exportKey = entry.exportName === 'default' ? 'default' : entry.exportName;
-        const LoadedComponent = module[exportKey];
-
-        if (!LoadedComponent) {
-          throw new Error(`Component ${normalizedName} not found in module export ${exportKey}`);
-        }
-
-        cacheSet(entry.componentName || normalizedName, LoadedComponent);
-        if (normalizedName !== (entry.componentName || normalizedName)) {
-          cacheSet(normalizedName, LoadedComponent);
-        }
-
-        if (mounted) {
-          setComponent(() => LoadedComponent);
-        }
-      } catch (err) {
-        if (mounted) {
-          setError(err instanceof Error ? err : new Error('Failed to load component'));
-          console.error(`Failed to load component ${componentName}:`, err);
-        }
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    loadComponent();
-
-    return () => {
-      mounted = false;
-    };
-  }, [componentName]);
-
-  if (loading) {
-    return (
-      fallback || (
-        <div className="flex items-center justify-center p-4">
-          <span className="loading loading-spinner loading-sm"></span>
-          <span className="text-text-2 ml-2 text-sm">Loading {componentName}...</span>
-        </div>
-      )
+    loadControl(componentName).then(
+      component => { if (mounted) setResult({ component }); },
+      err => {
+        if (!mounted) return;
+        setResult({ error: err instanceof Error ? err : new Error('Failed to load component') });
+        console.error(`Failed to load component ${componentName}:`, err);
+      },
     );
-  }
+    return () => { mounted = false; };
+  }, [componentName]);
 
   if (error) {
     return (
@@ -227,29 +134,22 @@ export const ComponentLoader: React.FC<ComponentLoaderProps> = ({
 
   if (!Component) {
     return (
-      <div className="alert alert-warning">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          className="h-6 w-6 shrink-0 stroke-current"
-          fill="none"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-          />
-        </svg>
-        <span>Component not found: {componentName}</span>
-      </div>
+      fallback || (
+        <div className="flex items-center justify-center p-4">
+          <span className="loading loading-spinner loading-sm"></span>
+          <span className="text-text-2 ml-2 text-sm">Loading {componentName}...</span>
+        </div>
+      )
     );
   }
 
   return <Component {...sanitizeRuntimeComponentProps(props)} />;
-};
+}
 
-function resolveComponentName(name: string): string {
+function resolveComponentName(
+  name: string,
+  hasRuntimeEntry: typeof import('./runtime-component-loaders').getRuntimeComponentEntry,
+): string {
   const cached = nameResolutionCache.get(name);
   if (cached) return cached;
 
@@ -281,21 +181,11 @@ function resolveComponentName(name: string): string {
           : `Smart${compactLower.charAt(0).toUpperCase()}${compactLower.slice(1)}`;
         if (hasRuntimeEntry(compactSmartName)) {
           result = compactSmartName;
-        } else if (componentRegistry.getComponent(compactLower)) {
-          result = compactLower;
-        } else if (componentRegistry.getComponent(lower)) {
-          result = lower;
         }
-      } else if (componentRegistry.getComponent(lower)) {
-        result = lower;
       }
     }
   }
 
   nameResolutionCache.set(name, result);
   return result;
-}
-
-function hasRuntimeEntry(name: string): boolean {
-  return Boolean(getRuntimeComponentEntry(name));
 }

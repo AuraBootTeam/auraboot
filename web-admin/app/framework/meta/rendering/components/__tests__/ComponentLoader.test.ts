@@ -1,8 +1,6 @@
+import { getRuntimeComponentEntry } from '../runtime-component-loaders';
 import { describe, expect, it } from 'vitest';
-import {
-  isCoreComponentRegisteredForTest,
-  sanitizeRuntimeComponentProps,
-} from '../ComponentLoader';
+import { sanitizeRuntimeComponentProps } from '../ComponentLoader';
 
 describe('sanitizeRuntimeComponentProps', () => {
   it('removes model/design metadata before invoking runtime field components', () => {
@@ -22,14 +20,20 @@ describe('sanitizeRuntimeComponentProps', () => {
 });
 
 describe('ComponentLoader core component resolution', () => {
-  it('resolves TimezoneSelect without requiring an async runtime component bundle', () => {
-    expect(isCoreComponentRegisteredForTest('TimezoneSelect')).toBe(true);
-    expect(isCoreComponentRegisteredForTest('timezone_select')).toBe(true);
-  });
-
-  it('resolves typed JSON editor aliases without requiring an async runtime component bundle', () => {
-    expect(isCoreComponentRegisteredForTest('SmartJsonEditor')).toBe(true);
-    expect(isCoreComponentRegisteredForTest('json-editor')).toBe(true);
-    expect(isCoreComponentRegisteredForTest('json_editor')).toBe(true);
+  it.each([
+    ['TimezoneSelect', 'timezone_select', 'timezone'],
+    ['SmartJsonEditor', 'json-editor', 'json_editor'],
+    ['SmartInput', 'Input', 'input'],
+    ['SmartNumberInput', 'numberinput', 'number'],
+    ['SmartDatePicker', 'DatePicker', 'datepicker'],
+    ['SmartTextarea', 'Textarea', 'textarea'],
+    ['SmartSwitch', 'Switch', 'switch'],
+    ['SmartSelect', 'Select', 'select'],
+  ])('resolves %s aliases to a loadable component', async (name, alias, key) => {
+    const entry = getRuntimeComponentEntry(name)!;
+    expect(entry).toBeDefined();
+    expect(getRuntimeComponentEntry(alias)).toBe(entry);
+    expect(getRuntimeComponentEntry(key)).toBe(entry);
+    expect((await entry.loader())[entry.exportName]).toBeDefined();
   });
 });

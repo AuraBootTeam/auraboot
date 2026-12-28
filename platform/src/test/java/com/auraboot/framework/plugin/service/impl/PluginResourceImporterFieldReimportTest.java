@@ -73,6 +73,18 @@ class PluginResourceImporterFieldReimportTest {
         return dto;
     }
 
+    @Test
+    void retainsPluginTranslationsAlongsideTheDefaultFieldLabel() {
+        var dto = definition();
+        dto.setDisplayNameEn("Unit price");
+        dto.setDisplayNameZhCN("单价");
+        Object fields = ReflectionTestUtils.invokeMethod(importer, "fieldsModelsBindings");
+        Map<String, Object> extension = ReflectionTestUtils.invokeMethod(fields, "buildFieldExtension", dto);
+        assertThat(extension).containsEntry("displayName", "单价")
+                .containsEntry("displayName:zh-CN", "单价")
+                .containsEntry("displayName:en", "Unit price");
+    }
+
     private PluginResource reimport(FieldDefinitionDTO dto) {
         Map<String, Object> extension = ReflectionTestUtils.invokeMethod((Object) ReflectionTestUtils.invokeMethod(importer, "fieldsModelsBindings"), "buildFieldExtension", dto);
         return ReflectionTestUtils.invokeMethod((Object) ReflectionTestUtils.invokeMethod(importer, "fieldsModelsBindings"), "updateFieldForReimport",

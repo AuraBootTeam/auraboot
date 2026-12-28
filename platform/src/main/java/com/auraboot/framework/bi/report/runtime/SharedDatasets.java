@@ -205,11 +205,55 @@ public class SharedDatasets {
         return c.expected()+1;
     }
 
-    /** Project only source bindings for access checks. Never evaluate recipes to list the catalog. */
-    public List<ExplorationSource> discover(java.util.function.Predicate<JsonNode> readable) {
+    /**
+     * Project only source bindings for access checks. Never evaluate recipes to list the catalog.
+     */
+    public record SourcePage(List<ExplorationSource> items, String next) {}
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public SourcePage discover(
+            java.util.function.Function<Set<String>, java.util.function.Predicate<JsonNode>>
+                    authorize,
+            String query,
+            String filter,
+            String code,
+            String cursor,
+            int size) {
+        CatalogCursor.validate(size, query, cursor);
+        require(
+                code.length() <= 256
+                        && Set.of("all", "certified", "CURRENT", "STALE", "UNKNOWN")
+                                .contains(filter),
+                422,
+                "CATALOG");
         var actor = actor();
-        var result = new ArrayList<ExplorationSource>();
-        db.query("""
+        var now = Instant.now();
+        var version =
+                db.queryForObject(
+                        """
+            select concat_ws('/',count(*),max(created_at),
+              (select concat_ws('/',count(*),max(reviewed_at),count(*) filter(where data_as_of+freshness_hours*interval '1 hour'>now()))
+               from ab_report_dataset_certification where tenant_id=? and env_id=?))
+            from ab_report_dataset_revision where tenant_id=? and env_id=? and action<>'DRAFT'
+            """,
+                        String.class,
+                        actor.tenantId(),
+                        env(actor),
+                        actor.tenantId(),
+                        env(actor));
+        String stamp = CatalogCursor.stamp("datasets", version, query, filter, code);
+        var after = CatalogCursor.read(security, cursor, stamp);
+        var items = new ArrayList<ExplorationSource>();
+        int bytes = 128;
+        String next = null;
+        int batch = Math.max(32, size + 1);
+        // Advance over denied candidates, never expose their IDs or count.
+        while (true) {
+            var result = new ArrayList<ExplorationSource>();
+            var queries = new HashSet<String>();
+            var sourcesByCode = new HashMap<String, JsonNode>();
+            db.query(
+                    """
                 select r.code, r.revision, r.title,
                        jsonb_path_query_array(definition, '$.document.datasets[*].source'),
                        r.created_at, jsonb_array_length(definition->'steps'),
@@ -221,22 +265,81 @@ public class SharedDatasets {
                 left join lateral (select * from ab_report_dataset_certification x
                     where x.tenant_id=r.tenant_id and x.env_id=r.env_id and x.code=r.code
                     and x.revision=r.revision order by decision desc limit 1) c on true
-                where action in ('PUBLISH', 'ROLLBACK') order by r.title,r.code
-                """, row -> {
-            var sources = security.parse(row.getString(4), JsonNode.class);
-            if (sources.isEmpty()) return;
-            for (var source : sources) if (!readable.test(source)) return;
-            var asOf = row.getTimestamp("data_as_of");
-            var reviewed = row.getTimestamp("reviewed_at");
-            Instant when = asOf == null ? null : asOf.toInstant();
-            int hours = row.getInt("freshness_hours");
-            result.add(new ExplorationSource(row.getString(1), row.getInt(2), row.getString(3),
-                    row.getTimestamp("created_at").toInstant(), sources.size(), row.getInt(6),
-                    row.getInt("decision"), row.getBoolean("certified"), row.getString("steward"),
-                    row.getString("grain"), when, hours, reviewed == null ? null : reviewed.toInstant(),
-                    freshness(when, hours, Instant.now())));
-        }, actor.tenantId(), env(actor));
-        return result;
+                where action in ('PUBLISH','ROLLBACK') and (r.title,r.code)>(?,?)
+                and (?='' or r.code=?)
+                and (?='' or exists(select 1 from unnest(array[r.title,r.code,c.grain,c.steward]) field
+                    where strpos(lower(normalize(field,NFKC)),lower(normalize(?,NFKC)))>0))
+                and case ? when 'all' then true when 'certified' then c.certified
+                    when 'UNKNOWN' then c.data_as_of is null or c.freshness_hours<=0
+                    when 'CURRENT' then c.freshness_hours>0 and c.data_as_of+c.freshness_hours*interval '1 hour'>?
+                    else c.freshness_hours>0 and c.data_as_of+c.freshness_hours*interval '1 hour'<=? end
+                and jsonb_array_length(jsonb_path_query_array(definition,'$.document.datasets[*].source'))>0
+                order by r.title,r.code limit ?
+                """,
+                    row -> {
+                        var sources = security.parse(row.getString(4), JsonNode.class);
+                        if (sources.isEmpty()) return;
+                        for (var source : sources) {
+                            if ("namedQuery".equals(source.path("kind").asText())) {
+                                queries.add(source.path("queryCode").asText());
+                            }
+                        }
+                        sourcesByCode.put(row.getString(1), sources);
+                        var asOf = row.getTimestamp("data_as_of");
+                        var reviewed = row.getTimestamp("reviewed_at");
+                        Instant when = asOf == null ? null : asOf.toInstant();
+                        int hours = row.getInt("freshness_hours");
+                        result.add(
+                                new ExplorationSource(
+                                        row.getString(1),
+                                        row.getInt(2),
+                                        row.getString(3),
+                                        row.getTimestamp("created_at").toInstant(),
+                                        sources.size(),
+                                        row.getInt(6),
+                                        row.getInt("decision"),
+                                        row.getBoolean("certified"),
+                                        row.getString("steward"),
+                                        row.getString("grain"),
+                                        when,
+                                        hours,
+                                        reviewed == null ? null : reviewed.toInstant(),
+                                        freshness(when, hours, now)));
+                    },
+                    actor.tenantId(),
+                    env(actor),
+                    after.title(),
+                    after.key(),
+                    code,
+                    code,
+                    query.strip(),
+                    query.strip(),
+                    filter,
+                    java.sql.Timestamp.from(now),
+                    java.sql.Timestamp.from(now),
+                    batch);
+            var readable = authorize.apply(queries);
+            for (var card : result) {
+                after = new CatalogCursor(stamp, card.title(), card.code());
+                boolean allowed = true;
+                for (var source : sourcesByCode.get(card.code()))
+                    if (!readable.test(source)) {
+                        allowed = false;
+                        break;
+                    }
+                if (!allowed) continue;
+                int length = CatalogCursor.bytes(security, card);
+                if (items.size() == size
+                        || bytes + length + (next == null ? 0 : next.length()) > 60000) {
+                    require(!items.isEmpty(), 422, "CATALOG_ITEM_SIZE");
+                    return new SourcePage(items, next);
+                }
+                bytes += length;
+                items.add(card);
+                next = after.token(security);
+            }
+            if (result.size() < batch) return new SourcePage(items, null);
+        }
     }
 
     private List<Entry> list(String code, boolean published) {
@@ -1024,7 +1127,8 @@ public class SharedDatasets {
     private static boolean traceMetric(JsonNode f, String field, String op) {
         return field.equals(f.path("id").asText())
                 && ("count".equals(op)
-                        || Set.of("decimal", "number", "integer").contains(f.path("type").asText()));
+                        || Set.of("decimal", "number", "integer")
+                                .contains(f.path("type").asText()));
     }
 
     private static boolean preservesIdentity(JsonNode step, int inputs) {
@@ -1055,11 +1159,36 @@ public class SharedDatasets {
         var models = new HashMap<String, String>();
         for (var source : recipe.document.path("datasets")) {
             var id = source.path("id").asText();
-            inputs.put(id, reader.traceInput(source, identities));
+            require("model".equals(source.at("/source/kind").asText()), 422, "NO_RECORD_SOURCE");
+            // Only commute filters across a pure ordering. Never change join or group semantics.
+            if (recipe.document.path("datasets").size() == 1
+                    && recipe.joins.isEmpty()
+                    && recipe.ratios.isEmpty()
+                    && recipe.distincts.isEmpty()
+                    && recipe.summaries.isEmpty()
+                    && recipe.steps.stream()
+                            .allMatch(step -> "sort".equals(step.path("kind").asText()))) {
+                var narrowed = (com.fasterxml.jackson.databind.node.ObjectNode) source.deepCopy();
+                ds.path("filters").forEach(filter -> narrowed.withArray("filters").add(filter));
+                source = narrowed;
+            }
+            try {
+                var rows = reader.traceInput(source, identities);
+                require(
+                        rows.stream().map(identities::get).distinct().count() == rows.size(),
+                        422,
+                        "TRACE_IDENTITY");
+                inputs.put(id, rows);
+            } catch (com.auraboot.framework.exception.BusinessException e) {
+                if ("RESULT_LIMIT".equals(e.getMessage()))
+                    throw new RunProtocol.Problem(413, "TRACE_INPUT_LIMIT");
+                throw e;
+            }
             models.put(id, source.at("/source/modelCode").asText());
-            require(identities.size() <= 128, 413, "TRACE_LIMIT");
+            TraceEvidence.inputs(identities.size());
         }
-        var baseline = transform(recipe, false, null, inputs::get);
+        // Collect stage counters once. Never return intermediate samples to a viewer.
+        var baseline = transform(recipe, true, null, inputs::get);
         require(baseline.check.issues.isEmpty(), 422, "QUALITY_FAILED");
         require(
                 baseline.check.fields.equals(idsAsNodes(ds.path("fields")))
@@ -1068,23 +1197,25 @@ public class SharedDatasets {
                 "OUTPUT_SHAPE");
         String field = ds.at("/_trace/field").asText();
         String op = ds.at("/_trace/op").asText();
-        require("countRows".equals(op)
+        require(
+                "countRows".equals(op)
                         || baseline.check.fields.stream().anyMatch(f -> traceMetric(f, field, op)),
                 422,
                 "TRACE_METRIC");
         var match = DatasetReader.traceFilter(ds);
         var selected = baseline.rows.stream().filter(match).toList();
-        require(selected.size() <= 512, 413, "TRACE_LIMIT");
+        TraceEvidence.results(selected.size());
         var total = measure(selected, field, op);
         var out = new ArrayList<Map<String, Object>>();
         String model = null;
+        var roles = new LinkedHashMap<List<String>, Integer>();
         int ordinal = 0;
         long started = System.nanoTime();
         for (var input : inputs.entrySet()) {
             ordinal++;
             var source = input.getValue();
             for (int i = 0; i < source.size(); i++) {
-                require(System.nanoTime() - started < 10_000_000_000L, 413, "TRACE_LIMIT");
+                require(System.nanoTime() - started < 10_000_000_000L, 413, "TRACE_TIME_LIMIT");
                 var reduced = new ArrayList<>(source);
                 var excluded = reduced.remove(i);
                 var replay =
@@ -1094,11 +1225,14 @@ public class SharedDatasets {
                                 null,
                                 id -> id.equals(input.getKey()) ? reduced : inputs.get(id));
                 var remaining = replay.rows.stream().filter(match).toList();
+                TraceEvidence.results(remaining.size());
                 var without = measure(remaining, field, op);
                 if (selected.equals(remaining) && Objects.equals(total, without)) continue;
                 var row = new LinkedHashMap<String, Object>();
                 model = models.get(input.getKey());
                 row.put("pid", identities.get(excluded));
+                var identity = List.of(model, identities.get(excluded));
+                row.put("_origin", roles.computeIfAbsent(identity, key -> roles.size() + 1));
                 row.put("_source", ordinal);
                 row.put("_row", i + 1);
                 var descriptor = recipe.document.path("datasets").get(ordinal - 1);
@@ -1108,8 +1242,10 @@ public class SharedDatasets {
                     var key = f.path("id").asText();
                     var value = excluded.get(key);
                     if (keys.contains(key) && value != null) {
-                        String text = value instanceof BigDecimal n
-                                ? AnalysisConversion.decimal(n) : value.toString();
+                        String text =
+                                value instanceof BigDecimal n
+                                        ? AnalysisConversion.decimal(n)
+                                        : value.toString();
                         labels.add(f.path("label").asText() + " · " + text);
                     }
                 }
@@ -1126,8 +1262,29 @@ public class SharedDatasets {
                 out.add(row);
             }
         }
+        boolean independent =
+                inputs.size() == 1
+                        && recipe.joins.isEmpty()
+                        && recipe.ratios.isEmpty()
+                        && recipe.distincts.isEmpty()
+                        && recipe.summaries.isEmpty()
+                        && recipe.steps.stream()
+                                .allMatch(
+                                        step ->
+                                                Set.of("clean", "filter", "calculate", "sort")
+                                                        .contains(step.path("kind").asText()));
+        var evidence = TraceEvidence.classify(independent, op, total, out);
+        var proof = TraceEvidence.proof(baseline.check, identities.size(), selected.size(),
+                roles.size(), out.size(), evidence, total);
+        var comparison = TraceEvidence.compare(recipe.steps, selected, field, op);
+        out.forEach(row -> {
+            if (comparison != null) row.put("_comparison", comparison);
+            row.put("_evidence", evidence.name());
+            row.put("_proof", proof);
+        });
         boolean unique =
-                out.size() == 1
+                evidence != TraceEvidence.INSUFFICIENT
+                        && out.size() == 1
                         && selected.size() == 1
                         && recipe.joins.isEmpty()
                         && recipe.ratios.isEmpty()

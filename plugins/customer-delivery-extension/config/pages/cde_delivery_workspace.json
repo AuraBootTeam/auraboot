@@ -143,6 +143,7 @@
         },
         {
           "field": "delivery_stage",
+          "dictCode": "cde_delivery_stage",
           "label": {
             "zh-CN": "阶段",
             "en": "Stage"

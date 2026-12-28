@@ -4,7 +4,7 @@ status: active
 ---
 
 # Controller Permission-Annotation Exemption Registry
-Regenerated 2026-12-25 (CI-anchored by scripts/check-controller-authz.mjs — the counts below now fail the controller-authz gate when they drift). 279 `@RestController` classes; 155 carry `@RequirePermission`; the controllers listed below do not and rely on `SecurityConfig` (`anyRequest().authenticated()` / explicit `PermitAll`) plus service-layer scoping.
+Regenerated 2026-12-28 (CI-anchored by scripts/check-controller-authz.mjs — the counts below now fail the controller-authz gate when they drift). 282 `@RestController` classes; 155 carry `@RequirePermission`; the controllers listed below do not and rely on `SecurityConfig` (`anyRequest().authenticated()` / explicit `PermitAll`) plus service-layer scoping.
 Policy: this registry is the year-reviewable record of WHY each controller has no `@RequirePermission`. New controllers default to annotated; removals from annotation need an entry here.
 
 ## agent (6)
@@ -34,11 +34,14 @@ Rationale: domain-specific scoping enforced at service layer; A4 census classifi
 - `ApplicationIdentityController.java`
 - `PlatformReleaseController.java`
 
-## aurabot (4)
+## aurabot (7)
 
 Rationale: in-app assistant conversation — bound to authenticated conversation sessions at service layer
+- `controller/AnalysisActionController.java` checks the member-owned analysis, visible rows and published command permissions on every request.
+- `controller/AnalysisDownloadController.java` revalidates the owner, data and export grants for every participating object.
 - `AuraBotController.java`
 - `AuraBotConversationController.java`
+- `ChatColleagueController.java` lists only active, published, tenant-visible colleagues. It requires the current tenant, user and member and resolves the web execution principal for each candidate. The response excludes management data and gives no execution grant.
 - `controller/AuraBotSkillController.java`
 - `error/SkillExceptionHandler.java`
 

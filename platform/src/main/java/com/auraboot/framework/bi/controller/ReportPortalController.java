@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.controller;
 
+import com.auraboot.framework.bi.report.runtime.DependencyReview;
 import com.auraboot.framework.bi.report.runtime.EntryInbox;
 import com.auraboot.framework.bi.report.runtime.ReportActions;
 import com.auraboot.framework.bi.report.runtime.ReportPortal;
@@ -22,6 +23,14 @@ public class ReportPortalController {
     private final EntryInbox inbox;
     private final ReportActions actions;
     private final ReportPortal portal;
+    private final DependencyReview dependencies;
+
+    @PostMapping("/stewards/dependencies")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<DependencyReview.DependencyResult>> reviewReportDependencies(
+            @RequestBody DependencyReview.DependencyDecision input) {
+        return result(dependencies.review(input));
+    }
 
     @ExceptionHandler(RunProtocol.Problem.class)
     public ResponseEntity<ApiResponse<Void>> operationFailed(RunProtocol.Problem error) {
@@ -46,9 +55,11 @@ public class ReportPortalController {
 
     @GetMapping("/stewards/mine")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
-    public ResponseEntity<ApiResponse<List<ReportActions.Responsibility>>>
-            reportResponsibilities() {
-        return result(actions.responsibilities());
+    public ResponseEntity<ApiResponse<ReportActions.ResponsibilityPage>> reportResponsibilities(
+            @RequestParam(defaultValue = "") String cursor,
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "24") int size) {
+        return result(actions.responsibilities(cursor, query, size));
     }
 
     @GetMapping("/stewards")
@@ -115,6 +126,16 @@ public class ReportPortalController {
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ResponseEntity<ApiResponse<Map<String, Object>>> admin() {
         return result(portal.admin());
+    }
+
+    public record Confirm(String token) {}
+
+    @PostMapping("/retention")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<
+                    ApiResponse<com.auraboot.framework.bi.report.runtime.ReportRetention.Manifest>>
+            pruneReportFiles(@RequestBody Confirm input) {
+        return result(portal.prune(input.token()));
     }
 
     @PostMapping("/admin")

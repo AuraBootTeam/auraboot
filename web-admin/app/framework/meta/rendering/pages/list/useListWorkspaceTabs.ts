@@ -86,7 +86,7 @@ export function useListWorkspaceTabs({
         const condition = tabFilterToQueryCondition(tab.filter, user?.pid);
         const api = schema.dataSource?.type === 'api' && Boolean(schema.dataSource.endpoint);
         const submitted = getSubmittedFilters();
-        const params: Record<string, any> = api ? { page: 0, size: 1 } : { pageNum: 1, pageSize: 1 };
+        const params: Record<string, any> = api ? { page: 0, size: 1 } : { pageNum: 1, pageSize: 1, countMode: 'exact' };
         if (keywordRef.current.trim()) params.keyword = keywordRef.current.trim();
         if (api) {
           applyApiUserFilters(params, submitted, filterBlock?.fields);
@@ -105,6 +105,7 @@ export function useListWorkspaceTabs({
         );
         if (!ResultHelper.isSuccess(result) || !result.data || Array.isArray(result.data))
           throw new Error('View count query failed.');
+        if (result.data.total == null) throw new Error('View count is required.');
         const total = Number(result.data.total);
         if (!Number.isFinite(total)) throw new Error('View count is invalid.');
         return [tab.key, total] as const;

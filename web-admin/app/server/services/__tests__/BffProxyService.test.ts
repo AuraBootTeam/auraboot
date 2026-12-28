@@ -72,6 +72,23 @@ describe('isLongRunningProxyPath', () => {
 });
 
 describe('BffProxyService', () => {
+  it.each([
+    '/api/dynamic/orders_list/page-initial?firstPage=true',
+    '/api/dynamic/orders_form/page-initial',
+  ])('uses a validated timezone cookie for preload %s', async (path) => {
+    const service = new BffProxyService({ target: 'http://127.0.0.1:6443' });
+    const headers = (originalUrl: string, timezone?: string, cookie = 'effective-timezone=Asia%2FTokyo') =>
+      (service as any).sanitizeHeaders({
+        method: 'GET',
+        originalUrl,
+        headers: { authorization: 'Bearer fixture', cookie, 'x-timezone': timezone },
+      });
+    expect(await headers(path)).toMatchObject({ 'x-timezone': 'Asia/Tokyo' });
+    expect(await headers(path, 'UTC')).toMatchObject({ 'x-timezone': 'UTC' });
+    expect(await headers(path, undefined, 'effective-timezone=%ZZ')).not.toHaveProperty('x-timezone');
+    expect(await headers('/api/dynamic/orders/list')).not.toHaveProperty('x-timezone');
+  });
+
   it('does not inject a browser session into OAuth client authentication', async () => {
     const service = new BffProxyService({ target: 'http://127.0.0.1:6443' });
     const extract = vi.spyOn(service as any, 'extractToken').mockResolvedValue('session-fixture');

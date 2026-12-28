@@ -5,11 +5,9 @@ import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.exception.ValidationException;
 import com.auraboot.framework.meta.dto.BindingConfiguration;
 import com.auraboot.framework.meta.dto.MetaFieldDTO;
-import com.auraboot.framework.meta.entity.Field;
 import com.auraboot.framework.meta.entity.FieldUsageCache;
 import com.auraboot.framework.meta.entity.ModelFieldBinding;
 import com.auraboot.framework.meta.mapper.FieldUsageCacheMapper;
-import com.auraboot.framework.meta.mapper.MetaFieldMapper;
 import com.auraboot.framework.meta.mapper.MetaModelFieldBindingMapper;
 import com.auraboot.framework.meta.mapper.PageSchemaMapper;
 import com.auraboot.framework.meta.service.FieldUsageService;
@@ -46,7 +44,7 @@ public class FieldUsageServiceImpl implements FieldUsageService {
     private final ModelFieldBindingService modelFieldBindingService;
     private final NamedQueryService namedQueryService;
     private final PageSchemaMapper pageSchemaMapper;
-    private final MetaFieldMapper metaFieldMapper;
+    private final FieldUsageRefresh usageRefresh;
     private final FieldUsageCacheMapper fieldUsageCacheMapper;
     private final MetaModelFieldBindingMapper modelFieldBindingMapper;
 
@@ -268,28 +266,7 @@ public class FieldUsageServiceImpl implements FieldUsageService {
     @Override
     @Transactional
     public void refreshAllUsageCache() {
-        log.info("Starting scheduled refresh of all field usage caches");
-
-        Long tenantId = MetaContext.getCurrentTenantId();
-        
-        // Get all current fields
-        List<Field> allFields = metaFieldMapper.findCurrentByTenant();
-
-        int successCount = 0;
-        int errorCount = 0;
-
-        for (Field field : allFields) {
-            try {
-                calculateUsageStatistics(field.getPid());
-                successCount++;
-            } catch (Exception e) {
-                log.error("Failed to refresh usage cache for field {}: {}", field.getPid(), e.getMessage());
-                errorCount++;
-            }
-        }
-
-        log.info("Completed scheduled refresh of field usage caches: {} succeeded, {} failed",
-            successCount, errorCount);
+        usageRefresh.refreshTenant(MetaContext.getCurrentTenantId());
     }
 
     // ==================== Private Helper Methods ====================

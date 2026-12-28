@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { dynamicService } from '~/shared/services/dynamicService';
 import type {
-  PaginationRequest,
+  DynamicListRequest,
   PaginationResult,
   DynamicEntity,
   FieldOptionsRequest,
@@ -47,7 +47,7 @@ export function useDynamicApi(): UseDynamicApiReturn {
   const findByPage = useCallback(
     async (
       entityCode: string,
-      request: PaginationRequest,
+      request: DynamicListRequest,
     ): Promise<PaginationResult<DynamicEntity>> => {
       return wrapApiCall(() => dynamicService.findByPage(entityCode, request));
     },
@@ -307,25 +307,26 @@ export function useDynamicList(entityCode: string) {
    * 加载数据
    */
   const loadData = useCallback(
-    async (params?: Partial<PaginationRequest>) => {
-      const request: PaginationRequest = {
-        page: pagination.current - 1, // 后端从0开始
-        size: pagination.pageSize,
+    async (params?: Partial<DynamicListRequest>) => {
+      const request: DynamicListRequest = {
+        countMode: 'exact',
+        pageNum: pagination.current,
+        pageSize: pagination.pageSize,
         ...filters,
         ...params,
       };
 
       if (sorter.field && sorter.order) {
-        request.sortBy = sorter.field;
-        request.sortDirection = sorter.order === 'ascend' ? 'asc' : 'desc';
+        request.sortField = sorter.field;
+        request.sortOrder = sorter.order === 'ascend' ? 'asc' : 'desc';
       }
 
       const result = await api.findByPage(entityCode, request);
       setData(result.records);
       setPagination((prev) => ({
         ...prev,
-        current: result.page + 1, // 前端从1开始
-        total: result.total,
+        current: result.page,
+        total: result.total ?? result.records.length,
       }));
     },
     [entityCode, api, pagination.current, pagination.pageSize, filters, sorter],

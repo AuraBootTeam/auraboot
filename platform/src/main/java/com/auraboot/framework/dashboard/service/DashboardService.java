@@ -140,6 +140,9 @@ public interface DashboardService {
      */
     DashboardDTO getOrCreateWorkbench();
 
+    /** Return null when transactional creation or release-specific resolution is required. */
+    default DashboardDTO existingHomeWorkbench() { return null; }
+
     /**
      * Mount a dashboard to sidebar menu
      *

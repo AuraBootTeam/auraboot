@@ -132,16 +132,15 @@ export const TreeView: React.FC<TreeViewProps> = ({
     setError(null);
 
     try {
-      // Keep the existing 1,000 node ceiling while respecting the 500 row API limit.
-      const first = await dynamicService.findByPage(modelCode, { page: 0, size: 500 });
+      // Keep the 1000-row tree budget within the model API's 500-row page cap.
+      const first = await dynamicService.findByPage(modelCode, { pageNum: 1, pageSize: 500, countMode: 'none' });
       if (controller.signal.aborted) return;
-      const rows = [...first.records];
-      if (rows.length === 500 && first.total > rows.length) {
-        const second = await dynamicService.findByPage(modelCode, { page: 1, size: 500 });
-        if (controller.signal.aborted) return;
-        rows.push(...second.records);
-      }
-      setAvailable(first.total);
+      const rest = first.hasNext
+        ? await dynamicService.findByPage(modelCode, { pageNum: 2, pageSize: 500, countMode: 'exact' })
+        : null;
+      if (controller.signal.aborted) return;
+      const rows = first.records.concat(rest?.records ?? []);
+      setAvailable(rest?.total ?? rows.length);
       setRecords(rows);
     } catch (err) {
       if (controller.signal.aborted) return;

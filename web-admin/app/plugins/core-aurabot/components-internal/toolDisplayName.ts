@@ -7,6 +7,12 @@
  * result cards so the raw command code never reappears after approval.
  */
 export function formatToolDisplayName(name: string, isZh: boolean): string {
+  if (/^platform[.:_](?:related_records|filter_set)$/.test(name)) {
+    return isZh ? '查询关联明细' : 'Read related records';
+  }
+  if (/^platform[.:_]resolve_reference$/.test(name)) {
+    return isZh ? '核对关联记录' : 'Verify related record';
+  }
   if (['model:create', 'aurabot:model:create', 'aurabot_model_create'].includes(name)) {
     return isZh ? '新建业务模型' : 'Create business model';
   }

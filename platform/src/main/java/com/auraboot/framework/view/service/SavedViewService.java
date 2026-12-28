@@ -18,6 +18,12 @@ import java.util.List;
  * @since 2.2.0
  */
 public interface SavedViewService {
+    record Selection(List<SavedViewDTO> accessible, SavedViewDTO selected) {}
+
+    default Selection selection(String modelCode, String pageKey) {
+        return new Selection(getAccessibleViews(modelCode, pageKey), getDefaultView(modelCode, pageKey));
+    }
+
 
     /**
      * Create a new saved view

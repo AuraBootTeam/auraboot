@@ -97,6 +97,33 @@ class NamedQueryServiceImplTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "definitionStore", store);
     }
 
+    @Test
+    void employeeIdentityIsServerOwnedTenantScopedAndUnambiguous() {
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "deadlineJdbc", jdbc);
+        var params = new java.util.HashMap<String, Object>();
+        params.put("currentEmployeePid", "forged");
+        String sql = "SELECT * FROM assignments WHERE worker = #{params.currentEmployeePid}";
+        assertThatThrownBy(() -> service.bindEmployeeIdentity(sql, params)).isInstanceOf(IllegalStateException.class);
+        assertThat(params.get("currentEmployeePid")).isNull();
+        MetaContext.setContext(10L, 20L, "account", "Tester");
+        service.bindEmployeeIdentity("SELECT 1", params);
+        assertThat(params).doesNotContainKey("currentEmployeePid");
+        org.mockito.Mockito.verifyNoInteractions(jdbc);
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("tenant_id = ?"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.eq(10L),
+                org.mockito.ArgumentMatchers.eq("account"), org.mockito.ArgumentMatchers.eq("20")))
+                .thenReturn(List.of("employee")).thenReturn(List.of("employee", "duplicate")).thenReturn(List.of());
+        params.put("currentEmployeePid", "forged");
+        service.bindEmployeeIdentity(sql, params);
+        assertThat(params).containsEntry("currentEmployeePid", "employee");
+        service.bindEmployeeIdentity(sql, params);
+        assertThat(params.get("currentEmployeePid")).isNull();
+        params.put("currentEmployeePid", "forged");
+        service.bindEmployeeIdentity(sql, params);
+        assertThat(params.get("currentEmployeePid")).isNull();
+    }
+
     @org.junit.jupiter.api.BeforeEach
     void configureFieldProtection() {
         MetaContext.clear();

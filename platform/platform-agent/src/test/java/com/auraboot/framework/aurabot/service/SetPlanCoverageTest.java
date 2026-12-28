@@ -1,0 +1,87 @@
+package com.auraboot.framework.aurabot.service;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SetPlanCoverageTest {
+    @Test void truncatedPathIsAPlanErrorNotEvidenceOfMissingData() {
+        var turn = new SetPlanCoverage();
+        var filters = List.of(Map.of("level", 3, "field", "Name", "value", "Item"));
+        var issue = turn.correction(List.of(Map.of("path", List.of("A"), "filters", filters)));
+        assertEquals(1, issue.get("pathLength"));
+        assertEquals(3, issue.get("requiredLevel"));
+        assertFalse(issue.containsKey("missingObjects"));
+        assertNull(turn.correction(List.of(Map.of("path", List.of("A", "B", "C"), "filters", filters))));
+    }
+
+    @Test void anchoredDetailsCannotBeReplacedByAnUnscopedList() {
+        var turn = new SetPlanCoverage();
+        turn.relatedRead();
+        assertTrue(turn.allows("platform_related_records"));
+        assertFalse(turn.allows("list_quotes"));
+        assertTrue(new SetPlanCoverage().allows("list_quotes"));
+    }
+
+    @Test void separateSingleRecordConditionsFromGroupedThresholds() {
+        var turn = new SetPlanCoverage();
+        assertNotNull(turn.aggregateCorrection(Map.of(), "哪些客户有单笔金额大于20万的订单且没有跟进？"));
+        assertTrue(SetPlanCoverage.membershipOnly("仅在勾选的客户中筛选存在商机的客户。"));
+        assertFalse(SetPlanCoverage.membershipOnly("筛选存在商机的客户，统计商机总数。"));
+        assertTrue(SetPlanCoverage.membershipOnly("请筛选当前范围内没有任何可见记录的项目。"));
+        assertFalse(SetPlanCoverage.membershipOnly("请筛选没有记录的项目，统计总数。"));
+        assertFalse(SetPlanCoverage.membershipOnly("哪些客户订单金额合计超过20万？"));
+        assertFalse(SetPlanCoverage.membershipOnly("Which accounts have the highest total?"));
+    }
+
+    @Test void exclusionsCannotBeDroppedBetweenDiscoveryAndExecution() {
+        var turn = new SetPlanCoverage();
+        assertTrue(turn.allows("list_assets"));
+        turn.observe(Map.of("inspect", List.of("History")), Map.of("outcome", "definitions", "level", 1,
+                "fields", Map.of("type", List.of("Call", "Visit"))), "No Call or Visit");
+        assertFalse(turn.allows("list_assets"));
+        assertTrue(turn.allows("platform_filter_set"));
+        assertNotNull(turn.correction(List.of(Map.of("path", List.of("Orders")))));
+        assertNotNull(turn.correction(List.of(Map.of("path", List.of("History"), "filters", List.of(Map.of("value", "Call"))))));
+        assertNull(turn.correction(List.of(Map.of("path", List.of("History"), "filters", List.of(Map.of("value", "Call,Visit"))))));
+    }
+
+    @Test void unavailableNamedTargetCannotBeReplacedWithAnIntermediateField() {
+        var turn = new SetPlanCoverage();
+        turn.observe(Map.of("inspect", List.of("Jobs", "Lines", "Parts（Reference）")),
+                Map.of("outcome", "definitions"), "Select equipment by Parts name");
+        assertNotNull(turn.correction(List.of(Map.of("path", List.of("Jobs", "Lines")))));
+        assertNull(turn.correction(List.of(Map.of("path", List.of("Jobs", "Lines", "Parts（Reference）")))));
+    }
+
+    @Test void requireHavingSortAndTopBeforeComputing() {
+        var coverage = new SetPlanCoverage();
+        var plan = new java.util.HashMap<String, Object>();
+        String question = "按合计超过50万筛选，降序取前2名";
+        plan.put("metrics", List.of(Map.of("op", "count"), Map.of("op", "sum", "field", "金额")));
+        assertNotNull(coverage.aggregateCorrection(plan, question));
+        plan.put("limit", 2);
+        plan.put("orderBy", Map.of("metric", 2, "direction", "desc"));
+        plan.put("having", Map.of("metric", 1, "op", "gt", "value", 500000));
+        assertNotNull(coverage.aggregateCorrection(plan, question));
+        plan.put("having", Map.of("metric", 2, "op", "gt", "value", 500000));
+        assertNull(coverage.aggregateCorrection(plan, question));
+    }
+
+    @Test void quotedConditionCannotDisappearOrMoveToASimilarField() {
+        var coverage = new SetPlanCoverage();
+        String question = "按项目统计物料名称为「配件」的数量合计";
+        var metric = new java.util.HashMap<String, Object>();
+        metric.put("op", "sum");
+        metric.put("field", "数量");
+        var plan = Map.of("metrics", List.of(metric));
+        assertNotNull(coverage.aggregateCorrection(plan, question));
+        metric.put("filters", List.of(Map.of("op", "eq", "field", "明细名称", "value", "配件")));
+        assertNotNull(coverage.aggregateCorrection(plan, question));
+        metric.put("filters", List.of(Map.of("op", "eq", "field", "物料名称", "value", "配件")));
+        assertNull(coverage.aggregateCorrection(plan, question));
+    }
+}

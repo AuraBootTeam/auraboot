@@ -20,7 +20,7 @@ import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-rende
 import { ComponentLoader } from '~/framework/meta/rendering/components/ComponentLoader';
 import { usePermission } from '~/contexts/AuthContext';
 import { useActionHandler } from '~/framework/meta/hooks/useActionHandler';
-import { ReferenceCreateDialog } from '~/framework/meta/runtime/reference-create/ReferenceCreateDialog';
+import { LazyReferenceCreateDialog } from '~/framework/meta/runtime/reference-create/LazyReferenceCreateDialog';
 import { tryParseJsonText } from '~/framework/meta/rendering/pages/formPage/formRecordValues';
 import { hasMissingFieldDependency } from '~/framework/meta/rendering/fieldDependencies';
 
@@ -519,7 +519,7 @@ export const RuntimeFieldRenderer: React.FC<RuntimeFieldRendererProps> = (props)
         <ComponentLoader componentName={componentName} props={componentProps} />
       </div>
       {allowCreate && (
-        <ReferenceCreateDialog
+        <LazyReferenceCreateDialog
           open={createOpen}
           targetModel={refTargetModel}
           createPageKey={field.createPageKey}

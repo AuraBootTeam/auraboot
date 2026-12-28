@@ -69,6 +69,28 @@ class UserInfoServiceImplTest {
         return u;
     }
 
+    @Test
+    void reusesOnlyTheAuthenticatedProfileForTheExactSubject() {
+        var principal = new com.auraboot.framework.auth.dto.CustomUserDetails(
+                "u-1", null, 1L, "u-1", List.of(), true, true, true, true);
+        principal.setProfile(com.auraboot.framework.auth.dto.CustomUserDetails.Profile.from(user()));
+        var context = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        var previous = context.getAuthentication();
+        try {
+            context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+                    .authenticated(principal, null, List.of()));
+            var response = service.buildCurrentUserInfo(1L, "u-1", null);
+            assertEquals("Nick", response.getUser().getName());
+            assertEquals("img", response.getUser().getImgId());
+            org.mockito.Mockito.verifyNoInteractions(userService);
+            when(userService.findByUserId(1L)).thenReturn(user());
+            service.buildCurrentUserInfo(1L, "other", null);
+            org.mockito.Mockito.verify(userService).findByUserId(1L);
+        } finally {
+            context.setAuthentication(previous);
+        }
+    }
+
     private Role role(String code) {
         Role r = new Role();
         r.setId(1L);
@@ -159,14 +181,16 @@ class UserInfoServiceImplTest {
         when(userPermissionService.getUserPermissionCodes(1L)).thenReturn(java.util.Set.of());
 
         JsonNode userTz = JsonNodeFactory.instance.textNode("Asia/Shanghai");
+        JsonNode theme = JsonNodeFactory.instance.objectNode().put("accent", "#678");
         JsonNode tenantDate = JsonNodeFactory.instance.textNode("DD/MM/YYYY");
         when(userPreferenceService.getPreferencesByPrefix(1L, "ui."))
                 .thenReturn(Map.of("ui.timezone", userTz));
         when(tenantPreferenceService.getPreferencesByPrefix(10L, "ui."))
-                .thenReturn(Map.of("ui.date.format", tenantDate));
+                .thenReturn(Map.of("ui.date.format", tenantDate, "ui.theme", theme));
 
         UserInfoResponse resp = service.buildCurrentUserInfo(1L, "u-1", 10L);
         assertEquals("Asia/Shanghai", resp.getPreferences().getTimezone());
+        assertEquals(new UserInfoResponse.TenantDisplay("10", theme), resp.getPreferences().getTenantDisplay());
         assertEquals("DD/MM/YYYY", resp.getPreferences().getDateFormat());
         assertEquals(UserInfoResponse.PreferencesDTO.DEFAULT_DATETIME_FORMAT,
                 resp.getPreferences().getDatetimeFormat());
@@ -181,6 +205,7 @@ class UserInfoServiceImplTest {
         when(userPreferenceService.getPreferencesByPrefix(1L, "ui.")).thenReturn(Map.of());
 
         UserInfoResponse resp = service.buildCurrentUserInfo(1L, "u-1", null);
+        assertNull(resp.getPreferences().getTenantDisplay());
         assertEquals("nick", resp.getUser().getName());
         assertNotNull(resp.getUser().getEmail());
     }

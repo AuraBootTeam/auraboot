@@ -20,7 +20,7 @@ Putting them under `packages/` (a top-level pnpm workspace) keeps them decoupled
 
 ## Versioning
 
-All three packages move together during 0.x. Each minor (0.X.0) may break APIs. Once 1.0 is reached (see [platform-pivot roadmap](../docs/plans/2026-04/cheerful-moseying-whale.md)), semver applies strictly.
+Check each package manifest for its version and dependency ranges before upgrading. Minor releases during 0.x may break APIs.
 
 ## Build
 

@@ -104,6 +104,8 @@ public class NlModelingService {
             return result;
         }
 
+        completeBoundPages(result, opts);
+
         // Store session for refinement
         messages.add(LlmChatRequest.Message.builder()
                 .role("assistant").content(responseText).build());
@@ -192,6 +194,9 @@ public class NlModelingService {
         String responseText = extractText(llmResponse);
         NlModelingResponse result = parseGeneratedDsl(responseText);
 
+        if (result.getValidationErrors() == null) {
+            completeBoundPages(result, NlModelingRequest.Options.builder().build());
+        }
         // Update session
         history.add(LlmChatRequest.Message.builder()
                 .role("assistant").content(responseText).build());
@@ -287,7 +292,20 @@ public class NlModelingService {
                 .build();
 
         try {
-            return provider.chat(request, config.getApiKey(), config.getBaseUrl());
+            LlmChatResponse response = provider.chat(request, config.getApiKey(), config.getBaseUrl());
+            // A truncated manifest must never be repaired by guessing missing bindings or permissions.
+            // Regenerate at most once before preview. No deployment or command has been executed.
+            if (response != null && ("max_tokens".equals(response.getStopReason())
+                    || "length".equals(response.getStopReason()) || response.getOutputTokens() >= request.getMaxTokens())) {
+                request.setMaxTokens(16384);
+                LlmChatResponse retry = provider.chat(request, config.getApiKey(), config.getBaseUrl());
+                if (retry != null) {
+                    retry.setInputTokens(response.getInputTokens() + retry.getInputTokens());
+                    retry.setOutputTokens(response.getOutputTokens() + retry.getOutputTokens());
+                }
+                return retry;
+            }
+            return response;
         } catch (Exception e) {
             log.error("LLM call failed: {}", e.getMessage(), e);
             return null;
@@ -320,6 +338,7 @@ public class NlModelingService {
                     "pages": [...],
                     "menus": [...],
                     "i18n": [...],
+                    "dicts": [...],
                     "permissions": [...]
                   }
                 }
@@ -362,8 +381,13 @@ public class NlModelingService {
                 }
                 ```
                 - Field code must be snake_case
-                - For ENUM fields, dictCode is required (but dict creation is out of scope here — just reference the code)
-                - REFERENCE fields need an extension with refModelCode
+                - For a closed set of options use ENUM, set dictCode and include the matching static dictionary
+                  in resources.dicts. Keep it through refinements. Use plugin-prefixed dictionary codes. Example:
+                  {"code":"module_result","name":"Result","name:zh-CN":"结果","dictType":"static",
+                  "items":[{"value":"normal","label":"Normal","label:zh-CN":"正常","sortNo":10,"status":"enabled"}]}.
+                - For detail pages use a detail-section block with fields: [{"field":"<code>","colSpan":6}].
+                - For REFERENCE use dataType "reference" and refTarget with targetEntity (exact model code),
+                  targetField "pid", valueField "pid", displayField (the target title field code).
 
                 ### Model-Field Binding (bindings)
                 ```json
@@ -529,7 +553,9 @@ public class NlModelingService {
                   "code": "model.<model_code>.read",
                   "name:zh-CN": "<Chinese name>",
                   "name:en": "<English name>",
-                  "type": "dynamic",
+                  "resourceType": "model",
+                  "resourceCode": "<model_code>",
+                  "action": "read",
                   "description": "Read access to <model>"
                 }
                 ```
@@ -549,18 +575,16 @@ public class NlModelingService {
                 1. Field codes should NOT include the model code as prefix (e.g., use "name" not "customer_name")
                 2. Every ENTITY model MUST have bindings for all its fields
                 3. Generate bilingual displayNames (zh-CN and en) for ALL resources
-                4. For ENUM fields, use a dictCode like "<model_code>_<field_code>" (the dict will be created separately)
+                4. For ENUM fields, use a dictCode like "<model_code>_<field_code>" and supply its complete dictionary in resources.dicts
                 5. Generate a parent menu (type=0) to group all child page menus
                 6. The permissions array can be empty — model.* permissions are auto-created on model publish
-                7. ALWAYS emit the full operable set for EVERY model — these are REQUIRED, never optional:
-                   - commands: a create, an update, and a delete command per model (type "create"/"update"/"delete",
-                     modelCode set, inputFields listing the model's field codes; delete needs no inputFields).
-                     A model with no commands gets no model.<code>.<action> permission, so its CRUD 403s.
-                   - pages: BOTH a list page and a form page per model, in the v4 flat format shown above
-                     (lower-case kind, schemaVersion:4, modelCode, layout:{type:stack}, flat top-level
-                     blocks[] with blockType+id+area). A model with no pages is an empty shell.
-                   - menus: a navigation menu entry per model pointing at /p/<model_code> so the page is reachable.
-                   Do NOT return only models+fields — that produces an app with no UI and no operations.
+                7. For ONE model emit commands (create/update/delete), list/form pages and menus as below.
+                   For MULTIPLE models return compact JSON. Always emit explicit bindings and each requested
+                   business command with modelCode, type, display names and inputFields. Use canonical CRUD codes.
+                   For standard multi-model pages and menus return empty arrays for pages, menus, i18n and
+                   standard permissions. The platform builds those from the bindings. Keep custom states,
+                   dictionaries, relationships and custom actions. Never invent extra writes or grants.
+                   Preserve any explicit model and field codes supplied by the user.
 
                 ## Few-Shot Example
                 For a simple "Book Management" module with title, author, ISBN, price, and published date:
@@ -570,6 +594,48 @@ public class NlModelingService {
         sb.append(FEW_SHOT_EXAMPLE);
 
         return sb.toString();
+    }
+
+    // Only expand generated previews. Applying a reviewed manifest never infers new grants or actions.
+    static void completeBoundPages(NlModelingResponse result, NlModelingRequest.Options options) {
+        var resources = result.getResources();
+        if (resources == null || resources.getModels().size() < 2 || !resources.getPages().isEmpty()
+                || !optEnabled(options.getGeneratePages())) return;
+        var pages = new ArrayList<Map<String, Object>>();
+        var menus = new ArrayList<Map<String, Object>>();
+        for (var model : resources.getModels()) {
+            String code = (String) model.get("code");
+            var bindings = resources.getBindings().stream().filter(b -> code.equals(b.get("modelCode"))
+                    && !Boolean.FALSE.equals(b.get("visible"))).toList();
+            if (bindings.isEmpty()) {
+                result.setValidationErrors(List.of("Missing visible field bindings for " + code));
+                return;
+            }
+            var required = new HashSet<String>();
+            var fields = new ArrayList<String>();
+            for (var binding : bindings) {
+                if (!(binding.get("fieldCode") instanceof String field)) {
+                    result.setValidationErrors(List.of("Missing bound field for " + code));
+                    return;
+                }
+                fields.add(field);
+                if (Boolean.TRUE.equals(binding.get("required"))) required.add(field);
+            }
+            var actions = new HashSet<String>();
+            for (var command : resources.getCommands()) {
+                if (!code.equals(command.get("modelCode"))) continue;
+                String type = String.valueOf(command.get("type")).toLowerCase(Locale.ROOT);
+                if ((result.getPluginCode() + ":" + type + "_" + code).equals(command.get("code"))) actions.add(type);
+            }
+            var defaults = NlModelingDefaultPages.create(result.getPluginCode(), code, fields, required, actions);
+            localizeDefaultPages(model, defaults);
+            pages.addAll(defaults);
+            var menu = synthesizeMenus(List.of(model), List.of()).get(0);
+            if (model.get("displayName:zh-CN") instanceof String label) menu.put("name:zh-CN", label);
+            menus.add(menu);
+        }
+        resources.setPages(pages);
+        if (optEnabled(options.getGenerateMenus()) && resources.getMenus().isEmpty()) resources.setMenus(menus);
     }
 
     private String buildGenerateUserMessage(String description, NlModelingRequest.Options opts) {
@@ -649,6 +715,7 @@ public class NlModelingService {
                     .pages(safeList(resourcesMap, "pages"))
                     .menus(safeList(resourcesMap, "menus"))
                     .i18n(safeList(resourcesMap, "i18n"))
+                    .dicts(safeList(resourcesMap, "dicts"))
                     .permissions(safeList(resourcesMap, "permissions"))
                     .build();
 
@@ -782,6 +849,7 @@ public class NlModelingService {
                 synthesizePages(pluginCode, models, fields, res.getPages());
         NlModelingPermissionConformance.canonicalizeReferences(pages);
         conformPageModelContracts(pages, fields, bindings);
+        NlModelingPermissionConformance.bindCrudPermissions(commands, pages);
         List<Map<String, Object>> i18nResources = mutableI18nResources(res.getI18n());
         conformPageTextToI18n(pages, fields, i18nResources);
         // Config-as-product provenance (FR-E4): tag every generated block source=ai /
@@ -897,7 +965,7 @@ public class NlModelingService {
                 Map<String, Object> perm = new LinkedHashMap<>();
                 perm.put("code", permCode);
                 perm.put("name:zh-CN", label + " - " + action);
-                perm.put("resourceType", "dynamic");
+                perm.put("resourceType", "model");
                 perm.put("resourceCode", modelCode);
                 perm.put("action", action);
                 result.add(perm);
@@ -1411,6 +1479,11 @@ public class NlModelingService {
             // Coerce an unknown blockType to a valid one (the LLM confuses page kind with blockType,
             // e.g. emits blockType:"detail") so the page passes S-PAGE-BLOCK-TYPE.
             coerceBlockType(block, pageKind);
+            // A description renders static copy. A field-backed record needs a detail section.
+            if ("detail".equals(pageKind) && block.get("fields") instanceof List<?> fields && !fields.isEmpty()
+                    && Set.of("description", "form-section").contains(block.get("blockType"))) {
+                block.put("blockType", "detail-section");
+            }
             if (!(block.get("id") instanceof String id) || id.isBlank()) {
                 String blockType = block.get("blockType") instanceof String bt && !bt.isBlank()
                         ? bt : "block";
@@ -1830,7 +1903,23 @@ public class NlModelingService {
                 }
             }
         }
-        return NlModelingDefaultPages.create(pluginCode, model, fieldCodes, requiredCodes);
+        var defaults = NlModelingDefaultPages.create(pluginCode, model, fieldCodes, requiredCodes);
+        localizeDefaultPages(models.get(0), defaults);
+        return defaults;
+    }
+
+    private static void localizeDefaultPages(Map<String, Object> model, List<Map<String, Object>> defaults) {
+        if (model.get("displayName:zh-CN") instanceof String label && !label.isBlank()) {
+            for (var page : defaults) {
+                String title = label + switch (String.valueOf(page.get("kind"))) {
+                    case "list" -> "列表";
+                    case "form" -> "表单";
+                    default -> "详情";
+                };
+                page.put("name:zh-CN", title);
+                page.put("title", Map.of("zh-CN", title, "en", page.get("name:en")));
+            }
+        }
     }
 
     /**

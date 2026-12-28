@@ -1,5 +1,5 @@
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
-import { block, plan, type Plan, type Result } from './exploration';
+import { execution, plan, type Plan, type Result } from './exploration';
 
 export type Period = { from: string; until: string };
 const pad = (v: number) => String(v).padStart(2, '0');
@@ -104,6 +104,8 @@ export async function skill<T>(params: Record<string, unknown>, signal?: AbortSi
 export type Op = 'sum' | 'count' | 'avg' | 'min' | 'max';
 export type Selection = {
   clearPeriod?: boolean;
+  restrict?: { field: string; value: string };
+  clearRestriction?: boolean;
   sort?: Plan['sort'];
   top?: number;
   axis: string;
@@ -140,11 +142,29 @@ export function decode(p: Plan, question: string, answer: string, today = new Da
     (f) => f.type === 'date' || (f.type === 'string' && /月份|年月|日期|month|date/i.test(f.label)),
   );
   const range = period(question, today);
-  const limit = /(?:top|前|后|倒数)([0-9]+)/i.exec(compact);
+  const ranking = compact
+    .normalize('NFKC')
+    .replace(/(?:前|后)[一二三四五六七八九十0-9]+个?[年月日天周季]/g, '')
+    .replace(/倒数第[一1]名/g, '倒数1')
+    .replace(/(?:第一名|第1名|首位|榜首)/g, '前1')
+    .replace(
+      /(前|后|倒数)([一二三四五六七八九十])(?![一二三四五六七八九十百千万])/g,
+      (_, prefix, digit) => prefix + ('一二三四五六七八九十'.indexOf(digit) + 1),
+    );
+  const limits = [...ranking.matchAll(/(?:top|前|后|倒数)([0-9]+)/gi)];
+  if (
+    /第[一二三四五六七八九十百千万0-9]+名|(?:前|后|倒数)[一二三四五六七八九十百千万]/.test(
+      ranking,
+    ) ||
+    new Set(limits.map((x) => Number(x[1]))).size > 1 ||
+    (/后\d|倒数/.test(ranking) && /前\d|top\d|降序/i.test(ranking))
+  )
+    throw Error('CLARIFY');
+  const limit = limits[0];
   if (limit && (+limit[1] < 1 || +limit[1] > 10000)) throw Error('CLARIFY');
   const selected: Selection = {
     top: limit ? Number(limit[1]) : p.top,
-    sort: /升序|从低到高|从小到大|倒数|后\d+/.test(compact)
+    sort: /升序|从低到高|从小到大|倒数|后\d+/.test(ranking)
       ? 'asc'
       : limit || /降序|从高到低|从大到小/.test(compact)
         ? 'desc'
@@ -194,12 +214,30 @@ export function corrected(p: Plan, v: Selection, previous?: Plan['ds']['filters'
     (v.op !== 'count' && field && !['integer', 'decimal'].includes(field.type))
   )
     throw Error('CLARIFY');
-  // Replace only a previous assistant range that is still present unchanged.
-  const replace =
-    (v.from || v.clearPeriod) &&
-    previous?.length === 2 &&
-    JSON.stringify(ds.filters.slice(-2)) === JSON.stringify(previous);
-  const filters = replace ? ds.filters.slice(0, -2) : [...ds.filters];
+  const filters = [...ds.filters];
+  // Keep user predicates even when a new question changes just one constraint.
+  if (previous?.length) {
+    const index = filters.findIndex((_, i) => previous.every((item, j) => item === filters[i + j]));
+    if (index >= 0) {
+      const keep = previous.filter((item) =>
+        item.operator === 'eq' ? !(v.restrict || v.clearRestriction) : !(v.from || v.clearPeriod),
+      );
+      filters.splice(index, previous.length, ...keep);
+    }
+  }
+  if (v.restrict) {
+    if (
+      !ds.fields.some((f) => f.id === v.restrict?.field && f.type === 'string') ||
+      !v.restrict.value.trim()
+    )
+      throw Error('CLARIFY');
+    filters.push({
+      field: v.restrict.field,
+      operator: 'eq',
+      value: { kind: 'literal', value: v.restrict.value },
+      missing: 'reject',
+    });
+  }
   if (v.from || v.until || v.date) {
     const time = ds.fields.find((f) => f.id === v.date);
     if (
@@ -256,5 +294,5 @@ export function corrected(p: Plan, v: Selection, previous?: Plan['ds']['filters'
   });
 }
 export function askShared(p: Plan, signal: AbortSignal) {
-  return skill<Result>({ action: 'shared', sharedPlan: block(plan(p)) }, signal);
+  return skill<Result>({ action: 'shared', sharedPlan: execution(p) }, signal);
 }

@@ -1,6 +1,6 @@
 import { request } from '../services/reportDesignerService';
 
-type Seal = { runId: string; state: string; pages?: number; revoked?: boolean };
+type Seal = { runId: string; state: string; pages?: number; revoked?: boolean; error?: string };
 
 // A submission acknowledges the run, not necessarily its checkpoint. Never resubmit a slow job.
 export async function awaitSeal<T extends Seal>(initial: T, parent: AbortSignal): Promise<T> {
@@ -33,6 +33,7 @@ export async function awaitSeal<T extends Seal>(initial: T, parent: AbortSignal)
       signal.throwIfAborted();
       if (job.runId !== initial.runId || job.revoked) throw Error('SEAL_FAILED');
     }
+    if (job.state === 'FAILED' && job.error === 'QUERY_RATE_LIMIT') throw Error(job.error);
     if (job.state === 'CANCELLED') throw Error('SEAL_CANCELLED');
     if (
       job.state !== 'SUCCEEDED' ||

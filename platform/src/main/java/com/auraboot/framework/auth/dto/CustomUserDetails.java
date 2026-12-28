@@ -20,6 +20,22 @@ public class CustomUserDetails implements UserDetails {
     private Long memberId;
     private int securityVersion;
 
+    // A projection of the JWT lookup, never the password-bearing entity.
+    // Do not serialize these fields into sessions or API payloads.
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private transient Profile profile;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private transient com.auraboot.framework.auth.service.LoginGeneration.Stamp accessStamp;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private transient com.auraboot.framework.auth.service.LoginGeneration.Shell shell;
+
+    public record Profile(String name, String email, String mobile, String imgId) {
+        public static Profile from(com.auraboot.framework.user.dao.entity.User user) {
+            return new Profile(user.getNickName() != null ? user.getNickName() : user.getUserName(),
+                    user.getEmail(), user.getMobile(), user.getImgId());
+        }
+    }
+
     private final Collection<? extends GrantedAuthority> authorities;
     private final boolean accountNonExpired;
     private final boolean accountNonLocked;

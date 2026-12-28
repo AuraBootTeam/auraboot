@@ -50,8 +50,15 @@ public class RuntimeWorker {
     private final ScheduledExecutorService pulse = Executors.newSingleThreadScheduledExecutor();
     private final Semaphore slots = new Semaphore(3);
 
+    private final ScheduledExecutorService wake = Executors.newSingleThreadScheduledExecutor();
+    private final Set<Ticket> submitted = ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.atomic.AtomicBoolean pending =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private long lastTenant = Long.MIN_VALUE;
+
     @PreDestroy
     void close() {
+        wake.shutdownNow();
         pool.shutdownNow();
         pulse.shutdownNow();
     }
@@ -64,70 +71,65 @@ public class RuntimeWorker {
         } catch (RuntimeException e) {
             log.warn("Report trigger deferred: {}", e.getClass().getSimpleName());
         }
-        if (slots.availablePermits() == 0) return;
-        for (var key :
-                db.query(
-                        """
-select tenant_id,id from (
- select tenant_id,id,ready_at,row_number() over(partition by tenant_id order by ready_at,id) as position
- from ab_report_job where (state in ('QUEUED','WAIT_RETRY') and ready_at<=now())
- or (state='RUNNING' and lease_until<=now())
-) due order by position,ready_at limit 12
-""",
-                        (r, n) -> new Ticket(r.getLong(1), r.getObject(2, UUID.class)))) {
-            if (launch(key) == null) break;
+        drain();
+    }
+
+    // Coalesce bursts. Never run discovery on the lease heartbeat executor.
+    private void signal(long delayMs) {
+        if (!pending.compareAndSet(false, true)) return;
+        try {
+            wake.schedule(
+                    () -> {
+                        pending.set(false);
+                        try {
+                            drain();
+                        } catch (RuntimeException e) {
+                            log.warn("Report discovery deferred: {}", e.getClass().getSimpleName());
+                        }
+                    },
+                    delayMs,
+                    TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException stopped) {
+            pending.set(false);
         }
     }
 
-    @Scheduled(fixedDelay = 60000, initialDelay = 30000)
-    public void expire() {
-        db.update(
-                """
-delete from ab_report_run where (tenant_id,id) in
-(select tenant_id,id from ab_report_run where expires_at<=now()-interval '7 days' limit 100)
-""");
-        db.update(
-                "update ab_report_subscription set request_body='' where next_at is null and"
-                        + " request_body<>''");
-        db.update(
-                "delete from ab_report_subscription s where next_at is null and"
-                    + " created_at<now()-interval '8 days' and not exists (select 1 from"
-                    + " ab_report_job j where j.tenant_id=s.tenant_id and j.subscription_id=s.id)");
-        for (var key :
-                db.query(
-                        "select tenant_id,id from ab_report_run where expires_at<=now() and not"
-                                + " revoked limit 100",
-                        (r, n) -> new Ticket(r.getLong(1), r.getObject(2, UUID.class)))) {
-            tx.executeWithoutResult(
-                    s -> {
-                        db.update(
-                                "update ab_report_run set"
-                                        + " revoked=true,request_body='',checkpoint=null where"
-                                        + " tenant_id=? and id=?",
-                                key.tenant(),
-                                key.id());
-                        db.update(
-                                "update ab_report_attempt set ended_at=now(),outcome='EXPIRED'"
-                                        + " where tenant_id=? and ended_at is null and job_id in"
-                                        + " (select id from ab_report_job where tenant_id=? and"
-                                        + " run_id=?)",
-                                key.tenant(),
-                                key.tenant(),
-                                key.id());
-                        db.update(
-                                "update ab_report_job set artifact=null,state=case when finished_at"
-                                        + " is null then 'FAILED' else state"
-                                        + " end,finished_at=coalesce(finished_at,now()) where"
-                                        + " tenant_id=? and run_id=?",
-                                key.tenant(),
-                                key.id());
-                    });
+    private synchronized void drain() {
+        if (slots.availablePermits() == 0 || pool.isShutdown()) return;
+        for (var key : candidates(lastTenant)) {
+            if (slots.availablePermits() == 0) break;
+            if (launch(key) != null) lastTenant = key.tenant();
         }
+    }
+
+    // Alternate tenants and interleave each tenant's interactive and scheduled queues.
+    // Discovery is advisory. claim() still fences competing nodes under the tenant lock.
+    List<Ticket> candidates(long cursor) {
+        return db.query(
+                """
+with busy as (
+ select tenant_id,count(*) as active from ab_report_job
+ where state='RUNNING' and lease_until>now() group by tenant_id
+), lanes as (
+ select tenant_id,id,ready_at,row_number() over(
+ partition by tenant_id,(subscription_id is null) order by ready_at,id) as turn
+ from ab_report_job where (state in ('QUEUED','WAIT_RETRY') and ready_at<=now())
+ or (state='RUNNING' and lease_until<=now())
+), due as (
+ select tenant_id,id,row_number() over(partition by tenant_id order by turn,ready_at,id) as position
+ from lanes
+)
+select tenant_id,id from due left join busy using(tenant_id)
+where position+coalesce(active,0)<=2
+order by position+coalesce(active,0),tenant_id<=?,tenant_id limit 12
+""",
+                (r, n) -> new Ticket(r.getLong(1), r.getObject(2, UUID.class)),
+                cursor);
     }
 
     // Best effort after ledger commit. Polling remains the fallback for busy workers.
     public void expedite(View job) {
-        if ("QUEUED".equals(job.state())) launch(new Ticket(actor().tenantId(), job.jobId()));
+        if ("QUEUED".equals(job.state())) signal(2);
     }
 
     public View preview(UUID id) {
@@ -149,12 +151,17 @@ delete from ab_report_run where (tenant_id,id) in
     }
 
     private Future<?> launch(Ticket ticket) {
-        if (!slots.tryAcquire()) return null;
+        if (!submitted.add(ticket)) return null;
+        if (!slots.tryAcquire()) {
+            submitted.remove(ticket);
+            return null;
+        }
         try {
             return pool.submit(
                     () -> {
+                        Lease lease = null;
                         try {
-                            var lease = claim(ticket);
+                            lease = claim(ticket);
                             if (lease != null) execute(lease);
                         } catch (Exception e) {
                             log.warn(
@@ -163,10 +170,13 @@ delete from ab_report_run where (tenant_id,id) in
                                     e.getClass().getSimpleName());
                         } finally {
                             MetaContext.clear();
+                            submitted.remove(ticket);
                             slots.release();
+                            if (lease != null) signal(0);
                         }
                     });
         } catch (RejectedExecutionException e) {
+            submitted.remove(ticket);
             slots.release();
             throw e;
         }
@@ -250,6 +260,15 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
         return false;
     }
 
+    static String failureCode(Exception e, boolean retry) {
+        if (e instanceof com.auraboot.framework.meta.exception.NamedQueryRateLimitException)
+            return "QUERY_RATE_LIMIT";
+        if (e instanceof Problem p) return p.getMessage();
+        if (e instanceof AccessDeniedException) return "DENIED";
+        if (e instanceof BusinessException) return "INPUT_INVALID";
+        return retry ? "TRANSIENT" : "EXECUTION";
+    }
+
     private void execute(Lease l) {
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3);
         var heartbeat =
@@ -296,18 +315,10 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
                             && env(a) == (long) row.get("env_id"),
                     403,
                     "IDENTITY");
-            MetaContext.runWithSnapshot(
-                    a, () -> perform(l, envelope.input(), row.get("digest") != null));
+            MetaContext.runWithSnapshot(a, () -> perform(l, envelope, row.get("digest") != null));
         } catch (Exception e) {
             boolean retry = retryable(e);
-            String code =
-                    e instanceof Problem p
-                            ? p.getMessage()
-                            : e instanceof AccessDeniedException
-                                    ? "DENIED"
-                                    : e instanceof BusinessException
-                                            ? "INPUT_INVALID"
-                                            : retry ? "TRANSIENT" : "EXECUTION";
+            String code = failureCode(e, retry);
             log.warn(
                     "Report attempt {} fence {} failed with {} ({})",
                     l.job().id(),
@@ -348,7 +359,10 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
             require(!ReportAudit.assess(mode, audit.reads(), rules).blocked(), 422, "DATA_QUALITY");
     }
 
-    private void perform(Lease l, Command c, boolean sealed) {
+    private void perform(Lease l, Envelope envelope, boolean sealed) {
+        var c = envelope.input();
+        var policy = envelope.policy();
+        String observed = null;
         long t = l.job().tenant();
         UUID id = l.job().id();
         boolean file = !l.format().equals("view");
@@ -483,6 +497,8 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
             stage(l, "RENDER");
             var freeze = ledger.read(t, l.run());
             analysisHash = freeze.analysisHash();
+            if (l.subscription() && policy != null && policy.rule() != null)
+                observed = MetricWatch.value(freeze, policy.cell());
             require(freeze.formats().contains(l.format()), 403, "FORMAT_DISABLED");
             try {
                 String mark =
@@ -532,17 +548,25 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
                 artifact,
                 checksum,
                 count,
+                policy,
+                observed,
                 () -> {
                     if (executed != null) usage.exportedHash(c.pid(), executed, id, l.format());
                 });
     }
 
     void publish(Lease l, String artifact, String checksum, Long count) {
-        publish(l, artifact, checksum, count, () -> {});
+        publish(l, artifact, checksum, count, null, null, () -> {});
     }
 
     private void publish(
-            Lease l, String artifact, String checksum, Long count, Runnable onSuccess) {
+            Lease l,
+            String artifact,
+            String checksum,
+            Long count,
+            Policy policy,
+            String observed,
+            Runnable onSuccess) {
         tx.executeWithoutResult(
                 s -> {
                     var live =
@@ -553,6 +577,20 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
                                     l.job().tenant(),
                                     l.run());
                     require(live.size() == 1, 410, "EXPIRED");
+                    if (l.subscription()
+                            && policy != null
+                            && policy.rule() != null
+                            && !matches(l, policy, observed)) {
+                        require(
+                                update(
+                                                l,
+                                                "state='CANCELLED',stage='CONDITION_SKIPPED',finished_at=now(),lease_until=null")
+                                        == 1,
+                                409,
+                                "FENCE");
+                        finish(l, "CONDITION_SKIPPED");
+                        return;
+                    }
                     require(
                             update(
                                             l,
@@ -578,5 +616,42 @@ where j.tenant_id=? and j.id=? and s.channel<>'INBOX' on conflict do nothing
                     finish(l, "SUCCEEDED");
                     onSuccess.run();
                 });
+    }
+
+    private boolean matches(Lease lease, Policy policy, String raw) {
+        var t = lease.job().tenant();
+        var id = lease.job().id();
+        var history =
+                db.queryForList(
+                        """
+select j.id,j.observation,not r.revoked and r.expires_at>now() and r.scope_hash=current_run.scope_hash
+and r.revision=current_run.revision usable
+from ab_report_job target join ab_report_run current_run on current_run.tenant_id=target.tenant_id and current_run.id=target.run_id
+join ab_report_job j on j.tenant_id=target.tenant_id and j.subscription_id=target.subscription_id and j.scheduled_at<target.scheduled_at
+join ab_report_run r on r.tenant_id=j.tenant_id and r.id=j.run_id
+where target.tenant_id=? and target.id=? order by j.scheduled_at desc limit 1
+""",
+                        t,
+                        id);
+        MetricWatch.Observation old = null;
+        if (!history.isEmpty()) {
+            var h = history.getFirst();
+            if (Boolean.TRUE.equals(h.get("usable"))
+                    && h.get("observation") instanceof String encrypted)
+                old =
+                        security.parse(
+                                security.open(t, (UUID) h.get("id"), "signal", encrypted),
+                                MetricWatch.Observation.class);
+        }
+        var result = MetricWatch.evaluate(policy, raw, old);
+        require(
+                update(
+                                lease,
+                                "observation=?",
+                                security.protect(t, id, "signal", security.encode(result)))
+                        == 1,
+                409,
+                "FENCE");
+        return result.triggered();
     }
 }

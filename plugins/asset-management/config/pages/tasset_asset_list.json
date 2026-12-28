@@ -64,6 +64,18 @@
           }
         },
         {
+          "key": "repair",
+          "label": {
+            "en": "Awaiting Repair",
+            "zh-CN": "待维修"
+          },
+          "filter": {
+            "field": "tasset_as_status",
+            "value": "repair",
+            "operator": "EQ"
+          }
+        },
+        {
           "key": "maintenance",
           "label": {
             "en": "Maintenance",

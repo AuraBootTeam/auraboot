@@ -1,4 +1,4 @@
-import { pdaNotificationTarget } from '~/shared/pda/notificationTarget';
+import { pdaNotificationTarget, resolveWarehouseTarget } from '~/shared/pda/notificationTarget';
 import { InboxHeaderWidget } from '~/ui/inbox/InboxDropdown';
 /**
  * NotificationDropdown — Bell icon dropdown in header that shows
@@ -158,12 +158,17 @@ export function NotificationDropdown({
     setOpen((prev) => !prev);
   }, []);
   useEffect(() => {
-    if (open) void fetchLatest();
-    else {
+    if (open) {
+      void fetchLatest();
+      const refresh = () => void fetchLatest();
+      window.addEventListener('aura:sse-connected', refresh);
+      return () => window.removeEventListener('aura:sse-connected', refresh);
+    } else {
       generation.current++;
       setLoading(false);
     }
-  }, [open, fetchLatest]);
+    // Delivery can commit after the reconnect snapshot but before the next count frame.
+  }, [open, fetchLatest, unreadCount]);
 
   // Close on click outside
   useEffect(() => {
@@ -191,16 +196,28 @@ export function NotificationDropdown({
 
   // Handle notification click — navigate to source or notification center
   const handleNotificationClick = useCallback(
-    (notification: Notification) => {
+    async (notification: Notification) => {
       setOpen(false);
-      const pda = pdaNotificationTarget(notification.sourceType);
-      if (pda) {
-        if (!notification.isRead) {
-          void fetchResult(`/api/notifications/${notification.id}/read`, { method: 'put' }).catch(() =>
-            console.warn('Notification read state could not be saved'),
-          );
+      const queue = pdaNotificationTarget(notification.sourceType);
+      if (queue) {
+        const origin = window.location.href;
+        const pda = await resolveWarehouseTarget(notification.sourceType, notification.id, queue);
+        if (window.location.href !== origin) return;
+        const refreshQueue =
+          window.location.pathname === pda && notification.sourceType?.startsWith('wms_handoff_');
+        const read = notification.isRead
+          ? Promise.resolve()
+          : fetchResult(`/api/notifications/${notification.id}/read`, { method: 'put' }).catch(() =>
+              console.warn('Notification read state could not be saved'),
+            );
+        if (refreshQueue) {
+          // The route is already mounted. Re-read ownership after the read receipt has settled.
+          void read.then(() => {
+            if (window.location.pathname === pda) window.location.assign(pda);
+          });
+        } else {
+          navigate(pda);
         }
-        navigate(pda);
         return;
       }
       if (notification.sourceType && notification.sourceId) {
@@ -380,7 +397,13 @@ export function NotificationDropdown({
                               />
                             )}
                           </div>
-                          <p className="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
+                          <p
+                            className={`mt-0.5 text-xs text-gray-500 dark:text-gray-400 ${
+                              notification.sourceType?.startsWith('wms_handoff_')
+                                ? 'whitespace-normal [overflow-wrap:anywhere]'
+                                : 'truncate'
+                            }`}
+                          >
                             {notification.content}
                           </p>
                           <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">

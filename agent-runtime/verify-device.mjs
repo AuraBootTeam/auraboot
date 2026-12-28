@@ -1,3 +1,4 @@
+import { leadCsvRow } from './probe-data.mjs'
 import { bridge } from './bridge.mjs'
 import { run } from './runtime.mjs'
 import { readFile, writeFile, mkdtemp } from 'node:fs/promises'
@@ -34,20 +35,16 @@ for (const row of rows) {
       port +
       '/api/dynamic/crm_lead_common_list/' +
       row.lead,
-    { headers: { authorization: 'Bearer ' + token } },
+    { redirect: 'error', headers: { authorization: 'Bearer ' + token } },
   )
+  assert.ok(resp.ok)
   const { data: r } = await resp.json()
   assert.match(r.crm_lead_company, /^AB-[0-9a-f-]+$/)
-  assert.match(r.crm_lead_contact_name, /^ORDER[0-9]{6}$/)
-  assert.ok([76, 85].includes(Number(r.crm_lead_score)))
-  assert.ok(['new', 'converted'].includes(r.crm_lead_status))
-  content.push(
-    [r.crm_lead_contact_name, r.crm_lead_score, r.crm_lead_status].join(','),
-  )
+  content.push(leadCsvRow(r))
 }
 const file = root + '/leads.csv',
   digest = (s) => createHash('sha256').update(s).digest('hex')
-await writeFile(file, content.join('\n') + '\n', { mode: 0o600 })
+await writeFile(file, content.join('\n') + '\n', { mode: 0o600, flag: 'wx' })
 const calls = []
 const server = await bridge(
   [
@@ -92,7 +89,7 @@ try {
     content
       .filter((s, i) => !i || selected.includes(s.split(',')[0]))
       .join('\n') + '\n'
-  await writeFile(root + '/followup.csv', csv, { mode: 0o600 })
+  await writeFile(root + '/followup.csv', csv, { mode: 0o600, flag: 'wx' })
   assert.equal(await readFile(root + '/followup.csv', 'utf8'), csv)
   console.log(
     JSON.stringify({

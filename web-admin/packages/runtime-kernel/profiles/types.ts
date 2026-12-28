@@ -21,6 +21,8 @@ export interface PageContentProps {
   tableName: string;
   recordPid?: string;
   token?: string | null;
+  /** Authorized field metadata for this page instance only. */
+  formMetadata?: { model: string; fields: readonly unknown[] };
   listExtensions?: {
     onDataChange?: (records: Record<string, any>[]) => void;
     disableRowClick?: boolean;

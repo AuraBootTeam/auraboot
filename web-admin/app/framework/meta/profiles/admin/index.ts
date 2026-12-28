@@ -4,11 +4,12 @@
  * This profile registers all existing block renderers and page renderers
  * as the "admin" profile, making them the default rendering style.
  *
- * Performance: Block renderers and page renderers are lazy-loaded via React.lazy()
+ * Performance: Block renderers and page renderers are loaded on demand
  * so only the renderers needed for the current page type are downloaded.
  */
 
 import React from 'react';
+import { preloadablePage } from '../preloadablePage';
 import { profileRegistry, type BlockRendererProps, type RenderProfile } from '@auraboot/runtime-kernel';
 import { initBlockRegistry } from '~/ui/schema-renderer/BlockRegistry';
 import { ComponentLoader } from '~/framework/meta/rendering/components/ComponentLoader';
@@ -72,11 +73,13 @@ const TabsBlockRenderer = React.lazy(() =>
   })),
 );
 // Lazy page content renderers — largest components, biggest savings
-const ListPageContent = React.lazy(() =>
-  import('~/framework/meta/rendering/pages/ListPageContent').then((m) => ({ default: m.ListPageContent })),
+const ListPageContent = preloadablePage(
+  () => import('~/framework/meta/rendering/pages/ListPageContent').then((m) => m.ListPageContent),
+  ListPageSkeleton,
 );
-const FormPageContent = React.lazy(() =>
-  import('~/framework/meta/rendering/pages/FormPageContent').then((m) => ({ default: m.FormPageContent })),
+const FormPageContent = preloadablePage(
+  () => import('~/framework/meta/rendering/pages/FormPageContent').then((m) => m.FormPageContent),
+  FormPageSkeleton,
 );
 const DetailPageContent = React.lazy(() =>
   import('~/framework/meta/rendering/pages/DetailPageContent').then((m) => ({

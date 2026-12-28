@@ -49,3 +49,13 @@ it('bounds polling and cancels pending sleeps', async () => {
   await expect(pending).rejects.toThrow('SEAL_CANCELLED');
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('distinguishes a query limit from other failed seals without retrying', async () => {
+  await expect(
+    awaitSeal(
+      { ...queued, state: 'FAILED', error: 'QUERY_RATE_LIMIT' },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow('QUERY_RATE_LIMIT');
+  expect(request).not.toHaveBeenCalled();
+});

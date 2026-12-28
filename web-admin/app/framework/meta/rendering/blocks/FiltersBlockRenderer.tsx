@@ -106,6 +106,22 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
 
   // On mount: seed declared fields from the URL query once and restore the
   // filtered view through the declared search handler.
+  // Client navigation can initialise the form after the query binding.
+  // Restore a missing field only while the binding still matches the deep link.
+  React.useEffect(() => {
+    if (!urlSyncEnabled) return;
+    const manager = runtime.getStateManager();
+    const scope = runtime.getScopeId();
+    for (const field of fields) {
+      const bound = (field as { bindState?: string }).bindState;
+      const value = searchParams.get(field.field);
+      if (bound && value && manager.getFieldValue(scope, field.field) === undefined &&
+          manager.getScope(scope)?.state?.[bound] === value) {
+        manager.updateField(scope, field.field, value);
+      }
+    }
+  });
+
   const seededRef = React.useRef(false);
   React.useEffect(() => {
     if (!urlSyncEnabled || seededRef.current) return;
@@ -115,6 +131,9 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
       const value = searchParams.get(field.field);
       if (value !== null && value.trim() !== '') {
         runtime.getStateManager().updateField(runtime.getScopeId(), field.field, value);
+        // Restore the same query binding as an operator entering the value.
+        const bound = (field as { bindState?: string }).bindState;
+        if (bound) writeRuntimeState(runtime, bound, value);
         seeded[field.field] = value;
       }
     }

@@ -227,3 +227,49 @@ describe('useSSE', () => {
     expect(MockEventSource.instances).toHaveLength(1);
   });
 });
+
+describe('network recovery', () => {
+  beforeEach(() => {
+    MockEventSource.instances = [];
+    vi.useFakeTimers();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('cancels delayed retries while offline and reconnects once without losing the current scope', () => {
+    const handler = vi.fn();
+    const { unmount } = renderHook(() =>
+      useSSE({ url: '/api/events', listeners: [{ event: 'count', handler }] }),
+    );
+    const first = MockEventSource.instances[0];
+    first.triggerError();
+    window.dispatchEvent(new Event('offline'));
+    vi.advanceTimersByTime(90000);
+    expect(MockEventSource.instances).toHaveLength(1);
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('online'));
+    expect(MockEventSource.instances).toHaveLength(2);
+    first.emit('count', 5);
+    MockEventSource.instances[1].emit('count', 1);
+    expect(handler).toHaveBeenCalledExactlyOnceWith(1);
+    unmount();
+    window.dispatchEvent(new Event('online'));
+    expect(MockEventSource.instances).toHaveLength(2);
+  });
+
+  it('closes a silent connection and defers recovery while hidden', () => {
+    const { unmount } = renderHook(() => useSSE({ url: '/api/events', listeners: [] }));
+    window.dispatchEvent(new Event('offline'));
+    expect(MockEventSource.instances[0].closed).toBe(true);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    window.dispatchEvent(new Event('online'));
+    expect(MockEventSource.instances).toHaveLength(1);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(MockEventSource.instances).toHaveLength(2);
+    unmount();
+  });
+});

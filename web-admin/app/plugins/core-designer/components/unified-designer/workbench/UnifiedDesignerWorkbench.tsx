@@ -124,6 +124,7 @@ const SYNTHETIC_PREVIEW_OPTION = '__synthetic_fixture__';
 const AUTHORING_COPY_LINEAGE_PATH = '/extension/authoringCopyLineage';
 
 export interface UnifiedDesignerWorkbenchProps {
+  pageDisplayName?: string;
   initialDocument: PageSchemaV3;
   /** Optional authoritative baseline when initialDocument is a recovered local Mine. */
   initialSavedDocument?: PageSchemaV3;
@@ -183,6 +184,7 @@ export interface UnifiedDesignerWorkbenchProps {
 }
 
 export function UnifiedDesignerWorkbench({
+  pageDisplayName,
   initialDocument,
   initialSavedDocument,
   modelFieldsByModel = {},
@@ -603,8 +605,22 @@ export function UnifiedDesignerWorkbench({
     [document.blocks, selectedBlockId],
   );
   const rawSelectedBlock = selectedBlockResult?.block ?? null;
-  const selectedBlock = rawSelectedBlock?.blockType === 'form' && rawSelectedBlock.id === document.blocks[0]?.id
-    ? { ...rawSelectedBlock, extension: { ...document.extension, formPresentation: resolveFormPresentation(document.extension) } }
+  const isFormRoot = document.kind === 'form' && document.blocks.length === 1 &&
+    rawSelectedBlock?.blockType === 'form' && rawSelectedBlock.id === document.blocks[0].id;
+  const presentationOverrides = document.extension?.formPresentation;
+  const selectedBlock = isFormRoot
+    ? {
+        ...rawSelectedBlock,
+        extension: {
+          ...document.extension,
+          formPresentation: {
+            ...resolveFormPresentation(document.extension),
+            ...(presentationOverrides && typeof presentationOverrides === 'object'
+              ? presentationOverrides
+              : {}),
+          },
+        },
+      }
     : rawSelectedBlock;
   const selectedModelCode =
     findModelCodeForSelection(selectedBlockResult?.path.map((item) => item.block) ?? []) ??
@@ -655,7 +671,7 @@ export function UnifiedDesignerWorkbench({
     setMultiSelectedIds(new Set());
   };
 
-  const updateSelectedBlock = (path: string, value: unknown) => {
+  const updateSelectedBlock = (path: string, input: unknown) => {
     if (contextualReadOnly) return;
     if (!selectedBlockId) return;
     if (
@@ -667,15 +683,26 @@ export function UnifiedDesignerWorkbench({
     ) {
       return;
     }
-    if (selectedBlock?.blockType === 'form' && selectedBlock.id === document.blocks[0]?.id && path.startsWith('extension.formPresentation.')) {
-      updateDocument((current) => setByPath(current as unknown as Record<string, unknown>, path, value) as unknown as typeof current);
+    const value = localizedFormProperty(selectedBlock?.blockType, path, input, locale);
+    // The flat document omits the synthetic form root. Keep page metadata in
+    // the same undo step as its canvas representation.
+    if (isFormRoot && (path === 'extension' || path.startsWith('extension.formPresentation.'))) {
+      updateDocument((current) =>
+        setByPath(current as unknown as Record<string, unknown>, path, value) as unknown as typeof current,
+      );
       return;
     }
+    const rootModel = path === 'dataSource' && value && typeof value === 'object' && 'model' in value
+      ? value.model : path === 'dataSource.model' ? value : undefined;
     updateDocument((current) => ({
       ...current,
+      ...(isFormRoot && path === 'title' ? { title: value as PageSchemaV3['title'] } : {}),
+      ...(isFormRoot && typeof rootModel === 'string'
+        ? { modelCode: rootModel }
+        : {}),
       blocks: updateBlockById(current.blocks, selectedBlockId, (block) => {
         if (path === 'field' && typeof value === 'string') {
-          return syncFieldLikeBlockFromModelField(block, value, selectedModelFields);
+          return syncFieldLikeBlockFromModelField(block, value, selectedModelFields, locale);
         }
 
         const updated = setByPath(
@@ -683,6 +710,21 @@ export function UnifiedDesignerWorkbench({
           path,
           value,
         ) as unknown as typeof block;
+
+        // Flat sections give top-level columns precedence over layout.columns.
+        // Keep that representation authoritative when editing imported pages.
+        if (
+          block.blockType === 'form-section' && typeof block.props?.columns === 'number' &&
+          (path === 'layout.columns' || (path === 'layout' && updated.layout?.columns !== undefined))
+        ) {
+          return { ...updated, props: { ...block.props, columns: updated.layout?.columns } };
+        }
+        if (
+          block.blockType === 'field' && typeof block.props?.colSpan === 'number' &&
+          (path === 'layout.span' || path === 'layout')
+        ) {
+          return { ...updated, props: { ...block.props, colSpan: updated.layout?.span } };
+        }
 
         // When a field's `component` changes, reconcile its props: drop props that
         // were authored for the OLD component and don't apply to the new one (e.g.
@@ -707,10 +749,15 @@ export function UnifiedDesignerWorkbench({
         // previous semantics and revert the edit on reload.
         if (path === 'actionType' && typeof value === 'string') {
           const props = { ...(updated.props ?? {}) };
-          if (props.code === block.actionType) {
-            props.code = value;
-            return { ...updated, props };
+          if (props.code === block.actionType) props.code = value;
+          if (block.actionType !== value) {
+            // A legacy action/command takes precedence at runtime. Never execute
+            // the previous command after changing the button's intent.
+            for (const key of ['action', 'commandCode', 'navigateTo', 'apiAction', 'events']) {
+              delete props[key];
+            }
           }
+          return { ...updated, props };
         }
 
         return updated;
@@ -1071,8 +1118,11 @@ export function UnifiedDesignerWorkbench({
       field,
       targetBlockType,
       collectBlockIds(document.blocks),
+      locale,
     );
-    const preparedBlock = prepareCreatedBlock(nextBlock);
+    const parent = findBlockById(document.blocks, parentBlockId)?.block;
+    if (!parent) return;
+    const preparedBlock = prepareCreatedBlock(applyParentPlacementDefaults(nextBlock, parent));
 
     updateDocument((current) => ({
       ...current,
@@ -1092,8 +1142,11 @@ export function UnifiedDesignerWorkbench({
       field,
       resolution.targetBlockType,
       collectBlockIds(document.blocks),
+      locale,
     );
-    const preparedBlock = prepareCreatedBlock(nextBlock);
+    const preparedBlock = prepareCreatedBlock(
+      applyParentPlacementDefaults(nextBlock, resolution.parentBlock),
+    );
 
     updateDocument((current) => ({
       ...current,
@@ -1522,6 +1575,7 @@ export function UnifiedDesignerWorkbench({
       data-mode={mode}
     >
       <WorkbenchToolbar
+        pageDisplayName={pageDisplayName}
         document={document}
         mode={mode}
         isDirty={isDirty}
@@ -2177,8 +2231,17 @@ export function UnifiedDesignerWorkbench({
               </button>
             </div>
           ) : null}
+          {document.modelCode && Object.keys(modelFieldsByModel).length > 0 && !modelFieldsByModel[document.modelCode]?.length ? (
+            <div
+              className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+              data-testid="designer-model-missing-hint"
+            >
+              {resolveDesignerText(DESIGNER_I18N.unified.modelMissingHint, locale)
+                .replace('{modelCode}', document.modelCode)}
+            </div>
+          ) : null}
           <div
-            className="flex min-h-0 flex-1 flex-col overflow-auto xl:flex-row xl:overflow-hidden"
+            className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden"
             data-testid="unified-workbench-body"
           >
             <ResourcePanel
@@ -2198,15 +2261,6 @@ export function UnifiedDesignerWorkbench({
               canReorderBlock={canReorderBlockFromOutline}
               activeDropIntent={activeDropIntent}
             />
-            {document.modelCode && Object.keys(modelFieldsByModel).length > 0 && !modelFieldsByModel[document.modelCode]?.length ? (
-              <div
-                className="mx-3 mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
-                data-testid="designer-model-missing-hint"
-              >
-                {resolveDesignerText(DESIGNER_I18N.unified.modelMissingHint, locale)
-                  .replace('{modelCode}', document.modelCode)}
-              </div>
-            ) : null}
             <CanvasHost
               document={document}
               mode={mode}
@@ -2229,6 +2283,7 @@ export function UnifiedDesignerWorkbench({
               }
             />
             <InspectorHost
+              formPage={document.kind === 'form'}
               selectedBlock={selectedBlock}
               modelFields={selectedModelFields}
               editablePropertyPaths={
@@ -2635,7 +2690,29 @@ function duplicateSubtreeIsGoverned(
   );
 }
 
+// PageSchemaDslI18nValidator permits plain ASCII and translation keys. Promote
+// only author-facing text, never field bindings, formulas or component codes.
+const formTextKeys = new Set(['label', 'placeholder', 'helpText', 'description']);
+
+function localizedFormProperty(type: string | undefined, path: string, input: unknown, locale: string): unknown {
+  if (type !== 'field' && type !== 'form-section') return input;
+  if (path === 'props' && input && typeof input === 'object') {
+    return Object.fromEntries(Object.entries(input).map(([key, value]) =>
+      [key, localizedFormProperty(type, 'props.' + key, value, locale)],
+    ));
+  }
+  if (path.startsWith('props.') && formTextKeys.has(path.slice(6)) && typeof input === 'string' &&
+    /[^\x00-\x7F]/.test(input) && !input.startsWith('$i18n:')) {
+    return { [locale]: input };
+  }
+  return input;
+}
+
 function applyParentPlacementDefaults(block: DslBlockV3, parentBlock: DslBlockV3): DslBlockV3 {
+  // A new field inherits the section grid until the author overrides its width.
+  if (block.blockType === 'field' && parentBlock.blockType === 'form-section') {
+    return { ...block, layout: { ...block.layout, span: undefined } };
+  }
   if (
     block.blockType === 'action' &&
     (parentBlock.blockType === 'table' || parentBlock.blockType === 'sub-table')
@@ -2653,6 +2730,7 @@ function syncFieldLikeBlockFromModelField(
   block: DslBlockV3,
   fieldCode: string,
   modelFields: ModelFieldDefinition[],
+  locale: string,
 ): DslBlockV3 {
   const targetBlockType = getFieldLikeTargetBlockType(block.blockType);
   const modelField = modelFields.find((field) => field.code === fieldCode);
@@ -2661,12 +2739,14 @@ function syncFieldLikeBlockFromModelField(
     return { ...block, field: fieldCode };
   }
 
-  const template = createModelFieldBlock(modelField, targetBlockType, new Set([block.id]));
+  const template = createModelFieldBlock(modelField, targetBlockType, new Set([block.id]), locale);
   return {
     ...block,
     field: modelField.code,
     props: compactObject({
-      ...(block.props ?? {}),
+      ...(targetBlockType === 'field'
+        ? pruneStaleFieldComponentProps(block.props, template.props?.component)
+        : block.props),
       ...(template.props ?? {}),
     }),
   };

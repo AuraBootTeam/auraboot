@@ -43,7 +43,7 @@ describe('list tab counts use the active list source', () => {
     const args = input(false); const { result } = renderHook(() => useListWorkspaceTabs(args));
     await waitFor(() => expect(result.current.workspaceTabCounts.all).toBe(3));
     expect(transport.mock.calls[0][0]).toMatch(/orders\/list$/);
-    expect(transport.mock.calls[0][1].params).toEqual({ pageNum: 1, pageSize: 1, keyword: 'RFQ-1', filters: '[{"field":"native"}]' });
+    expect(transport.mock.calls[0][1].params).toEqual({ countMode: 'exact', pageNum: 1, pageSize: 1, keyword: 'RFQ-1', filters: '[{"field":"native"}]' });
   });
   it('reports an API failure without querying a different source', async () => {
     transport.mockReset().mockResolvedValue({ code: '403', message: 'Denied' });

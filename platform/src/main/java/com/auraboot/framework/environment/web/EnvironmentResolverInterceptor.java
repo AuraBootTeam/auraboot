@@ -39,6 +39,13 @@ import org.springframework.web.servlet.HandlerInterceptor;
 @RequiredArgsConstructor
 public class EnvironmentResolverInterceptor implements HandlerInterceptor {
 
+    private static final String DEFAULT_HINT = EnvironmentResolverInterceptor.class.getName() + ".default";
+    private record DefaultHint(Long tenant, Long environment) {}
+
+    public static void supplyDefault(HttpServletRequest request, Long tenant, Long environment) {
+        if (environment != null) request.setAttribute(DEFAULT_HINT, new DefaultHint(tenant, environment));
+    }
+
     public static final String QUERY_PARAM = "env";
     public static final String HEADER_NAME = "X-Environment";
 
@@ -73,7 +80,10 @@ public class EnvironmentResolverInterceptor implements HandlerInterceptor {
             resolvedEnvId = env.getId();
         } else {
             // No env hint → use tenant's default (auto-create if missing).
-            resolvedEnvId = environmentService.findOrCreateDefaultId(tenantId);
+            Object hint = request.getAttribute(DEFAULT_HINT);
+            resolvedEnvId = hint instanceof DefaultHint h && tenantId.equals(h.tenant())
+                    && environmentService instanceof com.auraboot.framework.environment.service.impl.EnvironmentServiceImpl
+                    ? h.environment() : environmentService.findOrCreateDefaultId(tenantId);
         }
 
         MetaContext.setEnvironmentId(resolvedEnvId);

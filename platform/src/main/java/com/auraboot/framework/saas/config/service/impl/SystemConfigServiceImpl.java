@@ -25,6 +25,12 @@ public class SystemConfigServiceImpl implements SystemConfigService {
     private final SystemConfigMapper systemConfigMapper;
 
     private final Map<String, String> cache = new ConcurrentHashMap<>();
+    private static final java.util.List<String> PAGE_KEYS = java.util.List.of(
+            SystemConfigKeys.SYSTEM_INITIALIZED, SystemConfigKeys.SYSTEM_MODE, SystemConfigKeys.SYSTEM_DEFAULT_TENANT_ID,
+            SystemConfigKeys.SYSTEM_USER_REGISTRATION_POLICY, SystemConfigKeys.SYSTEM_TENANT_PROVISIONING_POLICY,
+            SystemConfigKeys.SYSTEM_PARTY_CREATION_POLICY, SystemConfigKeys.SYSTEM_PARTY_INVITATION_ENABLED,
+            SystemConfigKeys.SYSTEM_ACTOR_SWITCH_ENABLED);
+    private final Object pageLoad = new Object();
     private volatile long cacheExpiry = 0;
     private static final long CACHE_TTL_MS = 60_000;
 
@@ -113,17 +119,42 @@ public class SystemConfigServiceImpl implements SystemConfigService {
     }
 
     @Override
-    public void evictCache() {
+    public void preloadPageSettings() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) return;
+        refreshExpiry();
+        if (cache.keySet().containsAll(PAGE_KEYS)) return;
+        synchronized (pageLoad) {
+            // Keep the normal TTL and default-value rules. Absent rows are never negative-cached.
+            long epoch = cacheExpiry;
+            if (cache.keySet().containsAll(PAGE_KEYS)) return;
+            var rows = systemConfigMapper.findPageSettings(PAGE_KEYS);
+            synchronized (this) {
+                if (epoch != cacheExpiry) return;
+                for (var row : rows) {
+                    if (row.getConfigValue() != null) cache.putIfAbsent(row.getConfigKey(), row.getConfigValue());
+                }
+            }
+        }
+    }
+
+    @Override
+    public synchronized void evictCache() {
         cache.clear();
         cacheExpiry = 0;
     }
 
     private String getCached(String key) {
-        if (System.currentTimeMillis() > cacheExpiry) {
-            cache.clear();
-            cacheExpiry = System.currentTimeMillis() + CACHE_TTL_MS;
-            return null;
-        }
+        refreshExpiry();
         return cache.get(key);
+    }
+
+    private void refreshExpiry() {
+        if (System.currentTimeMillis() <= cacheExpiry) return;
+        synchronized (this) {
+            if (System.currentTimeMillis() > cacheExpiry) {
+                cache.clear();
+                cacheExpiry = System.currentTimeMillis() + CACHE_TTL_MS;
+            }
+        }
     }
 }

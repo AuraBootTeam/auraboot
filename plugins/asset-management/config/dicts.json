@@ -76,6 +76,17 @@
         }
       },
       {
+        "value": "repair",
+        "label": "Awaiting Repair",
+        "label:zh-CN": "待维修",
+        "sortNo": 25,
+        "color": "#fa8c16",
+        "status": "enabled",
+        "extension": {
+          "color": "orange"
+        }
+      },
+      {
         "value": "under_maintenance",
         "label": "Under Maintenance",
         "label:zh-CN": "维护中",

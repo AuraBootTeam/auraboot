@@ -1,3 +1,4 @@
+import { CatalogPager, useCatalogPage, type Navigation } from './CatalogPager';
 import { useEffect, useState } from 'react';
 import {
   api,
@@ -31,14 +32,6 @@ export type SourceCard = {
 function local(value: string) {
   const d = new Date(value);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
-export function matchesCard(row: SourceCard, keyword: string, filter: string) {
-  return (
-    (filter === 'all' || (filter === 'certified' ? row.certified : row.freshness === filter)) &&
-    [row.title, row.grain, row.steward, row.code].some((x) =>
-      x?.normalize('NFKC').toLowerCase().includes(keyword.trim().normalize('NFKC').toLowerCase()),
-    )
-  );
 }
 function Review({ row, decide }: { row: SourceCard; decide: (body: object) => void }) {
   const t = useLabel();
@@ -132,40 +125,32 @@ export function BusinessCatalog({
   manage,
   open,
   quick,
+  remember,
 }: {
+  remember?: { current?: Navigation };
   manage: boolean;
   open: (plan: Plan, quick: boolean) => void;
   quick: boolean;
 }) {
   const t = useLabel(),
-    [rows, set] = useState<SourceCard[]>(),
-    [term, search] = useState(''),
-    [filter, pick] = useState('all'),
     [busy, lock] = useState(false),
-    [failed, fail] = useState(false),
-    [page, jump] = useState(0);
+    [actionFailed, fail] = useState(false);
   const url = api + (manage ? '/business' : '/explore/published');
-  const [nonce, reload] = useState(0);
+  const {
+    nav: { query: term, filter },
+    data,
+    refresh: reload,
+    failed: loadFailed,
+    search,
+    filter: pick,
+    pager,
+  } = useCatalogPage<SourceCard>(url, 8, remember);
+  const failed = loadFailed || actionFailed;
+  const list = data?.items;
   function refresh() {
-    set(undefined);
     fail(false);
-    jump(0);
-    reload((v) => v + 1);
+    reload();
   }
-  useEffect(() => {
-    const controller = new AbortController();
-    request<SourceCard[]>(url, { signal: controller.signal })
-      .then((v) => {
-        if (!controller.signal.aborted) set(v);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          set(undefined);
-          fail(true);
-        }
-      });
-    return () => controller.abort();
-  }, [url, nonce]);
   async function run(action: () => Promise<void>) {
     lock(true);
     fail(false);
@@ -177,30 +162,6 @@ export function BusinessCatalog({
       lock(false);
     }
   }
-  // Recheck decisions on return and when an attested window expires.
-  useEffect(() => {
-    if (!rows) return;
-    const expiry = Math.min(
-      ...rows
-        .filter((r) => r.freshness === 'CURRENT' && r.dataAsOf)
-        .map((r) => Date.parse(r.dataAsOf!) + r.freshnessHours * 3600000),
-    );
-    const timer = Number.isFinite(expiry)
-      ? window.setTimeout(
-          () => reload((v) => v + 1),
-          Math.min(2147483647, Math.max(60000, expiry - Date.now() + 1000)),
-        )
-      : undefined;
-    const resume = () => {
-      if (!document.hidden) reload((v) => v + 1);
-    };
-    document.addEventListener('visibilitychange', resume);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', resume);
-    };
-  }, [rows]);
-  const list = rows?.filter((r) => matchesCard(r, term, filter));
   const states = {
     CURRENT: t('时效内', 'Current'),
     STALE: t('已过期', 'Stale'),
@@ -208,16 +169,22 @@ export function BusinessCatalog({
   };
   return (
     <fieldset data-testid="business-catalog" className="min-w-0 space-y-3 text-sm" disabled={busy}>
+      <p className="text-xs text-slate-600">
+        {t(
+          '可按数据名称、编号、负责人或粒度搜索全部可用数据。',
+          'Search all available data by name, ID, steward or grain.',
+        )}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="search"
-          className={input + ' min-w-0 flex-1'}
+          maxLength={512}
+          className={input + ' w-full min-w-0 sm:flex-1'}
           aria-label={t('搜索业务数据', 'Search business data')}
           placeholder={t('搜索业务名称、负责人或粒度', 'Search name, steward or grain')}
           value={term}
           onChange={(e) => {
             search(e.target.value);
-            jump(0);
           }}
         />
         <select
@@ -226,7 +193,6 @@ export function BusinessCatalog({
           value={filter}
           onChange={(e) => {
             pick(e.target.value);
-            jump(0);
           }}
         >
           <option value="all">{t('全部数据', 'All sources')}</option>
@@ -249,14 +215,16 @@ export function BusinessCatalog({
           )}
         </p>
       )}
-      {(busy || (!rows && !failed)) && <p role="status">{t('正在校验…', 'Checking…')}</p>}
+      {(busy || (!list && !failed)) && <p role="status">{t('正在校验…', 'Checking…')}</p>}
       {list?.length === 0 && <p>{t('没有匹配的可用数据', 'No accessible matches')}</p>}
       <div className="grid gap-3 xl:grid-cols-2">
-        {list?.slice(page, page + 8).map((row) => {
+        {list?.map((row) => {
           const path = '/' + row.code + '/' + row.revision;
           function openSource(fast: boolean) {
             void run(async () => {
-              const releases = await request<SourceCard[]>(url);
+              const { items: releases } = await request<{ items: SourceCard[] }>(
+                url + '?code=' + encodeURIComponent(row.code),
+              );
               const current = releases.find((r) => r.code === row.code);
               if (
                 !current ||
@@ -264,8 +232,8 @@ export function BusinessCatalog({
                 current.decision !== row.decision ||
                 current.freshness !== row.freshness
               ) {
-                set(releases);
-                jump(0);
+                reload();
+
                 throw Error('STALE_CARD');
               }
               const check = await request<Inspection>(
@@ -283,28 +251,10 @@ export function BusinessCatalog({
               <h3 className="text-base font-semibold">
                 {row.title} · v{row.revision}
               </h3>
-              <div className="flex flex-wrap gap-2">
-                <span className={row.certified ? 'text-emerald-800' : 'text-slate-600'}>
-                  {row.certified ? t('已认证', 'Certified') : t('未认证', 'Uncertified')}
-                </span>
-                <span className={row.freshness === 'STALE' ? 'text-red-700' : 'text-slate-600'}>
-                  {states[row.freshness]}
-                </span>
-              </div>
-              <p>
-                {row.steward || t('负责人待确认', 'Steward unconfirmed')} ·{' '}
-                {row.grain || t('业务粒度待确认', 'Grain unconfirmed')}
+              <p className="text-xs break-all text-slate-600">
+                {t('数据集编号', 'Dataset ID')} · {row.code}
               </p>
-              <p>
-                {t('发布于', 'Published')} {new Date(row.published).toLocaleString()} ·{' '}
-                {row.sources} {t('个来源', 'sources')} · {row.steps} {t('步加工', 'steps')}
-              </p>
-              {row.dataAsOf && (
-                <p>
-                  {t('负责人确认数据截至', 'Steward attests data through')}{' '}
-                  {new Date(row.dataAsOf).toLocaleString()} · {row.freshnessHours} h
-                </p>
-              )}
+              <TrustSummary row={row} states={states} />
               <div className="flex gap-2">
                 <button className={btn} onClick={() => openSource(quick)}>
                   {quick ? t('用此数据制表', 'Build report') : t('分析与问数', 'Analyze and ask')}
@@ -333,17 +283,93 @@ export function BusinessCatalog({
           );
         })}
       </div>
-      {list && list.length > 8 && (
-        <div>
-          <button className={btn} disabled={!page} onClick={() => jump(page - 8)}>
-            {t('上一页', 'Previous')}
-          </button>{' '}
-          {page / 8 + 1} / {Math.ceil(list.length / 8)}{' '}
-          <button className={btn} disabled={page + 8 >= list.length} onClick={() => jump(page + 8)}>
-            {t('下一页', 'Next')}
-          </button>
-        </div>
-      )}
+      <CatalogPager {...pager} />
     </fieldset>
+  );
+}
+
+export function trustState(row: SourceCard, now: number) {
+  const expiry = Date.parse(row.dataAsOf ?? '') + row.freshnessHours * 3600000;
+  if (
+    !row.certified ||
+    !Number.isFinite(expiry) ||
+    row.freshnessHours <= 0 ||
+    row.freshness === 'UNKNOWN'
+  )
+    return { state: 'UNKNOWN' as const };
+  return {
+    state: row.freshness === 'STALE' || expiry <= now ? ('STALE' as const) : ('CURRENT' as const),
+    expiry,
+  };
+}
+
+function TrustSummary({
+  row,
+  states,
+}: {
+  row: SourceCard;
+  states: Record<SourceCard['freshness'], string>;
+}) {
+  const t = useLabel();
+  const [now, tick] = useState(Date.now);
+  const { state, expiry } = trustState(row, now);
+  useEffect(() => {
+    if (!expiry || state !== 'CURRENT') return;
+    const timer = window.setInterval(() => tick(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, [expiry, state]);
+  return (
+    <div data-testid="catalog-trust" className="space-y-2 text-sm">
+      <div className="flex flex-wrap gap-2 font-medium">
+        <span className={row.certified ? 'text-emerald-800' : 'text-slate-600'}>
+          {row.certified
+            ? t('已认证', 'Certified')
+            : row.decision > 0
+              ? t('认证已撤销 · 未认证', 'Certification withdrawn · Uncertified')
+              : t('本版本未认证', 'Uncertified revision')}
+        </span>
+        <span className={state === 'STALE' ? 'text-red-700' : 'text-slate-600'}>
+          {states[state]}
+        </span>
+      </div>
+      {row.certified && (
+        <p>
+          {t('业务负责人', 'Steward')} · {row.steward} · {t('每行代表', 'One row represents')}{' '}
+          {row.grain}
+        </p>
+      )}
+      {expiry !== undefined && row.dataAsOf ? (
+        <p>
+          {t('负责人确认数据截至', 'Steward attests data through')}{' '}
+          {new Date(row.dataAsOf).toLocaleString()} · {row.freshnessHours} h<br />
+          {t('有效至', 'Valid until')} {new Date(expiry).toLocaleString()}
+        </p>
+      ) : (
+        <p>
+          {t(
+            '未核实数据截至时间。发布于下方所示时间，不能据此判断数据新旧。',
+            'Data coverage is unverified. Publication time does not establish freshness.',
+          )}
+        </p>
+      )}
+      {state === 'STALE' && (
+        <p className="text-amber-800">
+          {t(
+            '已超过有效期，请向负责人核实后再使用。',
+            'Outside the validity window. Check with the steward before use.',
+          )}
+        </p>
+      )}
+      <p className="text-xs text-slate-600">
+        {t('发布于', 'Published')} {new Date(row.published).toLocaleString()} · {row.sources}{' '}
+        {t('个来源', 'sources')} · {row.steps} {t('步加工', 'steps')}
+        {row.reviewedAt && (
+          <>
+            {' '}
+            · {t('最近审核', 'Last review')} {new Date(row.reviewedAt).toLocaleString()}
+          </>
+        )}
+      </p>
+    </div>
   );
 }

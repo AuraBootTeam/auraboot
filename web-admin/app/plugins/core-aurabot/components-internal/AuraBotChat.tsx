@@ -211,6 +211,11 @@ function MessageBubble({
   // ResultContract — structured Skill/tool output (PR-11). Renders via the
   // renderHint-dispatching ResultContractView; see spec §3.4.
   if (message.type === 'result_contract' && message.resultContract) {
+    const outcome = message.resultContract.data?.outcome;
+    if (
+      /^platform[.:_]filter_set$/.test(message.resultContract.skillCode || '') &&
+      (outcome === 'definitions' || outcome === 'metric_notice')
+    ) return null;
     return (
       <div className="mb-3 flex justify-start">
         <div className="max-w-[88%] min-w-0 rounded-2xl rounded-bl-md bg-white px-3 py-2 shadow-sm dark:bg-gray-700">
@@ -227,6 +232,12 @@ function MessageBubble({
   // Tool result — any result with records array gets a chart card; others get collapsible table
   if (message.type === 'tool_result') {
     if (canonicalListResult) return null;
+    // The canonical receipt owns the related rows and their visibility boundary.
+    if (/^platform[.:_](?:related_records|filter_set)$/.test(message.toolName || '') && message.toolSuccess === true)
+      return null;
+    // The verified workbook receipt owns the only download link.
+    if (/^xlsx[:_]/.test(message.toolName || '') && message.toolSuccess === true
+        && message.toolResult?.format === 'xlsx') return null;
     // Analytics is rendered by its canonical result_contract event.
     if (message.toolName === 'aurabot:chat-bi' || message.toolName === 'aurabot_chat-bi')
       return null;
@@ -518,6 +529,7 @@ function EvidencePanel({
 function WelcomeMessage({ onQuickAction }: { onQuickAction: (msg: string) => void }) {
   const { state } = useAuraBot();
   const pc = state.pageContext;
+  const text = useSmartText();
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
@@ -527,15 +539,6 @@ function WelcomeMessage({ onQuickAction }: { onQuickAction: (msg: string) => voi
       <h3 className="mb-2 text-lg font-semibold text-gray-800 dark:text-gray-200">AuraBot</h3>
       {pc?.modelCode ? (
         <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
-          {'当前查看: '}
-          <span className="font-medium text-blue-600 dark:text-blue-400">
-            {pc.modelCode.replace(/_/g, ' ')}
-          </span>
-          {pc.pageType === 'detail' && ' 详情'}
-          {pc.pageType === 'list' && ' 列表'}
-          {pc.pageType === 'form' && ' 表单'}
-          {pc.pageType === 'dashboard' && ' 仪表盘'}
-          <br />
           {'可以问我关于这条数据的任何问题'}
         </p>
       ) : (
@@ -552,7 +555,7 @@ function WelcomeMessage({ onQuickAction }: { onQuickAction: (msg: string) => voi
         </button>
         {pc?.modelCode && (
           <button
-            onClick={() => onQuickAction(`总结当前 ${pc.modelCode} 的关键信息`)}
+            onClick={() => onQuickAction(text({ 'zh-CN': '总结当前页面的关键信息', 'en-US': 'Summarize this page' }))}
             className="rounded-full bg-blue-50 px-3 py-1.5 text-xs text-blue-600 transition-colors hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-300 dark:hover:bg-blue-900/40"
           >
             {'📊 总结当前数据'}

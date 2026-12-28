@@ -121,6 +121,19 @@ public class InboxServiceImpl implements InboxService {
     @Override
     public IPage<InboxItem> listByUser(Long userId, Long tenantId, List<String> itemTypes,
                                         String status, int pageNum, int pageSize) {
+        return queryPage(userId, tenantId, itemTypes, status, new Page<>(pageNum, pageSize));
+    }
+
+    @Override
+    public IPage<InboxItem> listWithoutTotal(Long userId, Long tenantId, List<String> itemTypes,
+                                            String status, int pageNum, int pageSize) {
+        Page<InboxItem> page = new Page<>(pageNum, Math.max(1, Math.min(pageSize, 100)), false);
+        page.setTotal(-1);
+        return queryPage(userId, tenantId, itemTypes, status, page);
+    }
+
+    private IPage<InboxItem> queryPage(Long userId, Long tenantId, List<String> itemTypes,
+                                       String status, Page<InboxItem> page) {
         LambdaQueryWrapper<InboxItem> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(InboxItem::getTenantId, tenantId)
                .eq(InboxItem::getUserId, userId);
@@ -139,7 +152,7 @@ public class InboxServiceImpl implements InboxService {
             ? InboxItemMapper.ACTIVE_ACK : InboxItemMapper.VISIBLE_ACK);
         wrapper.orderByDesc(InboxItem::getCreatedAt);
 
-        return inboxItemMapper.selectPage(new Page<>(pageNum, pageSize), wrapper);
+        return inboxItemMapper.selectPage(page, wrapper);
     }
 
     @Override

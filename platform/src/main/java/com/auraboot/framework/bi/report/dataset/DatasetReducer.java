@@ -57,7 +57,13 @@ final class DatasetReducer {
 
         void add(Map<String, Object> row) {
             rows++;
+            measuresLoop:
             for (var m : measures) {
+                for (var match : m.path("groupMatch")) {
+                    Object value = row.get(match.path("field").asText());
+                    if (value == null || !match.path("value").asText().equals(value.toString()))
+                        continue measuresLoop;
+                }
                 String id = m.path("id").asText();
                 Object value =
                         switch (m.path("kind").asText()) {
@@ -202,7 +208,15 @@ final class DatasetReducer {
     }
 
     void accept(String id, List<String> grain, Map<String, Object> row) {
+        checkGrain(id, grain, row);
+        aggregate(id, row);
+    }
+
+    void checkGrain(String id, List<String> grain, Map<String, Object> row) {
         check(grains.get(id).add(key(row, grain)), "DUPLICATE_GRAIN");
+    }
+
+    void aggregate(String id, Map<String, Object> row) {
         var rel = relations.get(id);
         if (rel == null && !master.equals(id) || keys.isEmpty()) {
             totals.get(id).add(row);

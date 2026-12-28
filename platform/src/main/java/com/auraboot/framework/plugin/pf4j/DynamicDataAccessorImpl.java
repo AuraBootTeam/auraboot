@@ -54,6 +54,17 @@ public class DynamicDataAccessorImpl implements DataAccessor {
     }
 
     @Override
+    public Optional<Map<String, Map<String, Object>>> getByPidsForProcessing(
+            String modelCode, List<String> pids) {
+        if (pids == null || pids.size() > 100 || pids.stream().anyMatch(id -> id == null || id.isBlank())) {
+            throw new IllegalArgumentException("Expected at most 100 nonblank PIDs");
+        }
+        if (pids.isEmpty()) return Optional.of(Map.of());
+        var keys = List.copyOf(new LinkedHashSet<>(pids));
+        return withCommandAuthority(() -> dynamicDataService.getByPidsForProcessing(modelCode, keys));
+    }
+
+    @Override
     public Map<String,Object> getByIdForProcessing(String modelCode, String recordId) {
         return withReadCommandAuthority(modelCode,recordId,false);
     }
@@ -112,7 +123,7 @@ public class DynamicDataAccessorImpl implements DataAccessor {
         if (query.sorts().stream().noneMatch(sort -> sort.field().equals("pid"))) {
             sorts.add(SortField.builder().fieldName("pid").priority(sorts.size()).build());
         }
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
+        DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                 .pageNum(query.page()).pageSize(query.size()).conditions(conditions).sortFields(sorts)
                 .keyword(query.keyword().isEmpty() ? null : query.keyword()).build();
         PaginationResult<Map<String, Object>> result = withCommandAuthority(
@@ -142,10 +153,29 @@ public class DynamicDataAccessorImpl implements DataAccessor {
                         .build()));
     }
 
+    @Override
+    public Optional<List<Map<String, Object>>> queryMatchingAny(String modelCode,
+            Map<String, Object> exactFilters, String fieldName, List<String> values) {
+        if (fieldName == null || fieldName.isBlank() || exactFilters == null || exactFilters.isEmpty()
+                || exactFilters.containsKey(fieldName) || values == null || values.size() > 100
+                || values.stream().anyMatch(v -> v == null || v.isBlank())
+                || exactFilters.entrySet().stream().anyMatch(e -> e.getKey() == null
+                        || e.getKey().isBlank() || e.getValue() == null)) {
+            throw new IllegalArgumentException("Expected exact filters and up to 100 nonblank values on another field");
+        }
+        if (values.isEmpty()) return Optional.of(List.of());
+        List<QueryCondition> conditions = new ArrayList<>();
+        exactFilters.forEach((key, value) -> conditions.add(QueryCondition.builder()
+                .fieldName(key).operator(QueryCondition.Operator.EQ).value(value).build()));
+        conditions.add(QueryCondition.builder().fieldName(fieldName).operator(QueryCondition.Operator.IN)
+                .values(distinctNonNullValues(values)).build());
+        return Optional.of(queryAll(modelCode, conditions));
+    }
+
     private List<Map<String, Object>> queryAll(String modelCode, List<QueryCondition> conditions) {
         List<Map<String, Object>> records = new ArrayList<>();
         for (int pageNum = 1; ; pageNum++) {
-            DynamicQueryRequest request = DynamicQueryRequest.builder()
+            DynamicQueryRequest request = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                     .pageNum(pageNum)
                     .pageSize(QUERY_PAGE_SIZE)
                     .conditions(conditions)

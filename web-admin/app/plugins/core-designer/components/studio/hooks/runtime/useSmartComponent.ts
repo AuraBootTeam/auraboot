@@ -149,6 +149,7 @@ export const useSmartField = <T>(props: UseSmartFieldProps<T>) => {
     context,
   });
 
+  const { validate } = validation;
   // Inline creation and other controlled updates bypass the local change handler.
   // Revalidate touched fields only when their value changes, not when rule/context
   // identities change during rendering.
@@ -156,23 +157,26 @@ export const useSmartField = <T>(props: UseSmartFieldProps<T>) => {
   useEffect(() => {
     if (Object.is(previousValue.current, value)) return;
     previousValue.current = value;
-    if (touched) void validation.validate(value);
-  }, [value, touched, validation.validate]);
+    if (touched) void validate(value);
+  }, [value, touched, validate]);
 
   const handleChange = useCallback(
     (nextValue: T) => {
       setTouched(true);
       setValue(nextValue);
-      validation.validate(nextValue);
+      // The controlled echo of this exact input needs no second validation.
+      // Custom rules still re-evaluate against the updated record context.
+      if (!validationRules.some(rule => rule.type === 'custom')) previousValue.current = nextValue;
+      validate(nextValue);
     },
-    [setValue, validation.validate],
+    [setValue, validate, validationRules],
   );
 
   const handleBlur = useCallback(() => {
     setTouched(true);
     onBlur?.();
-    validation.validate(value);
-  }, [onBlur, validation.validate, value]);
+    validate(value);
+  }, [onBlur, validate, value]);
 
   const meta = {
     touched,
@@ -205,10 +209,6 @@ export const useValidation = ({ value, rules, required, context = {} }: UseValid
   const validate = useCallback(
     async (valueToValidate: any = value) => {
       let validationError: string | null = null;
-      const expressionContext = ensureExpressionContext(context);
-      (expressionContext as any).value = valueToValidate;
-      (expressionContext as any).currentValue = valueToValidate;
-
       // 必填验证
       if (
         required &&
@@ -253,7 +253,11 @@ export const useValidation = ({ value, rules, required, context = {} }: UseValid
               // 自定义验证逻辑
               if (rule.validator) {
                 try {
-                  const result = evaluateWithContext(rule.validator, expressionContext);
+                  const result = evaluateWithContext(rule.validator, {
+                    ...ensureExpressionContext(context),
+                    value: valueToValidate,
+                    currentValue: valueToValidate,
+                  } as ExpressionContext);
                   isValid = Boolean(result);
                 } catch (error) {
                   console.error('Custom validation error:', error);
@@ -270,7 +274,8 @@ export const useValidation = ({ value, rules, required, context = {} }: UseValid
         }
       }
 
-      setErrors(validationError ? [validationError] : []);
+      setErrors(previous => (previous[0] ?? null) === validationError
+        ? previous : validationError ? [validationError] : []);
       return validationError === null;
     },
     [value, rules, required, context],

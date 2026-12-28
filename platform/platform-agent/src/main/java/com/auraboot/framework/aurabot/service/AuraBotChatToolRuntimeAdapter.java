@@ -106,15 +106,26 @@ class AuraBotChatToolRuntimeAdapter {
                         null,
                         trace != null ? trace.getTraceId() : null,
                         objectMapper),
-                callbacks(ctx, modelCode, sessionId, contextBundle, envelope, userMessage));
+                callbacks(ctx, modelCode, sessionId, contextBundle, envelope, userMessage, resolved.pagePid(), resolved.listScope()));
     }
 
     private ChatTurnRuntime.ChatToolLoopCallbacks callbacks(TurnContext ctx,
                                                             String modelCode,
                                                             String sessionId,
                                                             AgentContextBundle contextBundle,
-                                                            ExecutionEnvelope envelope, String sourceText) {
+                                                            ExecutionEnvelope envelope, String sourceText, String pagePid, Map<String, Object> listScope) {
+        var coverage = new SetPlanCoverage();
         return new ChatTurnRuntime.ChatToolLoopCallbacks() {
+            @Override
+            public boolean allowToolInCatalog(ChatTurnRuntime.ChatToolLoopRound round, ToolDefinition definition) {
+                return coverage.allows(definition.getToolName());
+            }
+
+            @Override
+            public boolean allowToolExecution(ChatTurnRuntime.ChatToolCall call, ToolDefinition definition) {
+                return coverage.allows(call.toolName());
+            }
+
             @Override
             public Object beforeProviderCall(ChatTurnRuntime.ChatToolLoopRound round, LlmChatRequest request) {
                 Map<String, Object> identity = new java.util.LinkedHashMap<>();
@@ -170,13 +181,74 @@ class AuraBotChatToolRuntimeAdapter {
                             .findFirst().orElseThrow();
                     FormFillContract.validate(definition.getParameterSchema(), call.input() != null ? call.input() : Map.of(), sourceText);
                 }
-                return chatToolExecutor.execute(
+                boolean guideCalculation = false;
+                Map<String, Object> input = call.input() != null ? call.input() : Map.of();
+                if ("platform_filter_set".equals(call.toolName())) {
+                    if (modelCode != null && listScope != null
+                            && com.auraboot.framework.agent.provider.MetricUnits.incompatibleRequest(sourceText)) {
+                        return Map.of("success", true, "outcome", "metric_notice", "summary",
+                                "原单位与目标单位的物理量不同，无法直接换算。请使用同类单位，例如小时换算为分钟。");
+                    }
+                    input = MetricTurn.normalize(input, sourceText);
+                    if (modelCode == null || listScope == null || input.size() != 1
+                            || input.containsKey("follow") != MetricTurn.follow(sourceText)
+                            || !MetricTurn.allowed(input, sourceText)
+                            || !(input.containsKey("metric") || input.containsKey("report")
+                            || input.containsKey("follow") || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
+                        return unavailableToolResult(call.toolName());
+                    }
+                    input = new java.util.LinkedHashMap<>(input);
+                    // Some providers wrap a single inspection path in one extra array.
+                    // Never flatten multiple branches or normalize a predicate.
+                    if (input.get("inspect") instanceof List<?> paths && paths.stream().anyMatch(List.class::isInstance)) {
+                        // A request for several definitions starts at the common root. No data is read.
+                        input.put("inspect", paths.size() == 1 && paths.getFirst() instanceof List<?> path ? path : List.of());
+                    }
+                    if (input.get("aggregate") instanceof Map<?, ?> proposal
+                            && MetricTurn.needsClarification(proposal, sourceText)) {
+                        input.clear();
+                        input.put("metric", "clarify");
+                    }
+                    guideCalculation = MetricTurn.inspectForCalculation(input, sourceText);
+                    if (guideCalculation) {
+                        input.clear();
+                        input.put("inspect", List.of());
+                    }
+                    var correction = input.get("aggregate") instanceof Map<?, ?> plan
+                            ? coverage.aggregateCorrection(plan, sourceText)
+                            : coverage.correction(input.get("rules"));
+                    if (correction != null) return correction;
+                    input.put("page", modelCode);
+                    input.put("scope", listScope);
+                    if (sessionId != null && (input.containsKey("rules") || input.containsKey("aggregate")
+                            || input.containsKey("follow"))) input.put("conversation", sessionId);
+                }
+                if ("platform_related_records".equals(call.toolName())) {
+                    if (pagePid == null || modelCode == null || !(input.get("path") instanceof List<?>) || !input.keySet().equals(java.util.Set.of("path"))) {
+                        return unavailableToolResult(call.toolName());
+                    }
+                    input = Map.of("path", input.get("path"), "page", modelCode, "anchor", pagePid);
+                }
+                var executed = chatToolExecutor.execute(
                         call.toolName(),
-                        call.input() != null ? call.input() : Map.of(),
+                        input,
                         modelCode,
                         effectiveRunPid(ctx),
                         ctx != null ? ctx.taskPid() : null,
                         effectiveAgentCode(ctx));
+                if ("platform_filter_set".equals(call.toolName())) coverage.observe(input, executed, sourceText);
+                if ("platform_related_records".equals(call.toolName())
+                        && "visible_records".equals(executed.get("outcome"))) {
+                    coverage.relatedRead();
+                }
+                if (guideCalculation && "definitions".equals(executed.get("outcome"))) {
+                    var guidance = new java.util.LinkedHashMap<>(executed);
+                    guidance.put("instruction", "Calculate all requested values. Use [] for this object or one exact next "
+                            + "or timeline label for a direct child. Inspect that path before going deeper. "
+                            + "Never append the root object to a child path. Submit aggregate or clarify.");
+                    return guidance;
+                }
+                return executed;
             }
 
             @Override

@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { resolveCommandErrorMessage } from '../commandResponseErrors';
 
 describe('resolveCommandErrorMessage — string context reason key', () => {
+  it('explains revoked command access without exposing permission codes', () => {
+    const detail = 'Command permission denied: required one of inv.shipping.manage, inv.shipping.review';
+    const body = { code: '403', context: detail, message: 'Forbidden' };
+    expect(resolveCommandErrorMessage(body, 'inv:cancel_shipment', key => key, 'zh-CN'))
+      .toBe('当前账号没有执行此操作的权限。请刷新页面，或联系管理员核对岗位授权。');
+    expect(resolveCommandErrorMessage({ code: 403, context: { detail } }, 'inv:cancel_shipment', undefined, 'en-US'))
+      .toBe('Your account cannot perform this action. Refresh the page or ask an administrator to check your role.');
+    expect(resolveCommandErrorMessage(body, 'inv:cancel_shipment',
+      key => key === 'common.error.commandPermissionDenied' ? 'Check your access' : key))
+      .toBe('Check your access');
+  });
+
   it('localizes the deployed HTTP 400 string context rejection', () => {
     const response = { code: '35000', message: 'Bad parameter', data: null,
       context: 'Plugin handler execution failed: bom.error.dielectric_alias_target' };
@@ -99,13 +111,20 @@ describe('resolveCommandErrorMessage concurrency guidance', () => {
     expect(body).toEqual(original);
   });
 
+  it('distinguishes a rolled-back transaction from a stale version or an uncertain network outcome', () => {
+    const body = { code: '40900', message: 'Record changed concurrently. Reload the current record before retrying.',
+      context: { errorCode: 'SERIALIZATION_ROLLBACK' } };
+    expect(resolveCommandErrorMessage(body, 'task:submit', key => key, 'zh-CN')).toContain('本次提交未生效');
+    expect(resolveCommandErrorMessage(body, 'task:submit', key => key, 'en-US')).toContain('rolled back');
+  });
+
   it('keeps specific conflict classification and unrelated failure reasons intact', () => {
     expect(resolveCommandErrorMessage({code:'40900', context:{errorCode:'REQUEST_INTENT_CONFLICT'}},
       'task:confirm_purchase', key => key, 'zh-CN')).toContain('原请求内容不一致');
     expect(resolveCommandErrorMessage({code:'403', message:'Access forbidden'},
       'task:confirm_purchase', key => key, 'zh-CN')).toBe('Access forbidden');
   });
-  it.each(['CAS_VERSION_CONFLICT', 'REQUEST_INTENT_CONFLICT', 'CAS_VERSION_REQUIRED'])(
+  it.each(['SERIALIZATION_ROLLBACK', 'CAS_VERSION_CONFLICT', 'REQUEST_INTENT_CONFLICT', 'CAS_VERSION_REQUIRED'])(
     'uses Chinese guidance without leaking technical details for %s', (errorCode) => {
       const message = resolveCommandErrorMessage({ context: { errorCode, detail: 'SECRET-PID in internal_model' } },
         'task:update', key => key, 'zh-CN');

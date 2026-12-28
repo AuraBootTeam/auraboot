@@ -391,6 +391,10 @@ export function RecordListView({
               current={pagination.current}
               pageSize={pagination.pageSize}
               total={pagination.total}
+              hasNext={pagination.hasNext}
+              hasPrevious={pagination.hasPrevious}
+              onRequestTotal={schema?.dataSource?.type === 'api' || schema?.blocks?.find(block => block.blockType === 'table')?.table?.pagination?.countMode === 'none'
+                ? undefined : () => loadDataRef.current({ exact: true, page: pagination.current - 1, chipFilters, keyword: debouncedKeyword, sorts })}
               onChange={handlePageChange}
               t={t}
               locale={effectiveLocale}

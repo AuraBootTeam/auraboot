@@ -18,7 +18,7 @@ import { ChartWidgetWrapper } from '~/framework/smart/components/dashboard/Chart
 import { ExportPdfButton } from '~/framework/smart/components/data-tools/ExportPdfButton';
 import { DashboardExportExcel } from './DashboardExportExcel';
 import { useI18n } from '~/contexts/I18nContext';
-import { DESIGNER_I18N, resolveDesignerText } from '~/shared/designer';
+import { DESIGNER_I18N, resolveDesignerText } from '~/shared/designer/designerI18n';
 import { deriveTestId } from '~/framework/meta/rendering/utils/deriveTestId';
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
 import { buildDrillDownTarget, type DrillDownPayload } from '../utils/drillDownNavigation';

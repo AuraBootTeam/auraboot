@@ -392,3 +392,28 @@ export function resolveCreateSubTableEmptyState(
       : fallbackDescription,
   };
 }
+
+/** Adapt a designer action only when the page does not carry native action semantics. */
+export function resolveAuthoredButton(button: Record<string, any>) {
+  if (!button.actionType || button.action || button.commandCode || button.navigateTo ||
+      button.apiAction || button.events) return button;
+  const type = button.actionType;
+  if (type === 'create' && (button.openMode === 'drawer' || button.openMode === 'modal')) {
+    return { ...button, actionType: button.openMode };
+  }
+  if (type === 'navigate') {
+    const [path, hash] = String(button.to ?? '').split('#', 2);
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(button.params ?? {})) {
+      if (value != null) params.set(key, String(value));
+    }
+    const query = params.size ? (path.includes('?') ? '&' : '?') + params.toString() : '';
+    return { ...button, action: { type, to: path + query + (hash ? '#' + hash : '') } };
+  }
+  if (type === 'workflow') return { ...button, action: {
+    type, workflowKey: button.workflowKey, businessKeyField: button.businessKey, variables: button.payload,
+  } };
+  if (type === 'command') return { ...button, action: { type, command: button.command } };
+  if (type === 'create' || type === 'submit') return { ...button, action: type };
+  return button;
+}

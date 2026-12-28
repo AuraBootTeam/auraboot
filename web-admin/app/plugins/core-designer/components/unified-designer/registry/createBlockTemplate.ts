@@ -230,6 +230,27 @@ const BLOCK_TEMPLATES: Record<string, { label: string; create: BlockTemplateFact
       },
     }),
   },
+  'form-buttons': {
+    label: 'Form buttons',
+    create: (id) => ({
+      id, blockType: 'form-buttons', layout: { span: 12 },
+      buttons: [{ code: 'cancel', label: { en: 'Cancel', 'zh-CN': '取消' } }],
+    }),
+  },
+  'form-wizard': {
+    label: 'Form wizard',
+    create: (id) => ({
+      id, blockType: 'form-wizard', layout: { span: 12 },
+      steps: [{ key: 'first', label: { en: 'First step', 'zh-CN': '第一步' }, blocks: [] }],
+    }),
+  },
+  divider: {
+    label: 'Divider',
+    create: (id) => ({
+      id, blockType: 'divider', layout: { span: 12 },
+      title: { en: 'Divider', 'zh-CN': '分隔线' },
+    }),
+  },
   'report-embed': {
     label: 'Related report',
     create: (id) => ({
@@ -285,6 +306,7 @@ export function createModelFieldBlock(
   field: ModelFieldDefinition,
   targetBlockType: ModelFieldTargetBlockType,
   existingIds: Set<string>,
+  locale = 'zh-CN',
 ): DslBlockV3 {
   if (targetBlockType === 'column') {
     return createColumnBlockFromModelField(field, existingIds);
@@ -292,12 +314,13 @@ export function createModelFieldBlock(
   if (targetBlockType === 'filter-field') {
     return createFilterFieldBlockFromModelField(field, existingIds);
   }
-  return createFieldInputBlockFromModelField(field, existingIds);
+  return createFieldInputBlockFromModelField(field, existingIds, locale);
 }
 
 function createFieldInputBlockFromModelField(
   field: ModelFieldDefinition,
   existingIds: Set<string>,
+  locale: string,
 ): DslBlockV3 {
   const baseId = toStableBlockId('field', field.code);
   const pickerProps = relationPickerPropsForModelField(field);
@@ -307,7 +330,9 @@ function createFieldInputBlockFromModelField(
     field: field.code,
     layout: { span: 6 },
     props: {
-      label: localizedToString(field.label),
+      label: typeof field.label === 'string' && /[^\x00-\x7F]/.test(field.label)
+        ? { [locale]: field.label }
+        : field.label,
       component: pickerProps ? 'picker' : field.component ?? componentForFieldType(field.type),
       dataType: field.type,
       dictCode: field.dictCode,

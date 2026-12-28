@@ -211,8 +211,12 @@ public class PreActionsPhase implements CommandPhase {
 
         if (ruleResult != null && Boolean.FALSE.equals(ruleResult.get(RULE_RESULT_KEY_VALID))) {
             Object reason = ruleResult.get(RULE_RESULT_KEY_REASON);
-            throw new BusinessException(
-                    reason == null ? FALLBACK_REASON_KEY : String.valueOf(reason));
+            String message = reason == null ? FALLBACK_REASON_KEY : String.valueOf(reason);
+            if (ruleResult.get("targetField") instanceof String field && !field.isBlank()
+                    && payload != null && payload.containsKey(field)) {
+                throw new com.auraboot.framework.exception.FieldRuleException(message, field);
+            }
+            throw new BusinessException(message);
         }
     }
 

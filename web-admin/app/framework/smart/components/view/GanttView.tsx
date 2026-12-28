@@ -145,8 +145,9 @@ export const GanttView: React.FC<GanttViewProps> = ({
 
     try {
       const result = await dynamicService.findByPage(modelCode, {
-        page: 0,
-        size: 500,
+        countMode: 'exact',
+        pageNum: 1,
+        pageSize: 500,
       });
 
       if (controller.signal.aborted) return;

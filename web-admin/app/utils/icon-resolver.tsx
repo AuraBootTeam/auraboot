@@ -13,7 +13,55 @@
  * names fall back to a text abbreviation so plugins never crash on typos.
  */
 import React from 'react';
-import * as LucideIcons from 'lucide-react';
+import {
+  Activity,
+  Bell,
+  BookOpen,
+  Building,
+  ChartNoAxesColumnIncreasing,
+  ChevronDown,
+  CirclePlay,
+  Clock,
+  Cloud,
+  Code,
+  Cpu,
+  Database,
+  FileQuestionMark,
+  FileText,
+  FolderKanban,
+  GitMerge,
+  Globe,
+  Grid3x3,
+  Hash,
+  IdCard,
+  Languages,
+  LayoutDashboard,
+  LayoutGrid,
+  Link,
+  List,
+  ListTree,
+  Network,
+  PackageCheck,
+  Palette,
+  PanelLeftClose,
+  PanelsTopLeft,
+  Puzzle,
+  Rocket,
+  Search,
+  SearchCheck,
+  Send,
+  Server,
+  Settings,
+  Settings2,
+  Shield,
+  ShieldCheck,
+  Star,
+  TrendingUp,
+  User,
+  Users,
+  Wrench,
+} from 'lucide-react';
+import { aliases, groups, loaders } from 'virtual:auraboot-lucide';
 import type { LucideProps } from 'lucide-react';
 
 type IconComponent = React.ComponentType<LucideProps>;
@@ -73,32 +121,87 @@ function stripPrefix(name: string): string {
   return name;
 }
 
-const cache = new Map<string, IconComponent | null>();
+// Render the common shell synchronously, including during SSR.
+const shell: Record<string, IconComponent> = {
+  Activity,
+  Bell,
+  BookOpen,
+  Building,
+  ChartNoAxesColumnIncreasing,
+  ChevronDown,
+  CirclePlay,
+  Clock,
+  Cloud,
+  Code,
+  Cpu,
+  Database,
+  FileQuestionMark,
+  FileText,
+  FolderKanban,
+  GitMerge,
+  Globe,
+  Grid3x3,
+  Hash,
+  IdCard,
+  Languages,
+  LayoutDashboard,
+  LayoutGrid,
+  Link,
+  List,
+  ListTree,
+  Network,
+  PackageCheck,
+  Palette,
+  PanelLeftClose,
+  PanelsTopLeft,
+  Puzzle,
+  Rocket,
+  Search,
+  SearchCheck,
+  Send,
+  Server,
+  Settings,
+  Settings2,
+  Shield,
+  ShieldCheck,
+  Star,
+  TrendingUp,
+  User,
+  Users,
+  Wrench,
+};
+const deferred = new Map<string, IconComponent>();
 
-function lookup(rawName: string): IconComponent | null {
-  if (cache.has(rawName)) return cache.get(rawName) ?? null;
-
-  const icons = LucideIcons as unknown as Record<string, IconComponent>;
-  const candidates: string[] = [];
-
-  const aliased = ALIASES[rawName];
-  if (aliased) candidates.push(aliased);
-
-  candidates.push(rawName);
-  candidates.push(stripPrefix(rawName));
-  candidates.push(toPascalCase(rawName));
-  candidates.push(toPascalCase(stripPrefix(rawName)));
-
-  for (const candidate of candidates) {
-    const component = icons[candidate];
-    if (typeof component === 'function' || (component && typeof component === 'object')) {
-      cache.set(rawName, component);
-      return component;
-    }
+function lookup(rawName: string): string | undefined {
+  const stripped = stripPrefix(rawName);
+  for (const key of [
+    ALIASES[rawName],
+    rawName,
+    stripped,
+    toPascalCase(rawName),
+    toPascalCase(stripped),
+  ]) {
+    if (typeof key !== 'string' || !key) continue;
+    if (groups.has(key)) return key;
+    if (Object.hasOwn(aliases, key)) return aliases[key];
+    if (key.endsWith('Icon') && groups.has(key.slice(0, -4))) return key.slice(0, -4);
   }
+}
 
-  cache.set(rawName, null);
-  return null;
+function deferredIcon(name: string): IconComponent {
+  const cached = deferred.get(name);
+  if (cached) return cached;
+  const Icon = React.lazy(async () => {
+    try {
+      const icons = await loaders[groups.get(name)!]();
+      return { default: icons[name] };
+    } catch {
+      deferred.delete(name);
+      return { default: Puzzle };
+    }
+  });
+  deferred.set(name, Icon);
+  return Icon;
 }
 
 /**
@@ -111,9 +214,20 @@ export function resolveIcon(
   size: number = 18,
 ): React.ReactElement {
   if (iconName) {
-    const IconComponent = lookup(iconName);
-    if (IconComponent) {
-      return <IconComponent size={size} />;
+    const name = lookup(iconName);
+    if (name) {
+      const Eager = shell[name];
+      if (Eager) return <Eager size={size} />;
+      const Icon = deferredIcon(name);
+      return (
+        <React.Suspense
+          fallback={
+            <span aria-hidden style={{ display: 'inline-block', width: size, height: size }} />
+          }
+        >
+          <Icon size={size} />
+        </React.Suspense>
+      );
     }
   }
 

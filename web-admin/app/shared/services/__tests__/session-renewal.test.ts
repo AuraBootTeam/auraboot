@@ -139,6 +139,7 @@ describe('session sliding renewal', () => {
 
     await expect(maybeRenewSession(new Request('http://localhost/'))).resolves.toEqual({
       renewed: false,
+      retry: true,
     });
     expect(session.set).not.toHaveBeenCalledWith('jwtToken', expect.anything());
   });

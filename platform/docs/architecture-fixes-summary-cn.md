@@ -1,5 +1,7 @@
 # AuraBoot 架构修复完成总结
 
+> 本文保留当轮审查的文件名与行号。源码布局和数据库迁移已经调整，排查当前版本请按类名与迁移版本定位。
+
 **修复日期**: 2025-12-31
 **基于架构review**: [architecture-review.md](architecture-review.md)
 **详细修复文档**: [architecture-review-fixes.md](architecture-review-fixes.md)
@@ -43,7 +45,7 @@
 **修复**: 创建15+个覆盖索引
 
 **新增文件**:
-- ✅ [`V3.2.9__add_performance_indexes.sql`](../src/main/resources/database/ddl/V3.2.9__add_performance_indexes.sql)
+- ✅ `../src/main/resources/database/ddl/V3.2.9__add_performance_indexes.sql`
 
 **性能提升**:
 ```
@@ -72,8 +74,8 @@ Release查询:  全表扫描 → 索引查找 (50x+)
 **修复**: 每个artifact独立事务
 
 **修改文件**:
-- ✅ [`ProjectionEngine.java`](../src/main/java/com/auraboot/framework/git/service/ProjectionEngine.java#L65-L143)
-- ✅ [`MetaReleaseArtifactMapper.java`](../src/main/java/com/auraboot/framework/git/mapper/MetaReleaseArtifactMapper.java#L35-L39)
+- ✅ `ProjectionEngine.java` (original path `../src/main/java/com/auraboot/framework/git/service/ProjectionEngine.java#L65-L143`)
+- ✅ `MetaReleaseArtifactMapper.java` (original path `../src/main/java/com/auraboot/framework/git/mapper/MetaReleaseArtifactMapper.java#L35-L39`)
 
 **关键改进**:
 ```java
@@ -98,7 +100,7 @@ public void applyArtifacts(...) {
 **修复**: 拆分为多个小事务
 
 **修改文件**:
-- ✅ [`ReleaseWorker.java`](../src/main/java/com/auraboot/framework/git/service/ReleaseWorker.java#L214-L309)
+- ✅ `ReleaseWorker.java` (original path `../src/main/java/com/auraboot/framework/git/service/ReleaseWorker.java#L214-L309`)
 
 **事务时长优化**:
 ```
@@ -116,8 +118,8 @@ public void applyArtifacts(...) {
 
 **新增文件**:
 - ✅ [`DistributedLock.java`](../src/main/java/com/auraboot/framework/lock/DistributedLock.java) - 接口
-- ✅ [`DatabaseDistributedLock.java`](../src/main/java/com/auraboot/framework/lock/DatabaseDistributedLock.java) - 实现
-- ✅ [`V3.3.0__create_distributed_lock_table.sql`](../src/main/resources/database/ddl/V3.3.0__create_distributed_lock_table.sql) - 数据库表
+- ✅ `../src/main/java/com/auraboot/framework/lock/DatabaseDistributedLock.java` - 实现
+- ✅ `../src/main/resources/database/ddl/V3.3.0__create_distributed_lock_table.sql` - 数据库表
 
 **双重锁机制**:
 ```java
@@ -153,7 +155,7 @@ protected boolean tryAcquireLock(Long releaseId, String workerId) {
 **修复**: 批量查询
 
 **修改文件**:
-- ✅ [`FieldEntityMapper.java`](../src/main/java/com/auraboot/framework/meta/mapper/FieldEntityMapper.java#L50-L65) - 新增批量查询
+- ✅ `FieldEntityMapper.java` (original path `../src/main/java/com/auraboot/framework/meta/mapper/FieldEntityMapper.java#L50-L65`) - 新增批量查询
 - ✅ [`MetaModelServiceImpl.java`](../src/main/java/com/auraboot/framework/meta/service/impl/MetaModelServiceImpl.java#L771-L824) - 优化查询逻辑
 
 **性能对比**:
@@ -178,9 +180,9 @@ protected boolean tryAcquireLock(Long releaseId, String workerId) {
 **修复**: 创建枚举类统一管理
 
 **新增枚举**:
-- ✅ [`ArtifactType.java`](../src/main/java/com/auraboot/framework/git/enums/ArtifactType.java)
-- ✅ [`ReleaseStatus.java`](../src/main/java/com/auraboot/framework/git/enums/ReleaseStatus.java)
-- ✅ [`ArtifactStatus.java`](../src/main/java/com/auraboot/framework/git/enums/ArtifactStatus.java)
+- ✅ `../src/main/java/com/auraboot/framework/git/enums/ArtifactType.java`
+- ✅ `../src/main/java/com/auraboot/framework/git/enums/ReleaseStatus.java`
+- ✅ `../src/main/java/com/auraboot/framework/git/enums/ArtifactStatus.java`
 - ✅ [`ResourceStatus.java`](../src/main/java/com/auraboot/framework/meta/enums/ResourceStatus.java)
 
 **枚举特性**:

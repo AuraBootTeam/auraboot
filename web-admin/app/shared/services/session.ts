@@ -252,6 +252,7 @@ export async function restoreOperatorSession(request: Request): Promise<string> 
 }
 
 export interface SessionRenewalResult {
+  retry?: boolean;
   renewed: boolean;
   setCookie?: string;
 }
@@ -300,7 +301,7 @@ export async function maybeRenewSession(request: Request): Promise<SessionRenewa
   const renewedJwt = result.data?.jwt;
   if (!ResultHelper.isSuccess(result) || !renewedJwt) {
     console.warn('[session] token renewal skipped:', result.code, result.message);
-    return { renewed: false };
+    return { renewed: false, retry: true };
   }
 
   const renewedExp = readJwtExp(renewedJwt);
@@ -358,10 +359,22 @@ export async function logout(request: Request) {
 }
 
 // 从session中获取JWT token - 改为导出函数  run in server side
+// Share only the immutable token read. Mutable sessions, impersonation and
+// renewal must retain independent snapshots even within a single request.
+const requestTokens = new WeakMap<Request, { cookie: string | null; token: Promise<string | null> }>();
+
 export async function getTokenFromRequest(request: Request): Promise<string | null> {
-  const session = await getSessionFromRequest(request);
-  const token = session.get(JWT_TOKEN_KEY);
-  return token || null;
+  const cookie = request.headers.get('Cookie');
+  const cached = requestTokens.get(request);
+  if (cached && cached.cookie === cookie) return cached.token;
+  const token = getSessionFromRequest(request).then((session) => session.get(JWT_TOKEN_KEY) || null);
+  requestTokens.set(request, { cookie, token });
+  try {
+    return await token;
+  } catch (error) {
+    if (requestTokens.get(request)?.token === token) requestTokens.delete(request);
+    throw error;
+  }
 }
 
 /**

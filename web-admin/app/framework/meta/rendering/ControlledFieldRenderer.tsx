@@ -17,6 +17,7 @@
  * ```
  */
 
+import { useDictWithExtras } from '~/framework/smart/hooks/useDictWithExtras';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { FieldConfig, DataSourceConfig } from '~/framework/meta/schemas/types';
 import type { ExpressionContext } from '~/framework/meta/runtime/expression/context';
@@ -28,7 +29,7 @@ import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { usePermission } from '~/contexts/AuthContext';
 import { useActionHandler } from '~/framework/meta/hooks/useActionHandler';
 import { useDataSourceManagerOptional } from '~/framework/meta/contexts/DataSourceContext';
-import { ReferenceCreateDialog } from '~/framework/meta/runtime/reference-create/ReferenceCreateDialog';
+import { LazyReferenceCreateDialog } from '~/framework/meta/runtime/reference-create/LazyReferenceCreateDialog';
 import { hasMissingFieldDependency } from '~/framework/meta/rendering/fieldDependencies';
 
 export interface ControlledFieldRendererProps {
@@ -159,15 +160,7 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
       return 'SmartSelect';
     }
     return explicitComponent || 'SmartInput';
-  }, [
-    field,
-    field.dictCode,
-    field.component,
-    (field as any).dataType,
-    (field as any).fieldType,
-    (field as any).type,
-    isTreeComponent,
-  ]);
+  }, [field, isTreeComponent]);
 
   // Resolve field label from i18n keys with progressive fallback.
   let resolvedLabel = getLocalizedText(field.label, context.locale || 'zh-CN', t) || undefined;
@@ -307,6 +300,7 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
   }, [componentLower, expectsJsonObjectValue, isInlineSwitch, isMemberPickerMultiple, isUploadComponent, field.props?.multiple, switchOffValue, value]);
 
   const adaptedOnChange = useMemo(() => {
+    if (isReadOnly || isDisabled) return () => {};
     if (componentLower === 'cascadeselect') {
       return (next: unknown) => {
         onChange(next);
@@ -331,7 +325,7 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
       };
     }
     return onChange;
-  }, [componentLower, expectsJsonObjectValue, isMemberPickerMultiple, onChange]);
+  }, [componentLower, expectsJsonObjectValue, isMemberPickerMultiple, onChange, isReadOnly, isDisabled]);
 
   const fieldKind = String((field as any).dataType || field.type || '').toLowerCase();
   const refTarget = {
@@ -349,99 +343,9 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
     refTarget?.labelField ||
     refTarget?.targetField ||
     (typeof field.dataSource === 'object' ? (field.dataSource as any).labelField : undefined);
-  const createCommandCode =
-    field.createCommand || (refTargetModel ? `${refTargetModel}:create` : '');
-  const createPermissionCode = field.createPermission || createCommandCode;
-  const hasCreatePerm = usePermission(createPermissionCode);
-  const allowCreate =
-    Boolean(field.allowCreate) && fieldKind === 'reference' && !!refTargetModel && hasCreatePerm;
-  const [createOpen, setCreateOpen] = useState(false);
-  const creationAuthorization = useRef({ allowed: allowCreate, generation: 0 });
-  if (creationAuthorization.current.allowed !== allowCreate) {
-    creationAuthorization.current = {
-      allowed: allowCreate,
-      generation: creationAuthorization.current.generation + 1,
-    };
-  }
-  const creationGeneration = creationAuthorization.current.generation;
-  const canApplyCreation = () =>
-    creationAuthorization.current.allowed &&
-    creationGeneration === creationAuthorization.current.generation;
-  useEffect(() => {
-    if (!allowCreate) setCreateOpen(false);
-  }, [allowCreate]);
-  const dataSourceManager = useDataSourceManagerOptional();
-  const { executeCommand } = useActionHandler({
-    runtime: null,
-    navigate: (() => undefined) as any,
-    tableName: refTargetModel || field.field,
-    dataSourceManager,
-    locale: context.locale || 'zh-CN',
-    t,
-    token: (context as any).token,
-  });
-
-  const handleCreated = (selected: { value: string; label: string }) => {
-    if (!canApplyCreation()) return;
-    const nextValue = Array.isArray(value)
-      ? value.some((item) => String(item) === String(selected.value))
-        ? value
-        : [...value, selected.value]
-      : selected.value;
-
-    const ids =
-      refTargetModel && typeof (dataSourceManager as any)?.getDataSourceIdsByModel === 'function'
-        ? (dataSourceManager as any).getDataSourceIdsByModel(refTargetModel)
-        : [];
-    const pinCreatedOption = () => {
-      if (!canApplyCreation()) return;
-      if (
-        typeof (dataSourceManager as any)?.getState !== 'function' ||
-        typeof (dataSourceManager as any)?.setData !== 'function'
-      ) {
-        return;
-      }
-      const createdOption = { value: selected.value, label: selected.label };
-      ids.forEach((dsId: string) => {
-        const currentData = (dataSourceManager as any).getState(dsId)?.data;
-        const options = Array.isArray(currentData) ? currentData : [];
-        const exists = options.some(
-          (option: any) => String(option?.value) === String(selected.value),
-        );
-        if (!exists) {
-          (dataSourceManager as any).setData(dsId, [createdOption, ...options]);
-        }
-      });
-    };
-    if (ids.length > 0) {
-      pinCreatedOption();
-    }
-
-    onChange(nextValue);
-
-    const setFormFieldValue = (context as any).__setFormFieldValue;
-    if (typeof setFormFieldValue === 'function') {
-      setFormFieldValue(field.field, nextValue);
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('aura:reference-field-created', {
-          detail: {
-            pageKey: (context as any).__pageKey,
-            modelCode: (context as any).__modelCode,
-            fieldCode: field.field,
-            value: nextValue,
-          },
-        }),
-      );
-    }
-
-    if (ids.length > 0 && typeof (dataSourceManager as any)?.reload === 'function') {
-      void Promise.resolve((dataSourceManager as any).reload(ids)).then(pinCreatedOption);
-    }
-    setCreateOpen(false);
-  };
-
+  const inlineChoices = ['radio', 'smartradio', 'multiselect', 'smartmultiselect'].includes(componentLower);
+  const dictionary = inlineChoices && visible ? field.dictCode : undefined;
+  const { items: dictionaryItems } = useDictWithExtras(dictionary);
   if (!visible) return null;
 
   // A $i18n placeholder key missing from the served dictionary must degrade to
@@ -476,7 +380,8 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
     'aria-label': resolvedLabel,
     value: adaptedValue,
     onChange: adaptedOnChange,
-    disabled: isDisabled,
+    // A native checkbox, radio or switch ignores readOnly.
+    disabled: isDisabled || (isReadOnly && !['input', 'smartinput', 'textarea', 'smarttextarea'].includes(componentLower)),
     readOnly: isReadOnly,
     required: isRequired,
     error,
@@ -557,16 +462,21 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
     componentProps.options = field.props.options;
   }
 
+  if (isTreeComponent && field.dictCode) {
+    // Both tree controls skip their dictionary loader when handed static options.
+    componentProps.dictCode = field.dictCode;
+    delete componentProps.options;
+  }
+  if (dictionary) {
+    delete componentProps.dataSource;
+    componentProps.options = dictionaryItems.map(({ label, value }) => ({
+      key: String(value), value: String(value), label,
+    }));
+  }
+
   // 如果有 validation，转换为验证规则
   if (field.validation) {
     componentProps.validationRules = field.validation;
-  }
-
-  if (allowCreate) {
-    componentProps.canCreateNew = true;
-    componentProps.onCreateNew = () => {
-      if (canApplyCreation()) setCreateOpen(true);
-    };
   }
 
   // 处理布局
@@ -598,6 +508,43 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
   const readOnlyDisplay = context.form?.[`${field.field}_display`] ?? value;
   const safeReadOnlyDisplay = typeof readOnlyDisplay === 'object' || /^[0-9A-HJKMNP-TV-Z]{26}$/.test(String(readOnlyDisplay)) ? '—' : String(readOnlyDisplay);
 
+  // Stacked built-ins already own their control layout. Preserve the wrapper
+  // for inline flex grouping and for custom controls with their own markup.
+  const stackedScalar = !isInline && ['smartinput', 'smartnumberinput', 'smarttextarea', 'smartswitch', 'smartdatepicker'].includes(componentLower);
+  const control = (
+    <>
+      {shouldRenderAsText ? (
+        <div className="text-text py-2 text-sm">
+          {safeReadOnlyDisplay}
+        </div>
+      ) : (
+        <>
+          {/* While this wrapper shows the field error, the control suppresses its own
+              copy of it — otherwise the same message renders twice (form-context error
+              here + the control's identical validationRules run inside its FieldBase). */}
+          <FieldErrorOwnedByWrapperContext.Provider value={Boolean(error)}>
+            {!isReadOnly && !isDisabled && field.allowCreate && fieldKind === 'reference' && refTargetModel ? (
+              <CreatableReference
+                field={field}
+                value={value}
+                onChange={onChange}
+                context={context}
+                componentName={componentName}
+                componentProps={componentProps}
+                refTargetModel={refTargetModel}
+                refDisplayField={refDisplayField}
+              />
+            ) : (
+              <ComponentLoader componentName={componentName} props={componentProps} />
+            )}
+          </FieldErrorOwnedByWrapperContext.Provider>
+          {error ? <FieldError message={error} /> : null}
+        </>
+      )}
+      {resolvedHelpText ? <FieldHelp message={resolvedHelpText} /> : null}
+    </>
+  );
+
   return (
     <>
       <div
@@ -610,27 +557,138 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
             {isRequired && <span className="text-status-red ml-0.5">*</span>}
           </label>
         )}
-        <div className={isInline && !isInlineSwitch ? 'w-full min-w-0 sm:flex-1' : undefined}>
-          {shouldRenderAsText ? (
-            <div className="text-text py-2 text-sm">
-              {safeReadOnlyDisplay}
-            </div>
-          ) : (
-            <>
-              {/* While this wrapper shows the field error, the control suppresses its own
-                  copy of it — otherwise the same message renders twice (form-context error
-                  here + the control's identical validationRules run inside its FieldBase). */}
-              <FieldErrorOwnedByWrapperContext.Provider value={Boolean(error)}>
-                <ComponentLoader componentName={componentName} props={componentProps} />
-              </FieldErrorOwnedByWrapperContext.Provider>
-              <FieldError message={error} />
-            </>
-          )}
-          <FieldHelp message={resolvedHelpText} />
-        </div>
+        {stackedScalar ? control : (
+          <div className={isInline && !isInlineSwitch ? 'w-full min-w-0 sm:flex-1' : undefined}>
+            {control}
+          </div>
+        )}
       </div>
+    </>
+  );
+};
+
+
+// Only reference fields with inline creation need permission subscriptions,
+// command dispatch, dialog state and data-source invalidation.
+function CreatableReference({
+  field, value, onChange, context, componentName, componentProps, refTargetModel, refDisplayField,
+}: ControlledFieldRendererProps & {
+  componentName: string;
+  componentProps: Record<string, any>;
+  refTargetModel: string;
+  refDisplayField?: string;
+}) {
+  const t = context.t || ((key: string) => key);
+  const createCommandCode =
+    field.createCommand || (refTargetModel ? `${refTargetModel}:create` : '');
+  const createPermissionCode = field.createPermission || createCommandCode;
+  const allowCreate = usePermission(createPermissionCode);
+  const [createOpen, setCreateOpen] = useState(false);
+  const creationAuthorization = useRef({ allowed: allowCreate, generation: 0 });
+  if (creationAuthorization.current.allowed !== allowCreate) {
+    creationAuthorization.current = {
+      allowed: allowCreate,
+      generation: creationAuthorization.current.generation + 1,
+    };
+  }
+  const creationGeneration = creationAuthorization.current.generation;
+  // Effect replay in StrictMode is not a permission change. The generation
+  // only tracks real revocations, while unmounted controls reject late results.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const canApplyCreation = () =>
+    mounted.current && creationAuthorization.current.allowed &&
+    creationGeneration === creationAuthorization.current.generation;
+  useEffect(() => {
+    if (!allowCreate) setCreateOpen(false);
+  }, [allowCreate]);
+  const dataSourceManager = useDataSourceManagerOptional();
+  const { executeCommand } = useActionHandler({
+    runtime: null,
+    navigate: (() => undefined) as any,
+    tableName: refTargetModel || field.field,
+    dataSourceManager,
+    locale: context.locale || 'zh-CN',
+    t,
+    token: (context as any).token,
+  });
+
+  const handleCreated = (selected: { value: string; label: string }) => {
+    if (!canApplyCreation()) return;
+    const nextValue = Array.isArray(value)
+      ? value.some((item) => String(item) === String(selected.value))
+        ? value
+        : [...value, selected.value]
+      : selected.value;
+
+    const ids =
+      refTargetModel && typeof (dataSourceManager as any)?.getDataSourceIdsByModel === 'function'
+        ? (dataSourceManager as any).getDataSourceIdsByModel(refTargetModel)
+        : [];
+    const pinCreatedOption = () => {
+      if (!canApplyCreation()) return;
+      if (
+        typeof (dataSourceManager as any)?.getState !== 'function' ||
+        typeof (dataSourceManager as any)?.setData !== 'function'
+      ) {
+        return;
+      }
+      const createdOption = { value: selected.value, label: selected.label };
+      ids.forEach((dsId: string) => {
+        const currentData = (dataSourceManager as any).getState(dsId)?.data;
+        const options = Array.isArray(currentData) ? currentData : [];
+        const exists = options.some(
+          (option: any) => String(option?.value) === String(selected.value),
+        );
+        if (!exists) {
+          (dataSourceManager as any).setData(dsId, [createdOption, ...options]);
+        }
+      });
+    };
+    if (ids.length > 0) {
+      pinCreatedOption();
+    }
+
+    onChange(nextValue);
+
+    const setFormFieldValue = (context as any).__setFormFieldValue;
+    if (typeof setFormFieldValue === 'function') {
+      setFormFieldValue(field.field, nextValue);
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('aura:reference-field-created', {
+          detail: {
+            pageKey: (context as any).__pageKey,
+            modelCode: (context as any).__modelCode,
+            fieldCode: field.field,
+            value: nextValue,
+          },
+        }),
+      );
+    }
+
+    if (ids.length > 0 && typeof (dataSourceManager as any)?.reload === 'function') {
+      void Promise.resolve((dataSourceManager as any).reload(ids)).then(pinCreatedOption);
+    }
+    setCreateOpen(false);
+  };
+
+  const props = allowCreate ? {
+    ...componentProps,
+    canCreateNew: true,
+    onCreateNew: () => {
+      if (canApplyCreation()) setCreateOpen(true);
+    },
+  } : componentProps;
+  return (
+    <>
+      <ComponentLoader componentName={componentName} props={props} />
       {allowCreate && (
-        <ReferenceCreateDialog
+        <LazyReferenceCreateDialog
           open={createOpen}
           targetModel={refTargetModel}
           createPageKey={field.createPageKey}
@@ -646,6 +704,6 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
       )}
     </>
   );
-};
+}
 
 export default ControlledFieldRenderer;

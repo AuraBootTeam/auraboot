@@ -2206,6 +2206,66 @@
         },
         "type": "object"
       },
+      "AnalysisActionItem": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AnalysisActionReceipt": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisActionItem"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AnalysisActionRequest": {
+        "properties": {
+          "op": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "selected": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "AnalyticsExecution": {
         "properties": {
           "cohortRule": {
@@ -2360,6 +2420,21 @@
             "type": "string"
           },
           "unit": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Annotation": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "page": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "text": {
             "type": "string"
           }
         },
@@ -2906,6 +2981,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AiTranslationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseAnalysisActionReceipt": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisActionReceipt"
               },
               {
                 "type": "null"
@@ -4452,6 +4553,32 @@
         },
         "type": "object"
       },
+      "ApiResponseCurrentNavigation": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentNavigation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseDDLPreviewResult": {
         "properties": {
           "code": {
@@ -5242,6 +5369,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DepartmentOptionPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseDependencyResult": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DependencyResult"
               },
               {
                 "type": "null"
@@ -6841,6 +6994,32 @@
         },
         "type": "object"
       },
+      "ApiResponseHomeInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeInitialization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseI18nCoverageResponse": {
         "properties": {
           "code": {
@@ -7498,6 +7677,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/LangResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseLibraryPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryPage"
               },
               {
                 "type": "null"
@@ -8340,6 +8545,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListColleague": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Colleague"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListCommandDefinitionDTO": {
         "properties": {
           "code": {
@@ -8349,6 +8579,31 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/CommandDefinitionDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListComment": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Comment"
             },
             "type": [
               "array",
@@ -9390,31 +9645,6 @@
         },
         "type": "object"
       },
-      "ApiResponseListExplorationSource": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "context": {},
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/ExplorationSource"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "timestamp": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
       "ApiResponseListFieldAuditConfig": {
         "properties": {
           "code": {
@@ -9765,6 +9995,32 @@
         },
         "type": "object"
       },
+      "ApiResponseListInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListInitialization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListInstallationGrantView": {
         "properties": {
           "code": {
@@ -10095,6 +10351,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListMapping": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListMarketplaceCategory": {
         "properties": {
           "code": {
@@ -10308,6 +10589,32 @@
             "type": [
               "array",
               "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListMetadata": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListMetadata"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "message": {
@@ -11020,6 +11327,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListReaderChoice": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ReaderChoice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListReconciliationProfileDTO": {
         "properties": {
           "code": {
@@ -11279,31 +11611,6 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/ResourceReference"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "timestamp": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "ApiResponseListResponsibility": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "context": {},
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/Responsibility"
             },
             "type": [
               "array",
@@ -12493,6 +12800,32 @@
         },
         "type": "object"
       },
+      "ApiResponseManifest": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Manifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseMapLongBoolean": {
         "properties": {
           "code": {
@@ -12762,6 +13095,31 @@
           "data": {
             "additionalProperties": {
               "$ref": "#/components/schemas/PerformanceStats"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseMapStringReaderIntent": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReaderIntent"
             },
             "type": [
               "object",
@@ -13601,6 +13959,32 @@
         },
         "type": "object"
       },
+      "ApiResponseObservation": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Observation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseOeeResult": {
         "properties": {
           "code": {
@@ -13923,6 +14307,58 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PageChangeRequestResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponsePageInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageInitialization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponsePageListInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageListInitialization"
               },
               {
                 "type": "null"
@@ -15603,6 +16039,32 @@
         },
         "type": "object"
       },
+      "ApiResponseReceipt": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Receipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseRecipe": {
         "properties": {
           "code": {
@@ -16279,6 +16741,32 @@
         },
         "type": "object"
       },
+      "ApiResponseResponsibilityPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponsibilityPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseResult": {
         "properties": {
           "code": {
@@ -16731,6 +17219,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RunDrillResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseRunProgress": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunProgress"
               },
               {
                 "type": "null"
@@ -17277,6 +17791,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SolutionInstallResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseSourcePage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourcePage"
               },
               {
                 "type": "null"
@@ -17884,6 +18424,32 @@
         },
         "type": "object"
       },
+      "ApiResponseUpdatedWindow": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdatedWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseUpgradeTenantBindingResponse": {
         "properties": {
           "code": {
@@ -18326,6 +18892,32 @@
         },
         "type": "object"
       },
+      "ApiResponseViewInitialization": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewInitialization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseViewModelSummaryDTO": {
         "properties": {
           "code": {
@@ -18459,6 +19051,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/WebhookSubscription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseWorkbenchInitial": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkbenchInitial"
               },
               {
                 "type": "null"
@@ -20988,44 +21606,20 @@
       },
       "Candidate": {
         "properties": {
-          "actionSourceKind": {
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "checksum": {
             "type": "string"
           },
-          "adapterCode": {
+          "job": {
+            "format": "uuid",
             "type": "string"
           },
-          "available": {
-            "type": "boolean"
-          },
-          "code": {
-            "type": "string"
-          },
-          "externalMethod": {
-            "type": "string"
-          },
-          "fingerprint": {
-            "type": "string"
-          },
-          "internalMethod": {
-            "type": "string"
-          },
-          "internalPath": {
-            "type": "string"
-          },
-          "localizedDisplayNames": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object"
-          },
-          "name": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "targetRequired": {
-            "type": "boolean"
+          "keep": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -21780,6 +22374,9 @@
           "proposal": {
             "$ref": "#/components/schemas/Proposal"
           },
+          "reader": {
+            "type": "string"
+          },
           "revision": {
             "format": "int32",
             "type": "integer"
@@ -22527,6 +23124,20 @@
         },
         "type": "object"
       },
+      "Colleague": {
+        "properties": {
+          "agent_code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "CollectRequest": {
         "properties": {
           "events": {
@@ -22868,6 +23479,28 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Comment": {
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "page": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "text": {
             "type": "string"
           }
         },
@@ -23559,6 +24192,14 @@
                 "$ref": "#/components/schemas/NotNode"
               }
             ]
+          }
+        },
+        "type": "object"
+      },
+      "Confirm": {
+        "properties": {
+          "token": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -24490,6 +25131,26 @@
           "menuParentId": {
             "format": "int64",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "CurrentNavigation": {
+        "properties": {
+          "agentInstalled": {
+            "type": "boolean"
+          },
+          "entitlementsDisabled": {
+            "type": "boolean"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/UserInfoResponse"
+          },
+          "menus": {
+            "items": {
+              "$ref": "#/components/schemas/Menu"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -26944,6 +27605,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "opened": {
+            "format": "date-time",
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -26952,6 +27617,9 @@
             "type": "string"
           },
           "retryable": {
+            "type": "boolean"
+          },
+          "watched": {
             "type": "boolean"
           }
         },
@@ -27113,6 +27781,67 @@
           },
           "satisfied": {
             "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "DependencyDecision": {
+        "properties": {
+          "repairToken": {
+            "type": "string"
+          },
+          "report": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "DependencyRef": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DependencyResult": {
+        "properties": {
+          "available": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "type": "array"
+          },
+          "draft": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "type": "array"
+          },
+          "indexed": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "type": "array"
+          },
+          "published": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -28230,6 +28959,9 @@
       },
       "Dispatch": {
         "properties": {
+          "controlTotal": {
+            "type": "string"
+          },
           "dataset": {
             "type": "string"
           },
@@ -32711,6 +33443,17 @@
         },
         "type": "object"
       },
+      "Follow": {
+        "properties": {
+          "phase": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "FollowUp": {
         "properties": {
           "action": {
@@ -33764,6 +34507,35 @@
           "y": {
             "format": "int32",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "HomeInitialization": {
+        "properties": {
+          "dashboard": {
+            "$ref": "#/components/schemas/DashboardDTO"
+          },
+          "engagements": {
+            "items": {
+              "$ref": "#/components/schemas/UserEngagementDTO"
+            },
+            "type": "array"
+          },
+          "messageTag": {
+            "type": "string"
+          },
+          "preview": {
+            "items": {
+              "$ref": "#/components/schemas/InboxItemResponse"
+            },
+            "type": "array"
+          },
+          "shell": {
+            "$ref": "#/components/schemas/PageInitialization"
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/WorkbenchStatsDTO"
           }
         },
         "type": "object"
@@ -35050,6 +35822,26 @@
         },
         "type": "object"
       },
+      "InitialRows": {
+        "properties": {
+          "fields": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/PaginationResultMapStringObject"
+          },
+          "sortField": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Ink": {
         "properties": {
           "align": {
@@ -35626,6 +36418,9 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "intent": {
+            "$ref": "#/components/schemas/ReaderIntent"
           },
           "mode": {
             "type": "string"
@@ -36256,6 +37051,35 @@
         },
         "type": "object"
       },
+      "LibraryItem": {
+        "properties": {
+          "favorite": {
+            "type": "boolean"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Reader"
+          },
+          "seen": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "LibraryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryItem"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Line": {
         "properties": {
           "boxes": {
@@ -36374,6 +37198,31 @@
           "deptPid",
           "memberPid"
         ],
+        "type": "object"
+      },
+      "ListInitialization": {
+        "properties": {
+          "metadata": {
+            "$ref": "#/components/schemas/ListMetadata"
+          },
+          "views": {
+            "$ref": "#/components/schemas/ViewInitialization"
+          }
+        },
+        "type": "object"
+      },
+      "ListMetadata": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/MetaFieldDTO"
+            },
+            "type": "array"
+          },
+          "recoveryPolicy": {
+            "$ref": "#/components/schemas/JsonNode"
+          }
+        },
         "type": "object"
       },
       "LiteralOperand": {
@@ -36563,6 +37412,41 @@
           },
           "report": {
             "$ref": "#/components/schemas/Command"
+          }
+        },
+        "type": "object"
+      },
+      "Manifest": {
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "type": "array"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Mapping": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "fieldType": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "tab": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -41292,6 +42176,36 @@
         },
         "type": "object"
       },
+      "Observation": {
+        "properties": {
+          "cell": {
+            "type": "string"
+          },
+          "current": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "prior": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "streak": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "triggered": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "ObserveChangeSetRequest": {
         "properties": {
           "interactionContext": {
@@ -42790,6 +43704,10 @@
           "kind": {
             "type": "string"
           },
+          "listScope": {
+            "additionalProperties": {},
+            "type": "object"
+          },
           "modelCode": {
             "type": "string"
           },
@@ -42831,6 +43749,43 @@
         },
         "type": "object"
       },
+      "PageInitialization": {
+        "properties": {
+          "accessPolicy": {
+            "$ref": "#/components/schemas/AccessPolicyResponse"
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "bootstrapStatus": {
+            "$ref": "#/components/schemas/BootstrapStatusResponse"
+          },
+          "messageTag": {
+            "type": "string"
+          },
+          "messages": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/CurrentNavigation"
+          },
+          "pagePath": {
+            "type": "string"
+          },
+          "pendingCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "spaces": {
+            "items": {
+              "$ref": "#/components/schemas/UserSpaceDTO"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "PageIntrospection": {
         "properties": {
           "kind": {
@@ -42854,6 +43809,26 @@
           },
           "status": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PageListInitialization": {
+        "properties": {
+          "dictionaries": {
+            "items": {
+              "$ref": "#/components/schemas/DictDataResult"
+            },
+            "type": "array"
+          },
+          "initialRows": {
+            "$ref": "#/components/schemas/InitialRows"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageSchemaDTO"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ListInitialization"
           }
         },
         "type": "object"
@@ -43978,6 +44953,12 @@
       },
       "PaginationResultCommandAuditLogDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44000,17 +44981,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultDataChangeLog": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44033,17 +45026,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultEmployeeProvisionOption": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44066,17 +45071,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultMapStringObject": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44100,17 +45117,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultMemberSearchOption": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44133,17 +45162,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultNamedQueryDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44166,17 +45207,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultNotificationDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44199,17 +45252,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultOrgEmployeeDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44232,17 +45297,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultPageSchemaListDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44265,17 +45342,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultReconciliationItemDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44298,17 +45387,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultReconciliationRunDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44331,17 +45432,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultRoleMemberDTO": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44364,17 +45477,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultScheduledTaskLog": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44397,17 +45522,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultSourceChoice": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44430,17 +45567,29 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "PaginationResultWebClientError": {
         "properties": {
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
           "nextCursor": {
             "type": [
               "string",
@@ -44463,11 +45612,17 @@
           },
           "total": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "totalPages": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -44488,7 +45643,13 @@
           "assigned": {
             "type": "boolean"
           },
+          "controlTotal": {
+            "type": "string"
+          },
           "dataset": {
+            "type": "string"
+          },
+          "difference": {
             "type": "string"
           },
           "due": {
@@ -47511,40 +48672,25 @@
       },
       "Policy": {
         "properties": {
-          "automaticReminderLimit": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "defaultDefinitionPid": {
+          "cell": {
             "type": "string"
           },
-          "forceApproval": {
-            "type": "boolean"
-          },
-          "lateWindowMinutes": {
+          "keep": {
             "format": "int32",
             "type": "integer"
           },
-          "quietEnd": {
+          "limit": {
             "type": "string"
           },
-          "quietStart": {
+          "rule": {
             "type": "string"
           },
-          "reminderAt": {
-            "type": "string"
-          },
-          "reminderDedupeMinutes": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "revision": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "securityRevision": {
-            "format": "int32",
-            "type": "integer"
+          "workdays": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -47670,6 +48816,9 @@
           },
           "datetimeFormat": {
             "type": "string"
+          },
+          "tenantDisplay": {
+            "$ref": "#/components/schemas/TenantDisplay"
           },
           "timeFormat": {
             "type": "string"
@@ -48092,6 +49241,15 @@
       "Proposal": {
         "properties": {
           "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "intent": {
+            "$ref": "#/components/schemas/ReaderIntent"
+          },
+          "levels": {
             "items": {
               "type": "string"
             },
@@ -48682,6 +49840,17 @@
         },
         "type": "object"
       },
+      "ReaderChoice": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ReaderDecision": {
         "properties": {
           "audience": {
@@ -48695,6 +49864,20 @@
           },
           "view": {
             "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ReaderIntent": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -48810,6 +49993,18 @@
             "type": "string"
           },
           "parentModel": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Receipt": {
+        "properties": {
+          "archive": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "digest": {
             "type": "string"
           }
         },
@@ -50598,6 +51793,10 @@
           "delivery": {
             "$ref": "#/components/schemas/Delivery"
           },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "format": {
             "type": "string"
           },
@@ -51646,6 +52845,23 @@
             "type": "integer"
           },
           "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ResponsibilityPage": {
+        "properties": {
+          "assigned": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Responsibility"
+            },
+            "type": "array"
+          },
+          "next": {
             "type": "string"
           }
         },
@@ -54171,6 +55387,38 @@
         },
         "type": "object"
       },
+      "RunProgress": {
+        "properties": {
+          "pauseRequested": {
+            "type": "boolean"
+          },
+          "runPid": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "RUNNING",
+              "QUEUED",
+              "COMPLETED",
+              "PARTIAL",
+              "WAITING_APPROVAL",
+              "WAITING_USER",
+              "BUDGET_EXCEEDED",
+              "FAILED",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "taskPid": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "RunProtocolView": {
         "properties": {
           "attempts": {
@@ -54895,6 +56143,9 @@
           },
           "input": {
             "$ref": "#/components/schemas/Command"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
           },
           "upstreams": {
             "items": {
@@ -56919,6 +58170,20 @@
         },
         "type": "object"
       },
+      "SourcePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExplorationSource"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SourceResource": {
         "properties": {
           "code": {
@@ -58394,6 +59659,17 @@
         },
         "type": "object"
       },
+      "TenantDisplay": {
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/JsonNode"
+          }
+        },
+        "type": "object"
+      },
       "TenantLoginChannel": {
         "properties": {
           "channel": {
@@ -59295,6 +60571,32 @@
         },
         "type": "object"
       },
+      "UpdatedWindow": {
+        "properties": {
+          "afterPid": {
+            "type": "string"
+          },
+          "afterUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "records": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "Upgrade": {
         "properties": {
           "cases": {
@@ -59388,6 +60690,24 @@
           "version": {
             "format": "int64",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Upload": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "file": {
+            "format": "byte",
+            "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "structure": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -60786,6 +62106,26 @@
         },
         "type": "object"
       },
+      "ViewInitialization": {
+        "properties": {
+          "accessible": {
+            "items": {
+              "$ref": "#/components/schemas/SavedViewDTO"
+            },
+            "type": "array"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/ChipPinDTO"
+            },
+            "type": "array"
+          },
+          "selected": {
+            "$ref": "#/components/schemas/SavedViewDTO"
+          }
+        },
+        "type": "object"
+      },
       "ViewModelSummaryDTO": {
         "properties": {
           "baseEntityCode": {
@@ -61369,6 +62709,20 @@
           "windowStart": {
             "format": "date-time",
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WorkbenchInitial": {
+        "properties": {
+          "engagements": {
+            "items": {
+              "$ref": "#/components/schemas/UserEngagementDTO"
+            },
+            "type": "array"
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/WorkbenchStatsDTO"
           }
         },
         "type": "object"
@@ -67547,6 +68901,109 @@
         ]
       }
     },
+    "/api/agent/run/{runPid}/instruction": {
+      "post": {
+        "operationId": "addInstruction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "agent-runtime-controller"
+        ]
+      }
+    },
+    "/api/agent/run/{runPid}/pause": {
+      "post": {
+        "operationId": "pauseRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "agent-runtime-controller"
+        ]
+      }
+    },
+    "/api/agent/run/{runPid}/progress": {
+      "get": {
+        "operationId": "progress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRunProgress"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "agent-runtime-controller"
+        ]
+      }
+    },
     "/api/agent/run/{runPid}/resume": {
       "post": {
         "operationId": "resumeRun",
@@ -68555,6 +70012,77 @@
         ]
       }
     },
+    "/api/ai/aurabot/analysis/{id}/actions": {
+      "post": {
+        "operationId": "applyAnalysisAction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAnalysisActionReceipt"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-action-controller"
+        ]
+      }
+    },
+    "/api/ai/aurabot/analysis/{id}/download": {
+      "get": {
+        "operationId": "downloadAnalysisWorkbook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "byte",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-download-controller"
+        ]
+      }
+    },
     "/api/ai/aurabot/chat": {
       "post": {
         "operationId": "chat",
@@ -68613,6 +70141,26 @@
         },
         "tags": [
           "aura-bot-controller"
+        ]
+      }
+    },
+    "/api/ai/aurabot/colleagues": {
+      "get": {
+        "operationId": "listChatColleagues",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListColleague"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "chat-colleague-controller"
         ]
       }
     },
@@ -82678,6 +84226,29 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Optional comma-separated field hints for ordinary physical lists",
+            "in": "query",
+            "name": "listFields",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "countMode",
+            "required": false,
+            "schema": {
+              "default": "onDemand",
+              "enum": [
+                "onDemand",
+                "exact",
+                "none"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -82693,6 +84264,85 @@
           }
         },
         "summary": "分页查询数据",
+        "tags": [
+          "动态CRUD管理"
+        ]
+      }
+    },
+    "/api/dynamic/{pageKey}/list-initial": {
+      "get": {
+        "operationId": "initializeModelList",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "viewPageKey",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includePins",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Load model display metadata and saved view settings in one snapshot",
+        "tags": [
+          "动态CRUD管理"
+        ]
+      }
+    },
+    "/api/dynamic/{pageKey}/list-metadata": {
+      "get": {
+        "operationId": "getListMetadata",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMetadata"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Load display fields and the current tenant's editor recovery policy",
         "tags": [
           "动态CRUD管理"
         ]
@@ -82759,6 +84409,45 @@
           }
         },
         "summary": "获取页面元数据",
+        "tags": [
+          "动态CRUD管理"
+        ]
+      }
+    },
+    "/api/dynamic/{pageKey}/page-initial": {
+      "get": {
+        "operationId": "initializePageList",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include eligible default desktop rows",
+            "in": "query",
+            "name": "firstPage",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageListInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Read a published page and authorized list or form metadata in one snapshot",
         "tags": [
           "动态CRUD管理"
         ]
@@ -82854,6 +84543,93 @@
           }
         },
         "summary": "获取统计信息",
+        "tags": [
+          "动态CRUD管理"
+        ]
+      }
+    },
+    "/api/dynamic/{pageKey}/updated-window": {
+      "get": {
+        "operationId": "updatedWindow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filters",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "afterPid",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 0,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "afterUpdatedAt",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exactTotal",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUpdatedWindow"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Continue the default updated_at DESC, pid ASC order without an offset",
         "tags": [
           "动态CRUD管理"
         ]
@@ -88063,6 +89839,15 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "includeTotal",
+            "required": false,
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -91025,6 +92810,152 @@
             "description": "OK"
           }
         },
+        "tags": [
+          "Menu"
+        ]
+      }
+    },
+    "/api/menu/session": {
+      "get": {
+        "operationId": "getCurrentNavigation",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCurrentNavigation"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Read current user information and authorized navigation together",
+        "tags": [
+          "Menu"
+        ]
+      }
+    },
+    "/api/menu/session/home": {
+      "get": {
+        "operationId": "initializeHome",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "messageTag",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseHomeInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Read the authenticated home shell and personal workbench",
+        "tags": [
+          "Menu"
+        ]
+      }
+    },
+    "/api/menu/session/initial": {
+      "get": {
+        "operationId": "initializePage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pagePath",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "messageTag",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Initialize the authenticated home or list shell in one request",
+        "tags": [
+          "Menu"
+        ]
+      }
+    },
+    "/api/menu/session/landing": {
+      "get": {
+        "operationId": "initializeLanding",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "messageTag",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseHomeInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Initialize role navigation with workbench data only for dashboard readers",
         "tags": [
           "Menu"
         ]
@@ -113200,6 +115131,77 @@
         ]
       }
     },
+    "/api/report-analysis/intent/{pid}": {
+      "get": {
+        "operationId": "readerIntent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMapStringReaderIntent"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      }
+    },
+    "/api/report-analysis/readers": {
+      "get": {
+        "operationId": "requestedReaderRoles",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListReaderChoice"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      }
+    },
     "/api/report-analysis/reviews": {
       "get": {
         "operationId": "pendingAnalysisReviews",
@@ -113319,7 +115321,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "format": "byte",
+                  "format": "binary",
                   "type": "string"
                 }
               }
@@ -113393,12 +115395,60 @@
     "/api/report-datasets/business": {
       "get": {
         "operationId": "businessSources",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListExplorationSource"
+                  "$ref": "#/components/schemas/ApiResponseSourcePage"
                 }
               }
             },
@@ -113443,12 +115493,60 @@
     "/api/report-datasets/explore/published": {
       "get": {
         "operationId": "explorationSources",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListExplorationSource"
+                  "$ref": "#/components/schemas/ApiResponseSourcePage"
                 }
               }
             },
@@ -115009,6 +117107,118 @@
         ]
       }
     },
+    "/api/report-jobs/{id}/discussion": {
+      "post": {
+        "operationId": "reportDiscussion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Annotation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListComment"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-jobs/{id}/follow": {
+      "post": {
+        "operationId": "followReportSignal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Follow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseObservation"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-jobs/{id}/observation": {
+      "get": {
+        "operationId": "reportObservation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseObservation"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
     "/api/report-library": {
       "get": {
         "operationId": "catalog",
@@ -115088,6 +117298,92 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseDatasetEngineOptions"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-library/page": {
+      "get": {
+        "operationId": "libraryPage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "currentOnly",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseLibraryPage"
                 }
               }
             },
@@ -115403,6 +117699,36 @@
         ]
       }
     },
+    "/api/report-portal/retention": {
+      "post": {
+        "operationId": "pruneReportFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseManifest"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
     "/api/report-portal/stewards": {
       "get": {
         "operationId": "reportStewards",
@@ -115480,15 +117806,75 @@
         ]
       }
     },
-    "/api/report-portal/stewards/mine": {
-      "get": {
-        "operationId": "reportResponsibilities",
+    "/api/report-portal/stewards/dependencies": {
+      "post": {
+        "operationId": "reviewReportDependencies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DependencyDecision"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListResponsibility"
+                  "$ref": "#/components/schemas/ApiResponseDependencyResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
+    "/api/report-portal/stewards/mine": {
+      "get": {
+        "operationId": "reportResponsibilities",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseResponsibilityPage"
                 }
               }
             },
@@ -116728,6 +119114,66 @@
         "summary": "Trigger immediate test delivery for a schedule",
         "tags": [
           "Report Schedules"
+        ]
+      }
+    },
+    "/api/report-workbooks": {
+      "post": {
+        "operationId": "archiveWorkbook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Upload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReceipt"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-workbooks/mappings/{structure}": {
+      "get": {
+        "operationId": "workbookMappings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "structure",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMapping"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
         ]
       }
     },
@@ -120666,6 +123112,27 @@
         ]
       }
     },
+    "/api/user-engagement/workbench": {
+      "get": {
+        "operationId": "workbench",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListUserEngagementDTO"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Load current user's menu favorites and recent page visits",
+        "tags": [
+          "User Engagement"
+        ]
+      }
+    },
     "/api/user-engagement/{id}": {
       "delete": {
         "operationId": "delete_29",
@@ -123364,6 +125831,135 @@
         ]
       }
     },
+    "/api/views/initial": {
+      "get": {
+        "operationId": "initializeListViews",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "modelCode",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageKey",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includePins",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseViewInitialization"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Unsupported request media"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Invalid business request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Internal error"
+          }
+        },
+        "summary": "Load the list switcher, effective default and optional quick filters",
+        "tags": [
+          "Saved Views"
+        ]
+      }
+    },
     "/api/views/my-teams": {
       "get": {
         "description": "Get teams the current user belongs to, for team view scope selection",
@@ -125776,6 +128372,27 @@
         },
         "tags": [
           "Webhooks"
+        ]
+      }
+    },
+    "/api/workbench/initial": {
+      "get": {
+        "operationId": "initial",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWorkbenchInitial"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Read inbox statistics and personal workbench shortcuts",
+        "tags": [
+          "Workbench"
         ]
       }
     },

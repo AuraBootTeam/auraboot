@@ -305,7 +305,7 @@ public class ReportEntries {
         boolean review = permissions.hasPermission(a.userId(), REPORT_FILL_REVIEW);
         String action = req.action;
 
-        boolean campaign = Set.of("DISPATCH", "REMIND", "SEAL").contains(action);
+        boolean campaign = Set.of("DISPATCH", "REMIND", "EXTEND", "SEAL").contains(action);
 
         boolean read = action.equals("OPEN"),
                 moderate = Set.of("APPROVE", "REJECT").contains(action),
@@ -337,10 +337,20 @@ public class ReportEntries {
         var budget = new AnnualBudget(db, records, security, tenant, environment, req, access);
         boolean assignedPeriod = campaign || req.period.length() == 4 || budget.version() > 0;
         if ("DISPATCH".equals(action) && !replay && budget.version() == 0) {
-            require(!Boolean.TRUE.equals(db.queryForObject(
-                    "select exists(select 1 from ab_report_entry where " + PERIOD + " and generation=?)",
-                    Boolean.class, tenant, environment, req.pid, req.period, req.generation)),
-                    409, "PERIOD_ALREADY_STARTED");
+            require(
+                    !Boolean.TRUE.equals(
+                            db.queryForObject(
+                                    "select exists(select 1 from ab_report_entry where "
+                                            + PERIOD
+                                            + " and generation=?)",
+                                    Boolean.class,
+                                    tenant,
+                                    environment,
+                                    req.pid,
+                                    req.period,
+                                    req.generation)),
+                    409,
+                    "PERIOD_ALREADY_STARTED");
         }
         if (assignedPeriod && !review) budget.authorize(member);
         if (assignedPeriod && budget.sealed()) locked = true;
@@ -401,7 +411,8 @@ public class ReportEntries {
             else {
                 String encrypted = null;
                 if (periodAction) {
-                    if (campaign || (assignedPeriod && action.equals("UNLOCK") && budget.sealed())) {
+                    if (campaign
+                            || (assignedPeriod && action.equals("UNLOCK") && budget.sealed())) {
                         if (action.equals("DISPATCH"))
                             require(
                                     models.canAction(member, "org_employee", "read")

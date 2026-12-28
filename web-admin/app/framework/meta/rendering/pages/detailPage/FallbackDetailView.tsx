@@ -1,4 +1,4 @@
-import { DynamicField } from '~/routes/_shared/dynamic-route-utils';
+import { DynamicField } from '~/routes/_shared/DynamicField';
 import type { FieldConfig } from '~/framework/meta/schemas/types';
 import type { RecordData } from './detailPageTypes';
 

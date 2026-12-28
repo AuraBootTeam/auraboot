@@ -2,6 +2,7 @@ package com.auraboot.framework.aurabot.service;
 
 import com.auraboot.framework.agent.dto.LlmChatRequest;
 import com.auraboot.framework.agent.provider.LlmProvider;
+import com.auraboot.framework.agent.provider.PublishedPageGuide;
 import com.auraboot.framework.agent.provider.LlmProviderFactory;
 import com.auraboot.framework.agent.provider.LlmProviderFactory.ProviderConfig;
 import com.auraboot.framework.agent.runtime.ChatTurnRuntime;
@@ -101,6 +102,9 @@ public class AuraBotChatService {
     /** Optional permission resolver used to build the effective permission envelope for exposed tools. */
     @Autowired(required = false)
     private UserPermissionService userPermissionService;
+
+    @Autowired
+    private PublishedPageGuide pageGuide;
 
     /**
      * Optional User Soul Profile reader (plan §5.5 / PR-77 Phase 3). When a profile
@@ -299,12 +303,21 @@ public class AuraBotChatService {
      * Replaces the old static TOOL_HINT constant with dynamic guidance.
      */
     private String buildToolHint(ChatToolResolver.ResolvedTools resolved) {
-        if (resolved == null || resolved.tools().isEmpty()) return "";
+        if (resolved == null) return "";
+        if (resolved.tools().isEmpty()) {
+            return "export".equals(resolved.intent())
+                    ? "\nExcel export is unavailable for this account or model. Explain this limitation. Never fabricate files or links." : "";
+        }
 
         StringBuilder hint = new StringBuilder();
         hint.append("\n\nYou have access to tools. Follow this strategy:\n");
 
+        hint.append("- Use business labels. Do not display internal field codes, tool names or record IDs unless explicitly requested.\n");
+        if ("export".equals(resolved.intent()) && resolved.tools().stream().anyMatch(t -> t.getName().startsWith("xlsx_"))) {
+            return hint + "Use the workbook tool only when it supports the complete request. Include every condition. For published reports use the exact title and never silently ignore extra filters. Ask for clarification otherwise. The application displays the download card. Only summarize the filter and row count, without links.";
+        }
         if (resolved.isReadOnly()) {
+            hint.append("- For list queries apply explicit dictionary criteria in filters before pagination. Use EQ with the stored value.\n");
             hint.append("- Choose filters from the declared field type, never from a field name or suffix. Call platform_resolve_reference only for a declared REFERENCE type when resolving a display label, then filter with its returned storedValue. Never substitute legacy text or project-name prefixes for a relationship. If relationship resolution fails, ask for clarification.\n");
             hint.append("- For a STRING identifier or code, use the declared scalar field with an EQ filter directly; do not resolve it as a relationship. A successful exact match in current business records is sufficient: do not repeat a fuzzy search or reference resolution to reconcile outdated memory. Ask for clarification when the actual result is ambiguous.\n");
             hint.append("- Honor the current request's output contract over the layout of remembered answers. Preserve requested field names, delimiters and line boundaries exactly, including empty-query results.\n");
@@ -325,6 +338,9 @@ public class AuraBotChatService {
                 hint.append("- platform_execute_sql is not available in this context. Use only the listed domain tools.\n");
             }
         } else {
+            if ("create".equals(resolved.intent()) && resolved.tools().stream().noneMatch(t -> t.getName().startsWith("cmd_"))) {
+                return hint + "No creation command is available here. Explain the access limitation. Do not call other tools, suggest manual creation or claim success. Ask the user to contact an administrator.";
+            }
             hint.append("- The user wants to MODIFY data. Use the cmd_* tools to execute the operation.\n");
             hint.append("- Describe what you will do BEFORE calling the tool.\n");
         }
@@ -521,7 +537,13 @@ public class AuraBotChatService {
         }
         ChatToolResolver.ResolvedTools effectiveResolved = tools == resolved.tools()
                 ? resolved
-                : new ChatToolResolver.ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly());
+                : new ChatToolResolver.ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly(), resolved.pagePid());
+        if ("web".equals(ctx.channel()) && pageCtx != null && "list".equals(pageCtx.getKind())
+                && pageCtx.getListScope() != null && recordPid == null && modelCode != null
+                && !tools.isEmpty() && !"export".equals(resolved.intent()) && formSkill == null) {
+            effectiveResolved = chatToolResolver.bindList(effectiveResolved, pageCtx.getListScope(), request.getMessage(), modelCode);
+            tools = effectiveResolved.tools();
+        }
         String effectiveModelCode = firstNonBlank(modelCode, effectiveResolved.object());
         aiTraceService.endSpan(resolveSpan, buildResolveToolsSpanOutput(tools), "success");
 
@@ -552,6 +574,27 @@ public class AuraBotChatService {
             systemPrompt = systemPrompt + buildBifContextHint(bif);
             if (qualityIssue != null) {
                 systemPrompt = systemPrompt + buildQualityIssueHint(qualityIssue);
+            }
+        }
+        if ("web".equals(ctx.channel()) && pageGuide != null && request.getFormFill() == null) {
+            if (effectiveResolved.listScope() != null && MetricTurn.focused(request.getMessage())) {
+                systemPrompt += "\nUse platform_filter_set once for the requested metric or clarification. "
+                        + "Never guess facts, change scope, or substitute a proxy. Follow the tool's metric instructions.";
+            } else {
+                systemPrompt += pageGuide.prompt(modelCode, recordPid);
+                if (effectiveResolved.listScope() != null) {
+                    systemPrompt += """
+                            For cross-object list membership or per-record related statistics use ONLY platform_filter_set.
+                            For totals, counts, grouping or ranking of related records inspect the relevant paths then submit
+                            ONE aggregate with all metrics. Do not invent missing prices, units or metrics or compute on a preview.
+                            Start with inspect:[] then inspect each independent path separately to discover exact field labels and dictionary choices before filtering. Use one rule
+                            per independent relationship; put conditions on the SAME record in the SAME rule, including child paths.
+                            For timelines use the exact published timeline caption. Never substitute a list, BI or SQL for a missing
+                            path. If the named target is missing, never filter an intermediate record by a similar name.
+                            Explain that verification is unavailable. Clarify ambiguous business definitions before execution. Never omit
+                            requested criteria. An absence is ONLY within visible records. For unrelated tasks use normal tools.
+                            """;
+                }
             }
         }
         // PR-77 Phase 3: prepend User Soul Profile grounding section (plan §5.5) so
@@ -680,7 +723,7 @@ public class AuraBotChatService {
 
         String rendered = promptTemplateService.render(tenantId, "aurabot_chat", vars);
         if (rendered != null && !rendered.isBlank()) {
-            String prompt = hasTools ? rendered + toolHint : rendered;
+            String prompt = rendered + toolHint;
             if (!contextSection.isBlank()) {
                 prompt += "\n\n" + contextSection;
             }
@@ -695,9 +738,7 @@ public class AuraBotChatService {
 
         // Fallback: build inline system prompt
         StringBuilder sb = new StringBuilder(DEFAULT_SYSTEM_PROMPT);
-        if (hasTools) {
-            sb.append(toolHint);
-        }
+        sb.append(toolHint);
         if (!contextSection.isBlank()) {
             sb.append("\n\n").append(contextSection);
         }
@@ -768,9 +809,13 @@ public class AuraBotChatService {
             Optional<ModelDefinition> opt = metaModelService.getModelDefinition(modelCode);
             if (opt.isEmpty() || opt.get().getFields() == null) return "";
             var fields = opt.get().getFields();
+            var visible = pageGuide == null ? null : pageGuide.visibleFields(modelCode);
             StringBuilder schema = new StringBuilder();
             for (var f : fields) {
                 if (SystemFieldConstants.isSystemField(f.getCode())) continue;
+                if (visible != null && !visible.contains(f.getCode())) continue;
+                if (pageGuide != null && f.getRefTarget() != null
+                        && !pageGuide.readableTarget(f.getRefTarget().getTargetEntity())) continue;
                 String col = f.getColumnName() != null ? f.getColumnName() : f.getCode();
                 schema.append(col).append(" (").append(f.getDataType());
                 if (f.getDisplayName() != null) schema.append(", ").append(f.getDisplayName());

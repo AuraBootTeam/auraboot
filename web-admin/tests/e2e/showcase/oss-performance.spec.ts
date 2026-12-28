@@ -7,7 +7,9 @@ const evidence = process.env.PERF_EVIDENCE_DIR;
 if (!evidence) throw new Error('PERF_EVIDENCE_DIR is required');
 const model = 'showcase_all_fields';
 const command = '/api/meta/commands/execute/';
-const fixtureName = 'PERF baseline 00999';
+const fixtureSize = Number(process.env.PERF_FIXTURE_SIZE ?? 1000);
+if (![1000, 100000, 1000000].includes(fixtureSize)) throw new Error('Unexpected showcase fixture size');
+const fixtureName = fixtureSize === 1000 ? 'PERF baseline 00999' : '通用物料1';
 
 test.use({
   locale: 'zh-CN',
@@ -83,15 +85,26 @@ test('PERF journey: home, menu, search, pagination and persisted CRUD @critical'
   await capture(page, 'PERF-01');
 
   const listResponse = page.waitForResponse(
-    (r) => new URL(r.url()).pathname === `/api/dynamic/${model}/list` && r.status() === 200,
+    (r) => new URL(r.url()).pathname === `/api/dynamic/${model}_list/page-initial` && r.status() === 200,
   );
   await menuList(page);
-  const initial = (await (await listResponse).json()).data;
-  expect(initial.total).toBe(1000);
+  const initial = (await (await listResponse).json()).data.initialRows.result;
+  expect(initial).toMatchObject({ total: null, totalPages: null, hasNext: true, hasPrevious: false });
   expect(initial.records).toHaveLength(20);
   await expect(
     page.getByTestId('dynamic-list').getByText(fixtureName, { exact: true }),
   ).toBeVisible();
+  await expect(page.getByTestId('pagination-last')).toHaveCount(0);
+  const counted = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === `/api/dynamic/${model}/list` && url.searchParams.get('countMode') === 'exact';
+  });
+  await page.getByTestId('pagination-count').click();
+  const exact = (await (await counted).json()).data;
+  expect(exact).toMatchObject({ total: fixtureSize, totalPages: fixtureSize / 20 });
+  expect(exact.records.map((row: { pid: string }) => row.pid))
+    .toEqual(initial.records.map((row: { pid: string }) => row.pid));
+  await expect(page.getByTestId('pagination-last')).toBeVisible();
   await capture(page, 'PERF-02');
 
   const empty = await search(page, 'PERF-no-record-with-this-name');
@@ -102,7 +115,8 @@ test('PERF journey: home, menu, search, pagination and persisted CRUD @critical'
   ).toHaveCount(0);
   await capture(page, 'PERF-03');
   const all = await search(page, 'PERF');
-  expect(all.total).toBe(1000);
+  expect(all).toMatchObject({ total: null, hasNext: true, hasPrevious: false });
+  expect(all.records).toHaveLength(20);
   const nextResponse = page.waitForResponse(
     (r) =>
       new URL(r.url()).pathname === `/api/dynamic/${model}/list` &&
@@ -111,6 +125,7 @@ test('PERF journey: home, menu, search, pagination and persisted CRUD @critical'
   );
   await page.getByRole('button', { name: '下一页', exact: true }).click();
   const next = (await (await nextResponse).json()).data;
+  expect(next).toMatchObject({ total: null, page: 2, hasPrevious: true, hasNext: true });
   expect(next.records).toHaveLength(20);
   expect(
     next.records

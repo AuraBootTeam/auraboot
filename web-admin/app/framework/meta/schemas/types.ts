@@ -58,6 +58,7 @@ export interface PageExtensionConfig {
 
 // Layout 配置
 export interface LayoutConfig {
+  span?: number; // Width of a designer form or tab in the parent grid
   type?: 'grid' | 'stack'; // Layout mode: 'grid' (12-col) or 'stack' (vertical). Default: 'stack'
   cols?: number; // Grid column count (default 12, only for type='grid')
   /** Optional compact grid; existing grids are unchanged when omitted. */
@@ -147,6 +148,9 @@ export interface CardGroupRows {
 }
 
 export interface BlockConfig {
+  region?: string;
+  /** Width in the containing designer form grid. */
+  span?: number;
   id: string;
   blockType: string; // block 类型: form-section, form-buttons, table, filters 等
   title?: string | LocalizedText;
@@ -221,6 +225,8 @@ export interface BlockConfig {
   table?: TableConfig;
   columns?: number | ColumnConfig[];
   rowActions?: ButtonConfig[];
+  /** Desktop data field after which row actions appear. Unknown fields keep the trailing position. */
+  rowActionsAfter?: string;
   dataSource?: string | DataSourceConfig;
   /** Business-only history reads an existing named source and never requests audit activities. */
   businessOnly?: boolean;
@@ -258,6 +264,9 @@ export interface BlockConfig {
 }
 
 export interface BlockLayoutConfig {
+  width?: number; // Designer table column width in pixels
+  span?: number;
+  gap?: number; // Spacing between columns in a form layout
   col?: number; // Start column (0-based, 0..cols-1)
   colSpan?: number; // Number of columns (1..cols, default 12)
   rowSpan?: number; // Number of rows (>= 1, default 1)
@@ -280,6 +289,8 @@ export interface PaginationRequestConfig {
 }
 
 export interface DataSourceConfig {
+  /** Detail pages skip this source unless the viewer has at least one listed permission. */
+  anyPermissionCodes?: string[];
   /** Opt in only for side-effect-free command projections in the same synchronous batch. */
   shareReadBatch?: boolean;
   /** For named queries and opt-in shareReadBatch API projections. Explicit reloads always request fresh rows. */
@@ -294,6 +305,8 @@ export interface DataSourceConfig {
   body?: string | Record<string, any>;
   autoFetch?: boolean; // Default: true
   pagination?: boolean;
+  /** Opt in a read-only list command when its page refreshes after an SSE gap. */
+  refreshOnReconnect?: boolean;
   /** Explicit placement of runtime pageNum/pageSize, without changing other request inputs. */
   paginationRequest?: PaginationRequestConfig;
   /** Defaults to optionList. Use raw to retain an API object's explicit paging or business metadata. */
@@ -754,6 +767,8 @@ export interface RowExpansionConfig {
 }
 
 export interface TableConfig {
+  /** Stack labeled fields for flat, read-only list pages in narrow containers. */
+  mobileLayout?: 'cards';
   /** Render the block title and existing block buttons together above the rows. */
   showTitle?: boolean;
   /** Optional panel minimum height, including heading, for balanced master-detail layouts. */
@@ -788,6 +803,8 @@ export interface TableConfig {
 }
 
 export interface PaginationConfig {
+  /** Dynamic model lists default to an extra row probe. */
+  countMode?: 'onDemand' | 'exact' | 'none';
   /** Explicit opt-in for paged API data sources on a table block. */
   mode?: 'server';
   /** Hide pagination only on the first page when the entire result fits. */
@@ -1020,6 +1037,7 @@ export interface MonthlyGridConfig {
 
 // Detail tabs configuration (for detail page tab navigation)
 export interface DetailTabConfig {
+  region?: string;
   key: string;
   label: string | LocalizedText;
   blocks: BlockConfig[];

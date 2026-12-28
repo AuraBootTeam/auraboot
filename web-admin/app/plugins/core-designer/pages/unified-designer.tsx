@@ -1426,6 +1426,7 @@ export default function UnifiedDesignerPage() {
     <UnifiedDesignerWorkbench
       key={workbenchKey}
       initialDocument={document}
+      pageDisplayName={source?.displayName}
       initialSavedDocument={studioRecoveredBaseDocument ?? undefined}
       modelFieldsByModel={modelFieldsByModel}
       returnHref={

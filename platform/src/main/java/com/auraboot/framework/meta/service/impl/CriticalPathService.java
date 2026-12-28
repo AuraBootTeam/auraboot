@@ -69,7 +69,7 @@ public class CriticalPathService {
         }
         List<Map<String, Object>> nodes = new ArrayList<>();
         for (int page = 1; ; page++) {
-            var result = dynamicDataService.list(modelCode, DynamicQueryRequest.builder()
+            var result = dynamicDataService.list(modelCode, DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                     .pageNum(page).pageSize(500)
                     .sortFields(List.of(com.auraboot.framework.meta.dto.SortField.builder().fieldName("pid").build()))
                     .conditions(List.of(QueryCondition.builder().fieldName(projectIdField)

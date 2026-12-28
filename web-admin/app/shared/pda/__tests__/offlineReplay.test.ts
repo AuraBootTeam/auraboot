@@ -35,6 +35,64 @@ describe('PDA replay scheduling boundary', () => {
     });
   });
 
+  it.each([true, false])('refreshes receipt views once only after acknowledgement (%s)', async (ack) => {
+    window.history.replaceState({}, '', '/inventory/pda-receive');
+    const records = ['first', 'second'].map(id => ({
+      entry_pid: 'queue-' + id, queued_at: new Date().toISOString(), kind: 'pick',
+      command_code: 'inv:confirm_warehouse_in', target_pid: id, create_key: id, row_version: 1,
+      payload: { $pda: { clientRequestId: id, targetRecordPid: id, payload: {}, expectedVersion: 1 } },
+    }));
+    fetchResult.mockImplementation(async (url: string) => {
+      if (url.endsWith('/list')) return { code: '0', data: { records } };
+      return { code: !ack && url.endsWith('/inv:pda_mark_replayed') ? '503' : '0', data: null };
+    });
+    const changes = vi.fn();
+    const { subscribeNamedQueryChanges } = await import('~/shared/services/namedQueryChanges');
+    const unsubscribe = subscribeNamedQueryChanges(changes);
+    try {
+      const replay = await import('../offlineReplay');
+      replay.startPdaOfflineShell(operator);
+      await replay.replayNow('route-entry');
+      expect(fetchResult).toHaveBeenCalledTimes(5);
+      expect(changes).toHaveBeenCalledTimes(ack ? 1 : 0);
+      if (ack) expect(changes).toHaveBeenCalledWith(new Set([
+        'inv_pda_queue_view', 'inv_pda_home_summary', 'inv_pda_task_home',
+        'inv_pda_receive_view', 'inv_arrival_putaway_lines',
+      ]));
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('only retries intact original count snapshots for a counter and publishes the acknowledged target', async () => {
+    window.history.replaceState({}, '', '/inventory/pda-stockcheck');
+    const original = { clientRequestId: 'captured', targetRecordPid: 'check', payload: { countedQty: 6 } };
+    const row = {
+      entry_pid: 'q', queued_at: new Date().toISOString(), kind: 'stockcheck',
+      command_code: 'inv:record_blind_stock_count', target_pid: 'check', create_key: 'server-key', row_version: 1,
+      payload: JSON.stringify({ $pda: original }),
+    };
+    const records = [row, { ...row, payload: '{}' }, { ...row, command_code: 'inv:putaway_confirm' }];
+    fetchResult.mockResolvedValueOnce({ code: '0', data: { records } });
+    const changes = vi.fn();
+    const { subscribeRecordReplay } = await import('~/shared/services/recordReplay');
+    const unsubscribe = subscribeRecordReplay(changes);
+    try {
+      const replay = await import('../offlineReplay');
+      replay.startPdaOfflineShell(operator, 'count');
+      await replay.replayNow('route-entry');
+      expect(fetchResult.mock.calls.map(([url]) => url)).toEqual([
+        '/api/datasource/list', '/api/meta/commands/execute/inv:record_blind_stock_count',
+        '/api/meta/commands/execute/inv:pda_count_replayed',
+      ]);
+      expect(fetchResult.mock.calls[0][1].params.datasourceId).toBe('nq:inv_pda_count_queue');
+      expect(fetchResult.mock.calls[1][1].body).toEqual(original);
+      expect(changes).toHaveBeenCalledWith(new Set(['check']));
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('defers startup and reconnect reads for one minute after a queue throttle', async () => {
     window.history.replaceState({}, '', '/inventory/pda-tasks');
     const replay = await import('../offlineReplay');
@@ -339,7 +397,7 @@ describe('PDA replay scheduling boundary', () => {
       expect(changes).toHaveBeenCalledTimes(marker ? 1 : 0);
       if (marker) {
         const codes = ['inv_pda_queue_view', 'inv_pda_home_summary'];
-        if (marker === 'inv:pda_mark_replayed') codes.push('inv_pda_task_home');
+        if (marker === 'inv:pda_mark_replayed') codes.push('inv_pda_task_home', 'inv_pda_putaway_view', 'inv_pda_location_lookup');
         expect(changes).toHaveBeenCalledWith(new Set(codes));
       }
     } finally {

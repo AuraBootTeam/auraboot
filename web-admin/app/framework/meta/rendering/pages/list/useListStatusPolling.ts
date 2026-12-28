@@ -1,3 +1,4 @@
+import { useReconnectRefresh } from '../hooks/useReconnectRefresh';
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { ListLoadDataParams } from './listPageStateUtils';
 
@@ -58,6 +59,12 @@ export function useListStatusPolling({
   const config = useMemo(() => listStatusPoll(schema), [schema]);
   const current = useRef({ loading, error, loadDataRef });
   current.current = { loading, error, loadDataRef };
+  const refreshOnReconnect = schema?.extension?.refreshOnReconnect === true && !skipListData;
+
+  useReconnectRefresh(refreshOnReconnect, () => {
+    void loadDataRef.current?.({ background: true });
+  });
+
   const enabled = Boolean(
     config &&
     dataReady &&

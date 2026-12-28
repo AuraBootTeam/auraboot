@@ -34,6 +34,8 @@ vi.mock('~/shared/services/form', () => ({
 
 vi.mock('~/shared/services/menu', () => ({
   getUserMenus: mocks.getUserMenus,
+  processMenuData: (menus: unknown[]) => menus,
+  transformMenuForUI: (menus: unknown[]) => menus,
 }));
 
 vi.mock('~/services/bootstrapStatus', () => ({
@@ -87,7 +89,7 @@ vi.mock('~/contexts/DslRegistryContext', () => ({
   DslRegistryProvider: ({ children }: { children: unknown }) => children,
 }));
 
-vi.mock('~/plugins/core-aurabot/components-shell', () => ({
+vi.mock('~/plugins/core-aurabot/components-shell/AuraBotProvider', () => ({
   AuraBotProvider: ({ children }: { children: unknown }) => children,
 }));
 
@@ -155,6 +157,100 @@ describe('root loader authentication guard', () => {
     expect(mocks.getUserMenus).not.toHaveBeenCalled();
   });
 
+  it.each(['/home', '/p/showcase_all_fields', '/p/showcase_all_fields/'])('reuses empty authorized navigation on %s without a second menu request', async (path) => {
+    mocks.getTokenFromRequest.mockResolvedValue('valid-token');
+    mocks.getUserInfo.mockResolvedValue({ user: { tenantId: '123' }, menus: [] });
+    mocks.getI18nData.mockResolvedValue({});
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: [] })));
+    const { loader } = await import('~/root');
+    const request = new Request('http://localhost' + path);
+    const result = await loader({ request } as any);
+    expect(result).toMatchObject({ menus: [] });
+    expect(mocks.getUserInfo).toHaveBeenCalledWith(request, undefined, true);
+    expect(mocks.getUserMenus).not.toHaveBeenCalled();
+  });
+
+  it('reuses initial messages, empty spaces and zero pending count without duplicate reads', async () => {
+    mocks.getTokenFromRequest.mockResolvedValue('valid-token');
+    mocks.getUserInfo.mockResolvedValue({
+      user: { tenantId: '123', pid: 'caller' }, menus: [],
+      initial: {
+        messages: { title: 'Orders' }, spaces: [], pendingCount: 0,
+        bootstrapStatus: { initialized: true, inProgress: false, missingParts: [] },
+        accessPolicy: { deploymentMode: 'single' },
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: [] })));
+    const { loader } = await import('~/root');
+    const request = new Request('http://localhost/p/orders');
+    const result = await loader({ request } as any);
+    expect(result).toMatchObject({ pendingCount: 0, spaces: [], i18n: { title: 'Orders' },
+      bootstrapStatus: { initialized: true }, accessPolicy: { deploymentMode: 'single' } });
+    expect(mocks.fetchBootstrapStatus).not.toHaveBeenCalled();
+    expect(mocks.fetchAccessPolicy).not.toHaveBeenCalled();
+    expect(mocks.getI18nData).not.toHaveBeenCalled();
+    expect(mocks.getUserMenus).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining('/my-spaces'), expect.anything());
+  });
+
+  it('runs authenticated reads while shell metadata is pending', async () => {
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => { release = resolve; });
+    mocks.fetchBootstrapStatus.mockReturnValue(delayed.then(() => null));
+    mocks.getTokenFromRequest.mockResolvedValue('valid-token');
+    mocks.getUserInfo.mockResolvedValue({ user: { tenantId: '123' } });
+    mocks.getUserMenus.mockResolvedValue([]);
+    mocks.getI18nData.mockResolvedValue({});
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: [] })));
+    const { loader } = await import('~/root');
+    const pending = loader({ request: new Request('http://localhost/home') } as any);
+    try {
+      await vi.waitFor(() => expect(mocks.getUserMenus).toHaveBeenCalledOnce());
+    } finally {
+      release();
+      await pending;
+    }
+  });
+
+  it('starts menus after authentication while translations and spaces are pending', async () => {
+    let authenticate!: () => void;
+    let releaseReads!: () => void;
+    const identity = new Promise<void>((resolve) => {
+      authenticate = resolve;
+    });
+    const reads = new Promise<void>((resolve) => {
+      releaseReads = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => reads.then(() => Response.json({ data: [{ id: 'space' }] }))),
+    );
+    mocks.getTokenFromRequest.mockResolvedValue('valid-token');
+    mocks.getUserInfo.mockReturnValue(identity.then(() => ({ user: { tenantId: '123' } })));
+    mocks.getI18nData.mockReturnValue(reads.then(() => ({ hello: 'Hello' })));
+    mocks.getUserMenus.mockResolvedValue([{ id: 'home' }]);
+
+    const { loader } = await import('~/root');
+    const request = new Request('http://localhost/home');
+    const pending = loader({ request } as any);
+    try {
+      await vi.waitFor(() => expect(mocks.getUserInfo).toHaveBeenCalledTimes(1));
+      expect(mocks.getUserMenus).not.toHaveBeenCalled();
+      authenticate();
+      await vi.waitFor(() => expect(mocks.getUserMenus).toHaveBeenCalledWith(request));
+    } finally {
+      authenticate();
+      releaseReads();
+      await pending;
+    }
+    expect(await pending).toMatchObject({
+      menus: [{ id: 'home' }],
+      spaces: [{ id: 'space' }],
+      i18n: { hello: 'Hello' },
+    });
+    expect(mocks.getUserMenus).toHaveBeenCalledTimes(1);
+  });
+
   it('does not destroy an authenticated session when user resolution is temporarily unavailable', async () => {
     mocks.getTokenFromRequest.mockResolvedValue('still-valid-token');
     // Hermetic: stub every network dependency the loader may touch — an
@@ -169,6 +265,7 @@ describe('root loader authentication guard', () => {
     await expect(
       loader({ request: new Request('http://localhost/p/inv_fg_pack_rule/edit/record-1') } as any),
     ).rejects.toThrow('Network error: fetch failed');
+    expect(mocks.getUserMenus).not.toHaveBeenCalled();
     expect(mocks.destroySession).not.toHaveBeenCalled();
   });
 
@@ -209,6 +306,7 @@ describe('root loader authentication guard', () => {
     expect(result).toMatchObject({
       url: '/login?redirectTo=%2Fp%2Finv_fg_pack_rule%2Fedit%2Frecord-1',
     });
+    expect(mocks.getUserMenus).not.toHaveBeenCalled();
     expect(mocks.destroySession).toHaveBeenCalledTimes(1);
   });
 
@@ -430,10 +528,13 @@ describe('root loader authentication guard', () => {
     const { COMMUNITY_BRANDING } = await import('~/config/branding');
     const { resolveBrandingDocumentLinks } = await import('~/root');
 
+    expect(resolveBrandingDocumentLinks(COMMUNITY_BRANDING).map(link => link.href)).not.toContain('/favicon.ico');
+    expect(resolveBrandingDocumentLinks({ ...COMMUNITY_BRANDING, faviconUrl: '/custom.ico' }))
+      .toContainEqual({ rel: 'icon', href: '/custom.ico' });
     expect(resolveBrandingDocumentLinks(COMMUNITY_BRANDING)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ rel: 'manifest', href: '/manifest.json' }),
-        expect.objectContaining({ rel: 'icon', href: '/favicon.ico' }),
+        expect.objectContaining({ rel: 'icon', href: '/favicon-32x32.png' }),
         expect.objectContaining({ rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }),
       ]),
     );

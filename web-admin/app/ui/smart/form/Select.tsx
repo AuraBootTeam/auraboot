@@ -105,6 +105,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
       clearable = false,
       inline = false,
       options: staticOptions = EMPTY_OPTIONS,
+      querySearchParameter,
       dataSource,
       validationRules = [],
       expressions = {},
@@ -171,9 +172,18 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
     });
     const remoteReferenceSearch = typeof dataSource === 'object' && dataSource?.type === 'api'
       && /^\/api\/dynamic\/[A-Za-z_][A-Za-z0-9_]*\/list$/.test(dataSource.endpoint || '');
+    const remoteSearch = remoteReferenceSearch || Boolean(querySearchParameter && dataSource);
     const searchReference = useCallback((keyword: string) => {
+      if (querySearchParameter && !remoteReferenceSearch) {
+        // Do not let a custom keyword replace the datasource identity or column mapping.
+        const custom = /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(querySearchParameter) &&
+          !['datasourceId', 'valueField', 'labelField', 'searchField', 'maxItems', 'format',
+            '__proto__', 'constructor', 'prototype'].includes(querySearchParameter);
+        void refetch(custom ? { [querySearchParameter]: keyword, keyword } : { keyword });
+        return;
+      }
       void refetch({ keyword, pageNum: 1 });
-    }, [refetch]);
+    }, [refetch, remoteReferenceSearch, querySearchParameter]);
     const [radixOpen, setRadixOpen] = useState(false);
 
     // 批量翻译 options 的 label 字段
@@ -309,10 +319,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
               clearLabel={clearLabel}
               className={clsx(fieldSizeStyles[size], fieldInputHeightStyles[size], className)}
               onOpen={() => {
-                if (remoteReferenceSearch) searchReference('');
+                if (remoteSearch) searchReference('');
                 else if (dataSource) void refetch();
               }}
-              onSearch={remoteReferenceSearch ? searchReference : undefined}
+              onSearch={remoteSearch ? searchReference : undefined}
               onChange={handleRadixValueChange}
               onBlur={field.onBlur}
               onClear={handleClearClick}

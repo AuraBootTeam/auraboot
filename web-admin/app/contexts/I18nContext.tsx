@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { advertiseHomeMessages, dictionaryKey } from '../home-messages';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { ResultHelper } from '~/utils/type';
 
 // Dedup set for missing-key warnings — module scope, lives for the session
@@ -52,20 +53,14 @@ function getInitialLocale(): string {
   return localStorage.getItem(LOCALE_STORAGE_KEY) || DEFAULT_LOCALE;
 }
 
-function getCachedTranslations(loc: string): Translations | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(`${I18N_CACHE_KEY_PREFIX}${loc}`);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function setCachedTranslations(loc: string, data: Translations): void {
+function setCachedTranslations(loc: string, data: Translations, scope: string | null): void {
+  if (!scope) return;
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(`${I18N_CACHE_KEY_PREFIX}${loc}`, JSON.stringify(data));
+    const raw = JSON.stringify(data);
+    localStorage.setItem(dictionaryKey(scope, loc), raw);
+    localStorage.removeItem(`${I18N_CACHE_KEY_PREFIX}${loc}`);
+    void advertiseHomeMessages(raw);
   } catch (error) {
     /* localStorage full — ignore */
  console.warn('[I18nContext] previously-silent catch', error);  }
@@ -77,11 +72,13 @@ interface I18nProviderProps {
   children: React.ReactNode;
   initialData?: Translations;
   initialLocale?: string;
+  fromHomeCache?: boolean;
+  cacheScope?: string | null;
 }
 
 // I18n 提供者组件
-export function I18nProvider({ children, initialData = {}, initialLocale }: I18nProviderProps) {
-  const isInitialDataEmpty = Object.keys(initialData).length === 0;
+export function I18nProvider({ children, initialData = {}, initialLocale, fromHomeCache, cacheScope = 'public' }: I18nProviderProps) {
+  const isInitialDataEmpty = useMemo(() => Object.keys(initialData).length === 0, [initialData]);
   const effectiveLocale = initialLocale || DEFAULT_LOCALE;
 
   const [translations, setTranslations] = useState<Translations>(() => {
@@ -92,14 +89,20 @@ export function I18nProvider({ children, initialData = {}, initialLocale }: I18n
   const [loading, setLoading] = useState(false);
   const [recovering, setRecovering] = useState(isInitialDataEmpty);
 
-  // Sync localStorage/cookie on mount if server provided a locale
-  // Also cache SSR translations to localStorage
   useEffect(() => {
-    // Cache successful SSR translations
-    if (!isInitialDataEmpty) {
-      setCachedTranslations(effectiveLocale, initialData);
+    if (isInitialDataEmpty || fromHomeCache) return;
+    // Recovery storage is not needed to hydrate the server-supplied dictionary.
+    const save = () => setCachedTranslations(effectiveLocale, initialData, cacheScope);
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(save, { timeout: 1000 });
+      return () => window.cancelIdleCallback(id);
     }
+    const id = window.setTimeout(save, 0);
+    return () => window.clearTimeout(id);
+  }, [effectiveLocale, initialData, isInitialDataEmpty, fromHomeCache, cacheScope]);
 
+  useEffect(() => {
+    // Sync localStorage/cookie on mount if server provided a locale.
     const savedLocale = getInitialLocale();
     const requestLocale = initialLocale || savedLocale;
     // BFF gives the locale cookie priority over browser Accept-Language. Publish
@@ -119,17 +122,14 @@ export function I18nProvider({ children, initialData = {}, initialLocale }: I18n
   useEffect(() => {
     if (!isInitialDataEmpty) return;
     let cancelled = false;
-    const cachedTranslations = getCachedTranslations(effectiveLocale);
-    if (cachedTranslations) {
-      setTranslations(cachedTranslations);
-    }
+    // Without a server digest no locally stored dictionary is authoritative.
     (async () => {
       try {
         const res = await fetch(`/api/i18n/${effectiveLocale}`);
         const data = await res.json();
         if (!cancelled && ResultHelper.isSuccess(data) && data.data) {
           setTranslations(data.data);
-          setCachedTranslations(effectiveLocale, data.data);
+          setCachedTranslations(effectiveLocale, data.data, cacheScope);
         }
       } catch (err) {
         console.error('i18n client-side recovery failed:', err);
@@ -143,7 +143,7 @@ export function I18nProvider({ children, initialData = {}, initialLocale }: I18n
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [cacheScope, effectiveLocale, isInitialDataEmpty]);
 
   // Fetch translations for a given locale
   const fetchTranslations = useCallback(async (targetLocale: string) => {
@@ -153,14 +153,14 @@ export function I18nProvider({ children, initialData = {}, initialLocale }: I18n
       const data = await response.json();
       if (ResultHelper.isSuccess(data)) {
         setTranslations(data.data || {});
-        setCachedTranslations(targetLocale, data.data || {});
+        setCachedTranslations(targetLocale, data.data || {}, cacheScope);
       }
     } catch (error) {
       console.error('Failed to fetch translations:', error);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [cacheScope]);
 
   // Handle locale change with persistence and data refresh
   const handleSetLocale = useCallback(
@@ -183,7 +183,7 @@ export function I18nProvider({ children, initialData = {}, initialLocale }: I18n
   );
 
   // 翻译函数 - 支持嵌套 key 和参数替换
-  const translate = (key: string, params?: Record<string, any>, fallback?: string): string => {
+  const translate = useCallback((key: string, params?: Record<string, any>, fallback?: string): string => {
     // 0. 处理空值
     if (key == null || key === '') {
       return '';
@@ -201,6 +201,11 @@ export function I18nProvider({ children, initialData = {}, initialLocale }: I18n
         if (current === undefined) break;
       }
       text = current;
+    }
+
+    // Generated detail links may use the detail alias for the standard view action.
+    if (text == null && key === 'common.button.detail') {
+      return translate('common.button.view', params, fallback);
     }
 
     // 3. 如果仍未找到，返回 fallback 或 key 本身
@@ -230,19 +235,14 @@ export function I18nProvider({ children, initialData = {}, initialLocale }: I18n
     }
 
     return typeof text === 'string' ? text : String(text);
-  };
+  }, [translations, locale, loading, recovering]);
+
+  const value = useMemo(() => ({
+    t: translate, locale, setLocale: handleSetLocale, loading, recovering, isRTL: isRTLLocale(locale),
+  }), [translate, locale, handleSetLocale, loading, recovering]);
 
   return (
-    <I18nContext.Provider
-      value={{
-        t: translate,
-        locale,
-        setLocale: handleSetLocale,
-        loading,
-        recovering,
-        isRTL: isRTLLocale(locale),
-      }}
-    >
+    <I18nContext.Provider value={value}>
       {recovering && Object.keys(translations).length === 0 && (
         <>
           <style>{`@keyframes i18n-loading { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }`}</style>

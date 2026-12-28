@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { HomeScope } from '../HomeScope';
 import { InboxWidget } from '../InboxWidget';
 
 const submitApprovalAction = vi.fn();
@@ -21,6 +22,17 @@ vi.mock('~/contexts/I18nContext', () => ({
 }));
 
 describe('InboxWidget — table redesign', () => {
+  it('uses the default preview once and fetches a different page size', async () => {
+    listInboxItems.mockClear();
+    const scope = { homeWidgets: { preview: [] } };
+    const { rerender } = render(<HomeScope.Provider value={scope}><InboxWidget /></HomeScope.Provider>);
+    await screen.findByText('workbench.inbox.empty');
+    expect(listInboxItems).not.toHaveBeenCalled();
+    rerender(<HomeScope.Provider value={scope}><InboxWidget maxItems={4} /></HomeScope.Provider>);
+    await screen.findByText('Verify Capa');
+    expect(listInboxItems).toHaveBeenCalledTimes(1);
+  });
+
   it('renders a <table> with new column headers', async () => {
     const { findByRole } = render(<InboxWidget />);
     const table = (await findByRole('table')) as HTMLElement;
@@ -55,6 +67,9 @@ describe('InboxWidget — table redesign', () => {
     const btn = await findByTestId('inbox-approve-1');
     fireEvent.click(btn);
     await waitFor(() => expect(submitApprovalAction).toHaveBeenCalledWith(1, 'approve'));
+    expect(listInboxItems).toHaveBeenCalledWith(
+      expect.objectContaining({ pageNum: 1, pageSize: 8, includeTotal: false }),
+    );
     // Initial load + reload after approve
     await waitFor(() => expect(listInboxItems).toHaveBeenCalledTimes(2));
   });

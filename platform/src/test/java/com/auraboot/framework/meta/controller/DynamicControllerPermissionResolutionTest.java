@@ -2,6 +2,7 @@ package com.auraboot.framework.meta.controller;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.dto.ApiResponse;
+import com.auraboot.framework.meta.dto.ModelDefinition;
 import com.auraboot.framework.meta.dto.PageMetaResponse;
 import com.auraboot.framework.meta.dto.PageSchemaDTO;
 import com.auraboot.framework.meta.service.MetaModelService;
@@ -46,6 +47,64 @@ class DynamicControllerPermissionResolutionTest {
     }
 
     @Test
+    void restrictedExportNeedsBothReadAndExportGrants() {
+        MetaContext.setContext(1L, 100L, "U-100", "tester");
+        var controller = new DynamicController();
+        setField(controller, "userPermissionService", userPermissionService);
+        var model = ModelDefinition.builder().code("customer")
+                .extension(Map.of("exportPolicy", Map.of("requireExportPermission", true))).build();
+        when(userPermissionService.hasPermission(100L, "model.customer.create")).thenReturn(false);
+        when(userPermissionService.hasPermission(100L, "model.customer.update")).thenReturn(false);
+        when(userPermissionService.hasPermission(100L, "model.customer.delete")).thenReturn(false);
+        when(userPermissionService.hasPermission(100L, "model.customer.read")).thenReturn(true);
+        when(userPermissionService.hasPermission(100L, "model.customer.export")).thenReturn(false, true);
+        assertThat(invokeResolvePermissions(controller, "customer-list", model).isCanExport()).isFalse();
+
+        assertThat(invokeResolvePermissions(controller, "customer-list", model).isCanExport()).isTrue();
+    }
+
+    @Test
+    void cachedPhysicalModelReadsFieldsWithoutPageAndPidRoundTrips() {
+        var controller = new DynamicController();
+        setField(controller, "pageSchemaService", pageSchemaService);
+        setField(controller, "metaModelService", metaModelService);
+        setField(controller, "modelFieldBindingService", modelFieldBindingService);
+        var model = com.auraboot.framework.meta.dto.ModelDefinition.builder().code("invoice").id(77L).bindingModelPid("invoice-pid").build();
+        when(metaModelService.getModelDefinition("invoice")).thenReturn(Optional.of(model));
+        when(modelFieldBindingService.getModelFields("invoice-pid")).thenReturn(List.of());
+        assertThat(controller.getFieldMeta("invoice").getData()).isEmpty();
+        verify(modelFieldBindingService).getModelFields("invoice-pid");
+        org.mockito.Mockito.verifyNoInteractions(pageSchemaService);
+        verify(metaModelService, org.mockito.Mockito.never()).findByCode("invoice");
+    }
+
+    @Test
+    void directModelWinsOverSuffixAndIsResolvedOncePerRequest() {
+        var controller = new DynamicController();
+        setField(controller, "pageSchemaService", pageSchemaService);
+        setField(controller, "metaModelService", metaModelService);
+        var model = com.auraboot.framework.meta.dto.ModelDefinition.builder().code("price_list").build();
+        when(metaModelService.getModelDefinition("price_list")).thenReturn(Optional.of(model), Optional.empty());
+        assertThat(controller.getPageMetadata("price-list").getData()).containsEntry("modelCode", "price_list");
+        verify(metaModelService).getModelDefinition("price_list");
+        org.mockito.Mockito.verifyNoInteractions(pageSchemaService);
+        var page = new PageSchemaDTO();
+        page.setModelCode("invoice");
+        when(pageSchemaService.findByPageKey("price-list")).thenReturn(page);
+        when(metaModelService.getModelDefinition("invoice")).thenReturn(Optional.of(model));
+        assertThat(controller.getPageMetadata("price-list").getData()).containsEntry("modelCode", "invoice");
+    }
+
+    @Test
+    void fieldMetadataDoesNotRepeatAnAbsentSchemaLookup() {
+        var controller = new DynamicController();
+        setField(controller, "pageSchemaService", pageSchemaService);
+        setField(controller, "metaModelService", metaModelService);
+        assertThat(controller.getFieldMeta("missing_list").isSuccess()).isFalse();
+        verify(pageSchemaService).findByPageKey("missing_list");
+    }
+
+    @Test
     void resolvePermissionsUsesConvertedModelCodeForHyphenatedPageKeys() {
         MetaContext.setContext(1L, 100L, "U-100", "tester");
         DynamicController controller = new DynamicController();
@@ -57,7 +116,7 @@ class DynamicControllerPermissionResolutionTest {
         when(userPermissionService.hasPermission(100L, "model.customer.delete")).thenReturn(false);
         when(userPermissionService.hasPermission(100L, "model.customer.export")).thenReturn(false);
 
-        PageMetaResponse.Permissions permissions = invokeResolvePermissions(controller, "customer-list");
+        PageMetaResponse.Permissions permissions = invokeResolvePermissions(controller, "customer-list", ModelDefinition.builder().code("customer").build());
 
         assertThat(permissions.isCanCreate()).isTrue();
         assertThat(permissions.isCanUpdate()).isTrue();
@@ -155,11 +214,11 @@ class DynamicControllerPermissionResolutionTest {
     }
 
     private static PageMetaResponse.Permissions invokeResolvePermissions(
-            DynamicController controller, String pageKey) {
+            DynamicController controller, String pageKey, ModelDefinition model) {
         try {
-            Method method = DynamicController.class.getDeclaredMethod("resolvePermissions", String.class);
+            Method method = DynamicController.class.getDeclaredMethod("resolvePermissions", String.class, ModelDefinition.class);
             method.setAccessible(true);
-            return (PageMetaResponse.Permissions) method.invoke(controller, pageKey);
+            return (PageMetaResponse.Permissions) method.invoke(controller, pageKey, model);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtimeException) {

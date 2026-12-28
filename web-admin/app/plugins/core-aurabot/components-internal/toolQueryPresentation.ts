@@ -9,7 +9,12 @@ const STORAGE_COLUMNS = new Set([
 /** Attach the model identity declared by a DSL list tool without changing its result data. */
 export function toolQueryPresentation(result: ChatBiResult, toolName?: string): ChatBiResult {
   const model = /^list[_:]([a-z][a-z0-9_]*)$/.exec(toolName || '')?.[1];
-  if (!model) return result;
+  if (!model) {
+    if (!result.fieldLabels || !/^nq[:_]/.test(toolName || '')) return result;
+    const keys = Object.keys(result.records?.[0] || {});
+    const labels = Object.keys(result.fieldLabels).filter(key => keys.includes(key));
+    return { ...result, chartType: 'table', columns: [...labels, ...keys.filter(key => !labels.includes(key) && !STORAGE_COLUMNS.has(key))] };
+  }
   const columns = result.columns !== undefined
     ? result.columns
     : Object.keys(result.records?.[0] || {});

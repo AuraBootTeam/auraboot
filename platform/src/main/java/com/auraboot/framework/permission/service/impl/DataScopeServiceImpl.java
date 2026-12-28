@@ -25,6 +25,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.Collections;
@@ -50,6 +51,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @SuppressWarnings("java/log-injection")
 public class DataScopeServiceImpl implements DataScopeService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.permission.service.RuntimeAccessReads runtimeAccess;
+
     private final com.auraboot.framework.permission.service.RoleAuthorizationWriteLock authorizationWriteLock;
 
 
@@ -116,7 +120,7 @@ public class DataScopeServiceImpl implements DataScopeService {
     // decision below still runs separately for every resource, action and record.
     private record GrantKey(Long tenant, Long user, Long member, Long role,
                             DigitalEmployeeSubject.Binding employee) {}
-    private record GrantMetadata(String defaultScope, List<RoleDataScope> scopes) {}
+    private record GrantMetadata(String defaultScope, List<? extends RoleDataScope> scopes) {}
 
     private record ReadSubject(Long tenant, Long user, Long member) {}
 
@@ -138,6 +142,15 @@ public class DataScopeServiceImpl implements DataScopeService {
 
     private GrantMetadata loadGrant(GrantKey key) {
         var actor = key.employee();
+        // Never memoize a writable transaction's grants across decisions. A revocation or
+        // scope edit earlier in this transaction must be visible to the next check.
+        if (actor == null && TransactionSynchronizationManager.isActualTransactionActive()
+                && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            var rows = roleDataScopeMapper.findHumanGrantScopes(key.tenant(), key.user(), key.member(), key.role());
+            if (rows.isEmpty() || rows.stream().anyMatch(row -> !key.role().equals(row.getOwnerId()))) return null;
+            return new GrantMetadata(rows.getFirst().getOwnerDefaultScope(),
+                    rows.stream().filter(row -> row.getId() != null).toList());
+        }
         var role = actor == null
                 ? roleMapper.findEffectiveGrantOwner(key.tenant(), key.user(), key.member(), key.role())
                 : roleMapper.findEmployeeGrantOwner(key.tenant(), key.user(), key.member(), key.role(),
@@ -170,7 +183,8 @@ public class DataScopeServiceImpl implements DataScopeService {
         GrantMetadata metadata;
         if (ordinaryRead && "read".equals(action) && employee.isEmpty() && SnapshotTransactionMemo.isActive()) {
             var subject = new ReadSubject(tenant, user, memberId);
-            metadata = SnapshotTransactionMemo.get(subject, () -> readGrants(subject)).get(roleId);
+            metadata = SnapshotTransactionMemo.get(subject, () -> runtimeAccess == null
+                    ? readGrants(subject) : runtimeAccess.read(tenant, subject, () -> readGrants(subject))).get(roleId);
         } else {
             metadata = SnapshotTransactionMemo.get(key, () -> loadGrant(key));
         }

@@ -68,6 +68,14 @@ public class NativeReadFieldProjection {
     }
 
     public List<Map<String,Object>> project(ModelDefinition model, List<Map<String,Object>> records) {
+        return project(model, records, false);
+    }
+
+    List<Map<String,Object>> projectPartial(ModelDefinition model, List<Map<String,Object>> records) {
+        return project(model, records, true);
+    }
+
+    private List<Map<String,Object>> project(ModelDefinition model, List<Map<String,Object>> records, boolean partial) {
         NativeHumanActor.requireCompleteIdentity();
         if (records.isEmpty()) return records;
         if (com.auraboot.framework.application.security.MachineDataAccessContext.isActive()
@@ -80,7 +88,7 @@ public class NativeReadFieldProjection {
         // Background execution without a human member retains its separate authorization path.
         if (!MetaContext.exists() || MetaContext.getCurrentMemberId() == null) return records;
         if (coherentSnapshot() || CommandExecutionTransaction.insideCommandTransaction())
-            return authorization.withReadProjectionSnapshot(() -> projectInSnapshot(model, records));
+            return authorization.withReadProjectionSnapshot(() -> projectInSnapshot(model, records, partial));
         // Starting a new transaction here could combine an already-loaded row with newer grants.
         // Physical callers must enter readWithinSnapshot before selecting the record.
         throw denied();
@@ -113,7 +121,7 @@ public class NativeReadFieldProjection {
         return projected;
     }
 
-    private List<Map<String,Object>> projectInSnapshot(ModelDefinition model, List<Map<String,Object>> records) {
+    private List<Map<String,Object>> projectInSnapshot(ModelDefinition model, List<Map<String,Object>> records, boolean partial) {
             List<Map<String,Object>> result = new ArrayList<>(records.size());
             for (var record : records) {
                 if (!(record.get("__ab_auth_pid") instanceof String pid) || pid.isBlank()
@@ -126,7 +134,8 @@ public class NativeReadFieldProjection {
                             com.auraboot.framework.common.util.LogSanitizer.safe(model.getCode()));
                     throw denied();
                 }
-                Map<String,Object> canonical = new LinkedHashMap<>(record);
+                Map<String,Object> canonical = partial
+                        ? new BusinessCommandRecordAuthorization.PartialRead(record) : new LinkedHashMap<>(record);
                 canonical.keySet().removeIf(key -> key.startsWith("__ab_auth_"));
                 for (var field : model.getFields()) {
                     if (record.containsKey(field.getColumnName())) canonical.put(field.getCode(), record.get(field.getColumnName()));

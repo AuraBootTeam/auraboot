@@ -31,12 +31,39 @@ class PreparationQueueTest {
     private PreparationQueue a, b;
     private RunSecurity security;
 
+    private static DriverManagerDataSource connection(String url) {
+        var ds = new DriverManagerDataSource(url);
+        String user = System.getenv("REPORT_RUNTIME_TEST_USER");
+        if (user != null) {
+            ds.setUsername(user);
+            ds.setPassword(System.getenv("REPORT_RUNTIME_TEST_PASSWORD"));
+        }
+        return ds;
+    }
+
+    @Test
+    void idleProbeObservesCommittedWorkAndExpiredLeasesAcrossNodes() throws Exception {
+        assertFalse(a.hasWork());
+        b.enqueue(user, List.of(task(2)));
+        assertTrue(a.hasWork());
+        assertNotNull(a.claim());
+        assertFalse(b.hasWork());
+        db.update("update ab_report_exchange set lease_until=now()-interval '1 second'");
+        assertTrue(b.hasWork());
+        db.update("update ab_report_exchange set expires_at=now()-interval '1 second'");
+        assertFalse(a.hasWork());
+        db.update("update ab_report_exchange set attempt=3");
+        assertTrue(a.hasWork());
+        assertNull(b.claim());
+        assertFalse(a.hasWork());
+    }
+
     @BeforeEach
     void init() throws Exception {
         String url = System.getenv("REPORT_RUNTIME_TEST_URL");
-        admin = new JdbcTemplate(new DriverManagerDataSource(url));
+        admin = new JdbcTemplate(connection(url));
         admin.execute("create schema " + schema);
-        var ds = new DriverManagerDataSource(url + "?currentSchema=" + schema);
+        var ds = connection(url + "?currentSchema=" + schema);
         db = new JdbcTemplate(ds);
         try (var in =
                 getClass()

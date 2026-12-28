@@ -3,7 +3,11 @@
  * Concurrent requests with the same keys share a single in-flight promise.
  */
 
+import { useContext } from 'react';
+import { HomeScope } from './HomeScope';
 import { useState, useEffect, useCallback } from 'react';
+import { useRootLoaderData } from '~/root-data';
+import { initialInboxStats } from '~/shared/services/engagementService';
 import { get } from '~/shared/services/http-client';
 import type { WorkbenchStats } from './workbench-types';
 
@@ -53,24 +57,31 @@ async function fetchStatsDeduped(keys?: string[]): Promise<WorkbenchStats> {
 }
 
 export function useWorkbenchStats(options?: UseWorkbenchStatsOptions): UseWorkbenchStatsResult {
-  const [stats, setStats] = useState<WorkbenchStats>({});
-  const [loading, setLoading] = useState(true);
+  const rootData = useRootLoaderData();
+  const home = useContext(HomeScope);
+  const scope = home ?? rootData;
+  const standard = options?.keys?.slice().sort().join(',') === 'inbox_pending,inbox_urgent';
+  const seed = standard ? home?.homeWidgets.statistics?.stats as WorkbenchStats | undefined : undefined;
+  const [stats, setStats] = useState<WorkbenchStats>(seed ?? {});
+  const [loading, setLoading] = useState(!seed);
 
-  const fetchStats = useCallback(async () => {
-    setLoading(true);
+  const fetchStats = useCallback(async (initial = false) => {
+    if (!initial || !seed) setLoading(true);
     try {
-      const nextStats = await fetchStatsDeduped(options?.keys);
+      const seed = initial && scope && standard
+        ? await initialInboxStats(scope) : undefined;
+      const nextStats = (seed as WorkbenchStats | undefined) ?? await fetchStatsDeduped(options?.keys);
       setStats(nextStats);
     } catch {
       setStats({});
     } finally {
       setLoading(false);
     }
-  }, [options?.keys?.join(',')]);
+  }, [scope, options?.keys?.join(',')]);
 
   useEffect(() => {
-    fetchStats();
+    fetchStats(true);
   }, [fetchStats]);
 
-  return { stats, loading, refresh: fetchStats };
+  return { stats, loading, refresh: () => fetchStats() };
 }

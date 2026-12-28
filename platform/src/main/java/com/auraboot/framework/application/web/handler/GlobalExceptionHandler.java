@@ -10,6 +10,7 @@ import com.auraboot.framework.exception.ValidationException;
 import com.auraboot.framework.i18n.service.I18nService;
 import com.auraboot.framework.i18n.util.I18nLocaleResolver;
 import com.auraboot.framework.meta.exception.TemporalParseException;
+import com.auraboot.framework.plugin.extension.PluginCommandRejectionException;
 import com.auraboot.framework.semantic.compiler.AccessException;
 import com.auraboot.framework.semantic.compiler.MetricCompileException;
 import com.auraboot.framework.semantic.exception.SemanticValidationException;
@@ -253,12 +254,13 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(ValidationException.class)
     @ResponseBody
-    public ResponseEntity<ApiResponse<Map<String, String>>> handleValidationException(
+    public ResponseEntity<ApiResponse<Map<String, Object>>> handleValidationException(
             ValidationException ex,
             HttpServletRequest request) {
-        Map<String, String> errors = new HashMap<>();
+        Map<String, Object> errors = new HashMap<>();
         errors.put("error", ex.getMessage());
 
+        if (!ex.getFieldErrors().isEmpty()) errors.put("fieldErrors", ex.getFieldErrors());
         log.warn("Business validation failed: {}", ex.getMessage());
         return badParamResponse(HttpStatus.UNPROCESSABLE_ENTITY, errors, request);
     }
@@ -314,8 +316,25 @@ public class GlobalExceptionHandler {
                 ? ex.getResponseCode()
                 : ResponseCode.BUSINESS_ERROR;
         String userMessage = localizeBusinessMessage(ex, request);
+        // Only promote a catalog translation from the typed plugin boundary, never an arbitrary exception.
+        boolean pluginRejection = responseCode == ResponseCode.BadParam
+                && ex.getCause() instanceof PluginCommandRejectionException rejection
+                && rejection.getMessage().equals(ex.getMessage());
+        if (pluginRejection && (userMessage == null || userMessage.isBlank()
+                || userMessage.startsWith("$i18n:") || ex.getMessage().equals("$i18n:" + userMessage))) {
+            userMessage = localizedBadParamMessage(request);
+        }
         Object detail = isDevEnvironment() ? buildBusinessDevDetail(ex, userMessage) : userMessage;
-        ApiResponse<Object> response = ApiResponse.errorWithContext(responseCode, detail);
+        if (ex instanceof com.auraboot.framework.exception.FieldRuleException fieldError && userMessage != null) {
+            Map<String, Object> reason = new HashMap<>();
+            if (isDevEnvironment()) reason.putAll(buildBusinessDevDetail(ex, userMessage));
+            reason.put("detail", userMessage);
+            reason.put("fieldErrors", Map.of(fieldError.getField(), userMessage));
+            detail = reason;
+        }
+        ApiResponse<Object> response = pluginRejection
+                ? ApiResponse.error(responseCode, userMessage, detail)
+                : ApiResponse.errorWithContext(responseCode, detail);
         return ResponseEntity.status(mapResponseCodeToStatus(responseCode)).body(response);
     }
 

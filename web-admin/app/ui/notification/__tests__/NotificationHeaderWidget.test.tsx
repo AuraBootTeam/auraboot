@@ -50,3 +50,22 @@ describe('notification count identity and ordering', () => {
     expect(screen.getByTestId('count')).toHaveTextContent('3');
   });
 });
+
+describe('initial stream count', () => {
+  it('accepts zero and cancels fallback, but recovers when no initial frame arrives', async () => {
+    vi.useFakeTimers();
+    http.fetchResult.mockReset().mockResolvedValue({ code: '0', data: { count: 8 } });
+    try {
+      const view = render(<NotificationHeaderWidget expectInitialFrame />);
+      view.rerender(<NotificationHeaderWidget expectInitialFrame streamCount={0} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(http.fetchResult).not.toHaveBeenCalled();
+      view.rerender(<NotificationHeaderWidget key="next" expectInitialFrame />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(http.fetchResult).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('count')).toHaveTextContent('8');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

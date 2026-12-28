@@ -14,3 +14,14 @@ describe('ExpressionParser object plugin', () => {
     expect(() => parser().evaluate('${({ value: form.constructor })}')).toThrow(/constructor/);
   });
 });
+
+it('evaluates a cached ICU message against the current context and clears it', () => {
+  const parser = new ExpressionParser(createExpressionContext({ locale: 'zh-CN' }));
+  expect(parser.evaluate('{locale}')).toBe('zh-CN');
+  const stats = parser.getCacheStats();
+  parser.updateContext({ locale: 'en-US' });
+  expect(parser.evaluate('{locale}')).toBe('en-US');
+  expect(parser.getCacheStats()).toEqual(stats);
+  parser.clearCache();
+  expect(parser.getCacheStats().size).toBe(0);
+});

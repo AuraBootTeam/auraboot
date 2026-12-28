@@ -6,6 +6,7 @@ import com.auraboot.framework.common.util.UlidGenerator;
 import com.auraboot.framework.exception.BusinessException;
 import com.auraboot.framework.menu.dto.RoleNavigation.*;
 import com.auraboot.framework.menu.entity.Menu;
+import com.auraboot.framework.menu.mapper.MenuMapper;
 import com.auraboot.framework.permission.constants.MetaPermission;
 import com.auraboot.framework.permission.service.RoleAuthorizationAuthoringAccess;
 import com.auraboot.framework.permission.service.RoleAuthorizationWriteLock;
@@ -30,6 +31,7 @@ import java.util.*;
 public class RoleNavigationService {
     private final JdbcTemplate jdbc;
     private final RoleMapper roles;
+    private final MenuMapper menuMapper;
     private final NavigationConfigurationService configuration;
     private final PermissionSnapshotCache snapshots;
     private final UserPermissionService permissions;
@@ -150,18 +152,50 @@ public class RoleNavigationService {
     public Set<String> visibleForCurrentActor(List<Menu> menus) {
         if(!MetaContext.exists()||MetaContext.getCurrentMemberId()==null||MetaContext.getCurrentUserId()==null)return Set.of();
         Long tenant=MetaContext.getCurrentTenantId(),user=MetaContext.getCurrentUserId(),member=MetaContext.getCurrentMemberId();
+        if (tenant == null) return Set.of();
+        if (!snapshots.hasMemberRoleContributors()) {
+            var ids = new LinkedHashSet<Long>();
+            Long baseline = null;
+            for (var row : ShellReads.read(tenant, "actor-roles", member,
+                    () -> menuMapper.findActorRoles(tenant, member, user, java.time.LocalDate.now()))) {
+                ids.add(row.roleId());
+                if (row.baseline()) baseline = row.roleId();
+            }
+            return visibleEntries(tenant, ids, baseline, menus);
+        }
         Integer active=jdbc.queryForObject("SELECT count(*) FROM ab_tenant_member m JOIN ab_user u ON u.id=m.user_id WHERE m.tenant_id=? AND m.id=? AND u.id=? AND m.status='active' AND m.deleted_flag=FALSE AND u.is_enabled=TRUE AND u.deleted_flag=FALSE",Integer.class,tenant,member,user);
         if(active==null||active!=1)return Set.of();
         return snapshots.withFreshReads(()->{
             var ids=new LinkedHashSet<>(snapshots.getUserRoleIds(tenant,user,member));
             var baseline=roles.findByTenantIdAndCode(tenant,"tenant_member");if(baseline!=null)ids.add(baseline.getId());
-            var result=new HashSet<String>();
-            boolean scoped=catalogPolicy.read(tenant).active();
-            if(!ids.isEmpty())for(Role role:roles.selectBatchIds(ids))
-                if(Objects.equals(tenant,role.getTenantId())&&!Boolean.TRUE.equals(role.getDeletedFlag())&&"active".equalsIgnoreCase(role.getStatus()))
-                    result.addAll(selected(role,menus,roleCodes(role),scoped));
-            return Set.copyOf(result);
+            if (ids.isEmpty()) return Set.of();
+            var activeIds = new LinkedHashSet<Long>();
+            for (Role role : roles.selectBatchIds(ids)) {
+                if (Objects.equals(tenant, role.getTenantId()) && !Boolean.TRUE.equals(role.getDeletedFlag())
+                        && "active".equalsIgnoreCase(role.getStatus())) activeIds.add(role.getId());
+            }
+            return visibleEntries(tenant, activeIds, baseline == null ? null : baseline.getId(), menus);
         });
+    }
+
+    Set<String> visibleEntries(Long tenant, Set<Long> activeIds, Long baselineId, List<Menu> menus) {
+        if (activeIds.isEmpty()) return Set.of();
+        var legacyIds = new LinkedHashSet<>(activeIds);
+        var result = new HashSet<String>();
+        for (var row : ShellReads.read(tenant, "role-selections", Set.copyOf(activeIds),
+                () -> menuMapper.findRoleSelections(tenant, activeIds))) {
+            legacyIds.remove(row.roleId());
+            if (row.menuPid() != null) result.add(row.menuPid());
+        }
+        if (!legacyIds.isEmpty()) {
+            // Each leaf checks a single code, so the union of legacy grants needs only one tree walk.
+            // An explicit baseline still contributes its implicit permissions to other legacy roles.
+            if (baselineId != null) legacyIds.add(baselineId);
+            var codes = ShellReads.read(tenant, "legacy-codes", Set.copyOf(legacyIds),
+                    () -> menuMapper.findLegacyNavigationCodes(tenant, legacyIds));
+            result.addAll(legacyEntries(menus, codes, catalogPolicy.read(tenant).active()));
+        }
+        return Set.copyOf(result);
     }
 
     @Transactional
@@ -189,6 +223,10 @@ public class RoleNavigationService {
     private boolean explicit(Role role){return jdbc.queryForObject("SELECT count(*) FROM ab_role_navigation_state WHERE tenant_id=? AND role_id=?",Integer.class,role.getTenantId(),role.getId())>0;}
     private Set<String> selected(Role role,List<Menu> menus,Set<String> codes,boolean inheritDirectoryPermission){
         if(explicit(role))return new TreeSet<>(jdbc.queryForList("SELECT menu_pid FROM ab_role_navigation_menu WHERE tenant_id=? AND role_id=? ORDER BY menu_pid",String.class,role.getTenantId(),role.getId()));
+        return legacyEntries(menus, codes, inheritDirectoryPermission);
+    }
+
+    private static Set<String> legacyEntries(List<Menu> menus, Set<String> codes, boolean inheritDirectoryPermission) {
         var byId=new HashMap<Long,Menu>();menus.forEach(menu->byId.put(menu.getId(),menu));
         return menus.stream().filter(m->!Integer.valueOf(0).equals(m.getType())&&!custom(m)&&legacyAllowed(m,codes,byId,inheritDirectoryPermission)).map(Menu::getPid).collect(java.util.stream.Collectors.toCollection(TreeSet::new));
     }

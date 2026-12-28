@@ -139,6 +139,11 @@ public interface UserRoleService extends IService<UserRole> {
      */
     List<Long> getRoleIdsByMemberIdAndTenantId(Long memberId, Long tenantId);
 
+    /** Alternate providers retain their own resolution unless they support preloaded bindings. */
+    default List<Long> resolveLoginRoleIds(Long memberId, Long tenantId, List<Long> persisted) {
+        return getRoleIdsByMemberIdAndTenantId(memberId, tenantId);
+    }
+
     /**
      * Get role PIDs for a member PID in a tenant.
      */

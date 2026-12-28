@@ -199,6 +199,21 @@ public class SavedViewController {
 
     // ==================== View Listing ====================
 
+    public record ViewInitialization(List<SavedViewDTO> accessible, SavedViewDTO selected, List<ChipPinDTO> pins) {}
+
+    @GetMapping("/initial")
+    @Operation(summary = "Load the list switcher, effective default and optional quick filters")
+    @RequirePermission(MetaPermission.VIEW_READ)
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ApiResponse<ViewInitialization> initializeListViews(
+            @RequestParam @NotBlank String modelCode, @RequestParam(required = false) String pageKey,
+            @RequestParam(defaultValue = "false") boolean includePins) {
+        var selection = savedViewService.selection(modelCode, pageKey);
+        var pins = includePins ? chipPinService.listEffectivePins(modelCode, pageKey) : List.<ChipPinDTO>of();
+        return ApiResponse.success(new ViewInitialization(selection.accessible(), selection.selected(), pins));
+    }
+
     @GetMapping("/accessible")
     @Operation(summary = "Get accessible views",
             description = "Get all views accessible to current user (personal + team + global)")

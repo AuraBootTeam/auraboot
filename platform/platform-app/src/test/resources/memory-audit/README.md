@@ -1,6 +1,6 @@
 # Memory prompt 装配审计 — Spike-2 tooling
 
-Spike-2 audit infrastructure. See [`docs/backlog/2026-05-27-spike-2-memory-prompt-audit-design.md`](../../../../docs/backlog/2026-05-27-spike-2-memory-prompt-audit-design.md).
+Spike-2 audit infrastructure. See `docs/backlog/2026-05-27-spike-2-memory-prompt-audit-design.md` (original path `../../../../docs/backlog/2026-05-27-spike-2-memory-prompt-audit-design.md`).
 
 ## Files
 

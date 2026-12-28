@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getRuntimeComponentEntry } from '../runtime-component-loaders';
+import { getRuntimeComponentEntry, initialFormControls } from '../runtime-component-loaders';
 
 describe('runtime component loaders', () => {
   it('registers the DecisionOps rollout monitor custom block', () => {
@@ -68,10 +68,30 @@ vi.mock('~/framework/meta/registry/components/ComponentRuntimeManifest', async (
       componentName: 'TestOnlyModule', exportName: 'default' },
   } };
 });
-vi.mock('~/framework/bootstrap', () => ({ getKernel: () => ({
+vi.mock('~/framework/kernel-runtime', () => ({ getKernel: () => ({
   contributionRegistry: { getComponentLoader: () => undefined },
 }) }));
 it('does not expose a test module even when a manifest attempts to register it', () => {
   expect(getRuntimeComponentEntry('TestOnlyModule')).toBeUndefined();
   expect(getRuntimeComponentEntry('test-only-module')).toBeUndefined();
+});
+
+it('deduplicates basic controls and keeps unused, gated and plugin fields lazy', () => {
+  const fields = [
+    { code: 'a', dataType: 'string' },
+    { code: 'b', dataType: 'string' },
+    { code: 'c', dataType: 'integer' },
+    { code: 'd', dataType: 'boolean' },
+    { code: 'e', dataType: 'date' },
+    { code: 'f', dataType: 'text' },
+    { code: 'g', dataType: 'json' },
+    { code: 'h', dataType: 'date', extension: { component: 'CustomCalendar' } },
+  ];
+  expect([...initialFormControls([
+    { id: 'one', blockType: 'form-section', fields: [
+      { field: 'a' }, { field: 'b' }, { field: 'c' }, { field: 'g' }, { field: 'h' },
+      { field: 'd', visibleWhen: 'form.a' }, { field: 'f', component: 'Editor' },
+    ] },
+    { id: 'two', blockType: 'form-section', permissionCode: 'gated', fields: [{ field: 'e' }] },
+  ], fields)]).toEqual(['SmartInput', 'SmartNumberInput']);
 });

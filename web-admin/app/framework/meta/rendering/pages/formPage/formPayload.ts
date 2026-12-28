@@ -265,3 +265,25 @@ export function normalizePayloadValue(rawValue: any, dataType?: string) {
   }
   return rawValue;
 }
+
+/** Resolve authored form bindings before applying the normal field and command policies. */
+export function applyFormCommandBindings(
+  record: Record<string, unknown>,
+  payload: unknown,
+): Record<string, unknown> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return record;
+  const resolve = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(resolve);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value)
+        .filter(([key]) => !['__auditContext', '__proto__', 'constructor', 'prototype'].includes(key))
+        .map(([key, item]) => [key, resolve(item)]));
+    }
+    if (typeof value !== 'string') return value;
+    const exact = value.match(/^\{\{\s*form\.values\.([a-zA-Z0-9_]+)\s*\}\}$/);
+    if (exact && Object.hasOwn(record, exact[1])) return record[exact[1]];
+    return value.replace(/\{\{\s*form\.values\.([a-zA-Z0-9_]+)\s*\}\}/g, (match, key) =>
+      Object.hasOwn(record, key) ? String(record[key] ?? '') : match);
+  };
+  return { ...record, ...(resolve(payload) as Record<string, unknown>) };
+}

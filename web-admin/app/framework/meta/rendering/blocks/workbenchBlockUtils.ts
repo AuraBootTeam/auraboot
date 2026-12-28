@@ -3,7 +3,7 @@ import {
   snapshotCommandInputValue as snapshotActionValue,
 } from '~/framework/meta/runtime/actions/commandInputSource';
 import { mergeCommandInputPayload } from '~/framework/meta/utils/commandInputPayload';
-import { createPromptSubmissionFeedback } from '~/framework/meta/runtime/actions/promptSubmissionFeedback';
+import { createPromptSubmissionFeedback, deviceCaptureMessage } from '~/framework/meta/runtime/actions/promptSubmissionFeedback';
 import { commandExecutionError } from '~/framework/meta/utils/commandExecutionError';
 import { useEffect, useState } from 'react';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
@@ -668,6 +668,16 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
             result = await sendCommand();
           }
         }
+      }
+      if (result?.code === 'OFFLINE_QUEUED') {
+        // Device capture confirms neither a posting nor a rejection. Only replay
+        // can refresh the affected views; skip success actions and error reloads.
+        submissionFeedback.completeResult(result);
+        if (submissionFeedback.requestId === undefined) {
+          const message = deviceCaptureMessage(runtime.getContext().locale);
+          showCommandFeedback(runtime, {}, 'pendingMessage', 'info', message);
+        }
+        return;
       }
       if (!isSuccessResult(result)) {
         // B-002 (DR-20260715-B-002): a business-rejected command puts the real,

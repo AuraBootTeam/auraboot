@@ -34,6 +34,10 @@
               "zh-CN": "使用客户名称和交付范围命名，便于检索与报告识别。",
               "en": "Use the customer and delivery scope for searchable project names."
             }
+          },
+          "label": {
+            "zh-CN": "项目名称",
+            "en": "Project Name"
           }
         },
         {
@@ -49,7 +53,11 @@
               "en": "Link a customer in this space; contact details come from that record."
             }
           },
-          "required": true
+          "required": true,
+          "label": {
+            "zh-CN": "所属客户",
+            "en": "Customer"
+          }
         },
         {
           "field": "tpm_pj_owner_user",
@@ -64,7 +72,11 @@
               "en": "Select the space member responsible for delivery and next actions."
             }
           },
-          "required": true
+          "required": true,
+          "label": {
+            "zh-CN": "负责人",
+            "en": "Owner"
+          }
         },
         {
           "field": "tpm_pj_description",
@@ -96,11 +108,19 @@
       "fields": [
         {
           "field": "tpm_pj_start_date",
-          "colSpan": 6
+          "colSpan": 6,
+          "label": {
+            "zh-CN": "开始日期",
+            "en": "Start Date"
+          }
         },
         {
           "field": "tpm_pj_end_date",
-          "colSpan": 6
+          "colSpan": 6,
+          "label": {
+            "zh-CN": "交付日期",
+            "en": "Delivery date"
+          }
         },
         {
           "field": "tpm_pj_budget",
@@ -114,6 +134,10 @@
               "zh-CN": "人民币元（CNY）",
               "en": "Chinese yuan (CNY)"
             }
+          },
+          "label": {
+            "zh-CN": "项目预算",
+            "en": "Budget"
           }
         },
         {
@@ -158,6 +182,10 @@
               "zh-CN": "说明会影响交付的问题；无阻塞时填写当前检查结论。",
               "en": "Describe delivery risks or record that no blockers are open."
             }
+          },
+          "label": {
+            "zh-CN": "交付风险",
+            "en": "Delivery risks"
           }
         },
         {
@@ -172,6 +200,10 @@
               "zh-CN": "写清由谁在什么时间完成哪一项行动。",
               "en": "State who will do what and by when."
             }
+          },
+          "label": {
+            "zh-CN": "下一步行动",
+            "en": "Next action"
           }
         }
       ]
@@ -200,12 +232,20 @@
               "zh-CN": "仅记录内部补充信息，正式风险与行动填写到对应字段。",
               "en": "Internal context only; keep risks and next actions in their dedicated fields."
             }
+          },
+          "label": {
+            "zh-CN": "内部备注",
+            "en": "Internal notes"
           }
         },
         {
           "field": "tpm_pj_files",
           "colSpan": 12,
-          "component": "fileattachment"
+          "component": "fileattachment",
+          "label": {
+            "zh-CN": "合同与附件",
+            "en": "Contracts and files"
+          }
         }
       ]
     },

@@ -6,7 +6,9 @@
 
 import { COMPONENT_RUNTIME_MANIFEST } from '~/framework/meta/registry/components/ComponentRuntimeManifest';
 import type { ComponentRuntimeConfig } from '~/framework/meta/registry/components/ComponentConfig';
-import { getKernel } from '~/framework/bootstrap';
+import type { BlockConfig } from '~/framework/meta/schemas/types';
+import { resolveComponentByFieldMeta } from '../pages/formPage/formFieldMetadata';
+import { getKernel } from '~/framework/kernel-runtime';
 
 interface RuntimeEntry {
   loader: () => Promise<Record<string, any>>;
@@ -15,11 +17,7 @@ interface RuntimeEntry {
 }
 
 const moduleLoaders: Record<string, () => Promise<Record<string, any>>> = {
-  ...import.meta.glob([
-    '../../../../ui/smart/**/*.tsx',
-    '!../../../../ui/smart/**/__tests__/**',
-    '!../../../../ui/smart/**/*.{test,spec}.tsx',
-  ]),
+  '/app/ui/TimezoneSelect.tsx': () => import('~/ui/TimezoneSelect'),
   ...import.meta.glob([
     '/app/ui/smart/**/*.tsx',
     '!/app/ui/smart/**/__tests__/**',
@@ -65,6 +63,13 @@ function registerFromManifest(type: string, runtime: ComponentRuntimeConfig) {
   });
 }
 
+registerFromManifest('timezone', {
+  componentName: 'TimezoneSelect',
+  modulePath: '/app/ui/TimezoneSelect.tsx',
+  exportName: 'default',
+  aliases: ['timezone_select'],
+});
+
 Object.entries(COMPONENT_RUNTIME_MANIFEST).forEach(([type, runtime]) => {
   registerFromManifest(type, runtime);
 });
@@ -93,4 +98,28 @@ export function listRuntimeComponentNames(): string[] {
     )
     .map((diagnostic) => diagnostic.id);
   return [...new Set([...runtimeEntryMap.keys(), ...contributed])];
+}
+
+// Only speculate on small built-ins referenced by unconditional form sections.
+// Plugin loaders, complex controls and conditionally mounted fields stay lazy.
+const basicControls = new Set(['SmartInput', 'SmartNumberInput', 'SmartTextarea', 'SmartSwitch', 'SmartDatePicker']);
+
+export function initialFormControls(
+  blocks: BlockConfig[] | undefined,
+  fields: { code?: string; dataType?: string; extension?: unknown; dictCode?: string }[],
+) {
+  const metadata = new Map(fields.map(field => [field.code, field]));
+  const controls = new Set<string>();
+  for (const block of blocks ?? []) {
+    if (block.blockType !== 'form-section' || block.visibleWhen || block.permissionCode) continue;
+    for (const field of block.fields ?? []) {
+      const meta = metadata.get(field.field);
+      if (!meta || field.visibleWhen || meta.dictCode) continue;
+      const name = field.component || resolveComponentByFieldMeta(
+        field.dataType ?? meta.dataType, meta.extension as Record<string, unknown> | undefined,
+      );
+      if (name && basicControls.has(name)) controls.add(name);
+    }
+  }
+  return controls;
 }

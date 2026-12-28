@@ -29,6 +29,8 @@ vi.mock('~/routes/_shared/dynamic-route-utils', () => ({
     const record = (value ?? {}) as Record<string, string>;
     return record[locale] ?? record['zh-CN'] ?? record.en ?? '';
   },
+}));
+vi.mock('~/routes/_shared/DynamicField', () => ({
   // stands in for the real field: label, then the value or a dash
   DynamicField: ({ field, value, displayValue }: { field: { field: string; label?: unknown }; value: unknown; displayValue: unknown }) => {
     const label = typeof field.label === 'string' ? field.label : ((field.label as Record<string, string> | undefined)?.['zh-CN'] ?? field.field);
@@ -122,4 +124,17 @@ describe('DetailBlockRenderer — empty detail section', () => {
     expect(screen.queryByTestId('detail-section-empty')).toBeNull();
     expect(screen.getByRole('heading', { name: '数据迁移' })).toBeInTheDocument();
   });
+});
+
+vi.mock('~/shared/services/http-client', () => ({ get: vi.fn() }));
+
+it('resolves a polymorphic pair without exposing the stored keys', async () => {
+  const { get } = await import('~/shared/services/http-client');
+  vi.mocked(get).mockResolvedValueOnce({ code: '0', data: { company_name: '云栖设备' } } as never);
+  const pid = '01M6J9RKY4ZSHS7RJ3ZKSK2JP3';
+  renderSection({ fields: [{ field: 'linked_model' }, { field: 'linked_id' }] },
+    { linked_model: 'company', linked_id: pid });
+  await screen.findByText('云栖设备');
+  expect(screen.queryByText(pid)).toBeNull();
+  expect(screen.queryByText('company')).toBeNull();
 });

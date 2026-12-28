@@ -110,17 +110,19 @@ export async function ladder(
   for (const n of [1, 2, 4]) {
     const match = (items: { pid: string }[]) =>
       expect(items.filter((item) => item.pid === pid)).toHaveLength(1);
-    await measure('catalog', () => client.get(library), match, n);
-    await measure(
-      'stewards',
-      () => client.get(governance),
-      (items) => {
-        expect(items.length).toBeLessThanOrEqual(50);
-        expect(items.length).toBeGreaterThan(0);
-        expect(new Set(items.map((x: { pid: string }) => x.pid)).size).toBe(items.length);
-      },
-      n,
-    );
+    if (process.env.REPORT_G05 !== '1') {
+      await measure('catalog', () => client.get(library), match, n);
+      await measure(
+        'stewards',
+        () => client.get(governance),
+        (items) => {
+          expect(items.length).toBeLessThanOrEqual(50);
+          expect(items.length).toBeGreaterThan(0);
+          expect(new Set(items.map((x: { pid: string }) => x.pid)).size).toBe(items.length);
+        },
+        n,
+      );
+    }
     await measure('xlsx', exportFile, (r) => expect(r.runId).toBe(runId), n, expanded ? 30 : 10);
     const forbidden = await Promise.all([
       denied.get(library),

@@ -170,7 +170,7 @@ public class NotificationRuleService {
         }
         try {
             List<QueryCondition> conditions = parseFilterConditions(rule.getConditionFilter());
-            DynamicQueryRequest queryRequest = DynamicQueryRequest.builder()
+            DynamicQueryRequest queryRequest = DynamicQueryRequest.builder().countMode(DynamicQueryRequest.CountMode.exact)
                     .pageNum(1)
                     .pageSize(5)
                     .conditions(conditions)

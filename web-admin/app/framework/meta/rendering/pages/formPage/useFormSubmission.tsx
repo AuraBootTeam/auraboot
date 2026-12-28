@@ -12,8 +12,9 @@ import {
   buildCommandTargetParams,
   getCommandResultRecordPid,
 } from '~/framework/meta/utils/publicRecordId';
-import { resolveCommandValidationSummary } from './formValidationValues';
+import { commandFieldErrors, resolveCommandValidationSummary } from './formValidationValues';
 import {
+  applyFormCommandBindings,
   expandBomUploadReviewPayload,
   buildFormCommandPayload,
   buildDynamicCrudFormPayload,
@@ -100,6 +101,45 @@ export function useFormSubmission({
   // so that save_draft/submit use CREATE instead of UPDATE
   const executeFormAction = useCallback(
     async (button: { commandCode?: string; [key: string]: any }) => {
+      const canProceed = (type: string) => {
+        const validate = button.validateForm !== false && (!type ||
+          ['submit', 'create', 'update', 'edit', 'save', 'command', 'workflow'].includes(type.toLowerCase()));
+        if (validate && schemaFieldNames.size > 0 && !fieldMetaLoaded) {
+          showInfoToast(t('common.loading') || 'Loading...');
+          return false;
+        }
+        if (validate) {
+          const result = validateFormBeforeSubmit();
+          if (Object.keys(result.fieldErrors).length || result.summaryErrors.length) {
+            setFieldErrors(result.fieldErrors);
+            setSummaryErrors(result.summaryErrors);
+            setError(null);
+            notifyValidationFailure(result);
+            return false;
+          }
+        }
+        setFieldErrors({});
+        setSummaryErrors([]);
+        return true;
+      };
+      if (button.actionType && button.confirm === true) {
+        if (!window.confirm(getLocalizedText(button.label, locale, t) + '?')) return;
+        button = { ...button, confirm: false };
+      }
+      if (button.actionType === 'workflow' && resolveActionType(button.action) === 'workflow') {
+        if (!canProceed('workflow')) return;
+        const { getKernel } = await import('~/framework/bootstrap');
+        if (!getKernel().pluginLoader.hasAction('workflow.start')) {
+          setError(locale.startsWith('zh') ? '当前环境未启用工作流，无法启动流程。' : 'Workflow service unavailable.');
+          return;
+        }
+        return handleAction(button as any, formData);
+      }
+      if (button.actionType === 'command' && !button.command && !button.commandCode &&
+          !button.action?.command && !urlCommandCode) {
+        setError(t('common.invalidConfiguration') || 'Missing command');
+        return;
+      }
       const leaveActions = ['cancel', 'back', 'close'];
       if (
         onCancelOverride &&
@@ -118,29 +158,7 @@ export function useFormSubmission({
           setError(null);
           return handleAction(button as any, formData as any);
         }
-        const shouldValidate =
-          ['submit', 'create', 'update', 'edit', 'save', 'command'].includes(
-            actionType.toLowerCase(),
-          ) || !actionType;
-        if (shouldValidate && schemaFieldNames.size > 0 && !fieldMetaLoaded) {
-          showInfoToast(t('common.loading') || 'Loading...');
-          return;
-        }
-        if (shouldValidate) {
-          const validationResult = validateFormBeforeSubmit();
-          if (
-            Object.keys(validationResult.fieldErrors).length > 0 ||
-            validationResult.summaryErrors.length > 0
-          ) {
-            setFieldErrors(validationResult.fieldErrors);
-            setSummaryErrors(validationResult.summaryErrors);
-            setError(null);
-            notifyValidationFailure(validationResult);
-            return;
-          }
-        }
-        setFieldErrors({});
-        setSummaryErrors([]);
+        if (!canProceed(actionType)) return;
         setSubmitting(true);
         return onSubmitOverride(formData)
           .catch((err) => {
@@ -213,32 +231,12 @@ export function useFormSubmission({
         schema?.commands as Record<string, string> | undefined,
         Boolean(recordPid),
       );
-      const shouldValidate =
-        ['submit', 'create', 'update', 'edit', 'save', 'command'].includes(
-          effectiveActionType.toLowerCase(),
-        ) || !effectiveActionType;
-      if (shouldValidate && schemaFieldNames.size > 0 && !fieldMetaLoaded) {
-        showInfoToast(t('common.loading') || 'Loading...');
-        return;
-      }
-      if (shouldValidate) {
-        const validationResult = validateFormBeforeSubmit();
-        if (
-          Object.keys(validationResult.fieldErrors).length > 0 ||
-          validationResult.summaryErrors.length > 0
-        ) {
-          setFieldErrors(validationResult.fieldErrors);
-          setSummaryErrors(validationResult.summaryErrors);
-          setError(null);
-          notifyValidationFailure(validationResult);
-          return;
-        }
-      }
-      setFieldErrors({});
-      setSummaryErrors([]);
+      if (!canProceed(effectiveActionType)) return;
       const commandPayload = projectCommandPayload(
         buildFormCommandPayload(
-          dispatchActionRecord,
+          button.actionType === 'command' && button.command === effectiveCommandCode
+            ? applyFormCommandBindings(dispatchActionRecord, button.payload)
+            : dispatchActionRecord,
           modelFields,
           schema?.blocks,
           recordPid ? dirtyFieldsRef.current : undefined,
@@ -256,6 +254,21 @@ export function useFormSubmission({
 
       // Form command path: execute command directly with explicit operation context.
       // This avoids ambiguity from generic action routing branches (navigate/action registry).
+      const applyServerErrors = (context: unknown): boolean => {
+        if (!context || typeof context !== 'object') return false;
+        const { error, fieldErrors } = context as Record<string, unknown>;
+        const summary = (message: string) =>
+          resolveCommandValidationSummary(message, effectiveCommandCode || '', t, locale);
+        const fields = commandFieldErrors(fieldErrors, schemaFieldNames, message => summary(message).join('; '));
+        const messages = typeof error === 'string' ? summary(error) : [];
+        if (!messages.length && !Object.keys(fields).length) return false;
+        setError(null);
+        setFieldErrors(fields);
+        const summaryErrors = messages.length ? messages : [...new Set(Object.values(fields))];
+        setSummaryErrors(summaryErrors);
+        if (Object.keys(fields).length) notifyValidationFailure({ fieldErrors: fields, summaryErrors });
+        return true;
+      };
       const submitEndpoint = resolveFormSubmitEndpoint(schema, recordPid || null, actionRecord);
       if (submitEndpoint && ['save', 'submit', 'create', 'update'].includes(effectiveActionType)) {
         setSubmitting(true);
@@ -266,9 +279,10 @@ export function useFormSubmission({
         })
           .then((result) => {
             if (!ResultHelper.isSuccess(result)) {
+              if (applyServerErrors(result.context)) return;
               throw new Error(resolveCommandErrorMessage(result, submitEndpoint.endpoint, t));
             }
-            showSuccessToast(t('common.saveSuccess') || 'Saved successfully');
+            showSuccessToast(getLocalizedText(button.successMessage || button.feedback, locale, t) || t('common.saveSuccess') || 'Saved successfully');
             dirtyFieldsRef.current.clear();
             clearFormDraftRef.current();
             navigate(resolveAfterSubmitRedirect(schema, tableName, result.data, recordPid));
@@ -330,14 +344,7 @@ export function useFormSubmission({
         })
           .then(async (result) => {
             if (!ResultHelper.isSuccess(result)) {
-              const contextError = (result as any).context?.error;
-              if (contextError) {
-                setError(null);
-                setSummaryErrors(
-                  resolveCommandValidationSummary(contextError, effectiveCommandCode, t, locale),
-                );
-                return;
-              }
+              if (applyServerErrors(result.context)) return;
               // result.desc / result.message are the generic envelope ("Business error").
               // The reason a command refused the submit lives in context.detail.
               throw new Error(resolveCommandErrorMessage(result, effectiveCommandCode, t));
@@ -422,7 +429,7 @@ export function useFormSubmission({
             // successful save before redirecting. Keep command-backed forms
             // on the same interaction contract; otherwise the record is
             // created and the user is silently dropped back on the list.
-            showSuccessToast(t('common.saveSuccess') || 'Saved successfully');
+            showSuccessToast(getLocalizedText(button.successMessage || button.feedback, locale, t) || t('common.saveSuccess') || 'Saved successfully');
             navigate(resolveAfterSubmitRedirect(schema, tableName, responseData, recordPid));
           })
           .catch((err) => {
@@ -481,7 +488,7 @@ export function useFormSubmission({
                 result.desc || result.message || `Failed to ${effectiveActionType} record`,
               );
             }
-            showSuccessToast(t('common.saveSuccess') || 'Saved successfully');
+            showSuccessToast(getLocalizedText(button.successMessage || button.feedback, locale, t) || t('common.saveSuccess') || 'Saved successfully');
             dirtyFieldsRef.current.clear();
             clearFormDraftRef.current();
             navigate(resolveAfterSubmitRedirect(schema, targetModelCode, result.data, recordPid));
@@ -507,8 +514,8 @@ export function useFormSubmission({
       onCancelOverride,
       notifyValidationFailure,
       recordPid,
-      schema?.modelCode,
-      schema?.blocks,
+      schema,
+      locale,
       setError,
       fieldMetaLoaded,
       schemaFieldNames,

@@ -3,6 +3,7 @@ import com.auraboot.framework.application.security.MachineDataAccessContext;
 
 import com.auraboot.framework.meta.service.*;
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.permission.service.impl.RecordSharePresenceCache;
 import com.auraboot.framework.event.config.TenantAwareTaskDecorator;
 import com.auraboot.framework.event.context.ThreadContextScopes;
 import com.auraboot.framework.common.util.LogSanitizer;
@@ -128,6 +129,7 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
     private final PayloadTemporalNormalizer payloadTemporalNormalizer;
     private final FieldPermissionService fieldPermissionService;
     private final NativeReadFieldProjection nativeReadFields;
+
     private final ExecutorRegistry executorRegistry;
     private final ThreadContextScopes threadContexts;
     private static final Set<String> SYSTEM_COLUMNS = SystemFieldConstants.QUERY_TRANSPARENT;
@@ -264,9 +266,9 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
     }
 
     private List<Map<String, Object>> enrichListRecords(
-            String modelCode,
+            ModelDefinition model,
             List<Map<String, Object>> records) {
-        return readSupport().enrichListRecords(modelCode, records);
+        return readSupport().enrichListRecords(model, records);
     }
 
     private void enrichAuditUserDisplayFields(
@@ -891,6 +893,11 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
     private Map<String, Map<String, Object>> projectPhysicalBatch(ModelDefinition model, Long tenant,
             Set<String> keys, Map<String, Map<String, Object>> raw) {
         String code = model.getCode();
+        // Projection itself evaluates share rules. Warm existence only for exact,
+        // live rows in this tenant before the first per-record permission check.
+        if (!raw.isEmpty()) {
+            applicationContext.getBean(RecordSharePresenceCache.class).prefetch(tenant, code, raw.keySet());
+        }
         var visible = new LinkedHashMap<String, Map<String, Object>>();
         for (var pid : keys) {
             var row = raw.get(pid);
