@@ -1,3 +1,4 @@
+import '../report-controls.css';
 import { useState, useEffect, useRef } from 'react';
 import { useLabel, buttonClass } from './GridSetup';
 
@@ -288,7 +289,7 @@ export function ReaderFile({ job, history = false }: { job: DownloadJob; history
       ) : (
         <button
           type="button"
-          className="rounded-md bg-blue-700 px-3 py-2 font-medium text-white disabled:opacity-60"
+          className="report-reader-primary rounded-md px-3 py-2 font-medium disabled:opacity-60"
           disabled={busy || blocked}
           data-testid={testid}
           onClick={() => void save()}

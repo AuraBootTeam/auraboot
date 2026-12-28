@@ -1,3 +1,4 @@
+import { ReportDateInput } from './ReportDateInput';
 import { address } from './grid/coordinates';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLabel, buttonClass } from './grid/GridSetup';
@@ -96,7 +97,7 @@ export function QuickDates({
         </button>
       ))}
       {showMonth && (
-        <input
+        <ReportDateInput
           className="max-w-full rounded border bg-white p-1 text-sm"
           type="month"
           min="0001-01"

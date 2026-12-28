@@ -1,3 +1,4 @@
+import { ReportDateInput } from '../ReportDateInput';
 import { ArrowUp, ArrowDown } from 'lucide-react';
 import { EntryTools } from './EntryTools';
 import { Input } from '~/ui/ui/input';
@@ -369,7 +370,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
           />{' '}
           {t('按年填报', 'Annual entry')}
         </label>
-        <input
+        <ReportDateInput
           type={annual ? 'number' : 'month'}
           aria-label={t('填报期间', 'Entry period')}
           className={input}

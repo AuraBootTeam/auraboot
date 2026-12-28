@@ -1,3 +1,4 @@
+import { ReportDateInput } from '../ReportDateInput';
 import { useState } from 'react';
 import { useLabel, buttonClass as btn, inputClass as input } from './GridSetup';
 import type { Form } from './entry';
@@ -64,7 +65,7 @@ export function BudgetPanel({
           </label>
           <label>
             {t('截止日期', 'Due date')}
-            <input
+            <ReportDateInput
               type="date"
               className={input}
               value={due}
@@ -158,7 +159,7 @@ export function BudgetPanel({
                 <div className="flex flex-wrap items-center gap-2">
                   <label>
                     {t('延期至', 'Extend through')}{' '}
-                    <input
+                    <ReportDateInput
                       className={input}
                       type="date"
                       value={extension}

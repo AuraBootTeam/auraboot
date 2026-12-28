@@ -1,3 +1,4 @@
+import { ReportDateInput } from '~/plugins/core-designer/components/report-designer/contract/ReportDateInput';
 import { CatalogPager } from './CatalogPager';
 import {
   businessDay,
@@ -681,7 +682,7 @@ function Catalog({
                 {period.unit === 'month'
                   ? l('业务月份', 'Business month')
                   : l('业务日期', 'Business date')}
-                <input
+                <ReportDateInput
                   className={button}
                   type={period.unit === 'month' ? 'month' : 'date'}
                   min={period.unit === 'month' ? '0001-01' : '0001-01-01'}
