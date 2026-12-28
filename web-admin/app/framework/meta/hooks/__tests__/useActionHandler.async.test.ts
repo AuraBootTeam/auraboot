@@ -2421,7 +2421,34 @@ describe('useActionHandler dynamic choices fail before submission', () => {
       expect(fetchResultMock.mock.calls[0][1].params).toMatchObject({ expectedVersion: 4, payload: { reason: 'ok' } });
       expect(fetchResultMock.mock.calls[0][1].params.payload).not.toHaveProperty('oldData');
       expect(loadData).toHaveBeenCalledTimes(reads);
+      if (reads) expect(result.current.error).toContain('已刷新');
+      else expect(result.current.error).not.toContain('已刷新');
       expect(result.current.error).toBeTruthy();
+    } finally {
+      prompt.mockRestore();
+    }
+  });
+
+  it.each([true, false])('checks the table read result after a stale review (failed %s)', async (failed) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code: '41001', message: 'Review rejected' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:review': { refreshOnReviewConflict: true },
+    } } }) as any;
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const prompt = vi.spyOn(actionRegistry, 'promptInputForm').mockResolvedValue({ reason: 'ok' });
+    try {
+      const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+        dataSourceManager: { reload, getState: () => ({ error: failed ? 'offline' : null }) } as any,
+        context: {} as any, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any }));
+      const action = { code: 'review', action: { type: 'command', command: 'example:review',
+        inputFields: [{ field: 'reason', type: 'textarea' }], expectedVersion: 4, refresh: ['queue', 'counts'],
+        includeRecordPayload: false } } as unknown as ButtonConfig;
+      await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 4 }));
+      expect(fetchResultMock).toHaveBeenCalledTimes(1);
+      expect(reload).toHaveBeenCalledWith(['queue', 'counts']);
+      expect(result.current.error).toContain(failed ? '刷新失败' : '已刷新');
     } finally {
       prompt.mockRestore();
     }

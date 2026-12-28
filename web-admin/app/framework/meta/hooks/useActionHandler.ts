@@ -1182,18 +1182,33 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
               if (
                 (refreshTarget || refreshReview) &&
                 targetRecordPid &&
-                context.loadData &&
+                (context.loadData || (refreshIds?.length && dataSourceManager?.reload)) &&
                 !actionSignal?.aborted &&
                 !actionScope?.aborted
               ) {
                 try {
-                  await context.loadData();
+                  if (context.loadData) {
+                    await context.loadData();
+                  } else if (refreshIds?.length && dataSourceManager) {
+                    await dataSourceManager.reload(refreshIds);
+                    const readFailure = refreshIds
+                      .map((id) => dataSourceManager.getState?.(id)?.error)
+                      .find(Boolean);
+                    if (readFailure) throw readFailure;
+                  }
                 } catch {
                   // A failed read must never turn the rejected write into a success.
                   throw new Error(
                     locale?.startsWith('zh')
                       ? '本次操作未生效，记录刷新失败。请刷新页面后核对当前状态。'
                       : 'The action was rejected and the record could not be refreshed. Reload the page to check its status.',
+                  );
+                }
+                if (refreshReview) {
+                  throw new Error(
+                    locale?.startsWith('zh')
+                      ? '记录已更新，本次提交未生效。已刷新，请核对最新内容后重新提交。'
+                      : 'The record changed. Your submission was rejected. Review the refreshed information before submitting again.',
                   );
                 }
               }
