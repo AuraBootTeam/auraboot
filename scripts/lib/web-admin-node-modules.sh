@@ -1,31 +1,13 @@
 #!/usr/bin/env bash
 
-# Validate a Web Admin node_modules view before reusing it in another checkout.
+# Validate a Web Admin node_modules view for the current checkout.
 # The caller supplies the node_modules directory, not the Web Admin root.
 web_admin_node_modules_matches_checkout() {
   local candidate="$1" target="$2" helper_dir
-  web_admin_node_modules_usable "$candidate" || return 1
+  [ -d "$candidate" ] || return 1
   helper_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
-  node "$helper_dir/web-admin-lock-contract.mjs" "$candidate" "$target" >/dev/null 2>&1
-}
-
-# A view may be linked from another checkout only while its tool shims still run the files its
-# package links expose, seen through the borrowing checkout's path. Some pnpm installs write shims of
-# "$basedir/../../../node_modules/.pnpm/<package>/...": they resolve from the path the shim was
-# invoked by. Reached through a symlink from another checkout, such a shim starts the copy in that
-# checkout's own root store while the package links still lead into the owner's store, and two
-# copies of one version meet in a single process (measured with playwright@1.60.0: "Playwright Test
-# did not expect test.describe.configure() to be called here"). Shims that are links into their
-# package (published capsules) or that reach it through the view ("$basedir/../<package>/...") follow
-# the view and stay consistent.
-web_admin_node_modules_seedable() {
-  local candidate="$1" shim
-  [ -d "$candidate/.bin" ] || return 0
-  for shim in "$candidate"/.bin/*; do
-    [ -f "$shim" ] || continue
-    grep -q '"\$basedir/\.\./\.\./\.\./node_modules/\.pnpm/' "$shim" && return 1
-  done
-  return 0
+  node "$helper_dir/web-admin-lock-contract.mjs" "$candidate" "$target" >/dev/null 2>&1 || return 1
+  web_admin_node_modules_usable "$candidate"
 }
 
 web_admin_node_modules_usable() {
@@ -43,7 +25,7 @@ web_admin_node_modules_usable() {
 
   # Published capsule package links resolve into their sibling .pnpm store.
   # Accept that boundary only when the owner receipt proves this exact view;
-  # otherwise a healthy capsule is replaced by a mutable sibling checkout.
+  # ordinary dependency directories must belong to this checkout.
   if [ -f "$(dirname "$candidate_real")/.aura-dependency-capsule.json" ]; then
     capsule_virtual_store="$(node - "$candidate_real" <<'NODE'
 const fs = require('node:fs');
@@ -63,6 +45,8 @@ try {
 } catch { process.exit(1); }
 NODE
     )" || return 1
+  elif [ "$candidate_real" != "$checkout_root/web-admin/node_modules" ]; then
+    return 1
   fi
 
   for entry in \
