@@ -48,14 +48,75 @@ final class AgentDefinitionRecovery {
         return sameFamily == null || sameFamily != 1;
     }
 
+    // A tracking row owns the previous image, which in turn includes its tracking row.
+    // Keep new images as siblings. The original legacy chain is one opaque JSONB text
+    // value at the tail, never re-escaped inside another serialized image on reimport.
+    static final String TRACKING_SNAPSHOT = """
+            SELECT jsonb_build_object(
+                'tracking', to_jsonb(r) - 'previous_state',
+                'trackingHistory', CASE
+                    WHEN r.previous_state IS NULL THEN '[]'::jsonb
+                    WHEN jsonb_typeof(r.previous_state->'trackingHistory') = 'array'
+                        THEN jsonb_build_array(r.previous_state - 'trackingHistory')
+                             || (r.previous_state->'trackingHistory')
+                    WHEN r.previous_state->'trackingHistory' IS NOT NULL THEN 'null'::jsonb
+                    ELSE jsonb_build_array(r.previous_state::text)
+                END)::text
+            FROM ab_plugin_resource r
+            WHERE tenant_id=? AND resource_type='agent_definition' AND resource_code=?
+            """;
+
+    private static List<?> requireHistory(Map<String, Object> snapshot) {
+        if (!(snapshot.get("trackingHistory") instanceof List<?> history))
+            throw new PluginException("Invalid Agent tracking history");
+        for (int i = 0; i < history.size(); i++) {
+            Object item = history.get(i);
+            if (i == history.size() - 1 && item instanceof String raw && !raw.isBlank()) continue;
+            if (!(item instanceof Map<?, ?> frame) || frame.containsKey("trackingHistory")
+                    || !(frame.get("schemaVersion") instanceof Number version) || version.intValue() != 1
+                    || !(frame.get("agent") instanceof Map<?, ?>) || !(frame.get("evalCases") instanceof List<?>))
+                throw new PluginException("Invalid Agent tracking history entry");
+        }
+        return history;
+    }
+
+    String restoreTrackingJson(Map<String, Object> before, Map<String, Object> priorTracking) {
+        if (!before.containsKey("trackingHistory")) {
+            if (!priorTracking.containsKey("previous_state")) throw new PluginException("Missing Agent tracking history");
+            return encode(priorTracking);
+        }
+        var history = requireHistory(before);
+        var row = new LinkedHashMap<>(priorTracking);
+        if (row.containsKey("previous_state")) throw new PluginException("Ambiguous Agent tracking history");
+        if (history.isEmpty()) {
+            row.put("previous_state", null);
+        } else if (history.getFirst() instanceof String legacy) {
+            // Let PostgreSQL restore the old jsonb column, without traversing an arbitrarily
+            // deep legacy object in Jackson or increasing the application's depth limit.
+            return jdbc.queryForObject("""
+                    SELECT jsonb_set(?::jsonb, '{previous_state}', ?::jsonb)::text
+                    """, String.class, encode(row), legacy);
+        } else {
+            var image = asMap(history.getFirst());
+            image.put("trackingHistory", history.subList(1, history.size()));
+            row.put("previous_state", image);
+        }
+        return encode(row);
+    }
+
     Map<String, Object> before(Long tenant, String code) {
         tracking.lockByTypeAndCode(tenant, ResourceType.AGENT_DEFINITION.code(), code);
         Map<String, Object> state = content(tenant, code);
-        List<String> rows = jdbc.queryForList("""
-                SELECT to_jsonb(r)::text FROM ab_plugin_resource r
-                WHERE tenant_id=? AND resource_type='agent_definition' AND resource_code=?
-                """, String.class, tenant, code);
-        state.put("tracking", rows.isEmpty() ? null : decode(rows.getFirst()));
+        List<String> rows = jdbc.queryForList(TRACKING_SNAPSHOT, String.class, tenant, code);
+        if (rows.size() > 1) throw new PluginException("Ambiguous Agent recovery owner");
+        if (rows.isEmpty()) {
+            state.put("tracking", null);
+        } else {
+            var snapshot = decode(rows.getFirst());
+            requireHistory(snapshot);
+            state.put("tracking", snapshot.get("tracking"));
+            state.put("trackingHistory", snapshot.get("trackingHistory"));
+        }
         return state;
     }
 
@@ -102,6 +163,9 @@ final class AgentDefinitionRecovery {
                     Integer.class, resource.getTenantId(), priorTracking.get("plugin_pid"));
             if (activeOwner == null || activeOwner != 1) throw new PluginException("Agent recovery prior owner is retired or missing");
         }
+        if (priorTracking == null && before.containsKey("trackingHistory"))
+            throw new PluginException("Agent recovery tracking is missing");
+        String trackingJson = priorTracking == null ? null : restoreTrackingJson(before, priorTracking);
         for (Map<String, Object> c : priorCases) {
             if (number(c.get("tenant_id")) != resource.getTenantId() || !Objects.equals(c.get("agent_code"), resource.getResourceCode()))
                 throw new PluginException("Agent recovery eval snapshot identity mismatch");
@@ -114,9 +178,9 @@ final class AgentDefinitionRecovery {
         jdbc.update("DELETE FROM ab_agent_eval_case WHERE tenant_id=? AND agent_code=?", resource.getTenantId(), resource.getResourceCode());
         jdbc.update("INSERT INTO ab_agent_eval_case SELECT * FROM jsonb_populate_recordset(NULL::ab_agent_eval_case,?::jsonb)", encode(priorCases));
         if (priorTracking == null) tracking.deleteById(current.getId());
-        else if (tracking.restoreAgentTrackingSnapshot(current.getId(), resource.getTenantId(), encode(priorTracking)) != 1)
+        else if (tracking.restoreAgentTrackingSnapshot(current.getId(), resource.getTenantId(), trackingJson) != 1)
             throw new PluginException("Agent recovery tracking changed");
-        Map<String, Object> expected = new LinkedHashMap<>(before); expected.remove("tracking");
+        Map<String, Object> expected = new LinkedHashMap<>(before); expected.remove("tracking"); expected.remove("trackingHistory");
         if (!same(expected, content(resource.getTenantId(), resource.getResourceCode())))
             throw new PluginException("Agent recovery snapshot was not fully restored");
     }
