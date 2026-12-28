@@ -5,7 +5,7 @@ import { useLocation, useRevalidator } from 'react-router';
 import { useRootLoaderData } from '~/root-data';
 import { useI18n } from '~/contexts/I18nContext';
 import NavigationLink, { matchesNavigationTarget } from './NavigationLink';
-import SidebarSubmenu, { resolveMenuLabel } from '~/routes/SidebarSubmenu';
+import SidebarSubmenu, { isPathInSubmenu, resolveMenuLabel } from '~/routes/SidebarSubmenu';
 import { XMarkIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { resolveIcon } from '~/utils/icon-resolver';
@@ -521,12 +521,4 @@ function PopoverGroup({
       )}
     </div>
   );
-}
-
-function isPathInSubmenu(items: any[], pathname: string): boolean {
-  for (const item of items) {
-    if (item.path.split('?')[0] === pathname) return true;
-    if (item.submenu && isPathInSubmenu(item.submenu, pathname)) return true;
-  }
-  return false;
 }
