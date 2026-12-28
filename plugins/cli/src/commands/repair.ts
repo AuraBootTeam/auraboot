@@ -1,4 +1,5 @@
-import { cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readRegularFile } from '../utils/local-files.js';
+import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Command } from 'commander';
@@ -21,8 +22,7 @@ function documents(dir: string, kind: string): Document[] {
   const paths = existsSync(path) ? readdirSync(path).filter(n => n.endsWith('.json')).map(n => join(path, n))
     : existsSync(path + '.json') ? [path + '.json'] : [];
   return paths.map(path => {
-    if (realpathSync(path) !== path || !lstatSync(path).isFile()) throw new Error('Expected regular plugin file: ' + path);
-    const before = readFileSync(path, 'utf8');
+    const before = readRegularFile(path);
     const data = JSON.parse(before, (_, value) => {
       if (typeof value === 'number' && !Number.isSafeInteger(value) && Number.isInteger(value)) {
         throw new Error('Unsafe numeric identifier. Store 64-bit IDs as strings before editing.');
@@ -158,7 +158,7 @@ export function repair(dir: string, migration: boolean, options: Options) {
     const written: Document[] = [];
     try {
       if (options.out) {
-        stage = mkdtempSync(join(dirname(dest), '.aura-migrate-'));
+        stage = mkdtempSync(join(realpathSync(dirname(dest)), '.aura-migrate-'));
         cpSync(source, stage, { recursive: true, filter: path => {
           if (['.git', 'node_modules', 'dist', '.aura', '.env'].includes(basename(path))) return false;
           if (lstatSync(path).isSymbolicLink()) throw new Error('Cannot migrate symlink ' + path);
@@ -167,7 +167,7 @@ export function repair(dir: string, migration: boolean, options: Options) {
       }
       for (const doc of changed) {
         const path = join(stage ?? source, doc.file);
-        if (readFileSync(path, 'utf8') !== doc.before) throw new Error('Source changed: ' + doc.file);
+        if (readRegularFile(path) !== doc.before) throw new Error('Source changed: ' + doc.file);
         replaceFile(path, JSON.stringify(doc.data, null, 2) + '\n');
         written.push(doc);
       }

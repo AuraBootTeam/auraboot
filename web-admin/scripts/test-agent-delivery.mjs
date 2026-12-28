@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { closeSync, constants, openSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { authenticateBffSession } from '../tests/helpers/bff-auth-session.ts';
 import { chromium, expect } from '@playwright/test';
@@ -25,7 +25,17 @@ function invoke(jwt, ...args) {
 }
 const aura = (...args) => invoke(token, ...args);
 function read(path) { return JSON.parse(readFileSync(join(root, path), 'utf8')); }
-function save(path, value) { writeFileSync(join(root, path), JSON.stringify(value, null, 2)); }
+function save(path, value) {
+  const bytes = Buffer.from(JSON.stringify(value, null, 2));
+  assert.ok(bytes.length <= 1024 * 1024, 'Unexpected evidence size');
+  const flags = constants.O_CREAT | constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW;
+  const fd = openSync(join(root, path), flags, 0o600);
+  try {
+    writeFileSync(fd, bytes);
+  } finally {
+    closeSync(fd);
+  }
+}
 async function request(path, data, jwt = token, expected = 200) {
   const res = await fetch(api + path, { method: data ? 'POST' : 'GET', redirect: 'error',
     headers: { ...(jwt ? { Authorization: 'Bearer ' + jwt } : {}), 'Content-Type': 'application/json' },

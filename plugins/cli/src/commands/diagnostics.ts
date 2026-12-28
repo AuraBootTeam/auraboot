@@ -1,4 +1,5 @@
-import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeReceipt } from '../utils/local-files.js';
+import { createReadStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -28,14 +29,14 @@ export function recordExecution(code: string, response: ApiResponse) {
   if (!id || !validId.test(id) || !identifier.test(code)) return;
   try {
     mkdirSync(folder(), { recursive: true, mode: 0o700 });
-    writeFileSync(join(folder(), id + '.json'), JSON.stringify({ commandCode: code, status: response.status,
-      ok: response.ok, at: new Date().toISOString() }), { flag: 'wx', mode: 0o600 });
+    writeReceipt(join(folder(), Buffer.from(id, 'hex').toString('hex') + '.json'), { commandCode: code, status: Number(response.status),
+      ok: response.ok === true, at: new Date().toISOString() });
   } catch { console.error('Could not save local trace receipt. Use the server log to inspect the trace ID.'); }
 }
 
 export async function trace(id: string, log?: string) {
   if (!validId.test(id)) throw new Error('Expected an X-Trace-Id header (16 or 32 hex digits).');
-  const path = join(folder(), id + '.json');
+  const path = join(folder(), id.toLowerCase() + '.json');
   const receipt = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
   let commandCode = identifier.test(receipt?.commandCode) && receipt?.commandCode ? receipt.commandCode : undefined;
   let status = Number(receipt?.status) || undefined;

@@ -1,8 +1,9 @@
+import { readRegularFile } from '../utils/local-files.js';
 import { BusinessTests, businessSuite } from './suite.js';
 import { scenario, RelatedTests } from './scenario.js';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import type { Command } from 'commander';
 import { loadPlugin } from '../utils/plugin-loader.js';
@@ -111,19 +112,22 @@ export function registerTests(group: Command) {
       .action((dir, options) => {
         try {
           const files = renderTests(dir ?? '.', options);
-          const out = resolve(options.out);
+          if (mode === 'generate') mkdirSync(resolve(options.out), { recursive: true });
+          const out = realpathSync(resolve(options.out));
           let summary: unknown;
+          const pending = new Map<string, string>();
           for (const [name, source] of files) {
             const file = resolve(out, name);
-            if ((mode === 'run' || existsSync(file)) && readFileSync(file, 'utf8') !== source)
-              throw new Error('Modified or stale test. Review and regenerate in a new directory: ' + name);
+            try {
+              if (readRegularFile(file) !== source)
+                throw new Error('Modified or stale test. Review and regenerate in a new directory: ' + name);
+            } catch (error) {
+              if (mode !== 'generate' || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+              pending.set(file, source);
+            }
           }
           if (mode === 'generate') {
-            mkdirSync(out, { recursive: true });
-            for (const [name, source] of files) {
-              const file = resolve(out, name);
-              if (!existsSync(file)) writeFileSync(file, source, { flag: 'wx' });
-            }
+            for (const [file, source] of pending) writeFileSync(file, source, { flag: 'wx' });
           } else {
             if (!options.yes) throw new Error('Test creates records. Supply --yes on a disposable tenant.');
             const run = (args: string[]) => {
