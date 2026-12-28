@@ -1166,18 +1166,25 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                   )),
               },
             ).catch(async (failure: unknown) => {
-              if (
+              const conflict =
+                failure instanceof CommandExecutionError &&
+                (failure.httpStatus === 409 || failure.code === '41001');
+              const refreshReview =
+                policy?.refreshOnReviewConflict === true &&
+                reviewedVersion !== undefined &&
+                !!collectedInputs &&
+                conflict;
+              const refreshTarget =
                 policy?.refreshOnTargetRejection === true &&
-                targetRecordPid &&
                 !collectedInputs &&
+                failure instanceof CommandExecutionError &&
+                (failure.httpStatus === 403 || failure.code === '403' || conflict);
+              if (
+                (refreshTarget || refreshReview) &&
+                targetRecordPid &&
                 context.loadData &&
                 !actionSignal?.aborted &&
-                !actionScope?.aborted &&
-                failure instanceof CommandExecutionError &&
-                (failure.httpStatus === 403 ||
-                  failure.httpStatus === 409 ||
-                  failure.code === '403' ||
-                  failure.code === '41001')
+                !actionScope?.aborted
               ) {
                 try {
                   await context.loadData();

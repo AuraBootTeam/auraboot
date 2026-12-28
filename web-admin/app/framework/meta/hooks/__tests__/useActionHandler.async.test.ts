@@ -2399,6 +2399,34 @@ describe('useActionHandler dynamic choices fail before submission', () => {
     if (code === '403') expect(result.current.error).toContain('本次操作未生效');
   });
 
+  it.each([
+    ['41001', true, 1], ['41001', false, 0], ['403', true, 0], ['NETWORK_ERROR', true, 0],
+  ] as const)('reloads pinned reviews once without replaying %s (opt-in %s)', async (code, enabled, reads) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code, message: 'Review rejected' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:review': { refreshOnReviewConflict: enabled },
+    } } }) as any;
+    const loadData = vi.fn().mockResolvedValue(undefined);
+    const prompt = vi.spyOn(actionRegistry, 'promptInputForm').mockResolvedValue({ reason: 'ok' });
+    try {
+      const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+        context: { loadData } as any, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any }));
+      const action = { code: 'review', action: { type: 'command', command: 'example:review',
+        inputFields: [{ field: 'reason', type: 'textarea' }], expectedVersion: 4,
+        includeRecordPayload: false } } as unknown as ButtonConfig;
+      await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 4, oldData: 'private' }));
+      expect(fetchResultMock).toHaveBeenCalledTimes(1);
+      expect(fetchResultMock.mock.calls[0][1].params).toMatchObject({ expectedVersion: 4, payload: { reason: 'ok' } });
+      expect(fetchResultMock.mock.calls[0][1].params.payload).not.toHaveProperty('oldData');
+      expect(loadData).toHaveBeenCalledTimes(reads);
+      expect(result.current.error).toBeTruthy();
+    } finally {
+      prompt.mockRestore();
+    }
+  });
+
   it('keeps the rejection visible when the follow-up read fails', async () => {
     fetchResultMock.mockReset();
     fetchResultMock.mockResolvedValue({ code: '403', message: 'Access forbidden' });
