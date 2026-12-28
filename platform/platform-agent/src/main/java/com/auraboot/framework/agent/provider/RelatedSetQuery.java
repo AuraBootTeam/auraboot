@@ -122,18 +122,63 @@ public class RelatedSetQuery {
         }
         var result = evaluate(tenant, root, scope, plan);
         var receipt = new LinkedHashMap<>(result.receipt());
+        if ("set_result".equals(receipt.get("outcome")) && plan.get("rules") instanceof List<?> rules
+                && !Boolean.TRUE.equals(receipt.get("partial"))
+                && List.of("selected","excluded","filters").stream().allMatch(k -> List.of().equals(scope.get(k)))
+                && root.fields().entrySet().stream().filter(e -> e.getKey().endsWith("_owner")
+                    && root.visible().contains(e.getKey()) && "sys_user".equals(e.getValue().target())).count()==1
+                && monitorable(root, rules)) {
+            receipt.put("monitorable",true);
+            receipt.put("watchKeyword", scope.get("keyword"));
+        }
         if (parent != null) receipt.put("summary", "重新核算 · " + receipt.get("summary"));
         if (!session.isBlank()) history.save(session, parent, plan, result.codes(), receipt, result.rows(), result.ids());
         return receipt;
     }
 
-    record Evaluation(Map<String, Object> receipt, List<?> rows, List<String> ids, Set<String> codes) {}
+    record Evaluation(Map<String, Object> receipt, List<?> rows, List<String> ids, Set<String> codes, Set<String> contacts) {}
 
     AnalysisHistory.Snapshot forAction(String id) {
         var source = history.forAction(id);
         if (!"set_result".equals(source.receipt().get("outcome")) || source.ids().isEmpty()
                 || source.ids().size() > 20 || Boolean.TRUE.equals(source.receipt().get("partial"))) throw unavailable();
         return source;
+    }
+
+    // Only a rolling event date and actual contact types can prove a follow-up.
+    private boolean monitorable(Node root, List<?> rules) {
+        var negatives = rules.stream().filter(r -> r instanceof Map<?,?> m && "none".equals(m.get("match"))).toList();
+        if (negatives.size()!=1 || rules.size()<2 || !(negatives.getFirst() instanceof Map<?,?> rule)
+                || !(rule.get("path") instanceof List<?> path) || path.size()!=1
+                || !(rule.get("filters") instanceof List<?> filters) || filters.size()!=2) return false;
+        var tenant = MetaContext.getCurrentTenantId();
+        var timeline = timelines.find(tenant, root.model(), String.valueOf(path.getFirst()));
+        if (timeline == null) return false;
+        var node = records.node(tenant, timeline.model());
+        boolean dated=false, contacted=false;
+        for (var raw:filters) {
+            if (!(raw instanceof Map<?,?> f) || !"1".equals(String.valueOf(f.get("level")))) return false;
+            for (var entry:node.fields().entrySet()) {
+                var field=entry.getValue();
+                if (!node.visible().contains(entry.getKey()) || !f.get("field").equals(field.label())) continue;
+                if (entry.getKey().endsWith("_date") && "days".equals(f.get("op"))) dated=true;
+                if (entry.getKey().endsWith("_type") && Set.of("in","eq").contains(f.get("op"))) {
+                    var allowed = List.of("call","visit").stream().map(field.choices()::get)
+                            .filter(java.util.Objects::nonNull).toList();
+                    contacted = java.util.Arrays.stream(f.get("value").toString().split("[,，]"))
+                            .map(String::strip).allMatch(allowed::contains);
+                }
+            }
+        }
+        return dated && contacted;
+    }
+
+    Evaluation observe(AnalysisHistory.Snapshot source) {
+        var tenant = MetaContext.getCurrentTenantId();
+        var root = records.node(tenant, (String) source.plan().get("page"));
+        var result = evaluate(tenant, root, (Map<?, ?>) source.plan().get("scope"), source.plan());
+        if (!source.versions().keySet().equals(result.codes()) || result.ids().size() > 20) throw unavailable();
+        return result;
     }
 
     Set<String> eligible(AnalysisHistory.Snapshot source) {
@@ -194,6 +239,7 @@ public class RelatedSetQuery {
         int scanned = candidates.size();
         int budget = MAX_ROWS * 2 - scanned;
         rules.sort(Comparator.comparing(r -> r.route().timeline() != null));
+        Set<String> contacts = Set.of();
         for (Rule rule : rules) {
             List<List<Map<String, Object>>> levels = new ArrayList<>();
             levels.add(candidates);
@@ -223,6 +269,9 @@ public class RelatedSetQuery {
                 levels.add(rows);
             }
             var ids = matches(rule, levels, membership);
+            // Retain positive evidence before the negative timeline rule removes matches.
+            // Losing visibility or failing a different business predicate never proves contact.
+            if (rule.exclude() && rule.route().timeline() != null) contacts = Set.copyOf(ids);
             candidates.removeIf(row -> rule.exclude() == ids.contains(row.get("pid")));
         }
         String drill = "";
@@ -239,7 +288,7 @@ public class RelatedSetQuery {
             receipt.put("conditions", drill + receipt.get("conditions"));
             if (!rules.isEmpty()) receipt.put("conditions", String.join("；", rules.stream().map(Rule::caption).toList())
                     + "；" + receipt.get("conditions"));
-            return new Evaluation(receipt, engine.allRows, ids, codes);
+            return new Evaluation(receipt, engine.allRows, ids, codes, contacts);
         }
         if (root.title() == null || !root.visible().contains(root.title())) throw unavailable();
         var complete = candidates.stream().map(row -> {
@@ -256,7 +305,7 @@ public class RelatedSetQuery {
                 (candidates.size() > preview.size() ? "仅展示前 20 条：" : "匹配记录：") + String.join("、", preview));
         return new Evaluation(Map.of("outcome", "set_result", "count", candidates.size(), "scanned", scanned,
                 "scope", range, "conditions", conditions, "coverage", coverage, "rows", preview,
-                "partial", candidates.size() > preview.size(), "summary", summary, "asOf", now.toString()), complete, ids, codes);
+                "partial", candidates.size() > preview.size(), "summary", summary, "asOf", now.toString()), complete, ids, codes, contacts);
     }
 
     // Positive conditions sharing a branch describe one witness. Never intersect

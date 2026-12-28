@@ -30,6 +30,7 @@ export function AnalysisActionPanel({ id }: { id: string }) {
   const [error, setError] = useState(false);
   const labels: Record<string, string> = {
     preview: t('待确认', 'Review'),
+    queued: t('后台办理中，关闭页面后继续', 'Running in background'),
     running: t('执行中', 'Running'),
     paused: t('已暂停', 'Paused'),
     partial: t('部分未完成', 'Incomplete'),
@@ -207,6 +208,9 @@ export function AnalysisActionPanel({ id }: { id: string }) {
                 t('确认范围', 'Confirm scope') + ' (' + selected.length + ')',
                 !selected.length,
               )}
+            {state === 'running' && button('background', t('转后台办理剩余项', 'Process remaining in background'))}
+            {state === 'queued' && button('preview', t('刷新进度', 'Refresh progress'))}
+            {state === 'queued' && button('pause', t('暂停', 'Pause'))}
             {state === 'running' && button('next', t('办理下一条', 'Execute next'))}
             {state === 'running' &&
               !continuous &&

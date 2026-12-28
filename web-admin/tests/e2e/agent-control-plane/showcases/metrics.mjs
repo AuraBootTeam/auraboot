@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 export function metrics({
+  waitForRestart,
   config,
   tenant,
   output,
@@ -396,7 +397,7 @@ export function metrics({
   }
   return {
     scale: scaleBenchmark({ config, tenant, output, login, list, ask, read, insert }),
-    ...operations({ config, tenant, output, login, list, ask, read, capture, post, insert }),
+    ...operations({ waitForRestart, config, tenant, output, login, list, ask, read, capture, post, insert }),
     ...advanced({ config, tenant, output, login, read, capture, list, ask, post, insert, grant }),
     benchmark,
     publishMetric,

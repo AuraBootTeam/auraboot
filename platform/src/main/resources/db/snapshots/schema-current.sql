@@ -1962,6 +1962,35 @@ CREATE TABLE public.ab_agent_analysis_action (
 
 
 --
+-- Name: ab_agent_analysis_monitor; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_agent_analysis_monitor (
+    pid character varying(32) NOT NULL,
+    tenant_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    member_id bigint NOT NULL,
+    env_id bigint,
+    role_ids jsonb NOT NULL,
+    kind character varying(12) NOT NULL,
+    parent_pid character varying(32),
+    scope_key character varying(64),
+    source jsonb NOT NULL,
+    cases jsonb DEFAULT '[]'::jsonb NOT NULL,
+    state character varying(16) NOT NULL,
+    cadence integer NOT NULL,
+    remaining integer NOT NULL,
+    revision integer DEFAULT 0 NOT NULL,
+    due_at timestamp with time zone,
+    checked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    CONSTRAINT ab_agent_analysis_monitor_kind_check CHECK (((kind)::text = ANY ((ARRAY['watch'::character varying, 'work'::character varying])::text[]))),
+    CONSTRAINT ab_agent_analysis_monitor_remaining_check CHECK ((remaining >= 0))
+);
+
+
+--
 -- Name: ab_agent_approval; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -21098,6 +21127,14 @@ ALTER TABLE ONLY public.ab_agent_analysis_action
 
 
 --
+-- Name: ab_agent_analysis_monitor ab_agent_analysis_monitor_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_agent_analysis_monitor
+    ADD CONSTRAINT ab_agent_analysis_monitor_pkey PRIMARY KEY (pid);
+
+
+--
 -- Name: ab_agent_approval_notification_outbox ab_agent_approval_notification_outbox_pid_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -27471,6 +27508,27 @@ ALTER TABLE ONLY public.ab_tenant_application_binding_history
 
 ALTER TABLE ONLY public.ab_user_data_domain
     ADD CONSTRAINT uq_user_data_domain UNIQUE (user_id, domain_id);
+
+
+--
+-- Name: ab_analysis_monitor_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_analysis_monitor_due ON public.ab_agent_analysis_monitor USING btree (due_at, pid) WHERE (due_at IS NOT NULL);
+
+
+--
+-- Name: ab_analysis_monitor_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_analysis_monitor_owner ON public.ab_agent_analysis_monitor USING btree (tenant_id, member_id, created_at DESC);
+
+
+--
+-- Name: ab_analysis_monitor_scope; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ab_analysis_monitor_scope ON public.ab_agent_analysis_monitor USING btree (tenant_id, member_id, COALESCE(env_id, (0)::bigint), scope_key) WHERE (((kind)::text = 'watch'::text) AND ((state)::text = ANY ((ARRAY['active'::character varying, 'paused'::character varying, 'blocked'::character varying])::text[])));
 
 
 --
@@ -35017,6 +35075,14 @@ CREATE TRIGGER trg_wechat_subscription_observation_immutable BEFORE UPDATE ON pu
 --
 
 CREATE TRIGGER trg_wechat_subscription_reservation_immutable BEFORE UPDATE ON public.ab_wechat_subscription_reservation FOR EACH ROW EXECUTE FUNCTION public.prevent_wechat_subscription_fact_change();
+
+
+--
+-- Name: ab_agent_analysis_monitor ab_agent_analysis_monitor_parent_pid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_agent_analysis_monitor
+    ADD CONSTRAINT ab_agent_analysis_monitor_parent_pid_fkey FOREIGN KEY (parent_pid) REFERENCES public.ab_agent_analysis_monitor(pid);
 
 
 --

@@ -30,6 +30,8 @@ public class AnalysisActions {
     private final AnalysisActionCatalog catalog;
     private final RelatedSetQuery sets;
     private final AnalysisHistory history;
+    private final ObservationStore monitors;
+    private final ObservationService observations;
 
     public record AnalysisActionRequest(String op, int revision, List<Integer> selected) {}
 
@@ -76,9 +78,20 @@ public class AnalysisActions {
         var tenant = MetaContext.getCurrentTenantId();
         var user = MetaContext.getCurrentUserId();
         var member = MetaContext.getCurrentMemberId();
-        var source = sets.forAction(id);
+        var op = request.op();
+        var work = monitors.get(id, true);
+        if (work != null) {
+            if (work.watch()) throw unavailable();
+            monitors.validate(work);
+            if (!Set.of("preview", "cancel", "pause", "export").contains(op)) monitors.requireLive(work);
+        }
+        var source = work == null ? sets.forAction(id) : work.source();
         var model = (String) source.plan().get("page");
         var binding = catalog.resolve(model);
+        if (work != null && work.parent() != null) {
+            var ownerField = observations.ownerField(model);
+            for (String pid : source.ids()) if (!observations.mine(model,pid,ownerField)) throw unavailable();
+        }
         var stored =
                 jdbc.query(
                         """
@@ -91,9 +104,8 @@ public class AnalysisActions {
                         user,
                         member,
                         id);
-        String op = request.op();
         if (stored.isEmpty()) {
-            if (!"preview".equals(op)) throw unavailable();
+            if (!"preview".equals(op) || work != null && !work.live()) throw unavailable();
             var eligible = sets.eligible(source);
             var lines = new ArrayList<Line>();
             for (var pid : source.ids()) {
@@ -136,6 +148,7 @@ public class AnalysisActions {
             case "confirm" -> {
                 if (!"preview".equals(state)) throw unavailable();
                 var selected = selection(request.selected(), lines);
+                if (work == null && !monitors.delegatedSession() && !monitors.save(source, null, null, 0, 0)) throw unavailable();
                 for (int i = 0; i < lines.size(); i++) {
                     var line = lines.get(i);
                     if ("ready".equals(line.status()))
@@ -148,8 +161,12 @@ public class AnalysisActions {
                 }
                 state = "running";
             }
+            case "background" -> {
+                if (work == null || !"running".equals(state)) throw unavailable();
+                state = "queued";
+            }
             case "pause" -> {
-                if (!"running".equals(state)) throw unavailable();
+                if (!Set.of("running", "queued").contains(state)) throw unavailable();
                 state = "paused";
             }
             case "resume" -> {
@@ -157,13 +174,9 @@ public class AnalysisActions {
                 state = "running";
             }
             case "cancel" -> {
-                if (!Set.of("preview", "running", "paused", "partial").contains(state))
+                if (!Set.of("preview", "running", "queued", "paused", "partial").contains(state))
                     throw unavailable();
-                lines.replaceAll(
-                        line ->
-                                Set.of("ready", "pending", "failed").contains(line.status())
-                                        ? new Line(line.candidate(), "cancelled", null)
-                                        : line);
+                lines.replaceAll(AnalysisActions::cancelPending);
                 state = "cancelled";
             }
             case "retry" -> {
@@ -178,7 +191,7 @@ public class AnalysisActions {
                 state = "running";
             }
             case "next" -> {
-                if (!"running".equals(state)) throw unavailable();
+                if (!Set.of("running", "queued").contains(state)) throw unavailable();
                 var pending =
                         lines.stream()
                                 .filter(l -> "pending".equals(l.status()))
@@ -214,7 +227,17 @@ public class AnalysisActions {
                 user,
                 member,
                 id);
+        monitors.workState(id, state);
         return view(version + 1, state, batch);
+    }
+
+    void advance(String id) {
+        var revision = jdbc.queryForObject("""
+            SELECT revision FROM ab_agent_analysis_action WHERE tenant_id=? AND member_id=? AND user_id=?
+                AND analysis_id=? AND state='queued'
+            """, Integer.class, MetaContext.getCurrentTenantId(), MetaContext.getCurrentMemberId(),
+                MetaContext.getCurrentUserId(), id);
+        apply(id, new AnalysisActionRequest("next", revision, List.of()));
     }
 
     static Set<Integer> selection(List<Integer> requested, List<Line> lines) {
@@ -250,6 +273,11 @@ public class AnalysisActions {
         }
     }
 
+    static Line cancelPending(Line line) {
+        return Set.of("ready", "pending", "failed").contains(line.status())
+                ? new Line(line.candidate(), "cancelled", null) : line;
+    }
+
     private AnalysisActionReceipt view(int revision, String state, Batch batch) {
         return new AnalysisActionReceipt(
                 revision,
@@ -257,6 +285,7 @@ public class AnalysisActions {
                 batch.binding().label(),
                 batch.binding().model(),
                 batch.lines().stream()
+                        .map(line -> "cancelled".equals(state) ? cancelPending(line) : line)
                         .map(
                                 line ->
                                         new AnalysisActionItem(

@@ -186,6 +186,19 @@ class AnalysisActionCatalog {
 
     record Candidate(String pid, String label, String version, String status, String evidence) {}
 
+    private static boolean pendingTask(String model, Binding binding, Map<String,Object> row) {
+        String p = binding.prefix();
+        return model.equals(row.get(p+"related_model")) && "task".equals(row.get(p+"type"))
+                && !Set.of("done","cancelled").contains(String.valueOf(row.get(p+"status")));
+    }
+
+    Set<String> pendingTasks(String model, Binding binding, Set<String> ids) {
+        if (!binding.task()) throw unavailable();
+        return sets.readLinked(binding.model(), binding.reference(), ids, 500).stream()
+                .filter(x -> pendingTask(model, binding, x))
+                .map(x -> (String) x.get(binding.reference())).collect(java.util.stream.Collectors.toSet());
+    }
+
     Candidate inspect(String model, String pid, Binding binding) {
         var root = records.node(MetaContext.getCurrentTenantId(), model);
         var row = data.getById(model, pid);
@@ -199,17 +212,7 @@ class AnalysisActionCatalog {
                         .toString();
         var linked = sets.readLinked(binding.model(), binding.reference(), Set.of(pid), 500);
         if (binding.task()) {
-            String p = binding.prefix();
-            boolean pending =
-                    linked.stream()
-                            .anyMatch(
-                                    x ->
-                                            model.equals(x.get(p + "related_model"))
-                                                    && "task".equals(x.get(p + "type"))
-                                                    && !Set.of("done", "cancelled")
-                                                            .contains(
-                                                                    String.valueOf(
-                                                                            x.get(p + "status"))));
+            boolean pending = linked.stream().anyMatch(x -> pendingTask(model, binding, x));
             return new Candidate(
                     pid,
                     label,

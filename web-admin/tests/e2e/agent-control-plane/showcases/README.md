@@ -142,3 +142,12 @@ node web-admin/tests/e2e/agent-control-plane/showcases/live.mjs .local/run.json 
 4. scale 要求 isolatedSyntheticData 为 true，直接通过 PostgreSQL 在首个应用添加不同规模的合成明细。独立 SQL 的 EXPLAIN 时间只表示对照查询。业务处理耗时应从浏览器和模型记录单列，避免把不同测量范围混为一谈。
 
 原始输出可能含本机合成租户标识、业务值和截图，仅保存在私有目录。不要提交账号文件、密钥、备份或会话。
+
+## 持续关注与后台办理
+
+沿用 live.mjs，在独占的合成 CRM 租户依次运行。使用租户启用的模型，销售和只读账号须为不同成员。管理员仅用于测试角色授权。每轮使用新的业务名称，原始截图和查询凭据只留在私有目录。
+
+- `watch` 在客户列表提出滚动跟进检查，预览后启用。关闭发起页，验证后台发现、AI 侧栏入口、跨成员拒绝、重复委托拒绝、暂停、恢复、新增风险、排除一行和两条已确认待办。新增一条电话记录，逐一核实三种结果并撤销委托，从办理记录重开回执。
+- `watchRestart` 先等恢复后的检查完成，再新增第三位客户并离开运行页，等满一轮定时发现。后台办理第一条完成时输出 `Ready for controlled Java restart` 和当前 PID。只重启本轮 Java，保留 Web、BFF、PostgreSQL 与 Redis。驱动检查监听 PID 变化、原观察账号仍有效和最终待办行数。勿并行运行其他写入或重启场景。
+- `watchRevoke` 读取当前 CRM 跟进命令的声明权限，确认后通过角色权限接口临时撤权。检查后台提交被拒、下一次定时检查停下以及零新增待办。finally 恢复并核对原授权集合。撤销后重建一次性委托，核对次数归零、无下次调度以及手工复查拒绝。进程意外中断需先核对角色再继续。
+- 对照组运行 `all`、`modeling`、`recheck`、`sufficient`、`revoke`、`competing`、`resume`、`restartReview`、`salesSet`、`salesAggregate`、`actions`、`batch`、`changedBatch`、`history`、`repairSet`、`repairAggregate`、`inspections`。其中 resume 和 restartReview 也需等待独立重启信号。
