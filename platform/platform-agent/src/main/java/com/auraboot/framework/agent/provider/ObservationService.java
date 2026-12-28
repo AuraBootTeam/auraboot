@@ -29,6 +29,15 @@ public class ObservationService {
     private final RelatedRecordQuery records;
     private final DynamicDataService data;
     private final AnalysisActionCatalog catalog;
+    private final RepairObservation repairs;
+
+    void validateBinding(AnalysisHistory.Snapshot source, AnalysisActionCatalog.Binding binding) {
+        var stamp = source.receipt().get("repairStamp");
+        if (binding.task()) {
+            if (stamp != null) throw unavailable();
+        } else if (!repairs.stamp((String) source.plan().get("page"), binding).equals(stamp))
+            throw unavailable();
+    }
 
     public record ObservationChange(String op, String id, int revision, int minutes, int checks) {}
 
@@ -124,9 +133,12 @@ public class ObservationService {
                 || !List.of("filters", "selected", "excluded").stream()
                         .allMatch(k -> List.of().equals(scope.get(k)))) throw unavailable();
         var model = (String) s.plan().get("page");
-        if (!catalog.resolve(model).task() || !Boolean.TRUE.equals(s.receipt().get("monitorable")))
-            throw unavailable();
-        ownerField(model);
+        var binding = catalog.resolve(model);
+        var receipt = new LinkedHashMap<>(s.receipt());
+        if (binding.task() == Boolean.TRUE.equals(receipt.get("repairWatch"))
+                || !Boolean.TRUE.equals(receipt.get("monitorable"))) throw unavailable();
+        if (binding.task()) ownerField(model);
+        else receipt.put("repairStamp", repairs.stamp(model, binding));
         var watch =
                 new AnalysisHistory.Snapshot(
                         randomId(),
@@ -134,7 +146,7 @@ public class ObservationService {
                         null,
                         s.plan(),
                         s.versions(),
-                        s.receipt(),
+                        receipt,
                         List.of(),
                         List.of());
         db.query("SELECT pg_advisory_xact_lock(?)", rs -> {}, getCurrentMemberId());
@@ -252,18 +264,38 @@ public class ObservationService {
             var model = (String) source.plan().get("page");
             for (String code : source.versions().keySet()) records.node(getCurrentTenantId(), code);
             var items = new ArrayList<ObservationItem>();
-            catalog.resolve(model);
-            var labels =
-                    owned(
-                            model,
-                            job.cases().stream()
-                                    .map(Case::pid)
-                                    .collect(java.util.stream.Collectors.toSet()));
-            for (var c : job.cases()) {
-                if (labels.containsKey(c.pid()))
+            var binding = catalog.resolve(model);
+            validateBinding(source, binding);
+            var keys =
+                    job.cases().stream()
+                            .map(Case::pid)
+                            .collect(java.util.stream.Collectors.toSet());
+            if (binding.task()) {
+                var labels = owned(model, keys);
+                for (var c : job.cases())
+                    if (labels.containsKey(c.pid()))
+                        items.add(
+                                new ObservationItem(
+                                        labels.get(c.pid()), c.status(), c.since(), c.reminders()));
+            } else {
+                var visible = repairs.read(model, binding, keys);
+                for (var c : job.cases()) {
+                    var row = visible.get(c.pid());
+                    if (row == null || !row.group().equals(c.group())) continue;
                     items.add(
                             new ObservationItem(
-                                    labels.get(c.pid()), c.status(), c.since(), c.reminders()));
+                                    row.equipment()
+                                            + " · "
+                                            + row.label()
+                                            + " · "
+                                            + row.group().fault()
+                                            + " · 可见同类工单 "
+                                            + row.related().size()
+                                            + " 条",
+                                    c.status(),
+                                    c.since(),
+                                    c.reminders()));
+                }
             }
             var scope = (Map<?, ?>) source.plan().get("scope");
             String keyword = String.valueOf(scope.get("keyword"));
@@ -301,10 +333,28 @@ public class ObservationService {
         var source = job.source();
         var model = (String) source.plan().get("page");
         var latest = sets.observe(source);
-        var current = owned(model, Set.copyOf(latest.ids()));
+        var binding = catalog.resolve(model);
+        validateBinding(source, binding);
+        var current =
+                binding.task() ? owned(model, Set.copyOf(latest.ids())) : Map.<String, String>of();
+        var evidence =
+                binding.task()
+                        ? Map.<String, RepairObservation.Evidence>of()
+                        : repairs.read(model, binding, Set.copyOf(latest.ids()));
         var ids = new ArrayList<String>();
         var labels = new ArrayList<Object>();
         for (var c : job.cases()) {
+            if (!binding.task()) {
+                var row = evidence.get(c.pid());
+                if (row == null
+                        || !RepairObservation.actionable(c.status())
+                        || !row.group().equals(c.group())
+                        || row.related().size() < 2
+                        || !"inspection".equals(row.outcome())) continue;
+                ids.add(c.pid());
+                labels.add(row.label());
+                continue;
+            }
             if (!open(c.status()) || !current.containsKey(c.pid())) continue;
             ids.add(c.pid());
             labels.add(current.get(c.pid()));
@@ -317,7 +367,7 @@ public class ObservationService {
                         null,
                         source.plan(),
                         source.versions(),
-                        latest.receipt(),
+                        source.receipt(),
                         labels,
                         ids);
         if (!store.save(snapshot, job.id(), null, 0, 0)) throw unavailable();
@@ -325,7 +375,16 @@ public class ObservationService {
     }
 
     private static boolean needsAttention(ObservationItem item) {
-        return "attention".equals(item.status()) || "reminder".equals(item.status());
+        return Set.of(
+                        "attention",
+                        "reminder",
+                        "inspection",
+                        "recurring",
+                        "rejected",
+                        "uncertain",
+                        "inspectionDue",
+                        "reviewDue")
+                .contains(item.status());
     }
 
     static boolean open(String status) {
@@ -357,6 +416,7 @@ public class ObservationService {
         var s = job.source();
         var model = (String) s.plan().get("page");
         var binding = catalog.resolve(model);
+        validateBinding(s, binding);
         var hit = sets.observe(s);
         var previous = new LinkedHashMap<String, Case>();
         job.cases().forEach(c -> previous.put(c.pid(), c));
@@ -364,25 +424,40 @@ public class ObservationService {
         long now = Instant.now().getEpochSecond();
         var ids = new HashSet<>(hit.ids());
         ids.addAll(previous.keySet());
-        var labels = owned(model, ids);
-        var current = new LinkedHashSet<>(hit.ids());
-        current.retainAll(labels.keySet());
-        var pending = catalog.pendingTasks(model, binding, current);
-        for (String pid : current) {
-            cases.add(next(previous.remove(pid), pid, labels.get(pid), pending.contains(pid), now));
-        }
-        for (var old : previous.values()) {
-            if (!labels.containsKey(old.pid())) continue;
-            cases.add(
-                    !open(old.status())
-                            ? old
-                            : new Case(
-                                    old.pid(),
-                                    old.label(),
-                                    old.since(),
-                                    hit.contacts().contains(old.pid()) ? "resolved" : "changed",
-                                    old.reminders(),
-                                    old.notified()));
+        if (!binding.task()) {
+            cases.addAll(
+                    RepairObservation.assess(
+                            repairs.read(model, binding, ids),
+                            Set.copyOf(hit.ids()),
+                            previous,
+                            now));
+        } else {
+            var labels = owned(model, ids);
+            var current = new LinkedHashSet<>(hit.ids());
+            current.retainAll(labels.keySet());
+            var pending = catalog.pendingTasks(model, binding, current);
+            for (String pid : current) {
+                cases.add(
+                        next(
+                                previous.remove(pid),
+                                pid,
+                                labels.get(pid),
+                                pending.contains(pid),
+                                now));
+            }
+            for (var old : previous.values()) {
+                if (!labels.containsKey(old.pid())) continue;
+                cases.add(
+                        !open(old.status())
+                                ? old
+                                : new Case(
+                                        old.pid(),
+                                        old.label(),
+                                        old.since(),
+                                        hit.contacts().contains(old.pid()) ? "resolved" : "changed",
+                                        old.reminders(),
+                                        old.notified()));
+            }
         }
         if (cases.size() > 100) throw unavailable();
         db.update(

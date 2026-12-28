@@ -77,7 +77,7 @@ function AnalysisActions({ data }: { data: Record<string, unknown> }) {
         </button>
       )}
       {data.outcome === 'set_result' && !data.partial && data.monitorable === true &&
-        <WatchSetup key={'watch-' + data.analysisId} id={data.analysisId} conditions={(data.watchKeyword ? '「' + String(data.watchKeyword) + '」 ' : '') + String(data.conditions)} />}
+        <WatchSetup repair={data.repairWatch === true} key={'watch-' + data.analysisId} id={data.analysisId} conditions={(data.watchKeyword ? '「' + String(data.watchKeyword) + '」 ' : '') + String(data.conditions)} />}
       {data.outcome === 'set_result' && !data.partial && Number(data.count) > 0 && <AnalysisActionPanel key={data.analysisId} id={data.analysisId} />}
       {state === 'failed' && <p role="alert">{text({
         'zh-CN': '结果已过期、数据或权限有变，请重新查询。',

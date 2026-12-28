@@ -1,3 +1,4 @@
+import { repairWatch } from './repair-watch.mjs';
 import { observations } from './monitor.mjs';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -286,6 +287,7 @@ export function operations({
   }
   return {
     ...observations({ waitForRestart, config, tenant, login, list, ask, read, capture, post, output, button }),
+    repairWatch: () => repairWatch({ config, tenant, login, list, ask, read, capture, insert, output, button }),
     changedBatch: () => accounts(true, true),
     recoverAction,
     actions: () => accounts(false),

@@ -151,3 +151,7 @@ node web-admin/tests/e2e/agent-control-plane/showcases/live.mjs .local/run.json 
 - `watchRestart` 先等恢复后的检查完成，再新增第三位客户并离开运行页，等满一轮定时发现。后台办理第一条完成时输出 `Ready for controlled Java restart` 和当前 PID。只重启本轮 Java，保留 Web、BFF、PostgreSQL 与 Redis。驱动检查监听 PID 变化、原观察账号仍有效和最终待办行数。勿并行运行其他写入或重启场景。
 - `watchRevoke` 读取当前 CRM 跟进命令的声明权限，确认后通过角色权限接口临时撤权。检查后台提交被拒、下一次定时检查停下以及零新增待办。finally 恢复并核对原授权集合。撤销后重建一次性委托，核对次数归零、无下次调度以及手工复查拒绝。进程意外中断需先核对角色再继续。
 - 对照组运行 `all`、`modeling`、`recheck`、`sufficient`、`revoke`、`competing`、`resume`、`restartReview`、`salesSet`、`salesAggregate`、`actions`、`batch`、`changedBatch`、`history`、`repairSet`、`repairAggregate`、`inspections`。其中 resume 和 restartReview 也需等待独立重启信号。
+
+### S12 维修持续关注
+
+沿用 S10 已发布的维修应用及独占合成库配置。运行 `AURA_TIMED_REPAIR=1 node web-admin/tests/e2e/agent-control-plane/showcases/live.mjs .local/run.json repairWatch`。不设置变量时使用工作台立即复查。定时模式在离开运行页面后等待一轮真实检查，不改数据库时间或等待预算。业务账号仅需已验证的工单、设备和复检读写边界，复检结果由有权编辑的管理员在表单登记。脚本包含跨成员拒绝、他设备与他故障对照、复检未决、不通过、通过、同类新工单及 SQL 防重核对。对照组为 inspections、watch、changedBatch。

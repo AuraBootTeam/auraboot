@@ -125,9 +125,11 @@ public class RelatedSetQuery {
         if ("set_result".equals(receipt.get("outcome")) && plan.get("rules") instanceof List<?> rules
                 && !Boolean.TRUE.equals(receipt.get("partial"))
                 && List.of("selected","excluded","filters").stream().allMatch(k -> List.of().equals(scope.get(k)))
-                && root.fields().entrySet().stream().filter(e -> e.getKey().endsWith("_owner")
+                && (RepairObservation.supports(root,rules) ||
+                    root.fields().entrySet().stream().filter(e -> e.getKey().endsWith("_owner")
                     && root.visible().contains(e.getKey()) && "sys_user".equals(e.getValue().target())).count()==1
-                && monitorable(root, rules)) {
+                && monitorable(root, rules))) {
+            if (RepairObservation.supports(root,rules)) receipt.put("repairWatch",true);
             receipt.put("monitorable",true);
             receipt.put("watchKeyword", scope.get("keyword"));
         }

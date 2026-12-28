@@ -27,7 +27,15 @@ async function change(payload: Change): Promise<Feed> {
   return body.data;
 }
 
-export function WatchSetup({ id, conditions }: { id: string; conditions: string }) {
+export function WatchSetup({
+  id,
+  conditions,
+  repair = false,
+}: {
+  id: string;
+  conditions: string;
+  repair?: boolean;
+}) {
   const text = useSmartText();
   const t = (zh: string, en: string) => text({ 'zh-CN': zh, 'en-US': en });
   const [minutes, setMinutes] = useState(1440);
@@ -63,13 +71,22 @@ export function WatchSetup({ id, conditions }: { id: string; conditions: string 
       className="border-border-subtle space-y-2 rounded-lg border p-3 text-sm"
       data-testid="watch-setup"
     >
-      <strong>{t('持续关注我负责的客户', 'Monitor customers I own')}</strong>
+      <strong>
+        {repair
+          ? t('持续关注重复故障', 'Monitor repeat faults')
+          : t('持续关注我负责的客户', 'Monitor customers I own')}
+      </strong>
       <p className="break-words">{conditions}</p>
       <p>
-        {t(
-          '仅检查我负责且当前可见的客户。立即检查，此后按间隔复查，最长 30 天。每轮不调用模型。超过一天仍未解决会在运行日志提醒。创建内部待办需另行确认。',
-          'Only visible customers I own. Reminders appear in the run log after a day. Check now and periodically for up to 30 days. No model calls per check. Creating tasks requires separate confirmation.',
-        )}
+        {repair
+          ? t(
+              '检查我的可见工单。同一设备同类故障至少两单时，提示对符合条件的已修复工单发起复检。只有结果为“通过”才算通过。此后新发现的同类工单需核实是否复发。最长 30 天，创建复检需单独确认。',
+              'Check visible jobs for repeated faults on one device. Only an explicit pass verifies inspection. Newly seen jobs need investigation. Runs up to 30 days. Creation requires confirmation.',
+            )
+          : t(
+              '仅检查我负责且当前可见的客户。立即检查，此后按间隔复查，最长 30 天。每轮不调用模型。超过一天仍未解决会在运行日志提醒。创建内部待办需另行确认。',
+              'Only visible customers I own. Reminders appear in the run log after a day. Check now and periodically for up to 30 days. No model calls per check. Creating tasks requires separate confirmation.',
+            )}
       </p>
       <div className="flex flex-wrap gap-3">
         <label>
@@ -176,6 +193,17 @@ export function ObservationDesk() {
     expired: t('已到期', 'Expired'),
     cancelled: t('已停止', 'Stopped'),
     exhausted: t('检查次数已用完', 'Budget exhausted'),
+    inspection: t('建议复检', 'Review recommended'),
+    recurring: t(
+      '复检后新发现同类工单，核实是否复发',
+      'New matching job after inspection — verify recurrence',
+    ),
+    inspectionDue: t('复检未发起，请复核', 'Review not started'),
+    reviewDue: t('复检结果逾期', 'Review result overdue'),
+    requested: t('已发起，等待复检结果', 'Awaiting inspection'),
+    passed: t('复检通过', 'Inspection passed'),
+    rejected: t('复检不通过，请返修', 'Inspection failed, repair needed'),
+    uncertain: t('复检结果待核实', 'Verify result'),
     attention: t('建议跟进', 'Follow up'),
     waiting: t('已有待办，等待有效跟进', 'Task open, awaiting contact'),
     reminder: t('超过一天未解决，请复核', 'Unresolved after a day, review'),
@@ -192,11 +220,22 @@ export function ObservationDesk() {
   const flagged = watches
     .filter((e) => e.state === 'active')
     .flatMap((e) => e.items ?? [])
-    .filter((i) => ['attention', 'reminder'].includes(i.status ?? '')).length;
+    .filter((i) =>
+      [
+        'attention',
+        'reminder',
+        'inspection',
+        'recurring',
+        'rejected',
+        'uncertain',
+        'inspectionDue',
+        'reviewDue',
+      ].includes(i.status ?? ''),
+    ).length;
   const badge = (status?: string) =>
-    status === 'resolved'
+    status === 'resolved' || status === 'passed'
       ? 'bg-emerald-50 text-emerald-800'
-      : status === 'waiting'
+      : status === 'waiting' || status === 'requested'
         ? 'bg-blue-50 text-blue-800'
         : 'bg-amber-50 text-amber-900';
 
@@ -250,8 +289,8 @@ export function ObservationDesk() {
       {!showWork && !watches.length && (
         <p>
           {t(
-            '在客户列表查询近期缺少跟进的客户，展开分析依据即可设置持续关注。',
-            'Ask about customers without recent contact and expand the result to enable monitoring.',
+            '查询缺少跟进的客户或已修复的维修工单，展开分析依据即可设置持续关注。',
+            'Ask about repaired jobs or customers without recent contact and expand the result to enable monitoring.',
           )}
         </p>
       )}
@@ -312,9 +351,24 @@ export function ObservationDesk() {
                 <div className="flex flex-wrap gap-2">
                   {['active', 'exhausted'].includes(e.state ?? '') &&
                     e.items?.some((i) =>
-                      ['attention', 'waiting', 'reminder'].includes(i.status ?? ''),
+                      [
+                        'attention',
+                        'waiting',
+                        'reminder',
+                        'inspection',
+                        'recurring',
+                        'inspectionDue',
+                      ].includes(i.status ?? ''),
                     ) &&
-                    button('review', t('核对跟进名单', 'Review follow-ups'), e)}
+                    button(
+                      'review',
+                      e.items?.some((i) =>
+                        ['inspection', 'recurring', 'inspectionDue'].includes(i.status ?? ''),
+                      )
+                        ? t('核对复检工单', 'Review jobs')
+                        : t('核对跟进名单', 'Review follow-ups'),
+                      e,
+                    )}
                   {e.state === 'active' && (
                     <>
                       {button('check', t('立即复查', 'Check now'), e)}

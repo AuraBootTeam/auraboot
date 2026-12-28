@@ -9,6 +9,34 @@ afterEach(() => {
 });
 
 describe('Member monitoring controls', () => {
+  it('limits repair approval to actionable jobs and shows pending outcomes separately', async () => {
+    const entries = ['passed', 'requested', 'rejected', 'uncertain', 'recurring', 'inspection'].map(
+      (status) => ({
+        id: status,
+        kind: 'watch',
+        state: 'active',
+        items: [{ label: status, status }],
+      }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ code: '0', data: { entries } }),
+      }),
+    );
+    render(<ObservationDesk />);
+    const jobs = await screen.findAllByTestId('observation-watch');
+    expect(jobs.map((job: HTMLElement) => !!job.querySelector('[data-testid="watch-review"]'))).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
+
   it('keeps progress available and explains a query limit without retrying a write', async () => {
     const fetch = vi.fn().mockResolvedValue({ ok: false, status: 429 });
     vi.stubGlobal('fetch', fetch);

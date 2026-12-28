@@ -28,7 +28,18 @@ class ObservationStore {
     private final AnalysisHistory history;
 
     record Case(
-            String pid, String label, long since, String status, int reminders, long notified) {}
+            String pid,
+            String label,
+            long since,
+            String status,
+            int reminders,
+            long notified,
+            RepairObservation.Group group,
+            Set<String> baseline) {
+        Case(String pid, String label, long since, String status, int reminders, long notified) {
+            this(pid, label, since, status, reminders, notified, null, null);
+        }
+    }
 
     record Job(
             String id,

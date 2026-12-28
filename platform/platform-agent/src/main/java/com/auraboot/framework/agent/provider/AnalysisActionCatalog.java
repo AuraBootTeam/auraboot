@@ -121,7 +121,7 @@ class AnalysisActionCatalog {
                 && node.fields().get(field).choices().containsKey(value);
     }
 
-    private static String unique(RelatedRecordQuery.Node node, String label) {
+    static String unique(RelatedRecordQuery.Node node, String label) {
         var found =
                 node.fields().entrySet().stream()
                         .filter(

@@ -88,7 +88,8 @@ public class AnalysisActions {
         var source = work == null ? sets.forAction(id) : work.source();
         var model = (String) source.plan().get("page");
         var binding = catalog.resolve(model);
-        if (work != null && work.parent() != null) {
+        if (work != null && work.parent() != null) observations.validateBinding(source,binding);
+        if (work != null && work.parent() != null && binding.task()) {
             var ownerField = observations.ownerField(model);
             for (String pid : source.ids()) if (!observations.mine(model,pid,ownerField)) throw unavailable();
         }

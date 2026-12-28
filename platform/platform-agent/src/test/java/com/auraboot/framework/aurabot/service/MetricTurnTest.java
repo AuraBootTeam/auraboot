@@ -8,6 +8,14 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MetricTurnTest {
+    @Test void onlyDropRootInspectionWhenARequestedRuleTargetsTheRoot() {
+        var root = List.of(Map.of("path", List.of(), "match", "any"));
+        var request = Map.<String,Object>of("inspect", List.of(), "rules", root);
+        assertEquals(Map.of("rules",root), MetricTurn.normalize(request,"哪些工单已修复？"));
+        var other = Map.<String,Object>of("inspect", List.of(), "rules", List.of(Map.of("path", List.of("设备"))));
+        assertSame(other, MetricTurn.normalize(other,"哪些工单已修复？"));
+    }
+
     @Test void onlyDropAnExactInspectionEchoOnMembershipQueries() {
         var branch = List.of("商机（关联客户）");
         var rules = List.of(
