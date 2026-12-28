@@ -1318,6 +1318,10 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
             // Absolute backend/external URLs (e.g. a file-download endpoint) are
             // real browser navigations, not client-side routes — open them so the
             // browser handles the Content-Disposition download.
+            if ((normalizedButton as { target?: string }).target === 'blank' && path.startsWith('/')) {
+              window.open(path, '_blank', 'noopener');
+              return;
+            }
             if (actionDef.hardReload === true) {
               window.open(path, '_self');
               return;

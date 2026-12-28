@@ -1,3 +1,6 @@
+import { formActionWidth, renderBlockGroup } from '~/shared/designer/formBlockGrid';
+import { FormPageOverlay } from './FormPageOverlay';
+import { evaluateRuntimeVisibleWhen } from '~/shared/designer/formVisibility';
 import { lazy, Suspense } from 'react';
 import { RecordReport } from '../RecordReport';
 import { resolveFormPresentation, formGridClass, formFieldSpanClass } from './formPresentation';
@@ -19,6 +22,7 @@ import { RestoreDraftBanner } from '~/framework/meta/rendering/pages/form/Restor
 import { createFormFieldResolver } from './formFieldMetadata';
 import {
   resolveFormButtonContent,
+  resolveAuthoredButton,
   resolveActionType,
   shouldBypassFormSubmit,
   isFormButtonDisabled,
@@ -37,6 +41,9 @@ import type { useFormChildren } from './useFormChildren';
 import type { useFormSubmission } from './useFormSubmission';
 
 // Optional controls stay behind their rendering conditions, including embedded forms.
+const DesignerSubTable = lazy(() => import('./DesignerSubTable'));
+const FormQueryBlock = lazy(() => import('./FormQueryBlock'));
+const FormRecordPanel = lazy(() => import('./FormRecordPanel'));
 const SubTable = lazy(() => import('~/framework/meta/components/SubTable')
   .then(module => ({ default: module.SubTable })));
 const SubTableViewer = lazy(() => import('~/framework/extensions/contributed-components')
@@ -160,7 +167,9 @@ export function renderFormPageView({
   const customBlocks = allBlocks.filter((block: any) => block.blockType === 'custom');
   // subTableBlocks computed via useMemo above (used for metadata fetching and rendering)
   const buttonBlock = allBlocks.find((block: any) => block.blockType === 'form-buttons');
-  const effectiveButtonBlock = buttonBlock || null;
+  const effectiveButtonBlock = buttonBlock
+    ? { ...buttonBlock, buttons: buttonBlock.buttons?.map(resolveAuthoredButton) }
+    : null;
   // Field metadata decides the concrete widget type and its controlled-value adapter.
   // Rendering editable provisional controls before metadata resolves lets a fast user type into
   // a SmartInput that is then replaced by (for example) SmartNumberInput. Keep the form in one
@@ -200,8 +209,11 @@ export function renderFormPageView({
   const hasGuidance = presentation.guidance === 'aside' && Boolean(schema.extension?.formGuidance);
   const fixedActions = presentation.actions === 'fixed';
   const backLink = resolveFormBackLink(schema, tableName);
+  const visible = (condition: unknown) => typeof condition === 'string'
+    ? evaluateCondition(condition, pageContext)
+    : evaluateRuntimeVisibleWhen(condition, formData);
   const activeButtons = (effectiveButtonBlock?.buttons || []).filter(
-    (button: any) => !button.visibleWhen || evaluateCondition(button.visibleWhen, pageContext),
+    (button: any) => !button.visibleWhen || visible(button.visibleWhen),
   );
   if (
     isFormAuthoringDenied(activeButtons, hasPermission) ||
@@ -218,12 +230,8 @@ export function renderFormPageView({
 
   const renderFormSection = (block: any, blockIndex: number) => {
     // Check block visibility condition
-    if (block.visibleWhen) {
-      const isVisible = evaluateCondition(block.visibleWhen, pageContext);
-      if (!isVisible) {
-        return null;
-      }
-    }
+    const condition = block.visibleWhen ?? block.props?.visibleWhen;
+    if (condition && !visible(condition)) return null;
     const blockTitle = block.title ? getLocalizedText(block.title, locale, t) : '';
     const blockDescription = block.description
       ? getLocalizedText(block.description, locale, t)
@@ -258,6 +266,7 @@ export function renderFormPageView({
         {/* Section Fields */}
         {block.fields && block.fields.length > 0 && (
           <div
+            style={typeof block.layout?.gap === 'number' ? { gap: block.layout.gap } : undefined}
             className={`grid ${formGridClass(block.columns ?? block.layout?.columns ?? presentation.columns)} ${presentation.density === 'compact' ? 'gap-x-4 gap-y-3' : 'gap-x-6 gap-y-4'} ${
               isSettingsCard ? 'p-4 sm:p-5' : ''
             }`}
@@ -276,15 +285,14 @@ export function renderFormPageView({
 
               // Check field visibility condition
               if (field.visibleWhen) {
-                const isVisible = evaluateCondition(field.visibleWhen, pageContext);
-                if (!isVisible) {
-                  return null;
-                }
+                const isVisible = visible(field.visibleWhen);
+                if (!isVisible) return null;
+                if (typeof field.visibleWhen !== 'string') field = { ...field, visibleWhen: undefined };
               }
 
               // Calculate column span based on field layout or DSL span
               const colSpan =
-                field.layout?.colSpan || field.colSpan || (field.span ? field.span * 6 : 6);
+                field.layout?.colSpan || field.colSpan || (field.span === 1 || field.span === 2 ? field.span * 6 : field.span ?? 6);
               const fieldSpanClass = formFieldSpanClass(
                 colSpan,
                 block.columns ?? block.layout?.columns ?? presentation.columns,
@@ -311,6 +319,75 @@ export function renderFormPageView({
       </FormSection>
     );
   };
+
+  const renderContent = (block: BlockConfig, index: number): React.ReactNode => {
+    if (block.blockType === 'form-section') return renderFormSection(block, index);
+    const permission = block.props?.permissionCode;
+    if (typeof permission === 'string' && permission && !hasPermission(permission)) return null;
+    const ai = block.blockType === 'ai-fill-banner';
+    const source = typeof block.dataSource === 'string' ? schema.dataSources?.[block.dataSource] : block.dataSource;
+    const helper = source ? { ...block, dataSource: source } : block;
+    if ((ai && source) ||
+        ['activity-timeline', 'field-history', 'workflow-panel'].includes(block.blockType)) {
+      return <Suspense key={block.id} fallback={null}>
+        <FormQueryBlock block={helper} locale={locale}>
+          {resolved => ai
+            ? runtime && <BlockRenderer block={resolved} runtime={runtime} areaId="form-misc" />
+            : <FormRecordPanel block={resolved} modelCode={schema.modelCode || tableName}
+          recordPid={resolved === helper ? recordPid || undefined : undefined}
+                record={formData} token={token || undefined} locale={locale} t={t} />}
+        </FormQueryBlock>
+      </Suspense>;
+    }
+    if (block.blockType === 'columns') {
+      const columns = Math.max(1, Math.min(4, Number(block.layout?.columns) || 2));
+      const gap = Math.max(0, Number(block.layout?.gap ?? 12));
+      return (
+        <section key={block.id} data-testid={`form-columns-${block.id}`}>
+          {block.title && <h3 className="mb-2 font-semibold">{getLocalizedText(block.title, locale, t)}</h3>}
+          <div className="grid grid-cols-1 md:grid-cols-[repeat(var(--columns),minmax(0,1fr))]"
+            style={{ '--columns': columns, gap } as React.CSSProperties}>
+            {block.blocks?.map(renderContent)}
+          </div>
+        </section>
+      );
+    }
+    return runtime ? <BlockRenderer key={block.id} block={block} runtime={runtime} areaId="form-misc" /> : null;
+  };
+
+  const renderTabs = (blocks: BlockConfig[], testId: string) => runtime && blocks.length > 0 && (
+    <div className="mt-5" data-testid={testId}>
+      {renderBlockGroup<BlockConfig>(blocks, (block, blockIndex) => (
+        <div key={block.id || `form-layout-${blockIndex}`}>
+          {block.title && (
+            <h3 className="mb-3 text-sm font-semibold">
+              {getLocalizedText(block.title, locale, t)}
+            </h3>
+          )}
+          <BlockRenderer
+            block={block}
+            runtime={runtime}
+            areaId={`form-layout-${blockIndex}`}
+          />
+        </div>
+      ), 'space-y-5')}
+    </div>
+  );
+  const renderReports = (header: boolean) => formInteractionReady &&
+    renderBlockGroup<BlockConfig>(allBlocks
+      .filter(
+        (block: any) =>
+          block.blockType === 'report-embed' && (block.region === 'header') === header &&
+          (!block.visibleWhen || evaluateCondition(block.visibleWhen, pageContext)),
+      ), (block) => (
+        <RecordReport
+          key={block.id}
+          block={block}
+          record={formData}
+          recordPid={recordPid}
+          locale={locale}
+        />
+      ));
 
   return (
     <DataSourceProvider manager={dataSourceManager}>
@@ -354,6 +431,9 @@ export function renderFormPageView({
                 ? 'w-full min-w-0'
                 : `mx-auto w-full min-w-0 px-4 py-6 sm:px-6 ${fixedActions ? 'pb-24' : ''} ${presentation.width === 'comfortable' ? 'max-w-4xl' : presentation.width === 'wide' ? 'max-w-6xl' : ''}`
             }
+            style={!embedded && typeof schema.layout?.span === 'number'
+              ? { width: `clamp(min(100%, 28rem), ${Math.max(1, Math.min(12, schema.layout.span)) * 100 / 12}%, 100%)` }
+              : undefined}
             data-testid={deriveTestId('form', schema?.modelCode || tableName, 'container')}
           >
             <div className="bg-transparent">
@@ -457,6 +537,7 @@ export function renderFormPageView({
                     </div>
                   )}
 
+                  {renderReports(true)}
                   {/* Form Content - Using ComponentLoader Pattern */}
                   <form
                     className="space-y-4"
@@ -472,16 +553,17 @@ export function renderFormPageView({
                       </div>
                     ) : (
                       <>
+                        {renderTabs(layoutBlocks.filter((block: BlockConfig) => block.region === 'header'), 'form-layout-header')}
                         {/* B-003: top-level non-whitelist blocks (ai-fill-banner etc.) via the kernel
                     BlockRenderer, rendered above the form so operators see them first. */}
                         {runtime &&
-                          miscFormBlocks.map((block: any, idx: number) => (
+                          renderBlockGroup<BlockConfig>(miscFormBlocks, (block, idx) => (
                             <div
                               key={block.id || `misc-form-${idx}`}
                               data-block-id={block.id}
                               className="mb-4"
                             >
-                              <BlockRenderer block={block} runtime={runtime} areaId="form-misc" />
+                              {renderContent(block, idx)}
                             </div>
                           ))}
                         {aiFill.receipt && (
@@ -562,27 +644,18 @@ export function renderFormPageView({
                             );
                           })}
                         {formBlocks && formBlocks.length > 0 && (
-                          <div className="space-y-5">{formBlocks.map(renderFormSection)}</div>
+                          renderBlockGroup(formBlocks, renderFormSection, 'space-y-5')
                         )}
-                        {runtime && layoutBlocks.length > 0 && (
-                          <div className="mt-5 space-y-5" data-testid="form-layout-blocks">
-                            {layoutBlocks.map((block: any, blockIndex: number) => (
-                              <BlockRenderer
-                                key={block.id || `form-layout-${blockIndex}`}
-                                block={block}
-                                runtime={runtime}
-                                areaId={`form-layout-${blockIndex}`}
-                              />
-                            ))}
-                          </div>
-                        )}
+                        {renderTabs(layoutBlocks.filter((block: BlockConfig) => block.region !== 'header'), 'form-layout-blocks')}
                       </>
                     )}
 
                     {/* Sub-table blocks */}
-                    {subTableBlocks.map((block: any, blockIndex: number) => {
+                    {renderBlockGroup(subTableBlocks, (block: any, blockIndex: number) => {
                       const childModel = block.subTable?.childModel || (block as any).childModel;
                       const subTableConfig = block.subTable;
+                      const source = typeof block.dataSource === 'string'
+                        ? schema.dataSources?.[block.dataSource] : block.dataSource;
                       const hasCommands =
                         subTableConfig?.commands?.create || subTableConfig?.commands?.delete;
                       // Use enhanced columns (with proper types) if available, fall back to DSL-derived columns
@@ -604,7 +677,11 @@ export function renderFormPageView({
                             </h3>
                           )}
                           <Suspense fallback={null}>
-                            {isEditMode && hasCommands && subTableConfig ? (
+                            {!subTableConfig && !childModel && source?.model && block.blocks?.length ? (
+                              <DesignerSubTable key={blockKey + recordPid} block={block} source={source}
+                                record={formData} recordPid={recordPid || ''} hasPermission={hasPermission}
+                                locale={locale} token={token || undefined} />
+                            ) : isEditMode && hasCommands && subTableConfig ? (
                               /* Edit mode with commands: use SubTableViewer for command-based CRUD */
                               <SubTableViewer
                                 key={`${blockKey}-${recordPid}`}
@@ -662,9 +739,14 @@ export function renderFormPageView({
                                 ? 'border-border bg-panel fixed right-0 bottom-0 z-30 flex flex-wrap items-center justify-end gap-3 border-t px-8 py-4'
                                 : `border-border bg-panel rounded-card ${presentation.actions === 'sticky' ? 'sticky bottom-0 z-20' : ''} mt-6 flex flex-wrap justify-end gap-3 border px-5 py-3 shadow-sm`
                           }
-                          style={fixedActions ? { left: sidebarWidth } : undefined}
+                          style={fixedActions ? { left: sidebarWidth } : formActionWidth(effectiveButtonBlock.span, 0)}
                           data-testid="form-action-footer"
                         >
+                          {effectiveButtonBlock.title && (
+                            <span className="mr-auto self-center text-sm font-semibold">
+                              {getLocalizedText(effectiveButtonBlock.title, locale, t)}
+                            </span>
+                          )}
                           {schema.extension?.footerNote && (
                             <p className="text-text-3 mr-auto text-xs">
                               {getLocalizedText(schema.extension.footerNote, locale, t)}
@@ -679,15 +761,18 @@ export function renderFormPageView({
                               if (!canRenderFormButton(button, hasPermission)) return null;
                               // Check button visibility condition
                               if (button.visibleWhen) {
-                                const isVisible = evaluateCondition(
-                                  button.visibleWhen,
-                                  pageContext,
-                                );
+                                const isVisible = visible(button.visibleWhen);
                                 if (!isVisible) {
                                   return null;
                                 }
                               }
 
+                              if (!button.action && ['drawer', 'modal'].includes(button.actionType)) {
+                                return <FormPageOverlay key={button.code} button={button}
+                                  disabled={loading || submitting || Boolean(button.disabledWhen && visible(button.disabledWhen))}
+                                  title={getLocalizedText(button.title || button.label, locale, t)}
+                                  label={resolveFormButtonContent(button, locale, t)} />;
+                              }
                               return (
                                 <FormWizardActionGate
                                   key={button.code}
@@ -699,6 +784,7 @@ export function renderFormPageView({
                                   <button
                                     type="button"
                                     key={button.code}
+                                    style={formActionWidth(button.span, 0.75)}
                                     data-testid={`form-btn-${button.code}`}
                                     data-ab-testid={buttonTestId(
                                       'form',
@@ -706,7 +792,7 @@ export function renderFormPageView({
                                       button.code,
                                     )}
                                     onClick={() => handleFormAction(button)}
-                                    disabled={isFormButtonDisabled(
+                                    disabled={(button.disabledWhen && visible(button.disabledWhen)) || isFormButtonDisabled(
                                       button,
                                       loading,
                                       submitting,
@@ -732,22 +818,7 @@ export function renderFormPageView({
                         </div>
                       )}
                   </form>
-                  {formInteractionReady &&
-                    allBlocks
-                      .filter(
-                        (block: any) =>
-                          block.blockType === 'report-embed' &&
-                          (!block.visibleWhen || evaluateCondition(block.visibleWhen, pageContext)),
-                      )
-                      .map((block: any) => (
-                        <RecordReport
-                          key={block.id}
-                          block={block}
-                          record={formData}
-                          recordPid={recordPid}
-                          locale={locale}
-                        />
-                      ))}
+                  {renderReports(false)}
                 </div>
                 {hasGuidance && (
                   <WorkspaceGuidance

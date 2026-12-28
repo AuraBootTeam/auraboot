@@ -1,3 +1,5 @@
+import { resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
+import { withSectionSpan } from '../utils/formLayout';
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
 import { asBlockText, getBlockLabel, getBlockTypeLabel } from '../utils/blockLabel';
 export { getBlockLabel, getBlockTypeLabel } from '../utils/blockLabel';
@@ -25,6 +27,7 @@ import {
   type PixelRect,
 } from '../utils/marqueeHitTest';
 
+const FormColumnsContext = React.createContext<number>(2);
 const SPAN_PRESETS = [3, 4, 6, 8, 12] as const;
 
 // A box-select drag only begins once the pointer travels past this threshold,
@@ -126,7 +129,7 @@ export function CanvasHost({
   const canvas = (
     <main
       ref={hostRef}
-      className="relative min-h-[420px] flex-1 overflow-auto bg-slate-100 p-3 lg:p-6 xl:overflow-auto"
+      className="relative min-h-[420px] min-w-0 flex-1 overflow-auto bg-slate-100 p-3 lg:min-h-0 xl:p-5"
       data-testid="unified-canvas-host"
       onPointerDown={marquee.onHostPointerDown}
     >
@@ -143,15 +146,13 @@ export function CanvasHost({
           }}
         />
       ) : null}
-      <div className="mx-auto min-w-[720px] max-w-7xl space-y-4 xl:min-w-0">
+      <div className="mx-auto min-w-0 max-w-7xl space-y-4">
         <RootDropZone rootAccepts={rootAccepts}>
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-            {kindLabel}
-          </div>
-          <div className="mt-1 text-lg font-semibold text-slate-900">{canvasSubject}</div>
-          <div className="mt-2 text-xs text-slate-500" data-i18n-ui-copy>
-            {resolveDesignerText(DESIGNER_I18N.unified.mode, locale)}:{' '}
-            <span className="font-medium text-blue-700">
+          <div className="flex items-center gap-3 text-xs">
+            <span className="shrink-0 font-semibold text-slate-800">{kindLabel}</span>
+            <span className="min-w-0 flex-1 truncate text-slate-500" title={canvasSubject}>{canvasSubject}</span>
+            <span className="shrink-0 rounded bg-blue-50 px-2 py-1 font-medium text-blue-700">
+              {resolveDesignerText(DESIGNER_I18N.unified.mode, locale)}:{' '}
               {resolveDesignerText(DESIGNER_I18N.unified[mode], locale)}
             </span>
           </div>
@@ -187,7 +188,9 @@ export function CanvasHost({
 
   return (
     <DesignerModelFieldsContext.Provider value={modelFields ?? EMPTY_CANVAS_MODEL_FIELDS}>
-      {canvas}
+      <FormColumnsContext.Provider value={resolveFormPresentation(document.extension).columns}>
+        {canvas}
+      </FormColumnsContext.Provider>
     </DesignerModelFieldsContext.Provider>
   );
 }
@@ -374,7 +377,7 @@ function RootDropZone({
       ref={setNodeRef}
       data-testid="canvas-root-drop-zone"
       data-can-drop={rootAccepts ? 'true' : 'false'}
-      className={`rounded-md border bg-white p-4 transition ${
+      className={`rounded-md border bg-white px-3 py-2 transition ${
         highlight
           ? 'border-blue-400 bg-blue-50/60 ring-2 ring-blue-100'
           : rootAccepts
@@ -434,6 +437,9 @@ function BlockFrame(props: BlockFrameProps) {
   } = props;
   const frameModelFields = React.useContext(DesignerModelFieldsContext);
   const selected = selectedBlockId === block.id;
+  const hasFieldPreview = block.blockType === 'field' && frameModelFields.some(
+    (field) => field.code === block.field,
+  );
   const multiSelected = multiSelectedIds?.has(block.id) ?? false;
   const reorderAllowed = canReorderBlock
     ? canReorderBlock(block.id)
@@ -530,7 +536,7 @@ function BlockFrame(props: BlockFrameProps) {
         if (isInteractivePointerTarget(event.target)) return;
         listeners?.onPointerDown?.(event);
       }}
-      className={`group relative rounded-lg border bg-white transition ${
+      className={`group relative min-w-0 rounded-lg border bg-white transition ${
         currentDropIntent === 'inside'
           ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-100'
           : selected || multiSelected
@@ -555,7 +561,9 @@ function BlockFrame(props: BlockFrameProps) {
           className="pointer-events-none absolute inset-1 z-10 rounded-lg border-2 border-dashed border-blue-400"
         />
       ) : null}
-      <div className="border-b border-slate-100 px-3 py-2">
+      <div className={`rounded-t-lg border-b py-2 pl-3 pr-9 ${
+        selected ? 'border-blue-100 bg-blue-50/70' : 'border-slate-100'
+      }`}>
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-start gap-1.5">
             {!isDashboardWidget && reorderAllowed ? (
@@ -564,7 +572,7 @@ function BlockFrame(props: BlockFrameProps) {
                 aria-label={t('designer.dragBlock', { label: getBlockLabel(block, locale, t, frameModelFields) })}
                 data-testid={`block-drag-handle-${block.id}`}
                 data-no-block-drag="true"
-                className="mt-0.5 shrink-0 cursor-grab touch-none text-slate-300 hover:text-blue-500 active:cursor-grabbing"
+                className="mt-0.5 shrink-0 cursor-grab touch-none text-slate-400 hover:text-blue-600 active:cursor-grabbing"
                 onClick={(event) => event.stopPropagation()}
                 {...attributes}
                 {...listeners}
@@ -574,8 +582,10 @@ function BlockFrame(props: BlockFrameProps) {
             ) : null}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="truncate text-sm font-semibold text-slate-900">
-                  {getBlockLabel(block, locale, t, frameModelFields)}
+                <span className={hasFieldPreview ? 'truncate text-xs font-medium text-slate-600' : 'truncate text-sm font-semibold text-slate-900'}>
+                  {hasFieldPreview
+                    ? getBlockTypeLabel(block.blockType, locale, t)
+                    : getBlockLabel(block, locale, t, frameModelFields)}
                 </span>
                 {(block.props as { aiLocked?: unknown } | undefined)?.aiLocked === true ? (
                   <span
@@ -588,7 +598,11 @@ function BlockFrame(props: BlockFrameProps) {
                   </span>
                 ) : null}
               </div>
-              <div className="truncate font-mono text-[11px] text-slate-400">{getBlockTypeLabel(block.blockType, locale, t)}</div>
+              {!hasFieldPreview && (
+                <div className="truncate text-[11px] text-slate-500">
+                  {getBlockTypeLabel(block.blockType, locale, t)}
+                </div>
+              )}
             </div>
           </div>
           {mode === 'layout' && !isDashboardWidget && reorderAllowed ? (
@@ -620,7 +634,7 @@ function BlockFrame(props: BlockFrameProps) {
           }}
           // Absolutely positioned so it never affects canvas layout (a header-flow
           // button would shift nested geometry and break position-based drops).
-          className="absolute right-1.5 top-1.5 z-10 grid h-6 w-6 place-items-center rounded-md bg-white/80 text-slate-300 opacity-0 transition group-hover:opacity-100 hover:bg-red-50 hover:text-red-600 data-[selected=true]:opacity-100"
+          className="absolute right-1.5 top-1.5 z-10 grid h-6 w-6 place-items-center rounded-md bg-white/80 text-slate-500 opacity-0 transition focus-visible:opacity-100 group-hover:opacity-100 hover:bg-red-50 hover:text-red-600 data-[selected=true]:opacity-100"
           data-selected={selected ? 'true' : 'false'}
         >
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -707,11 +721,12 @@ function NestedBlocks(props: BlockContentProps) {
 }
 
 function FormBlockContent(props: BlockContentProps) {
+  const columns = React.useContext(FormColumnsContext);
   const children = props.block.blocks ?? [];
   return (
     <div className="grid grid-cols-12 gap-3 p-3">
       {children.map((child) => (
-        <BlockFrame key={child.id} {...props} block={child} siblingBlocks={children} />
+        <BlockFrame key={child.id} {...props} block={withSectionSpan(child, props.block, columns)} siblingBlocks={children} />
       ))}
     </div>
   );

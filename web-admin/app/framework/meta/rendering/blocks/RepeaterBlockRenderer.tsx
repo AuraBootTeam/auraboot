@@ -29,7 +29,9 @@ export const RepeaterBlockRenderer: React.FC<RepeaterBlockRendererProps> = ({ bl
 
   const repeaterKey = block.field || block.id;
   const childFields = (block as any).fields as BlockConfig[] | undefined;
-  const fieldDefs = Array.isArray(childFields) ? childFields : [];
+  const fieldDefs = Array.isArray(childFields) ? childFields : ((block.blocks ?? []) as BlockConfig[])
+    .filter(child => child.blockType === 'field')
+    .map(child => ({ ...child.props, ...child }));
 
   const initialRows: RepeaterRow[] = (() => {
     const existing = stateManager.getFieldValue(scopeId, repeaterKey);

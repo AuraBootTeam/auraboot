@@ -65,7 +65,7 @@ export function ResourcePanel({
 
   return (
     <aside
-      className="flex max-h-[220px] w-full shrink-0 flex-col border-b border-slate-200 bg-white xl:max-h-none xl:w-[260px] xl:border-b-0 xl:border-r"
+      className="flex max-h-[220px] w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:max-h-none lg:w-[216px] xl:w-[260px] lg:border-b-0 lg:border-r"
       data-testid="unified-resource-panel"
     >
       <div className="grid grid-cols-3 border-b border-slate-200 text-xs">

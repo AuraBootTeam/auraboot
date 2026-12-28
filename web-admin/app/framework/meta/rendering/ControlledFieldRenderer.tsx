@@ -17,6 +17,7 @@
  * ```
  */
 
+import { useDictWithExtras } from '~/framework/smart/hooks/useDictWithExtras';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { FieldConfig, DataSourceConfig } from '~/framework/meta/schemas/types';
 import type { ExpressionContext } from '~/framework/meta/runtime/expression/context';
@@ -307,6 +308,7 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
   }, [componentLower, expectsJsonObjectValue, isInlineSwitch, isMemberPickerMultiple, isUploadComponent, field.props?.multiple, switchOffValue, value]);
 
   const adaptedOnChange = useMemo(() => {
+    if (isReadOnly || isDisabled) return () => {};
     if (componentLower === 'cascadeselect') {
       return (next: unknown) => {
         onChange(next);
@@ -331,7 +333,7 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
       };
     }
     return onChange;
-  }, [componentLower, expectsJsonObjectValue, isMemberPickerMultiple, onChange]);
+  }, [componentLower, expectsJsonObjectValue, isMemberPickerMultiple, onChange, isReadOnly, isDisabled]);
 
   const fieldKind = String((field as any).dataType || field.type || '').toLowerCase();
   const refTarget = {
@@ -354,7 +356,7 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
   const createPermissionCode = field.createPermission || createCommandCode;
   const hasCreatePerm = usePermission(createPermissionCode);
   const allowCreate =
-    Boolean(field.allowCreate) && fieldKind === 'reference' && !!refTargetModel && hasCreatePerm;
+    !isReadOnly && !isDisabled && Boolean(field.allowCreate) && fieldKind === 'reference' && !!refTargetModel && hasCreatePerm;
   const [createOpen, setCreateOpen] = useState(false);
   const creationAuthorization = useRef({ allowed: allowCreate, generation: 0 });
   if (creationAuthorization.current.allowed !== allowCreate) {
@@ -442,6 +444,9 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
     setCreateOpen(false);
   };
 
+  const inlineChoices = ['radio', 'smartradio', 'multiselect', 'smartmultiselect'].includes(componentLower);
+  const dictionary = inlineChoices && visible ? field.dictCode : undefined;
+  const { items: dictionaryItems } = useDictWithExtras(dictionary);
   if (!visible) return null;
 
   // A $i18n placeholder key missing from the served dictionary must degrade to
@@ -476,7 +481,8 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
     'aria-label': resolvedLabel,
     value: adaptedValue,
     onChange: adaptedOnChange,
-    disabled: isDisabled,
+    // A native checkbox, radio or switch ignores readOnly.
+    disabled: isDisabled || (isReadOnly && !['input', 'smartinput', 'textarea', 'smarttextarea'].includes(componentLower)),
     readOnly: isReadOnly,
     required: isRequired,
     error,
@@ -555,6 +561,18 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
   // 如果有静态 options，传递给组件
   if (field.props?.options) {
     componentProps.options = field.props.options;
+  }
+
+  if (isTreeComponent && field.dictCode) {
+    // Both tree controls skip their dictionary loader when handed static options.
+    componentProps.dictCode = field.dictCode;
+    delete componentProps.options;
+  }
+  if (dictionary) {
+    delete componentProps.dataSource;
+    componentProps.options = dictionaryItems.map(({ label, value }) => ({
+      key: String(value), value: String(value), label,
+    }));
   }
 
   // 如果有 validation，转换为验证规则

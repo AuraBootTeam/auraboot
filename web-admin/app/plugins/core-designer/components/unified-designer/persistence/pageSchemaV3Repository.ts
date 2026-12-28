@@ -79,6 +79,7 @@ export interface ResultLike<T> {
 
 export interface PageSchemaV3Source {
   type: 'page' | 'local';
+  displayName?: string;
   pid?: string;
   pageKey?: string;
 }
@@ -172,6 +173,7 @@ export async function loadPageSchemaV3({
       type: 'page',
       pid: dto.pid,
       pageKey: dto.pageKey,
+      ...(dto.name && dto.name !== dto.pageKey ? { displayName: dto.name } : {}),
     },
     published: dto.status === 'published' || dto.isPublished === true,
   };
@@ -192,14 +194,22 @@ export async function savePageSchemaV3({
   // writing a dialect the runtime cannot render.
   let flatRequestBlocks: LegacyDslBlockV2[];
   let flatKind: PageSchemaV3Kind;
-  let flatRootBlockId: string | undefined;
   let flatExtension: PageSchemaV3['extension'];
   try {
     const flat = serializePageTreeToFlat(document);
     flatRequestBlocks = flat.blocks;
     flatKind = flat.kind;
-    flatRootBlockId = flat.rootBlockId;
     flatExtension = withDesignerRootId(document.extension, flat.rootBlockId);
+    const root = document.blocks[0];
+    if (flat.rootBlockId && root?.blockType === 'form') {
+      const dataSource = { ...root.dataSource };
+      delete dataSource.model;
+      const config = {
+        ...(root.props && Object.keys(root.props).length ? { props: root.props } : {}),
+        ...(Object.keys(dataSource).length ? { dataSource } : {}),
+      };
+      if (Object.keys(config).length) flatExtension = { ...flatExtension, designerFormRoot: config };
+    }
   } catch (error) {
     if (error instanceof FlatSerializationError) {
       return { ok: false, error: error.message };
@@ -219,6 +229,7 @@ export async function savePageSchemaV3({
       source: {
         type: 'page',
         pid: source.pid,
+        ...(source.displayName ? { displayName: source.displayName } : {}),
         pageKey: request.pageKey,
       },
     };
@@ -522,6 +533,9 @@ function resolvePageModelCode(document: PageSchemaV3): string | undefined {
 }
 
 function resolvePageLayout(document: PageSchemaV3): PageSchemaV3['layout'] {
+  if (document.kind === 'form' && document.blocks.length === 1 && document.blocks[0].blockType === 'form') {
+    return document.blocks[0].layout ?? document.layout;
+  }
   const root = document.kind === 'dashboard' && document.blocks.length === 1
     && document.blocks[0].blockType === 'dashboard' ? document.blocks[0] : undefined;
   return root?.layout ? { ...document.layout, ...root.layout } : document.layout;

@@ -1,3 +1,4 @@
+import { Search } from 'lucide-react';
 import { ReportBindings } from './ReportBindings';
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '~/contexts/I18nContext';
@@ -6,6 +7,7 @@ import { DESIGNER_I18N, resolveDesignerText, PropertyFieldRenderer } from '~/sha
 import { getBlockLabel } from '../utils/blockLabel';
 import { getByPath } from '../utils/dotPath';
 import type { DslBlockV3, ModelFieldDefinition } from '../types';
+import { appliesToForm, formJsonKeys, formJsonProjection, mergeFormJson } from './formProperties';
 import { getInspectorFields } from './schemas';
 
 /** A selectable model option for `type: 'model'` inspector fields. */
@@ -57,7 +59,9 @@ function useModelOptions(): { options: ModelOption[]; loaded: boolean } {
           )
           .map((record) => ({
             value: record.code as string,
-            label: record.displayName ? `${record.displayName} (${record.code})` : (record.code as string),
+            label: record.displayName
+              ? `${record.displayName} (${record.code})`
+              : (record.code as string),
           }));
         setOptions(mapped);
         setLoaded(true);
@@ -82,10 +86,7 @@ function useModelOptions(): { options: ModelOption[]; loaded: boolean } {
 // manual-entry fallback, so it NEVER blocks authoring. Endpoints verified against
 // the OSS controllers (CommandController /api/meta/commands listAll,
 // DictController /api/meta/dict, named-queries, /api/permissions) 2026-06-18.
-const REMOTE_SOURCES: Record<
-  string,
-  { url: string; params: Record<string, string | number> }
-> = {
+const REMOTE_SOURCES: Record<string, { url: string; params: Record<string, string | number> }> = {
   'dict-select': { url: '/api/meta/dict', params: { page: 1, size: 500 } },
   namedQuery: { url: '/api/meta/named-queries', params: { status: 'published', pageSize: 200 } },
   'command-select': { url: '/api/meta/commands', params: {} },
@@ -173,13 +174,16 @@ function useRemoteOptions(neededTypes: string[]): Record<string, ModelOption[]> 
 }
 
 interface SchemaInspectorProps {
+  formPage?: boolean;
+  actions?: React.ReactNode;
   block: DslBlockV3 | null;
   modelFields?: ModelFieldDefinition[];
   editablePropertyPaths?: string[];
   onChange: (path: string, value: unknown) => void;
 }
 
-const INSPECTOR_LABELS: Record<string, Record<string, string>> = DESIGNER_I18N.unified.inspectorLabels;
+const INSPECTOR_LABELS: Record<string, Record<string, string>> = DESIGNER_I18N.unified
+  .inspectorLabels;
 
 /** Resolve an inspector field/option label, falling back to its English source. */
 function resolveInspectorLabel(label: string, locale: string): string {
@@ -187,19 +191,57 @@ function resolveInspectorLabel(label: string, locale: string): string {
   return entry ? resolveDesignerText(entry, locale) : label;
 }
 
+function propertyGroup(key: string) {
+  if (key.startsWith('layout.') || key.startsWith('extension.formPresentation.'))
+    return 'propertyLayout';
+  if (
+    [
+      'props.aiLocked',
+      'props.permissionCode',
+      'props.visibleWhen',
+      'props.validationRules',
+    ].includes(key)
+  )
+    return 'propertyRules';
+  if (
+    [
+      'title',
+      'field',
+      'props.label',
+      'props.component',
+      'props.required',
+      'props.readOnly',
+      'props.placeholder',
+      'props.helpText',
+      'props.description',
+      'props.collapsible',
+      'props.defaultCollapsed',
+    ].includes(key)
+  )
+    return 'propertyDisplay';
+  return 'propertyData';
+}
+
 export function SchemaInspector({
+  formPage,
+  actions,
   block,
   modelFields = [],
   editablePropertyPaths,
   onChange,
 }: SchemaInspectorProps) {
   const { locale, t } = useI18n();
-  const fields = getInspectorFields(block).filter(
+  const fields = getInspectorFields(block).filter(field =>
+    !formPage || !block || appliesToForm(block, field.key),
+  ).filter(
     (field) =>
       editablePropertyPaths === undefined ||
       editablePropertyPaths.some((pointer) => propertyPathAllowed(field.key, pointer)),
   );
-  const advancedFields = ADVANCED_JSON_FIELDS.filter(
+  const paths = formPage ? fields.map(field => field.key) : undefined;
+  const advancedFields = ADVANCED_JSON_FIELDS.filter(field =>
+    !paths || formJsonKeys(paths, field.key).length > 0,
+  ).filter(
     (field) =>
       editablePropertyPaths === undefined || editablePropertyPaths.includes(`/${field.key}`),
   );
@@ -210,7 +252,9 @@ export function SchemaInspector({
   );
   const [activeTab, setActiveTab] = useState<'basic' | 'advanced'>('basic');
 
+  const [query, setQuery] = useState('');
   useEffect(() => {
+    setQuery('');
     setActiveTab('basic');
   }, [block?.id]);
 
@@ -222,26 +266,46 @@ export function SchemaInspector({
     );
   }
 
-  return (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-slate-200 px-4 py-3">
-        <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-          {resolveDesignerText(DESIGNER_I18N.unified.inspector, locale)}
-        </div>
-        <div className="mt-1 text-sm font-semibold text-slate-900">{getBlockLabel(block, locale, t)}</div>
-        <div className="mt-0.5 font-mono text-xs text-slate-400" data-testid="inspector-selected-id">
-          {block.id}
-        </div>
-      </div>
+  const copy = DESIGNER_I18N.unified;
+  const grouped = ['field', 'form', 'form-section'].includes(block.blockType);
+  const groups = grouped
+    ? (['propertyDisplay', 'propertyLayout', 'propertyData', 'propertyRules'] as const)
+    : ([null] as const);
+  const needle = fields.length > 5 ? query.trim().toLowerCase() : '';
+  const matches = (field: (typeof fields)[number]) =>
+    [field.key, String(field.label), resolveInspectorLabel(String(field.label), locale)].some(
+      (text) => text.toLowerCase().includes(needle),
+    );
+  const heading = getBlockLabel(block, locale, t, modelFields);
 
-      <div className="flex-1 overflow-auto p-4">
-        <div className="mb-4 grid grid-cols-2 rounded-md border border-slate-200 bg-slate-50 text-xs">
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 border-b border-slate-200 px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold text-slate-900" title={heading}>
+              {heading}
+            </div>
+            <div
+              className="mt-0.5 truncate font-mono text-xs text-slate-500"
+              title={block.id}
+              data-testid="inspector-selected-id"
+            >
+              {block.id}
+            </div>
+          </div>
+          {actions}
+        </div>
+        <div className="mt-3 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-xs">
           <button
             type="button"
             data-testid="inspector-tab-basic"
+            aria-pressed={activeTab === 'basic'}
             onClick={() => setActiveTab('basic')}
-            className={`border-r border-slate-200 px-3 py-2 ${
-              activeTab === 'basic' ? 'font-medium text-blue-700' : 'text-slate-500'
+            className={`rounded-md px-3 py-1.5 ${
+              activeTab === 'basic'
+                ? 'bg-white font-semibold text-blue-700 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             {resolveDesignerText(DESIGNER_I18N.unified.basic, locale)}
@@ -249,70 +313,135 @@ export function SchemaInspector({
           <button
             type="button"
             data-testid="inspector-tab-advanced"
+            aria-pressed={activeTab === 'advanced'}
             onClick={() => setActiveTab('advanced')}
             disabled={advancedFields.length === 0}
-            className={`px-3 py-2 ${
-              activeTab === 'advanced' ? 'font-medium text-blue-700' : 'text-slate-500'
+            className={`rounded-md px-3 py-1.5 ${
+              activeTab === 'advanced'
+                ? 'bg-white font-semibold text-blue-700 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             } disabled:cursor-not-allowed disabled:text-slate-300`}
           >
             {resolveDesignerText(DESIGNER_I18N.unified.advancedJson, locale)}
           </button>
         </div>
 
-        {activeTab === 'basic' ? (
-          <div className="space-y-4">
-            {block.blockType === 'report-embed' &&
-              (!editablePropertyPaths || editablePropertyPaths.some((path) => propertyPathAllowed('props', path))) ? (
-              <ReportBindings
-                key={block.id}
-                locale={locale}
-                modelFields={modelFields}
-                config={block.props}
-                apply={(props) => onChange('props', props)}
-              />
-            ) : fields.length === 0 ? (
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
-                此对象没有可由当前 Studio 适配器安全保存的属性。
-              </div>
-            ) : null}
-            {fields.map((field) => (
-              field.editor ? <PropertyFieldRenderer key={field.key} schema={field} adapter={{
-                value: getByPath(block as unknown as Record<string, unknown>, field.key) ?? field.defaultValue,
-                setValue: value => onChange(field.key, value),
-                context: { block, modelFields },
-              }} /> : <InspectorField
-                key={field.key}
-                block={block}
-                path={field.key}
-                label={resolveInspectorLabel(String(field.label), locale)}
-                type={field.type}
-                defaultValue={field.defaultValue}
-                options={field.options?.map((option) => ({
-                  label: resolveInspectorLabel(String(option.label), locale),
-                  value: option.value,
-                }))}
-                modelFields={modelFields}
-                modelOptions={modelOptions}
-                remoteOptions={remoteOptions[field.type] ?? []}
-                validation={{
-                  required: field.required,
-                  min: field.min,
-                  max: field.max,
-                  pattern: field.pattern,
-                }}
-                locale={locale}
-                onChange={onChange}
-              />
-            ))}
-          </div>
-        ) : (
+        {activeTab === 'basic' && fields.length > 5 && (
+          <label className="mt-3 flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
+            <Search className="size-4 text-slate-500" aria-hidden="true" />
+            <input
+              type="search"
+              aria-label={resolveDesignerText(copy.propertySearch, locale)}
+              placeholder={resolveDesignerText(copy.propertySearch, locale)}
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        )}
+      </div>
+      <div key={block.id} className="flex min-h-0 flex-1 flex-col">
+        <div hidden={activeTab !== 'basic'} className="overflow-auto overscroll-contain">
+          {needle && !fields.some(matches) && (
+            <div role="status" className="p-5 text-center text-sm text-slate-500">
+              {resolveDesignerText(copy.propertyEmpty, locale)}
+              <button
+                type="button"
+                className="mx-auto mt-2 block text-blue-700"
+                onClick={() => setQuery('')}
+              >
+                {resolveDesignerText(copy.propertyReset, locale)}
+              </button>
+            </div>
+          )}
+          {block.blockType === 'report-embed' &&
+          (!editablePropertyPaths ||
+            editablePropertyPaths.some((path) => propertyPathAllowed('props', path))) ? (
+            <ReportBindings
+              key={block.id}
+              locale={locale}
+              modelFields={modelFields}
+              config={block.props}
+              apply={(props) => onChange('props', props)}
+            />
+          ) : fields.length === 0 ? (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+              {resolveDesignerText(copy.propertyUnavailable, locale)}
+            </div>
+          ) : null}
+          {groups.map((group) => {
+            const members = fields.filter((field) => !group || propertyGroup(field.key) === group);
+            return (
+              <section
+                key={group ?? 'all'}
+                hidden={!members.some(matches)}
+                className="space-y-3 border-b border-slate-200 p-4"
+              >
+                {group && (
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    <span className="h-3 w-1 rounded-full bg-blue-500" />
+                    {resolveDesignerText(
+                      group === 'propertyDisplay' && block.blockType !== 'field' ? copy.propertyInfo : copy[group],
+                      locale,
+                    )}
+                  </h3>
+                )}
+                {members.map((field) => (
+                  <div key={field.key} hidden={!matches(field)}>
+                    {field.editor ? (
+                      <PropertyFieldRenderer
+                        key={field.key}
+                        schema={field}
+                        adapter={{
+                          value:
+                            getByPath(block as unknown as Record<string, unknown>, field.key) ??
+                            field.defaultValue,
+                          setValue: (value) => onChange(field.key, value),
+                          context: { block, modelFields },
+                        }}
+                      />
+                    ) : (
+                      <InspectorField
+                        key={field.key}
+                        block={block}
+                        path={field.key}
+                        label={resolveInspectorLabel(String(field.label), locale)}
+                        type={field.type}
+                        defaultValue={field.defaultValue}
+                        options={field.options?.map((option) => ({
+                          label: resolveInspectorLabel(String(option.label), locale),
+                          value: option.value,
+                        }))}
+                        modelFields={modelFields}
+                        modelOptions={modelOptions}
+                        remoteOptions={remoteOptions[field.type] ?? []}
+                        validation={{
+                          required: field.required,
+                          min: field.min,
+                          max: field.max,
+                          pattern: field.pattern,
+                        }}
+                        locale={locale}
+                        onChange={onChange}
+                      />
+                    )}
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+        </div>
+        <div hidden={activeTab !== 'advanced'} className="overflow-auto overscroll-contain p-4">
           <AdvancedJsonInspector
             block={block}
+            key={formPage ? JSON.stringify([block.id, block.props?.component, block.props?.pickerDataSource,
+              block.props?.dictCode, block.dataSource?.type, block.actionType]) : block.id}
+            paths={paths}
             fields={advancedFields}
             locale={locale}
             onChange={onChange}
           />
-        )}
+        </div>
       </div>
     </div>
   );
@@ -329,36 +458,59 @@ const ADVANCED_JSON_FIELDS: Array<{
 ];
 
 function AdvancedJsonInspector({
+  paths,
   block,
   fields,
   locale,
   onChange,
 }: {
   block: DslBlockV3;
+  paths?: string[];
   fields: typeof ADVANCED_JSON_FIELDS;
   locale: string;
   onChange: (path: string, value: unknown) => void;
 }) {
-  const [drafts, setDrafts] = useState<Record<string, string>>(() => createAdvancedJsonDrafts(block));
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    setDrafts(createAdvancedJsonDrafts(block));
-    setErrors({});
-  }, [block]);
-
-  const applyDraft = (key: keyof typeof drafts) => {
-    const rawValue = drafts[key].trim();
-    if (!rawValue) {
+  const draftValue = (key: (typeof fields)[number]['key']) =>
+    drafts[key] ?? stringifyJsonField(paths ? formJsonProjection(paths, key, block[key]) : block[key]);
+  const applyDraft = (key: (typeof fields)[number]['key']) => {
+    const rawValue = draftValue(key).trim();
+    const finish = (value?: Record<string, unknown>) => {
+      if (paths) {
+        const result = mergeFormJson(paths, key, block[key], value);
+        const { unsupported } = result;
+        if (unsupported.length) {
+          const label = locale.startsWith('zh') ? '当前组件不支持的属性' : 'Unsupported properties';
+          setErrors(current => ({ ...current, [key]: label + ' · ' + unsupported.join(', ') }));
+          return;
+        }
+        value = result.value;
+      }
+      setDrafts((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
       setErrors((current) => ({ ...current, [key]: '' }));
-      onChange(key, undefined);
+      onChange(key, value);
+    };
+    if (!rawValue) {
+      finish(undefined);
       return;
     }
 
     try {
       const parsed = JSON.parse(rawValue);
-      setErrors((current) => ({ ...current, [key]: '' }));
-      onChange(key, parsed);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        setErrors((current) => ({
+          ...current,
+          [key]: resolveDesignerText(DESIGNER_I18N.unified.objectRequired, locale),
+        }));
+        return;
+      }
+      finish(parsed);
     } catch {
       setErrors((current) => ({
         ...current,
@@ -374,7 +526,7 @@ function AdvancedJsonInspector({
           <div className="mb-2 flex items-center justify-between gap-3">
             <label
               htmlFor={`inspector-json-${field.key}`}
-              className="text-xs font-semibold uppercase tracking-wide text-slate-500"
+              className="text-xs font-medium text-slate-600"
             >
               {resolveDesignerText(field.label, locale)}
             </label>
@@ -387,17 +539,23 @@ function AdvancedJsonInspector({
               {resolveDesignerText(DESIGNER_I18N.unified.apply, locale)}
             </button>
           </div>
+          {paths && (
+            <p className="mb-2 break-words text-xs leading-5 text-slate-500" data-testid={`inspector-json-keys-${field.key}`}>
+              {formJsonKeys(paths, field.key).join(' · ')}
+            </p>
+          )}
           <textarea
             id={`inspector-json-${field.key}`}
             data-testid={`inspector-json-${field.key}`}
-            value={drafts[field.key]}
+            aria-invalid={Boolean(errors[field.key])}
+            value={draftValue(field.key)}
             onChange={(event) => {
               const nextValue = event.target.value;
               setDrafts((current) => ({ ...current, [field.key]: nextValue }));
               setErrors((current) => ({ ...current, [field.key]: '' }));
             }}
             spellCheck={false}
-            className="h-28 w-full resize-y rounded-md border border-slate-300 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-50 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className="h-28 w-full resize-y rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           />
           {errors[field.key] ? (
             <div
@@ -420,13 +578,6 @@ function propertyPathAllowed(dotPath: string, capabilityPointer: string): boolea
 
 function escapePointerSegment(segment: string): string {
   return segment.replace(/~/g, '~0').replace(/\//g, '~1');
-}
-
-function createAdvancedJsonDrafts(block: DslBlockV3): Record<string, string> {
-  return ADVANCED_JSON_FIELDS.reduce<Record<string, string>>((drafts, field) => {
-    drafts[field.key] = stringifyJsonField(block[field.key]);
-    return drafts;
-  }, {});
 }
 
 function stringifyJsonField(value: unknown): string {
@@ -476,7 +627,8 @@ function validateInspectorValue(
       }
     } catch (error) {
       // Invalid regex in the schema — ignore rather than block the author.
- console.warn('[SchemaInspector] previously-silent catch', error);    }
+      console.warn('[SchemaInspector] previously-silent catch', error);
+    }
   }
   return '';
 }
@@ -508,14 +660,24 @@ function InspectorField({
   locale: string;
   onChange: (path: string, value: unknown) => void;
 }) {
-  const value = getByPath(block as unknown as Record<string, unknown>, path);
+  const value =
+    block.blockType === 'form-section' &&
+    path === 'layout.columns' &&
+    typeof block.props?.columns === 'number'
+      ? block.props.columns
+      : getByPath(block as unknown as Record<string, unknown>, path);
   const id = `inspector-field-${path}`;
   // D4 — inline field validation (required / number bounds / regex format). Only
   // text + number fields are validated; structural types (json/boolean/select/
   // model/remote-select) carry their own affordances.
   const validationError =
     type === 'number' || type === 'text' || type === 'textarea' || type === 'localizedText'
-      ? validateInspectorValue(type === 'localizedText' ? toInspectorInputValue(value, locale) : value, type, validation, locale)
+      ? validateInspectorValue(
+          type === 'localizedText' ? toInspectorInputValue(value, locale) : value,
+          type,
+          validation,
+          locale,
+        )
       : '';
   const jsonValue = type === 'json' ? stringifyJsonField(value) : '';
   const [jsonDraft, setJsonDraft] = useState(jsonValue);
@@ -545,10 +707,13 @@ function InspectorField({
   };
 
   if (type === 'boolean') {
-    const checkedValue = value === undefined ? Boolean(defaultValue) : Boolean(value);
+    const inherited = path === 'props.required' && block.blockType === 'field'
+      ? modelFields.find((field) => field.code === block.field)?.required
+      : undefined;
+    const checkedValue = Boolean(value ?? inherited ?? defaultValue);
 
     return (
-      <label className="flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
+      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md bg-slate-50 px-3 py-2 text-sm hover:bg-blue-50">
         <span className="font-medium text-slate-700">{label}</span>
         <input
           data-testid={id}
@@ -564,16 +729,19 @@ function InspectorField({
   if (type === 'select') {
     return (
       <label className="block">
-        <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {label}
-        </span>
+        <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>
         <select
           data-testid={id}
           value={typeof value === 'string' ? value : ''}
           onChange={(event) => onChange(path, event.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
         >
           <option value="">{resolveDesignerText(DESIGNER_I18N.unified.unset, locale)}</option>
+          {typeof value === 'string' &&
+            value &&
+            !options?.some((option) => option.value === value) && (
+              <option value={value}>{value}</option>
+            )}
           {options?.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
@@ -590,7 +758,8 @@ function InspectorField({
     // fallback (so a code not yet in the list — draft / cross-plugin / failed
     // fetch — is never silently dropped).
     const currentValue = typeof value === 'string' ? value : '';
-    const hasCurrent = currentValue && remoteOptions.some((option) => option.value === currentValue);
+    const hasCurrent =
+      currentValue && remoteOptions.some((option) => option.value === currentValue);
     const selectOptions =
       hasCurrent || !currentValue
         ? remoteOptions
@@ -599,14 +768,12 @@ function InspectorField({
 
     return (
       <label className="block">
-        <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {label}
-        </span>
+        <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>
         <select
           data-testid={id}
           value={currentValue}
           onChange={(event) => onChange(path, event.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
         >
           <option value="">{resolveDesignerText(DESIGNER_I18N.unified.unset, locale)}</option>
           {selectOptions.map((option) => (
@@ -633,21 +800,20 @@ function InspectorField({
     // (e.g. a draft/external model, or the list failed to load), surface it as a
     // leading option so the dropdown never silently drops the current binding.
     const hasCurrent = currentValue && modelOptions.some((option) => option.value === currentValue);
-    const selectOptions = hasCurrent || !currentValue
-      ? modelOptions
-      : [{ label: currentValue, value: currentValue }, ...modelOptions];
+    const selectOptions =
+      hasCurrent || !currentValue
+        ? modelOptions
+        : [{ label: currentValue, value: currentValue }, ...modelOptions];
     const manualId = `${id}-manual`;
 
     return (
       <label className="block">
-        <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {label}
-        </span>
+        <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>
         <select
           data-testid={id}
           value={currentValue}
           onChange={(event) => onChange(path, event.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
         >
           <option value="">{resolveDesignerText(DESIGNER_I18N.unified.unset, locale)}</option>
           {selectOptions.map((option) => (
@@ -672,18 +838,16 @@ function InspectorField({
 
   if (type === 'field-select') {
     const currentValue = typeof value === 'string' ? value : '';
-    const fieldOptions = createModelFieldOptions(modelFields, currentValue);
+    const fieldOptions = createModelFieldOptions(modelFields, currentValue, locale);
 
     return (
       <label className="block">
-        <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {label}
-        </span>
+        <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>
         <select
           data-testid={id}
           value={currentValue}
           onChange={(event) => onChange(path, event.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
         >
           <option value="">{resolveDesignerText(DESIGNER_I18N.unified.unset, locale)}</option>
           {fieldOptions.map((option) => (
@@ -698,45 +862,45 @@ function InspectorField({
 
   if (type === 'json') {
     return (
-      <details className="rounded-md border border-slate-200 bg-white p-3" data-testid={`inspector-json-section-${path}`}>
+      <details
+        className="rounded-md border border-slate-200 bg-white p-3"
+        data-testid={`inspector-json-section-${path}`}
+      >
         <summary className="cursor-pointer text-xs font-semibold text-slate-600">{label}</summary>
         <div className="mt-3">
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <label
-            htmlFor={id}
-            className="text-xs font-semibold uppercase tracking-wide text-slate-500"
-          >
-            {label}
-          </label>
-          <button
-            type="button"
-            data-testid={`inspector-json-field-apply-${path}`}
-            onClick={applyJsonDraft}
-            className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            {resolveDesignerText(DESIGNER_I18N.unified.apply, locale)}
-          </button>
-        </div>
-        <textarea
-          id={id}
-          data-testid={id}
-          value={jsonDraft}
-          onChange={(event) => {
-            setJsonDraft(event.target.value);
-            setJsonError('');
-          }}
-          spellCheck={false}
-          aria-invalid={Boolean(jsonError)}
-          className="h-24 w-full resize-y rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-        />
-        {jsonError ? (
-          <div
-            className="mt-2 text-xs font-medium text-red-600"
-            data-testid={`inspector-json-field-error-${path}`}
-          >
-            {jsonError}
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <label htmlFor={id} className="text-xs font-medium text-slate-600">
+              {label}
+            </label>
+            <button
+              type="button"
+              data-testid={`inspector-json-field-apply-${path}`}
+              onClick={applyJsonDraft}
+              className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              {resolveDesignerText(DESIGNER_I18N.unified.apply, locale)}
+            </button>
           </div>
-        ) : null}
+          <textarea
+            id={id}
+            data-testid={id}
+            value={jsonDraft}
+            onChange={(event) => {
+              setJsonDraft(event.target.value);
+              setJsonError('');
+            }}
+            spellCheck={false}
+            aria-invalid={Boolean(jsonError)}
+            className="h-24 w-full resize-y rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          />
+          {jsonError ? (
+            <div
+              className="mt-2 text-xs font-medium text-red-600"
+              data-testid={`inspector-json-field-error-${path}`}
+            >
+              {jsonError}
+            </div>
+          ) : null}
         </div>
       </details>
     );
@@ -745,30 +909,43 @@ function InspectorField({
   const InputControl = type === 'textarea' ? 'textarea' : 'input';
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <span className="mb-1 block text-xs font-medium text-slate-600">
         {label}
         {validation?.required ? <span className="ml-1 text-red-500">*</span> : null}
       </span>
       <InputControl
         data-testid={id}
         type={type === 'number' ? 'number' : 'text'}
+        min={validation?.min}
+        max={validation?.max}
         value={toInspectorInputValue(value, locale)}
         aria-invalid={Boolean(validationError)}
         onChange={(event) =>
           // Editing translated DSL must retain its locale map for backend i18n validation.
-          onChange(path, type === 'number' ? Number(event.target.value)
-            : type === 'localizedText' ? { ...(isLocalizedTextObject(value) ? value : {}), [locale]: event.target.value }
-            : isLocalizedTextObject(value) ? { ...value, [locale]: event.target.value }
-              : event.target.value)
+          onChange(
+            path,
+            type === 'number'
+              ? event.target.value === ''
+                ? undefined
+                : Number(event.target.value)
+              : type === 'localizedText'
+                ? { ...(isLocalizedTextObject(value) ? value : {}), [locale]: event.target.value }
+                : isLocalizedTextObject(value)
+                  ? { ...value, [locale]: event.target.value }
+                  : event.target.value,
+          )
         }
-        className={`w-full rounded-md border bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:ring-2 ${
+        className={`w-full rounded-md border bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none focus:ring-2 ${
           validationError
             ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
             : 'border-slate-300 focus:border-blue-500 focus:ring-blue-100'
         }`}
       />
       {validationError ? (
-        <div className="mt-1 text-xs font-medium text-red-600" data-testid={`inspector-field-error-${path}`}>
+        <div
+          className="mt-1 text-xs font-medium text-red-600"
+          data-testid={`inspector-field-error-${path}`}
+        >
           {validationError}
         </div>
       ) : null}
@@ -798,9 +975,10 @@ function isLocalizedTextObject(value: unknown): value is Record<string, string> 
 function createModelFieldOptions(
   modelFields: ModelFieldDefinition[],
   currentValue: string,
+  locale: string,
 ): { label: string; value: string }[] {
   const options = modelFields.map((field) => ({
-    label: `${getLocalizedLabel(field.label)} (${field.code})`,
+    label: `${toInspectorInputValue(field.label, locale)} (${field.code})`,
     value: field.code,
   }));
 
@@ -809,9 +987,4 @@ function createModelFieldOptions(
   }
 
   return options;
-}
-
-function getLocalizedLabel(label: ModelFieldDefinition['label']): string {
-  if (typeof label === 'string') return label;
-  return label.en || label['zh-CN'] || Object.values(label)[0] || '';
 }

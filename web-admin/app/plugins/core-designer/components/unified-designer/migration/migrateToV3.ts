@@ -24,11 +24,15 @@ export function migratePageSchemaV2ToV3(
   options?: { rootBlockId?: string },
 ): PageSchemaV3 {
   const kind = normalizeKind(schema.kind);
+  const { designerFormRoot, ...pageExtension } = schema.extension ?? {};
+  const rootConfig = kind === 'form' && designerFormRoot && typeof designerFormRoot === 'object'
+    ? designerFormRoot as Pick<DslBlockV3, 'props' | 'dataSource'> : undefined;
   const rootBlock: DslBlockV3 = {
+    ...(rootConfig?.props ? { props: rootConfig.props } : {}),
     id: options?.rootBlockId || toStableBlockId(kind, schema.id),
     blockType: kind,
     title: schema.title,
-    dataSource: schema.modelCode ? { model: schema.modelCode } : undefined,
+    dataSource: schema.modelCode ? { ...rootConfig?.dataSource, model: schema.modelCode } : rootConfig?.dataSource,
     layout: schema.layout ? { ...schema.layout } : undefined,
     blocks: migratePageBlocks(kind, schema.blocks ?? []),
   };
@@ -42,7 +46,7 @@ export function migratePageSchemaV2ToV3(
     title: schema.title,
     layout: schema.layout ? { ...schema.layout } : undefined,
     blocks: [rootBlock],
-    extension: schema.extension,
+    extension: rootConfig ? pageExtension : schema.extension,
   };
 }
 
@@ -96,7 +100,7 @@ function migratePageBlocks(kind: PageSchemaV3Kind, blocks: LegacyDslBlockV2[]): 
 function migrateFormBlocks(blocks: LegacyDslBlockV2[]): DslBlockV3[] {
   return blocks.flatMap((block) => {
     if (block.blockType === 'form-section') return [migrateSectionBlock(block, 'form-section')];
-    if (block.blockType === 'form-buttons') return [migrateActionBarBlock(block, 'footer')];
+    if (block.blockType === 'form-buttons' && !normalizeExtension(block)?.designerButtons) return [migrateActionBarBlock(block, 'footer')];
     return [migrateGenericBlock(block, 'form')];
   });
 }
@@ -134,7 +138,7 @@ function migrateSectionBlock(block: LegacyDslBlockV2, blockType: string): DslBlo
     layout: normalizeLayout(block),
     props: { ...normalizeProps(block), ...sectionColumns },
     dataSource: normalizeDataSource(block.dataSource),
-    blocks: (block.fields ?? []).map((fieldRef) => migrateFieldRef(blockId, fieldRef, 'field')),
+    blocks: (block.fields ?? []).map((fieldRef) => migrateFieldRef(blockId, fieldRef, 'field', blockType === 'form-section')),
     extension: normalizeExtension(block),
   };
 }
@@ -193,7 +197,8 @@ function migrateActionBarBlock(block: LegacyDslBlockV2, region: string): DslBloc
   return {
     id: blockId,
     blockType: 'action-bar',
-    region,
+    region: block.region ?? region,
+    dataSource: normalizeDataSource(block.dataSource),
     title: block.title,
     layout: normalizeLayout(block),
     props: normalizeProps(block),
@@ -205,7 +210,7 @@ function migrateActionBarBlock(block: LegacyDslBlockV2, region: string): DslBloc
 function migrateGenericBlock(block: LegacyDslBlockV2, kind?: PageSchemaV3Kind): DslBlockV3 {
   if (block.blockType === 'tabs') return migrateTabsBlock(block, kind);
   if (block.blockType === 'toolbar') return migrateActionBarBlock(block, 'toolbar');
-  if (block.blockType === 'form-buttons') return migrateActionBarBlock(block, 'footer');
+  if (block.blockType === 'form-buttons' && !normalizeExtension(block)?.designerButtons) return migrateActionBarBlock(block, 'footer');
   // Sections / filter bars nested outside the kind roots (e.g. inside tabs)
   // still need their `fields[]` shorthand expanded — the generic passthrough
   // would strip it.
@@ -286,6 +291,7 @@ function migrateTabsBlock(block: LegacyDslBlockV2, kind?: PageSchemaV3Kind): Dsl
   return {
     id: blockId,
     blockType: 'tabs',
+    dataSource: normalizeDataSource(block.dataSource),
     region: block.region,
     title: block.title,
     layout: normalizeLayout(block),
@@ -305,14 +311,16 @@ function migrateTabRef(
   const key = String(tab.key || tab.id || `tab_${index + 1}`);
   const label = tab.label as DslBlockV3['title'];
   const tabBlocks = Array.isArray(tab.blocks) ? (tab.blocks as LegacyDslBlockV2[]) : [];
-  const { blocks: _blocks, key: _key, id: _id, label: _label, ...props } = tab;
+  const { blocks: _blocks, key: _key, id: _id, label: _label, region, layout, dataSource, extension, ...props } = tab;
 
   return {
     // Honor a persisted tab id so the outline node survives a save/reload cycle.
     id: typeof _id === 'string' && _id ? _id : toStableBlockId(parentId, key),
     blockType: 'tab',
     title: label,
-    props,
+    region: typeof region === 'string' ? region : undefined,
+    ...readLeafMetadata({ layout, dataSource, extension }),
+    props: { ...props, key },
     blocks: tabBlocks.map((child) => migrateGenericBlock(child, kind)),
   };
 }
@@ -333,13 +341,31 @@ function migrateWidgetLikeBlock(block: LegacyDslBlockV2): DslBlockV3 {
   };
 }
 
-function migrateFieldRef(parentId: string, ref: LegacyFieldRefV2, blockType: 'field' | 'filter-field'): DslBlockV3 {
+function readLeafMetadata(ref: Record<string, unknown>) {
+  const { layout, dataSource, extension } = ref;
+  return {
+    ...(layout && typeof layout === 'object' ? { layout: layout as DslBlockV3['layout'] } : {}),
+    ...(dataSource ? { dataSource: normalizeDataSource(dataSource) } : {}),
+    ...(extension && typeof extension === 'object' ? { extension: extension as Record<string, unknown> } : {}),
+  };
+}
+
+function migrateFieldRef(parentId: string, ref: LegacyFieldRefV2, blockType: 'field' | 'filter-field', legacyForm = false): DslBlockV3 {
   const parsed = parseFieldLikeRef(ref);
+  const metadata = readLeafMetadata(parsed.props);
+  for (const key of Object.keys(metadata)) delete parsed.props[key];
+  parsed.layout = { ...metadata.layout, ...parsed.layout };
+  // Flat form fields use half-row units for span 1/2. Explicit colSpan is already in grid units.
+  if (legacyForm && typeof ref !== 'string' && ref.colSpan == null && (ref.span === 1 || ref.span === 2)) {
+    parsed.layout.legacyFormSpan = ref.span;
+    parsed.layout.span = ref.span * 6;
+  }
   return {
     // Object refs may carry the stable id persisted by the flat serializer;
     // honoring it keeps block identity stable across a load → save cycle.
     id: parsed.id ?? toStableBlockId(parentId, parsed.field),
     blockType,
+    ...metadata,
     field: parsed.field,
     layout: Object.keys(parsed.layout).length ? parsed.layout : undefined,
     props: Object.keys(parsed.props).length ? parsed.props : undefined,
@@ -348,9 +374,13 @@ function migrateFieldRef(parentId: string, ref: LegacyFieldRefV2, blockType: 'fi
 
 function migrateColumnRef(parentId: string, ref: LegacyColumnRefV2): DslBlockV3 {
   const parsed = parseFieldLikeRef(ref);
+  const metadata = readLeafMetadata(parsed.props);
+  for (const key of Object.keys(metadata)) delete parsed.props[key];
+  parsed.layout = { ...metadata.layout, ...parsed.layout };
   return {
     id: parsed.id ?? toStableBlockId(parentId, parsed.field),
     blockType: 'column',
+    ...metadata,
     field: parsed.field,
     layout: Object.keys(parsed.layout).length ? parsed.layout : undefined,
     props: Object.keys(parsed.props).length ? parsed.props : undefined,
@@ -387,11 +417,14 @@ function migrateActionRef(parentId: string, ref: string | Record<string, unknown
       ? ref.id
       : toStableBlockId(parentId, actionKey);
   const { id: _id, actionType: _actionType, type: _type, name: _name, span, ...props } = ref;
-  const layout = typeof span === 'number' ? { span } : undefined;
+  const metadata = readLeafMetadata(props);
+  for (const key of Object.keys(metadata)) delete props[key];
+  const layout = typeof span === 'number' ? { ...metadata.layout, span } : metadata.layout;
   return {
     id,
     blockType: 'action',
     actionType,
+    ...metadata,
     title: ref.title as DslBlockV3['title'],
     layout,
     props,

@@ -1,3 +1,4 @@
+import { DESIGNER_COMPONENT_TO_PLATFORM, resolvePickerPlatformComponent } from '~/shared/designer/formFieldComponents';
 import { buildRequiredFieldMessage } from '~/framework/meta/utils/validationMessages';
 import type { SubTableColumn } from '~/framework/meta/components/types';
 import type { FieldMetaInfo, NormalizedValidationRule } from './formPageTypes';
@@ -95,8 +96,17 @@ export function mergeFieldValidationRules(
   t?: (key: string) => string,
   locale?: string,
 ): NormalizedValidationRule[] {
-  const existingRules: NormalizedValidationRule[] = Array.isArray(rawField?.validation)
-    ? [...rawField.validation]
+  const authoredRules = rawField?.validation ?? rawField?.validationRules;
+  const existingRules: NormalizedValidationRule[] = Array.isArray(authoredRules)
+    ? authoredRules.filter(rule => rule && (!rawField?.readOnly || rule.type !== 'required'))
+        .map(rule => {
+          if (rule.value == null || rule[rule.type] != null) return rule;
+          if (rule.type === 'pattern') return { ...rule, pattern: String(rule.value) };
+          if (['maxLength', 'minLength', 'minValue', 'maxValue'].includes(rule.type)) {
+            return { ...rule, [rule.type]: Number(rule.value) };
+          }
+          return rule;
+        })
     : [];
   const byType = new Set(existingRules.map((r) => r?.type));
 
@@ -207,6 +217,56 @@ export function createFormFieldResolver(
           ...rawField,
           modelCode,
         };
+    // Flat designer field entries store control options alongside the binding.
+    // Forward only declared control settings, never structural or permission keys.
+    // Removing the last advanced setting can leave an empty object. Registering
+    // it as an API source would fetch a synthetic id instead of using the dictionary.
+    if (field.dataSource && typeof field.dataSource === 'object' &&
+        Object.keys(field.dataSource).length === 0) delete field.dataSource;
+    const props = { ...field.props };
+    for (const key of [
+      'rows', 'min', 'max', 'step', 'precision', 'currency', 'accept', 'multiple',
+      'format', 'options', 'searchable', 'searchField', 'valueField', 'pageSize',
+    ]) {
+      if (rawField[key] !== undefined) props[key] = rawField[key];
+    }
+    if (rawField.maxFiles > 0) props.maxCount = rawField.maxFiles;
+    if (rawField.richTextToolbar) props.toolbar = rawField.richTextToolbar;
+    const component = String(field.component ?? '').toLowerCase();
+    if (component === 'picker') {
+      field.component = resolvePickerPlatformComponent(rawField, meta);
+      if (rawField.pickerDataSource === 'static') {
+        field.component = 'SmartSelect';
+        delete field.dataSource;
+        delete field.dictCode;
+        field.dataType = 'text';
+      } else if (rawField.pickerDataSource === 'model' && rawField.pickerSource) {
+        field.dataType = 'reference';
+        // A model picker owns its lookup. Leftover named-query or pagination
+        // settings must not register an unrelated temporary options endpoint.
+        const pageSize = rawField.pageSize ?? field.dataSource?.pageSize ?? field.refTarget?.pageSize;
+        delete field.dataSource;
+        delete field.dictCode;
+        field.refTarget = { ...field.refTarget, modelCode: rawField.pickerSource,
+          targetModel: rawField.pickerSource, displayField: rawField.displayField ?? field.refTarget?.displayField,
+          pageSize };
+      } else if (rawField.pickerDataSource === 'named-query' && rawField.pickerQueryCode) {
+        field.dataSource = {
+          // The datasource endpoint has already mapped labelField/valueField into label/value.
+          type: 'namedQuery', adaptor: 'raw', queryCode: rawField.pickerQueryCode,
+          params: rawField.pickerParameters,
+          labelField: rawField.displayField, valueField: rawField.valueField,
+          searchField: rawField.searchField, maxItems: rawField.pageSize,
+        };
+        if (rawField.searchable) props.querySearchParameter = rawField.searchParameter || 'keyword';
+      }
+      if (rawField.searchable && rawField.searchPlaceholder) props.placeholder = rawField.searchPlaceholder;
+    } else if (Object.hasOwn(DESIGNER_COMPONENT_TO_PLATFORM, component)) {
+      field.component = DESIGNER_COMPONENT_TO_PLATFORM[component];
+    }
+    if (component === 'treeselect' || component === 'cascadeselect') props.dictCode ??= field.dictCode;
+    if (Object.keys(props).length) field.props = props;
+    if (!meta && mergedValidationRules.length) field.validation = mergedValidationRules;
     resolved.set(rawField, field);
     return field;
   };

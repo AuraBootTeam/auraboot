@@ -10,7 +10,7 @@
  * `extension.color` / `extension.terminal` into that field.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 // Mock http-client BEFORE importing the hook so the hook picks up the mock
 vi.mock('~/shared/services/http-client/HttpClient', () => ({
@@ -113,6 +113,21 @@ describe('useDictWithExtras', () => {
       { value: 'x', label: 'X', color: undefined, terminal: undefined },
       { value: 'y', label: 'Y', color: undefined, terminal: undefined },
     ]);
+  });
+
+  it('ignores a late response when a field switches back to static options', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    mockFetchResult.mockImplementationOnce(async () => {
+      await gate;
+      return { code: '0', desc: '', message: '', data: { items: [{ label: 'Old', value: 'old' }] } };
+    });
+    const { result, rerender } = renderHook(({ code }) => useDictWithExtras(code),
+      { initialProps: { code: 'old_dict' } });
+    expect(result.current.loading).toBe(true);
+    rerender({ code: '' });
+    await act(async () => { finish(); await gate; });
+    expect(result.current).toEqual({ loading: false, items: [] });
   });
 
   it('does not fetch when dictCode is undefined', async () => {

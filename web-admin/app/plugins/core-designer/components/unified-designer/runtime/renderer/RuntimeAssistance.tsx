@@ -2,7 +2,7 @@ import { DESIGNER_I18N } from '~/shared/designer';
 import React from 'react';
 import { RuntimeHelperDataStatus, useRuntimeHelperBlockData } from './RuntimeHelperData';
 import { RuntimeTitle } from './RuntimePrimitives';
-import { RuntimeFormValueContext, useRuntimeText, type RuntimeBlockProps } from './runtimeContexts';
+import { RuntimeLocaleContext, RuntimeFormValueContext, useRuntimeText, type RuntimeBlockProps } from './runtimeContexts';
 import {
   getAiSuggestedFields,
   getBpmActions,
@@ -10,6 +10,7 @@ import {
   getSpanGridStyle,
   getStringProp,
   getTimelineItems,
+  readLocalizedLabel,
 } from './runtimePresentation';
 
 
@@ -44,7 +45,7 @@ export function RuntimeAiFillBanner({ block, runtimeServices, pageContext, block
     t(DESIGNER_I18N.unified.runtime.noSuggestions);
   const applySuggestions = () => {
     suggestedFields.forEach((field) => {
-      if (field.field) {
+      if (field.field && formContext?.canSuggest?.(field.field) !== false) {
         formContext?.setValue(field.field, field.value);
       }
     });
@@ -79,9 +80,10 @@ export function RuntimeAiFillBanner({ block, runtimeServices, pageContext, block
           type="button"
           className="rounded-md border border-blue-300 bg-white px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100"
           data-testid={`runtime-ai-fill-apply-${block.id}`}
+          disabled={loading || Boolean(runtimeError) || suggestedFields.length === 0}
           onClick={applySuggestions}
         >
-          Apply suggestions
+          {t(DESIGNER_I18N.unified.runtime.applySuggestions)}
         </button>
       </div>
       {suggestedFields.length ? (
@@ -214,6 +216,12 @@ export function RuntimeBpmPanel({ block, runtimeServices, pageContext, blockPath
   );
 }
 
+function RecordPanelDescription({ block }: Pick<RuntimeBlockProps, 'block'>) {
+  const locale = React.useContext(RuntimeLocaleContext);
+  const text = readLocalizedLabel(block.props?.description, locale);
+  return text ? <p className="mb-2 text-sm text-slate-600">{text}</p> : null;
+}
+
 export function RuntimeActivityTimeline({
   block,
   runtimeServices,
@@ -241,6 +249,7 @@ export function RuntimeActivityTimeline({
       style={getSpanGridStyle(block)}
     >
       <RuntimeTitle block={block} />
+      <RecordPanelDescription block={block} />
       <RuntimeHelperDataStatus
         blockId={block.id}
         data={runtimeData}
@@ -307,6 +316,7 @@ export function RuntimeFieldHistory({
       style={getSpanGridStyle(block)}
     >
       <RuntimeTitle block={block} />
+      <RecordPanelDescription block={block} />
       <RuntimeHelperDataStatus
         blockId={block.id}
         data={runtimeData}

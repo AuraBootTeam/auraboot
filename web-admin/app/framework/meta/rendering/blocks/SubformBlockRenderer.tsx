@@ -21,7 +21,9 @@ export const SubformBlockRenderer: React.FC<SubformBlockRendererProps> = ({ bloc
   const locale = context.locale || 'zh-CN';
   const t = context.t || ((key: string) => key);
   const childFields = (block as any).fields as BlockConfig[] | undefined;
-  const fieldDefs = Array.isArray(childFields) ? childFields : [];
+  const fieldDefs = Array.isArray(childFields) ? childFields : ((block.blocks ?? []) as BlockConfig[])
+    .filter(child => child.blockType === 'field')
+    .map(child => ({ ...child.props, ...child }));
 
   const gridStyle = useMemo(() => {
     const columns = typeof (block as any).columns === 'number' ? (block as any).columns : 1;

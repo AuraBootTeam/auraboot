@@ -83,7 +83,7 @@ type LeafBlockMoveType = 'column' | 'filter-field';
 type ActionLeafParentType = 'action-bar' | 'table';
 type ActionLeafCrossParentRoute = { source: ActionLeafParentType; target: ActionLeafParentType };
 
-async function createFormPage(page: Page): Promise<CreatedDesignerPage> {
+async function createFormPage(page: Page, columns?: number): Promise<CreatedDesignerPage> {
   const id = uniqueId('udw_kind');
   const pageKey = `udw_kind_${id}`;
   const resp = await page.request.post('/api/pages', {
@@ -105,6 +105,7 @@ async function createFormPage(page: Page): Promise<CreatedDesignerPage> {
               id: 'section_main',
               blockType: 'form-section',
               title: 'Main section',
+              props: { columns },
               layout: { span: 12 },
               blocks: [
                 {
@@ -1386,6 +1387,74 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
   // framework). On a cold dev Vite the first load triggers optimizeDeps and can
   // need a couple of reloads to settle, which exceeds the default per-test budget.
   test.describe.configure({ timeout: 120_000 });
+
+  test('edits imported form columns and field properties without losing JSON drafts', async ({ page }, testInfo) => {
+    const { pid } = await createFormPage(page, 2);
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await openDesigner(page, pid);
+    const byId = (id: string) => page.getByTestId(id);
+    const capture = async (name: string) => {
+      await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+    };
+    await byId('outline-item-section_main').click();
+    const columns = byId('inspector-field-layout.columns');
+    await expect(columns).toHaveValue('2');
+    await expect(byId('canvas-field-preview-field_seed_name')).toBeVisible();
+    await columns.fill('3');
+    await expect(columns).toHaveValue('3');
+    await capture('section');
+
+    await byId('outline-item-field_seed_name').click();
+    const search = page.getByRole('searchbox', { name: '搜索属性' });
+    await search.fill('无此属性');
+    await expect(page.getByText('未找到匹配的属性')).toBeVisible();
+    await capture('search');
+    await page.getByRole('button', { name: '清除搜索' }).click();
+    await search.fill('标签');
+    const label = byId('inspector-field-props.label');
+    await label.fill('页面名称');
+    await expect(byId('canvas-block-field_seed_name')).toContainText('页面名称');
+    await search.clear();
+    await byId('inspector-tab-advanced').click();
+    const layout = byId('inspector-json-layout');
+    await expect(byId('inspector-json-props')).toHaveValue(/"zh-CN": "页面名称"/);
+    await layout.fill('{');
+    await byId('inspector-json-apply-layout').click();
+    await byId('inspector-json-props').fill(JSON.stringify({ label: '页面名称', component: 'input', required: true }));
+    await byId('inspector-json-apply-props').click();
+    await expect(layout).toHaveValue('{');
+    await expect(byId('inspector-json-error-layout')).toBeVisible();
+    await capture('advanced');
+    await layout.fill('{}');
+    await byId('inspector-json-apply-layout').click();
+    await expect(byId('canvas-block-field_seed_name')).toHaveAttribute('data-layout-span', '4');
+    await saveDesignerPage(page, pid);
+    const readback = await page.request.get(`/api/pages/${pid}`);
+    const body = await readback.json();
+    expect(body.code).toBe('0');
+    expect(body.data.blocks).toEqual(expect.arrayContaining([expect.objectContaining({
+      id: 'section_main', columns: 3,
+      fields: expect.arrayContaining([expect.objectContaining({ field: 'name', label: { 'zh-CN': '页面名称' }, required: true })]),
+    })]));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await byId('outline-item-section_main').click();
+    await expect(columns).toHaveValue('3');
+    await byId('outline-item-field_seed_name').click();
+    await expect(label).toHaveValue('页面名称');
+    await expect(byId('inspector-field-props.required')).toBeChecked();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(byId('canvas-field-preview-field_seed_name')).toBeVisible();
+    // The model's display name can differ from this page's custom label.
+    await expect(byId('inspector-field-field')).toHaveValue('name');
+    await expect(byId('inspector-field-field').locator('option:checked')).toContainText('(name)');
+    await expect(byId('canvas-block-field_seed_name')).toContainText('页面名称');
+    await expect(byId('unified-inspector-host')).toBeInViewport();
+    await capture('field');
+    await byId('designer-mode-preview').click();
+    await expect(byId('runtime-field-field_seed_name')).toContainText('页面名称');
+    await expect(byId('runtime-field-field_seed_name')).toHaveCSS('grid-column-start', 'span 4');
+    await capture('preview');
+  });
 
   test('a form page collapses the palette and renders zh-CN copy', async ({ page }) => {
     const { pageKey: formKey, pid } = await createFormPage(page);

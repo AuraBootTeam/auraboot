@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { UnifiedDesignerWorkbench } from '../workbench/UnifiedDesignerWorkbench';
+import { formJsonProjection, mergeFormJson } from '../inspector/formProperties';
 import { findBlockById } from '../utils/recursiveBlockWalker';
 import type { ModelFieldDefinition, PageSchemaV3 } from '../types';
 
@@ -54,6 +55,88 @@ describe('Designer scenarios (form kind)', () => {
     expect(band).not.toHaveTextContent('Composite');
   });
 
+  it('updates the page title and extension from the synthetic form root in undoable steps', () => {
+    const changed = vi.fn();
+    render(<UnifiedDesignerWorkbench initialDocument={formDocument} onDocumentChange={changed} />);
+    fireEvent.click(screen.getByTestId('outline-item-form_root'));
+    fireEvent.change(screen.getByTestId('inspector-field-title'), { target: { value: '客户登记' } });
+    const latest = () => changed.mock.lastCall?.[0] as PageSchemaV3;
+    expect(latest().title).toMatchObject({ 'zh-CN': '客户登记' });
+    expect(latest().blocks[0].title).toEqual(latest().title);
+    fireEvent.click(screen.getByTestId('inspector-tab-advanced'));
+    fireEvent.change(screen.getByTestId('inspector-json-extension'), {
+      target: { value: '{"formPresentation":{"columns":3}}' },
+    });
+    fireEvent.click(screen.getByTestId('inspector-json-apply-extension'));
+    expect(latest().extension?.formPresentation).toEqual({ columns: 3 });
+    fireEvent.click(screen.getByTestId('designer-undo'));
+    expect(latest().extension).toBeUndefined();
+    expect(latest().title).toMatchObject({ 'zh-CN': '客户登记' });
+  });
+
+  it('uses the active locale for field options and drops stale upload settings on rebinding', () => {
+    const doc = structuredClone(formDocument);
+    const field = doc.blocks[0].blocks![0].blocks![0];
+    field.props = { component: 'upload', multiple: true, maxFiles: 3, helpText: 'Contact' };
+    const changed = vi.fn();
+    render(<UnifiedDesignerWorkbench
+      initialDocument={doc}
+      modelFieldsByModel={{ customer: [{
+        modelCode: 'customer', code: 'email', label: { en: 'Email', 'zh-CN': '邮箱' }, component: 'input',
+      }] }}
+      onDocumentChange={changed}
+    />);
+    fireEvent.click(screen.getByTestId('outline-item-field_name'));
+    const selector = screen.getByTestId('inspector-field-field');
+    expect(selector).toHaveTextContent('邮箱 (email)');
+    fireEvent.change(selector, { target: { value: 'email' } });
+    const props = changed.mock.lastCall?.[0].blocks[0].blocks[0].blocks[0].props;
+    expect(props).toMatchObject({ component: 'input', helpText: 'Contact', label: { en: 'Email', 'zh-CN': '邮箱' } });
+    expect(screen.getByTestId('inspector-field-props.label')).toHaveValue('邮箱');
+    expect(props).not.toHaveProperty('multiple');
+    expect(props).not.toHaveProperty('maxFiles');
+  });
+
+  it('inherits section columns on insert and keeps explicit widths intact', () => {
+    const doc = structuredClone(formDocument);
+    doc.blocks[0].blocks![0].props = { columns: 3 };
+    render(<UnifiedDesignerWorkbench initialDocument={doc} modelFieldsByModel={modelFields} />);
+    fireEvent.click(screen.getByTestId('outline-item-section_basic'));
+    fireEvent.click(screen.getByTestId('resource-tab-fields'));
+    fireEvent.click(screen.getByTestId('model-field-email'));
+    expect(screen.getByTestId('canvas-block-field_email')).toHaveAttribute('data-layout-span', '4');
+    expect(screen.getByTestId('canvas-block-field_name')).toHaveAttribute('data-layout-span', '6');
+    fireEvent.click(screen.getByTestId('designer-mode-preview'));
+    expect(screen.getByTestId('runtime-field-field_email')).toHaveStyle({ gridColumn: 'span 4 / span 4' });
+  });
+
+  it('localizes form copy for the v4 validator without translating technical codes', () => {
+    const changed = vi.fn();
+    render(<UnifiedDesignerWorkbench initialDocument={formDocument} onDocumentChange={changed} />);
+    fireEvent.click(screen.getByTestId('outline-item-field_name'));
+    for (const key of ['label', 'placeholder', 'helpText', 'dictCode']) {
+      fireEvent.change(screen.getByTestId('inspector-field-props.' + key + (key === 'dictCode' ? '-manual' : '')), {
+        target: { value: '客户名称' },
+      });
+    }
+    const text = { 'zh-CN': '客户名称' };
+    expect(changed.mock.lastCall?.[0].blocks[0].blocks[0].blocks[0].props).toMatchObject({
+      label: text, placeholder: text, helpText: text, dictCode: '客户名称',
+    });
+  });
+
+  it('shows the required state inherited from metadata until the author overrides it', () => {
+    render(<UnifiedDesignerWorkbench
+      initialDocument={formDocument}
+      modelFieldsByModel={{ customer: [{ modelCode: 'customer', code: 'name', label: 'Name', required: true }] }}
+    />);
+    fireEvent.click(screen.getByTestId('outline-item-field_name'));
+    const required = screen.getByTestId('inspector-field-props.required');
+    expect(required).toBeChecked();
+    fireEvent.click(required);
+    expect(required).not.toBeChecked();
+  });
+
   it('flags a virtual model field with the virtual badge and count in the field library', () => {
     openFieldsForSection();
     expect(screen.getByTestId('model-field-virtual-ltv')).toBeInTheDocument();
@@ -65,23 +148,31 @@ describe('Designer scenarios (form kind)', () => {
   });
 
   it('binds a model field into the selected section with auto component + data type', () => {
-    openFieldsForSection();
+    const changed = vi.fn();
+    render(<UnifiedDesignerWorkbench initialDocument={formDocument} modelFieldsByModel={modelFields} onDocumentChange={changed} />);
+    fireEvent.click(screen.getByTestId('outline-item-section_basic'));
+    fireEvent.click(screen.getByTestId('resource-tab-fields'));
     fireEvent.click(screen.getByTestId('model-field-email'));
 
     const created = screen.getByTestId('canvas-block-field_email');
     expect(created).toBeInTheDocument();
     expect(screen.getByTestId('inspector-selected-id')).toHaveTextContent('field_email');
     expect(screen.getByTestId('inspector-field-props.component')).toHaveValue('input');
-    expect(screen.getByTestId('inspector-field-props.dataType')).toHaveValue('email');
+    expect(screen.queryByTestId('inspector-field-props.dataType')).not.toBeInTheDocument();
+    expect(findBlockById(changed.mock.lastCall?.[0].blocks, 'field_email')?.block.props?.dataType).toBe('email');
   });
 
   it('binds a virtual field and maps its decimal type to a number component', () => {
-    openFieldsForSection();
+    const changed = vi.fn();
+    render(<UnifiedDesignerWorkbench initialDocument={formDocument} modelFieldsByModel={modelFields} onDocumentChange={changed} />);
+    fireEvent.click(screen.getByTestId('outline-item-section_basic'));
+    fireEvent.click(screen.getByTestId('resource-tab-fields'));
     fireEvent.click(screen.getByTestId('model-field-ltv'));
 
     expect(screen.getByTestId('canvas-block-field_ltv')).toBeInTheDocument();
     expect(screen.getByTestId('inspector-field-props.component')).toHaveValue('number');
-    expect(screen.getByTestId('inspector-field-props.dataType')).toHaveValue('decimal');
+    expect(screen.queryByTestId('inspector-field-props.dataType')).not.toBeInTheDocument();
+    expect(findBlockById(changed.mock.lastCall?.[0].blocks, 'field_ltv')?.block.props?.dataType).toBe('decimal');
   });
 
   it('saves the document with the newly bound model field (save roundtrip)', async () => {
@@ -252,5 +343,27 @@ describe('Designer scenarios (dashboard kind)', () => {
     expect(screen.queryByTestId('palette-add-form-section')).not.toBeInTheDocument();
     expect(screen.queryByTestId('palette-add-table')).not.toBeInTheDocument();
     expect(screen.queryByTestId('palette-add-detail-section')).not.toBeInTheDocument();
+  });
+});
+
+describe('Form inspector advanced settings', () => {
+  const paths = ['extension.formPresentation.labelWidth'];
+  const source = { auditNote: 'keep', formPresentation: { labelWidth: 120, custom: true } };
+
+  it('preserves imported sibling keys when the last editable value is cleared', () => {
+    expect(formJsonProjection(paths, 'extension', source)).toEqual({ formPresentation: { labelWidth: 120 } });
+    expect(mergeFormJson(paths, 'extension', source, {})).toEqual({
+      unsupported: [], value: { auditNote: 'keep', formPresentation: { custom: true } },
+    });
+  });
+
+  it('rejects unknown nested keys and invalid groups but leaves query parameter names open', () => {
+    expect(mergeFormJson(paths, 'extension', source, { formPresentation: { custom: false } }).unsupported)
+      .toEqual(['formPresentation.custom']);
+    expect(mergeFormJson(paths, 'extension', source, { formPresentation: [] }).unsupported)
+      .toEqual(['formPresentation']);
+    const data = { parameters: { keyword: 'A', range: [1, 2] } };
+    expect(mergeFormJson(['dataSource.parameters'], 'dataSource', {}, data))
+      .toEqual({ unsupported: [], value: data });
   });
 });

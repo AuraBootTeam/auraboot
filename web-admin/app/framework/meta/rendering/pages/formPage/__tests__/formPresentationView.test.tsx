@@ -87,3 +87,15 @@ describe('form presentation host boundaries', () => {
     expect(footer.style.left).toBe('');
   });
 });
+
+it('applies authored section spans and leaves unspecified sections full width', () => {
+  const input = args(false);
+  input.schema.blocks = [
+    { id: 'a', blockType: 'form-section', title: 'First', span: 6, fields: [] },
+    { id: 'b', blockType: 'form-section', title: 'Second', layout: { span: 6 }, fields: [] },
+    { id: 'c', blockType: 'form-section', title: 'Third', fields: [] },
+  ];
+  const view = render(renderFormPageView(input));
+  expect(Array.from(view.container.querySelectorAll('[data-form-span]'), el =>
+    el.getAttribute('data-form-span'))).toEqual(['6', '6', '12']);
+});

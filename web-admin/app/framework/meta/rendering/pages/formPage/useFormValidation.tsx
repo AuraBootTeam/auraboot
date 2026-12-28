@@ -1,3 +1,4 @@
+import { evaluateRuntimeVisibleWhen } from '~/shared/designer/formVisibility';
 import { use, useCallback, useMemo } from 'react';
 import { collectFormSections } from '~/framework/meta/schemas/formSections';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
@@ -22,7 +23,7 @@ import type { useFormMetadata } from './useFormMetadata';
 
 type UseFormValidationArgs = Pick<
   ReturnType<typeof useFormPageState>,
-  'schema' | 'recordPid' | 'initialFormData' | 'formData' | 'showErrorToast'
+  'schema' | 'fieldPermissions' | 'recordPid' | 'initialFormData' | 'formData' | 'showErrorToast'
 > &
   Pick<
     ReturnType<typeof useFormPageRuntime>,
@@ -37,6 +38,7 @@ type ValidateForm = (stepBlocks?: readonly unknown[]) => FormValidationResult;
 
 export function useFormValidation({
   schema,
+  fieldPermissions,
   recordPid,
   initialFormData,
   formData,
@@ -61,23 +63,27 @@ export function useFormValidation({
       const nextFieldErrors: Record<string, string> = {};
       const nextSummaryErrors: string[] = [];
       const submissionData = recordPid ? { ...(initialFormData || {}), ...formData } : formData;
+      const isVisible = (rule: unknown) => typeof rule === 'string'
+        ? evaluateCondition(rule, pageContext)
+        : evaluateRuntimeVisibleWhen(rule, submissionData);
       const blocks = stepBlocks ?? schema.blocks;
       const formSectionBlocks = collectFormSections(blocks, (condition) =>
         evaluateCondition(condition, pageContext),
       );
 
       for (const block of formSectionBlocks) {
-        if (block.visibleWhen && !evaluateCondition(block.visibleWhen, pageContext)) {
+        if (!isVisible(block.visibleWhen ?? block.props?.visibleWhen ?? true)) {
           continue;
         }
         const fields = Array.isArray(block.fields) ? block.fields : [];
         for (const rawField of fields) {
+          if (fieldPermissions?.[rawField.field] === 'hidden') continue;
           const meta = modelFields[rawField.field];
           const rules = mergeFieldValidationRules(rawField, meta, t, locale);
           const label =
             getLocalizedText(rawField.label, locale, t) || meta?.displayName || rawField.field;
 
-          if (rawField.visibleWhen && !evaluateCondition(rawField.visibleWhen, pageContext)) {
+          if (rawField.visibleWhen && !isVisible(rawField.visibleWhen)) {
             continue;
           }
 
@@ -258,6 +264,7 @@ export function useFormValidation({
       initialFormData,
       recordPid,
       hasModelCodeAndKindFields,
+      fieldPermissions,
       kindCapabilities,
     ],
   );

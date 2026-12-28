@@ -2,6 +2,7 @@
  * TabsBlockRenderer - 标签页块渲染器
  */
 
+import { formActionWidth, orderByFormRegion } from '~/shared/designer/formBlockGrid';
 import React, { useState } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import type { BlockConfig, DetailTabConfig } from '~/framework/meta/schemas/types';
@@ -20,9 +21,10 @@ export const TabsBlockRenderer: React.FC<TabsBlockRendererProps> = ({ block, run
   const t = context.t || ((key: string) => key);
 
   const { hasPermission } = useAuth();
-  const tabs = ((block.tabs || []) as DetailTabConfig[]).filter(
+  const available = ((block.tabs || []) as DetailTabConfig[]).filter(
     (tab) => !tab.permissionCode || hasPermission(tab.permissionCode),
   );
+  const tabs = runtime.getSchema?.().kind === 'form' ? orderByFormRegion(available) : available;
   const [selectedKey, setSelectedKey] = useState<string | undefined>();
   const activeTab = Math.max(0, tabs.findIndex((tab) => tab.key === selectedKey));
   const card = block.surface === 'card';
@@ -43,6 +45,7 @@ export const TabsBlockRenderer: React.FC<TabsBlockRendererProps> = ({ block, run
                 key={tab.key || index}
                 type="button"
                 role="tab"
+                style={formActionWidth(tab.layout?.span, 1.5)}
                 aria-selected={activeTab === index}
                 onClick={() => setSelectedKey(tab.key)}
                 className={`min-h-11 shrink-0 touch-manipulation whitespace-nowrap border-b-2 px-1 py-2 text-sm font-medium ${

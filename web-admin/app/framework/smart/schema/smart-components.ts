@@ -126,6 +126,8 @@ export interface JsonEditorProps extends TextareaProps {
 
 // SmartSelect 属性
 export interface SelectProps extends FormFieldProps {
+  /** Opt in to remote search on a named-query picker. */
+  querySearchParameter?: string;
   /** Explicit typed static boolean choices; omission keeps legacy string semantics. */
   valueType?: 'boolean';
   options?: OptionItem[];
