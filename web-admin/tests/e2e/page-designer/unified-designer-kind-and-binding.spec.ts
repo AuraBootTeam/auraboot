@@ -1569,6 +1569,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
       }
     });
     await openDesigner(page, pid);
+    await page.getByTestId('resource-tab-outline').click();
     await expect(page.locator('[data-testid^="outline-item-"]').first()).toBeVisible({ timeout: 15000 });
 
     await page.getByTestId('outline-item-form_root').click();
