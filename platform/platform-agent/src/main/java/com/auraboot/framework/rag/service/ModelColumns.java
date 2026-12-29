@@ -48,6 +48,7 @@ final class ModelColumns {
             for (var line:lines) line.sort(Comparator.comparingDouble(Cell::x));
             extract(lines,page,tables);
             TableHierarchy.extract(lines,page,tables);
+            UnitGrid.extract(lines,page,tables);
         }
         cells.clear();
     }

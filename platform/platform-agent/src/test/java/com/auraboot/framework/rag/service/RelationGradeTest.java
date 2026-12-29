@@ -10,7 +10,8 @@ class RelationGradeTest {
         String expected="@fact XM88|CH2|压力|≤8kPa|冷态";
         assertThat(RelationGrade.matches(expected,"XM88 CH2 冷态压力为≤8 kPa。")).isTrue();
         for (String wrong:List.of("XM88 CH2 冷态压力为<8kPa","XM88 CH2 冷态压力为≤8kPa/s",
-                "XM88 CH1 冷态压力≤8kPa","XM88 CH2 压力≤8kPa","XM88 XM89 CH2 冷态压力≤8kPa",
+                "XM88 CH1 冷态压力≤8kPa","XM88 CH2 非冷态压力≤8kPa",
+                "XM88 CH2 冷态温度4℃，CH3 压力≤8kPa","XM88 CH2 压力≤8kPa","XM88 XM89 CH2 冷态压力≤8kPa",
                 "XM88 CH2 冷态压力≤18kPa","XM88 CH2 冷态压力≤8kPa，9kPa"))
             assertThat(RelationGrade.matches(expected,wrong)).as(wrong).isFalse();
     }

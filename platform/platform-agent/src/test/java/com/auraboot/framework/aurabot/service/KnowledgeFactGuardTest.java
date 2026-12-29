@@ -47,4 +47,17 @@ class KnowledgeFactGuardTest {
         assertThat(verify("取样", "红标取6件", List.of("红标取3件", "蓝标取6件"))).contains("暂未找到");
         assertThat(verify("负责人", "仓储组", List.of("由仓储组负责"))).isEqualTo("仓储组");
     }
+
+    @Test void keepsVerifiedCoordinatedClaimsWithinOneChannel() {
+        String q="AX77 的 CH8 输入电压与电流分别是多少？";
+        String direct="匹配到以下原文。\n`AX77 · PDF p.3 · CH8 · 输入电流 7A`\n`AX77 · PDF p.3 · CH8 · 输入电压 12V`";
+        var rows=List.of("# Specification: AX77\tPDF p.3\nCH8 · 输入电流\t7A",
+                "# Specification: AX77\tPDF p.3\nCH8 · 输入电压\t12V");
+        String answer="根据资料，AX77的CH8输入电压为12V，输入电流为7A。";
+        assertThat(preferModel(q,answer,direct,rows)).isTrue();
+        for (String bad:List.of(answer.replace("CH8","CH9"),answer.replace("12V","7V"),
+                answer.replace("输入电流","输出电流"),answer.replace("7A","7A仅在低温")))
+            assertThat(preferModel(q,bad,direct,rows)).isFalse();
+        assertThat(preferModel(q,answer,direct,List.of(rows.getFirst(),rows.getLast().replace("CH8","CH6")))).isFalse();
+    }
 }

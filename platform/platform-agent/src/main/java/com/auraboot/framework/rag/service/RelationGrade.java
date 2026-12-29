@@ -46,8 +46,17 @@ public final class RelationGrade {
             String original=row.replaceAll("PDF p[.]\\d+","");
             if (!(title.isEmpty()?token(original,fact.subject):title.equals(fact.subject))) continue;
             if (!token(original,fact.axis)) continue;
+            if (ParameterAxis.isAxis(fact.axis)) {
+                String rest=original.replace(fact.axis," ");
+                if (!ParameterAxis.withoutAxes(rest).equals(rest)) return false;
+            }
             String line=norm(original);
             if (!line.contains(field) || !line.contains(norm(fact.condition))) continue;
+            if (!fact.condition.isEmpty()) {
+                String condition=norm(fact.condition);
+                if (Pattern.compile("(?:非|不在|除|不适用于)"+Pattern.quote(condition)
+                        +"|"+Pattern.quote(condition)+"(?:除外|不适用)").matcher(line).find()) return false;
+            }
             if (line.matches(".*(?:错误|并非|不是|非此|不等于|不能确定|无法确认).*")) return false;
             var subjects=SpecificationTable.subjects(original);
             if (subjects.size()>1 || (!subjects.isEmpty() && !subjects.contains(fact.subject.toUpperCase(Locale.ROOT).replace(' ','-'))

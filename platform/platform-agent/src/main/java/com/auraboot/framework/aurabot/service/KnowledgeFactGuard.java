@@ -141,9 +141,9 @@ public final class KnowledgeFactGuard {
 
     public record Delivery(String text, String route) {}
 
-    private record Scalar(String model,String field,String value) {}
+    private record Scalar(String model,String axis,String field,String value) {}
     private static final Pattern SCALAR=Pattern.compile(
-            "`([A-Za-z][A-Za-z0-9_./-]+) · (?:PDF p[.]\\d+|Text) · ([\\p{IsHan}]{2,24})[ \\t]+"
+            "`([A-Za-z][A-Za-z0-9_./-]+) · (?:PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?([\\p{IsHan}]{2,24})[ \\t]+"
             +"([≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *[a-zA-ZμµΩ℃%]+)`");
 
     private static List<Scalar> scalars(String question,String direct) {
@@ -154,9 +154,27 @@ public final class KnowledgeFactGuard {
         String rest=question.replace(" ","");
         for (String row:rows) {
             var m=SCALAR.matcher(row);
-            if (!m.matches() || !question.contains(m.group(1)) || !question.contains(m.group(2))) return List.of();
-            rest=rest.replace(m.group(1),"").replace(m.group(2),"");
-            facts.add(new Scalar(m.group(1),m.group(2),m.group(3).replace(" ","")));
+            if (!m.matches() || !question.contains(m.group(1))) return List.of();
+            String axis=m.group(2)==null ? "" : m.group(2);
+            if (!question.contains(axis)) return List.of();
+            rest=rest.replace(m.group(1),"").replace(axis,"");
+            var fact=new Scalar(m.group(1),axis,m.group(3),m.group(4).replace(" ",""));
+            if (facts.stream().anyMatch(f->f.model.equals(fact.model) && f.axis.equals(axis)
+                    && f.field.equals(fact.field))) return List.of();
+            facts.add(fact);
+        }
+        for (var fact:facts) {
+            String field=fact.field;
+            if (!question.contains(field)) {
+                // A shared directional modifier may scope coordinated fields on one channel.
+                if (fact.axis.isEmpty() || !field.matches("(输入|输出).{2,}")) return List.of();
+                String direction=field.substring(0,2);
+                if (facts.stream().noneMatch(f->f.model.equals(fact.model) && f.axis.equals(fact.axis)
+                        && f.field.startsWith(direction) && question.contains(f.field))) return List.of();
+                field=field.substring(2);
+                if (!question.contains(field)) return List.of();
+            }
+            rest=rest.replace(field,"");
         }
         if (!rest.replaceAll("分别|是多少|多少|是什么|[的和与及、，,？?]","").isEmpty()) return List.of();
         return facts;
@@ -172,18 +190,24 @@ public final class KnowledgeFactGuard {
         var facts=scalars(question,direct);
         if (facts.isEmpty() || evidence.size()>facts.size()) return false;
         var remaining=new java.util.ArrayList<>(facts);
-        String[] claims=answer.strip().replace(" ","").split("[。；;\\n]+");
+        Scalar first=facts.getFirst();
+        boolean shared=!first.axis.isEmpty() && facts.stream().allMatch(f->
+                f.model.equals(first.model) && f.axis.equals(first.axis));
+        String body=answer.strip().replace(" ","");
+        if (shared) body=body.replaceFirst("^根据(?:提供的)?(?:资料|信息|原文)[，,]","");
+        String[] claims=body.split("[。；;，,\\n]+");
         if (claims.length!=facts.size()) return false;
         for (String claim:claims) {
             Scalar bound=null;
             for (var fact:remaining) {
                 if (unitMismatch(question,fact.value)) return false;
-                String prefix=Pattern.quote(fact.model)+"的?";
-                if (facts.size()==1) prefix="(?:"+prefix+")?";
+                String prefix=Pattern.quote(fact.model)+"的?"+Pattern.quote(fact.axis);
+                if (shared && remaining.size()<facts.size()) prefix="(?:"+prefix+")?";
+                if (facts.size()==1 && fact.axis.isEmpty()) prefix="(?:"+prefix+")?";
                 if (!claim.matches(prefix+Pattern.quote(fact.field)+"(?:是|为|[:：])"+Pattern.quote(fact.value)+"[.]?")) continue;
                 boolean verified=evidence.stream().anyMatch(source -> source.lines().findFirst().orElse("")
                         .startsWith("# Specification: "+fact.model+"\t") && source.lines()
-                        .anyMatch(s->s.replace(" ","").equals(fact.field+"\t"+fact.value)));
+                        .anyMatch(s->s.replace(" ","").equals((fact.axis.isEmpty() ? "" : fact.axis+"·")+fact.field+"\t"+fact.value)));
                 if (!verified) return false;
                 bound=fact;
                 break;

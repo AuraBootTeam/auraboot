@@ -10,7 +10,7 @@ final class SpecificationTable {
     static final String PREFIX = "# Specification: ";
     static final String APPENDIX = "\n\n\u001eKB-TABLES\u001e\n";
     private static final Pattern MODEL = Pattern.compile(
-            "(?i)(?<![a-z0-9_./-])[a-z]{2,24}[-_ ]?\\d{1,10}[a-z0-9]*(?:[-./_][a-z0-9]+)*(?: +[a-z]\\d+)?(?![a-z0-9_./-])");
+            "(?i)(?<![a-z0-9_./-])[a-z]{2,24}(?:[-_][a-z]{1,12}){0,2}[-_ ]?\\d{1,10}[a-z0-9]*(?:[-./_][a-z0-9]+)*(?: +[a-z]\\d+)?(?![a-z0-9_./-])");
     private static final Pattern HEADER = Pattern.compile("(?i)指标|项目|参数名称|参数项|参数|规格|属性|关键|关节|名称|parameter|specifications?|item|model|型号");
     private static final Pattern LABEL = Pattern.compile("(?i)产品型号|设备型号|型号|model(?: no[.]?)?");
     private static final Map<String,Pattern> DIMENSIONS = Map.of(
