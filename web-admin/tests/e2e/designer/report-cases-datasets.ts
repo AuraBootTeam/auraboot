@@ -292,6 +292,8 @@ export const checkDS04DragModelsConnectTwoHopsInspect: Scenario = async ({ page,
   }
   await studio(page, code);
   const board = page.getByTestId('model-board');
+  await page.getByRole('button', { name: /关联画布|Model canvas/ }).click();
+  await expect(page.getByTestId('model-canvas')).toBeFocused();
   await page.getByLabel(/搜索模型|Find models/).fill('e2et_customer');
   await page
     .getByTestId('palette-e2et_customer')
@@ -612,6 +614,7 @@ export const checkDP01PrepareTwoModelProjectionsInspectFused: Scenario = async (
   await panel.screenshot({ path: test.info().outputPath('prep-pivot.png') });
   await panel.getByTestId('stage-8').click();
   await expect(panel.getByTestId('stage-preview')).toContainText('online');
+  await expect(panel.getByTestId('step-changes')).toContainText('→');
   await panel.screenshot({ path: test.info().outputPath('prep-flow.png') });
   const trace = panel.getByTestId('field-trace');
   await trace.locator('summary').click();

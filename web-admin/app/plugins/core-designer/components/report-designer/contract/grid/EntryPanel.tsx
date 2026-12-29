@@ -1,3 +1,4 @@
+import '../report-operations.css';
 import { ReportDateInput } from '../ReportDateInput';
 import { ArrowUp, ArrowDown } from 'lucide-react';
 import { EntryTools } from './EntryTools';
@@ -59,7 +60,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
   const [view, show] = useState<Result>(),
     [rows, edit] = useState<Rows>({}),
     [busy, wait] = useState(false),
-    [error, warn] = useState(''),
+    [error, setError] = useState(''),
     [dirty, mark] = useState(false);
   const access = useApprovalAccess();
   const execute = access?.execute;
@@ -68,6 +69,11 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
   const [inPlace, layout] = useState<Record<string, boolean>>({});
   const [positions, selectRow] = useState<Record<string, number>>({});
   const [location, point] = useState<{ ti: number; i: number; j: number }>();
+  const [issue, flag] = useState<typeof location>();
+  function warn(message: string) {
+    setError(message);
+    flag(undefined);
+  }
   function locate(ti: number, i: number, j: number) {
     const dataset = view?.form.config.tables[ti]?.dataset;
     if (!dataset) return;
@@ -287,6 +293,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
             .filter(Boolean)
             .join(' · '),
         );
+        flag({ ti, i, j: column ? j : -1 });
       } else
         warn(
           /ENTRY_REVISION|ENTRY_CHANGED/.test(message)
@@ -355,6 +362,15 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
     >
       <div className="flex flex-wrap items-center gap-2">
         <strong>{t('数据填报', 'Data entry')}</strong>
+        {view && (
+          <span className="entry-state" data-dirty={dirty}>
+            {dirty
+              ? t('有未保存修改', 'Unsaved edits')
+              : editable
+                ? t('可编辑', 'Editable')
+                : t('只读', 'Read only')}
+          </span>
+        )}
         <label>
           <input
             type="checkbox"
@@ -540,6 +556,15 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
       {error && (
         <p className="text-red-700" role="alert">
           {error}
+          {issue && (
+            <button
+              className={btn}
+              type="button"
+              onClick={() => locate(issue.ti, issue.i, issue.j)}
+            >
+              {t('返回错误位置', 'Return to error')}
+            </button>
+          )}
         </p>
       )}
       {view?.review && (
@@ -612,6 +637,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
             locked = !editable || !!c.region || !!c.formula || c.field === table.link?.detail;
           const common = {
             className: input + ' w-full min-w-32',
+            'aria-invalid': (issue?.ti === ti && issue.i === i && issue.j === j) || undefined,
             id: 'entry-' + [ti + 1, i + 1, j + 1].join('-'),
             'aria-label': fieldLabel(f, t) + ' ' + (i + 1),
             value,
@@ -704,7 +730,13 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
         }
         return (
           <section className="space-y-2" key={ds} id={'entry-area-' + ti} tabIndex={-1}>
-            <h3 className="font-medium">{table.title}</h3>
+            <h3 className="font-medium">
+              {table.title}{' '}
+              <small>
+                {' '}
+                · {list.length} {t('行', 'rows')}
+              </small>
+            </h3>
             {bound && list.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 <button

@@ -780,12 +780,30 @@ export function AssetStewards() {
           {t('刷新资产', 'Reload assets')}
         </button>
       </div>
-      {filter === 'mine' && (
-        <ul className="max-h-60 divide-y overflow-auto">
+      {!busy && !error && visible.length === 0 && (
+        <p>
+          {t('暂无匹配资产', 'No matching assets')}{' '}
+          {(term || filter) && (
+            <button
+              className={btn}
+              onClick={() => {
+                search('');
+                select('');
+                changePage(['']);
+              }}
+            >
+              {t('清空筛选', 'Clear filters')}
+            </button>
+          )}
+        </p>
+      )}
+      {!!visible.length && (
+        <ul className="asset-list max-h-60 divide-y overflow-auto">
           {visible.map((r) => (
             <li key={r.pid}>
               <button
                 type="button"
+                aria-current={r.pid === pid}
                 className="w-full py-2 text-left hover:bg-slate-50"
                 onClick={() => {
                   pick(r.pid);

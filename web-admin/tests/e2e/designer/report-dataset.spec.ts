@@ -1240,6 +1240,16 @@ test('I10 I12 I13 I14 formula trial, conditional receipts and version notes', as
   await policy.getByLabel(/投递条件|Deliver when/).selectOption('GT');
   await policy.getByLabel(/从当前页选择指标|Choose a metric/).selectOption('title');
   await expect(policy.getByLabel(/唯一数值格 ID|Unique numeric cell ID/)).toHaveValue('title');
+  const summary = page.getByTestId('schedule-summary');
+  await expect(summary).toContainText(/08:00.*PDF/);
+  await page
+    .locator('[data-subscribe]')
+    .getByLabel(/订阅时间|Schedule time/)
+    .fill('09:15');
+  await expect(summary).toContainText('09:15');
+  await page
+    .locator('[data-subscribe]')
+    .screenshot({ path: test.info().outputPath('subscription.png') });
   const subscribe = page
     .locator('[data-subscribe]')
     .getByRole('button', { name: /创建订阅|^Subscribe$/ });

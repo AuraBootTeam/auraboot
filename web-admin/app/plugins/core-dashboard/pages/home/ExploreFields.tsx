@@ -10,11 +10,8 @@ import {
   inputClass as input,
   useLabel,
 } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
-import type {
-  Filter,
-  Measure,
-} from '~/plugins/core-designer/components/report-designer/contract/report';
-import { block, dimensions, type Plan } from './exploration';
+import type { Filter } from '~/plugins/core-designer/components/report-designer/contract/report';
+import { fieldMeasure, block, dimensions, type Plan } from './exploration';
 
 type Props = { p: Plan; change: (patch: Partial<Plan>) => void };
 type Axis = 'rows' | 'columns' | 'measures';
@@ -124,15 +121,7 @@ export function ExploreFields({ p, change }: Props) {
     if (!f) return;
     if (axis === 'measures') {
       if (full || measures.length >= 8) return;
-      const m: Measure = {
-        id: uid(),
-        dataset: ds.id,
-        kind: 'aggregate',
-        op: numeric(f) ? 'sum' : 'count',
-        field: id,
-        label: f.label,
-        format: { kind: 'number', scale: 2 },
-      };
+      const m = fieldMeasure(ds, f, uid());
       if (measures.some((a) => a.label === f.label)) {
         set(measures.find((a) => a.label === f.label)!.id);
         return;
@@ -153,8 +142,11 @@ export function ExploreFields({ p, change }: Props) {
     set(undefined);
   };
   return (
-    <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-[17rem_minmax(0,1fr)]">
+    <div className="analysis-fields grid grid-cols-1 gap-4 @2xl:grid-cols-[17rem_minmax(0,1fr)]">
       <aside className="space-y-3 rounded-xl bg-slate-50 p-3">
+        <h3>
+          {l('数据字段', 'Fields')} · {ds.fields.length}
+        </h3>
         <input
           type="search"
           className={input + ' w-full'}
@@ -199,8 +191,14 @@ export function ExploreFields({ p, change }: Props) {
             </details>
           ))}
         </div>
+        {query && !ds.fields.some((f) => f.label.toLowerCase().includes(query.toLowerCase())) && (
+          <button type="button" className={btn} onClick={() => search('')}>
+            {l('无匹配 · 清除搜索', 'No matches · Clear search')}
+          </button>
+        )}
       </aside>
       <div className="min-w-0 space-y-3">
+        <h3>{l('分组与指标', 'Grouping and measures')}</h3>
         {(['rows', 'columns', 'measures'] as const).map((a) => (
           <div
             data-testid={'axis-' + a}
