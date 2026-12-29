@@ -60,6 +60,25 @@ describe('resolveLocalMenuRedirect', () => {
 });
 
 describe('DynamicField', () => {
+  it('matches plain readonly typography and infers priority without color metadata', () => {
+    render(
+      <>
+        <DynamicField field={{ field: 'name' }} value="SMT" onChange={vi.fn()} readOnly />
+        <DynamicField
+          field={{ field: 'priority', dictCode: 'dispatch_priority' }}
+          value="high"
+          onChange={vi.fn()}
+          readOnly
+          getDictItems={() => [{ value: 'high', label: '高' }]}
+        />
+      </>,
+    );
+    const label = screen.getByText('高');
+    expect(label.parentElement?.parentElement?.className).toBe(screen.getByText('SMT').className);
+    expect(label.closest('.text-sm')).toHaveClass('font-normal', 'text-text', 'py-1');
+    expect(label.previousElementSibling).toHaveClass('bg-status-amber');
+  });
+
   it('uses a safe same-page download for controlled file attachments', () => {
     render(<DynamicField field={{ field: 'files', component: 'fileattachment' } as any}
       value={JSON.stringify([{ name: 'Policy.txt', url: '/api/announcements/versions/v1/attachments/f1', size: 12 },
