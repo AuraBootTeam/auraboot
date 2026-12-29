@@ -62,8 +62,10 @@ public final class RelationGrade {
             if (line.matches(".*(?:错误|并非|不是|非此|不等于|不能确定|无法确认).*")) return false;
             // An alphanumeric classification can lexically resemble a model identifier.
             String identities=original;
+            if (field.matches(".*[a-zA-Z]$") && original.contains(field+" "+value))
+                identities=original.replace(field+" "+value," ");
             if (value.matches("[A-Z]{1,5}[0-9]{1,4}[A-Z]?") && !value.equals(fact.subject))
-                identities=original.replaceAll("(?<![A-Za-z0-9_-])"+Pattern.quote(value)+"(?![A-Za-z0-9_-])"," ");
+                identities=identities.replaceAll("(?<![A-Za-z0-9_-])"+Pattern.quote(value)+"(?![A-Za-z0-9_-])"," ");
             var subjects=SpecificationTable.subjects(identities);
             if (subjects.size()>1 || (!subjects.isEmpty() && !subjects.contains(fact.subject.toUpperCase(Locale.ROOT).replace(' ','-'))
                     && SpecificationTable.validModel(fact.subject))) return false;

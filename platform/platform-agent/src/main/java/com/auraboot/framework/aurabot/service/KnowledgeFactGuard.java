@@ -145,7 +145,7 @@ public final class KnowledgeFactGuard {
     private static final String QUANTITY_VALUE="[≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *[a-zA-ZμµΩ℃%]*";
     private static final Pattern SCALAR=Pattern.compile(
             "`([A-Za-z][A-Za-z0-9_./-]+) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
-            +"([a-zA-Z\\p{IsHan}]{2,24})[ \\t]+(("+QUANTITY_VALUE+"(?: *[~～—–] *"+QUANTITY_VALUE+")?)"
+            +"([a-zA-Z\\p{IsHan}]{2,24})[ \\t]+(("+QUANTITY_VALUE+"(?: *[~～—–×*] *"+QUANTITY_VALUE+")?)"
             +"(?:[（(] *@ *([^（）()]{1,36})[）)]| · ([\\p{IsHan}]{2,12}))?)`");
 
     private static String surface(String text) {
@@ -207,7 +207,7 @@ public final class KnowledgeFactGuard {
         boolean shared=!first.axis.isEmpty() && facts.stream().allMatch(f->
                 f.model.equals(first.model) && f.axis.equals(first.axis));
         String body=surface(answer.strip());
-        body=body.replaceFirst("^根据(?:提供的)?(?:资料|信息|原文)[，,]","");
+        body=body.replaceFirst("^根据(?:提供的)?(?:资料|信息|原文|检索结果)[，,]","");
         String[] claims=body.split("[。；;，,\\n]+");
         if (claims.length!=facts.size()) return false;
         for (String claim:claims) {
