@@ -56,3 +56,24 @@ echo "${'\x24'}{import_only[*]}|${'\x24'}{import_plugins[*]}"`);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'base schedule|base planning schedule');
 });
+
+test('slow development boot can pass after 150s without extending verification or accepting nested UP', () => {
+  for (const [mode, ready, ok] of [['development', 180, true], ['verification', 180, false], ['development', 610, false]]) {
+    const result = run(`
+log() { echo "$*"; }
+sleep() { SECONDS=$((SECONDS + $1)); }
+curl() {
+  if (( SECONDS >= ${ready} )); then echo '{"status":"UP"}'
+  else echo '{"status":"DOWN","components":{"db":{"status":"UP"}}}'; fi
+}
+SECONDS=0
+golden_wait_backend 6638 $$ ${mode}`);
+    assert.equal(result.status === 0, ok, result.stderr);
+  }
+});
+
+test('readiness stops before polling a dead JVM', () => {
+  const result = run('log() { echo "$*"; }; kill() { return 1; }; golden_wait_backend 6638 123 development');
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /exited before readiness/);
+});

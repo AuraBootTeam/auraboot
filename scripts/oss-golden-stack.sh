@@ -342,15 +342,6 @@ stage_requested_backend_jars() {
   log "    PF4J staging receipt: $sd/pf4j-staging.tsv"
 }
 
-poll_http() {  # poll_http <url> <pattern> <timeout-s> <label>
-  local url="$1" pat="$2" timeout="$3" label="$4" i=0
-  while [ "$i" -lt "$timeout" ]; do
-    if curl --noproxy '*' -s -m 3 "$url" 2>/dev/null | grep -q "$pat"; then return 0; fi
-    i=$((i+3)); sleep 3
-  done
-  return 1
-}
-
 # Poll until the URL returns ANY HTTP status (i.e. the listener accepts and
 # responds) — used for Vite, where a 302 → /login has an empty body that a
 # body-grep poll would never match (it would silently wait the full timeout).
@@ -790,7 +781,7 @@ JS
   node "$SCRIPT_DIR/lib/golden-process-stop.mjs" register-backend "$name" "$REPO_ROOT" "$DEV" "$(cat "$sd/backend.pid")" \
     || die "backend launch process registration failed"
   echo "$server_port $vite_port $bff_port" >"$sd/ports"
-  poll_http "http://127.0.0.1:$server_port/actuator/health" '"status":"UP"' 150 backend \
+  golden_wait_backend "$server_port" "$(cat "$sd/backend.pid")" "$runtime_mode" \
     || die "backend did not become healthy — see $sd/logs/backend.log"
   # Port-ownership guard (2026-07-20): a FOREIGN listener on the slot port
   # (e.g. an enterprise stack whose range overlaps) answers the health poll
@@ -1220,7 +1211,9 @@ cmd_resume_retained() {
       java ${demo_config[@]+"${demo_config[@]}"} -jar "$run_jar"
   node "$SCRIPT_DIR/lib/golden-process-stop.mjs" register-backend "$name" "$REPO_ROOT" "$DEV" "$(cat "$sd/backend.pid")" \
     || die "backend launch process registration failed"
-  poll_http "http://127.0.0.1:$server_port/actuator/health" '"status":"UP"' 150 backend \
+  local retained_mode
+  retained_mode="$(sed -n 's/^AURA_RUNTIME_MODE=//p' "$WORKSPACE_STATE_DIR/runtime-meta/$name.env")" || return 1
+  golden_wait_backend "$server_port" "$(cat "$sd/backend.pid")" "$retained_mode" \
     || die "retained backend did not become healthy"
   golden_runtime_register_listener "$name" backend "$server_port" "$(cat "$sd/backend.pid")" "$REPO_ROOT/platform" "$runtime_token" \
     || die "resumed backend listener identity mismatch"

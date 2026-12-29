@@ -19,15 +19,15 @@ export function ListTabs({ tabs, activeTab, onTabChange, locale, t }: ListTabsPr
   if (!tabs || tabs.length === 0) return null;
 
   return (
-    <div className="border-border border-b px-6">
-      <nav className="-mb-px flex space-x-6 overflow-x-auto" aria-label={t('table.statusTabs')}>
+    <div className="border-border border-b px-3 sm:px-6">
+      <nav className="-mb-px flex gap-2 overflow-x-auto sm:gap-6" aria-label={t('table.statusTabs')}>
         {tabs.map((tab: any) => (
           <button
             key={tab.key}
             data-testid={`tab-${tab.key}`}
             aria-pressed={activeTab === tab.key}
             onClick={() => onTabChange(tab.key)}
-            className={`border-b-2 px-1 py-3 text-sm font-medium whitespace-nowrap ${
+            className={`min-w-11 shrink-0 border-b-2 px-1 py-3 sm:min-w-0 text-sm font-medium whitespace-nowrap ${
               activeTab === tab.key
                 ? 'border-accent text-accent'
                 : 'text-text-2 hover:border-border-strong hover:text-text-2 border-transparent'
