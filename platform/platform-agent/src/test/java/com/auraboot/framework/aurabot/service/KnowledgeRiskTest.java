@@ -1,5 +1,6 @@
 package com.auraboot.framework.aurabot.service;
 
+import com.auraboot.framework.agent.dto.ChatRequest;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,5 +33,19 @@ class KnowledgeRiskTest {
         assertThat(KnowledgeFactGuard.preferModel(q,"AX350 的重量是7kg。",quote,source)).isFalse();
         assertThat(KnowledgeFactGuard.preferModel(q,"AX 350 的重量是7kg。",quote,
                 List.of(source.getFirst(),"# Specification: AX 350\tPDF p.7\n重量\t9kg"))).isFalse();
+    }
+
+    @Test void verbatimButUnrelatedEvidenceCannotBypassEitherRoute() {
+        String q="XY-81 在24V下何时可以送电？";
+        for(String other:List.of("XY-810 在24V下复核后方可送电。","XY-81 在12V下复核后方可送电。",
+                "XY-81 在24V下复核后方可开盖。","XY-81 复核后方可送电。")){
+            String direct=KnowledgeFactGuard.QUOTE_PREFIX+other+"`";
+            assertThat(KnowledgeFactGuard.deliver(q,other,List.of(other)).route()).isEqualTo("blocked");
+            assertThat(KnowledgeFactGuard.preferModel(q,other,direct,List.of(other))).isFalse();
+            var req=new ChatRequest();
+            req.setKnowledgeBaseIds(List.of("kb"));
+            req.setMessage(q);
+            assertThat(AuraBotChatService.knowledgeOnlyReply(req,false,false,direct)).startsWith("暂未找到");
+        }
     }
 }

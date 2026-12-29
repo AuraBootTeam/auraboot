@@ -73,7 +73,7 @@ public final class KnowledgeFactGuard {
     private static final Pattern OPERATING_POINT = Pattern.compile(
             "(?<![a-zA-Z0-9_.])([+-]?\\d{1,12}(?:[.]\\d{1,9})?)\\s*(" + UNITS + ")\\s*(?:模式|档位?|工况|条件下|时|下)");
 
-    private static boolean wrongOperatingPoint(String question, String answer) {
+    static boolean wrongOperatingPoint(String question, String answer) {
         var expected = OPERATING_POINT.matcher(question);
         while (expected.find()) {
             var stated = OPERATING_POINT.matcher(answer);

@@ -668,6 +668,10 @@ public class AuraBotChatService {
         if (LIVE_FACT.matcher(message).find()) {
             return "暂未找到可核验的实时业务数据。请查询获授权的业务系统，知识库不能确认当前状态。";
         }
+        if (!empty && excerpt!=null && excerpt.startsWith("匹配到以下原文")
+                && OperationalRisk.requiresSource(message,excerpt) && !OperationalRisk.inScope(message,excerpt)) {
+            return "暂未找到操作、设备和工况相符的完整依据，请核对原文。";
+        }
         if (!empty) return excerpt;
         return message.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)
                 ? "抱歉，暂未找到适用的知识库依据。请补充条件或转接人工客服。"

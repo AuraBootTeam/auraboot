@@ -13,11 +13,26 @@ final class OperationalRisk {
     static boolean requiresSource(String question,String answer) {
         return ACTION.matcher(question).find() || answer!=null && ACTION.matcher(answer).find();
     }
+    // Exact reproduction alone cannot bind the source to the requested equipment or operating point.
+    private static final Pattern ANCHOR=Pattern.compile(
+            "(?i)[a-z0-9_]+(?:[-./][a-z0-9_]+)*|[+−-][0-9]+(?:[.][0-9]+)?[a-zA-Z]*");
+    private static java.util.Set<String> anchors(String text) {
+        return ANCHOR.matcher(text).results().map(m->m.group())
+                .filter(t->t.chars().anyMatch(Character::isDigit) || t.contains("_"))
+                .collect(java.util.stream.Collectors.toSet());
+    }
+    static boolean inScope(String question,String source) {
+        if (question==null || source==null || source.isBlank()) return false;
+        var actions=ACTION.matcher(source).results().map(m->m.group().toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
+        return ACTION.matcher(question).results().allMatch(m->actions.contains(m.group().toLowerCase(java.util.Locale.ROOT)))
+                && anchors(source).containsAll(anchors(question)) && !KnowledgeFactGuard.wrongOperatingPoint(question,source);
+    }
     static boolean supported(String question,String answer,List<String> evidence) {
         if (answer==null || answer.isBlank() || evidence.size()!=1 || answer.length()>1000) return false;
         String source=evidence.getFirst();
         if (source==null || source.contains("\t") || source.contains("`") || source.startsWith("@scope ")
                 || KnowledgeFactGuard.unitMismatch(question,source)) return false;
-        return answer.strip().equals(source.strip());
+        return answer.strip().equals(source.strip()) && inScope(question,source);
     }
 }
