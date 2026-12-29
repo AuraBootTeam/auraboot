@@ -245,7 +245,7 @@ cellRendererRegistry.register('reference', ({ value, record, column, locale, t }
   const displayKey = column?.field ? `${column.field}_display` : null;
   const displayValue = displayKey && record?.[displayKey];
   if (displayValue) {
-    return <span className="text-text-2" title={String(displayValue)}>{String(displayValue)}</span>;
+    return <span className="text-text-2">{String(displayValue)}</span>;
   }
   const key = 'import.validation.reference';
   const translated = t?.(key);
