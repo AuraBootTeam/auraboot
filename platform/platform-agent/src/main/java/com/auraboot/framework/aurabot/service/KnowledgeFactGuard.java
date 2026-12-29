@@ -157,9 +157,10 @@ public final class KnowledgeFactGuard {
 
     /** Build a whole-value predicate. Decimal padding and unit names do not change a quantity. */
     private static String quantityPattern(String text) {
-        var m=Pattern.compile("([+±<>≤≥-]?[0-9]{1,12}(?:[.][0-9]{1,8})?)(mm|kg|mV|mA|V|A|Hz|℃|MPa|kPa|W|N)").matcher(text);
+        var m=Pattern.compile("([+±<>≤≥-]?[0-9]{1,12}(?:[.][0-9]{1,8})?)(mm|cm|m|kg|mV|mA|μA|µA|V|A|Hz|℃|MPa|kPa|W|N)").matcher(text);
         if (!m.matches()) return Pattern.quote(text);
         String alias=switch(m.group(2)) {
+            case "m" -> "米"; case "cm" -> "厘米"; case "μA","µA" -> "微安";
             case "mm" -> "毫米"; case "kg" -> "千克"; case "mV" -> "毫伏"; case "mA" -> "毫安";
             case "V" -> "伏特"; case "A" -> "安培"; case "Hz" -> "赫兹"; case "℃" -> "摄氏度";
             case "MPa" -> "兆帕"; case "kPa" -> "千帕"; case "W" -> "瓦"; default -> "牛顿";
@@ -293,7 +294,7 @@ public final class KnowledgeFactGuard {
         boolean shared=!first.axis.isEmpty() && facts.stream().allMatch(f->
                 f.model.equals(first.model) && f.axis.equals(first.axis));
         String body=surface(answer.strip());
-        body=body.replaceFirst("^根据(?:提供的)?(?:知识库信息|资料|信息|原文|检索结果)[，,]","");
+        body=body.replaceFirst("^根据(?:提供的)?(?:知识库信息|资料|信息|原文|检索结果|检索到的信息|表格数据)[，,]","");
         if (!first.condition.isEmpty() && facts.size()==1)
             body=body.replaceFirst("^在"+Pattern.quote(first.condition)+"下[，,]","在"+java.util.regex.Matcher.quoteReplacement(first.condition)+"下");
         String[] claims=body.split("(?:[。；;，\\n]|(?<![0-9]),|,(?![0-9]))+");
@@ -318,7 +319,16 @@ public final class KnowledgeFactGuard {
                     prefix="(?:"+Pattern.quote(surface(fact.model))+"在"+Pattern.quote(fact.condition)+"下的?"
                             +"|在"+Pattern.quote(fact.condition)+"下"+Pattern.quote(surface(fact.model))+"的?)"+Pattern.quote(fact.axis);
                 String field=Pattern.quote(fact.field);
+                if (fact.field.matches("(?:最小|最大|最低|最高|典型).{2,}")) {
+                    String qualifier=fact.field.substring(0,2);
+                    String subject=Pattern.quote(fact.field.substring(2));
+                    field="(?:"+field+"|"+subject+"的?"+qualifier+"值)";
+                }
                 String value=equivalentQuantity(question,fact.value);
+                if (fact.value.matches("[1-9][0-9]{3,11}[a-zA-ZμµΩ%]+")) {
+                    String grouped=fact.value.replaceAll("(?<=[0-9])(?=(?:[0-9]{3})+[a-zA-ZμµΩ%])",",");
+                    value="(?:"+value+"|"+Pattern.quote(grouped)+")";
+                }
                 String predicate=field+"(?:的?数值)?(?:是|为|[:：])"+value;
                 if (fact.value.contains("~")) {
                     // Normalize connectors only inside an already bound two-endpoint claim.

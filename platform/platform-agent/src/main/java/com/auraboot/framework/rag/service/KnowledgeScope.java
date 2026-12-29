@@ -92,7 +92,7 @@ public final class KnowledgeScope {
         if (!parameterRequest()) return List.of();
         var eligible=rows.stream().filter(r -> r.getContent()!=null
                 && r.getContent().startsWith(SpecificationTable.PREFIX) && applicable(r.getContent())).toList();
-        var exact=SpecificationTable.matchingRows(question,eligible);
+        var exact=SpecificationTable.prioritized(question,eligible);
         var pages=PageSpecs.select(question,eligible);
         if (pages.isEmpty()) return exact;
         return java.util.stream.Stream.concat(exact.stream(),pages.stream()).distinct().toList();

@@ -55,6 +55,10 @@ final class PdfPageAnalysis {
                 case NATIVE -> {
                     String layer=text.substring(p.start,p.end);
                     int density=DocumentRelations.density(layer);
+                    if (layer.length()<80000 && layer.lines().limit(300)
+                            .filter(l->l.matches("(?i).*(?:specifications?|ratings?|characteristics|parameters?|技术参数|额定值|技术规格|测试条件|工况|型号|typ[.]? +max).*")).findAny().isPresent()
+                            && layer.lines().limit(300).filter(l->l.matches(".*[0-9].*[0-9].*")).limit(5).count()>=5)
+                        yield (p.projected?12:80)+Math.min(100,density);
                     yield p.projected || !p.technical && density<9 ? 0 : 1+Math.min(1000,density);
                 }
             };

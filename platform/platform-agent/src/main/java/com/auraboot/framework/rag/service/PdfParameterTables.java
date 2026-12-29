@@ -10,6 +10,7 @@ import org.apache.pdfbox.text.TextPosition;
 final class PdfParameterTables extends PDFTextStripper {
     record Cell(float x, float y, String text) {}
     private final AlignedTableCursor aligned=new AlignedTableCursor();
+    private final CoordinateTable geometry=new CoordinateTable();
     private final ModelColumns columns=new ModelColumns();
     private final List<Cell> cells = new ArrayList<>();
     private final List<String> tables = new ArrayList<>();
@@ -29,6 +30,7 @@ final class PdfParameterTables extends PDFTextStripper {
     protected void writeString(String text, List<TextPosition> positions) throws IOException {
         super.writeString(text,positions);
         columns.add(positions);
+        geometry.add(positions);
         if (!positions.isEmpty() && positions.getFirst().getDir()==0 && cells.size()<=3000 && !text.isBlank()) {
             // A PDF content stream may concatenate the rightmost unit and the next model.
             if (positions.size()==text.length()) {
@@ -56,6 +58,7 @@ final class PdfParameterTables extends PDFTextStripper {
         columns.finish(getCurrentPageNo(),tables);
         if (output instanceof java.io.StringWriter writer) {
             String layer=writer.getBuffer().substring(offset);
+            geometry.finish(getCurrentPageNo(),layer,tables);
             if (tables.size()>count) LOG.debug("Native PDF page {} projected {} blocks",getCurrentPageNo(),tables.size()-count);
             pages.add(PdfPageAnalysis.describe(getCurrentPageNo(),offset,layer,tables.size()>count));
             offset+=layer.length();

@@ -31,7 +31,7 @@ final class SpecificationTable {
 
     static Set<String> subjects(String query) {
         Set<String> ids = new LinkedHashSet<>();
-        MODEL.matcher(ParameterAxis.withoutAxes(query)).results().forEach(m -> ids.add(key(m.group())));
+        MODEL.matcher(ParameterAxis.withoutAxes(ConditionGraph.withoutCondition(query,ConditionGraph.requested(query)))).results().forEach(m -> ids.add(key(m.group())));
         return ids;
     }
 
@@ -135,6 +135,20 @@ final class SpecificationTable {
 
     static List<RetrievalResult> matchingRows(String question,List<RetrievalResult> rows) {
         return entries(question,rows).stream().map(Entry::hit).distinct().toList();
+    }
+
+    // Rank conditional evidence before neighboring facts. Do not remove competing sources:
+    // conflicts are still resolved by the quotation gate across the original candidate set.
+    static List<RetrievalResult> prioritized(String query,List<RetrievalResult> rows) {
+        var found=entries(query,rows);
+        String point=ConditionGraph.requested(query);
+        Map<RetrievalResult,Integer> weights=new LinkedHashMap<>();
+        for (var entry:found) {
+            int score=compact(entry.label).length();
+            if (!point.isEmpty() && point.equals(ConditionGraph.condition(entry.value))) score+=256;
+            weights.merge(entry.hit,score,Math::max);
+        }
+        return weights.keySet().stream().sorted(Comparator.comparingInt(weights::get).reversed()).toList();
     }
 
     // A layout engine and the native layer may report the same measurement with

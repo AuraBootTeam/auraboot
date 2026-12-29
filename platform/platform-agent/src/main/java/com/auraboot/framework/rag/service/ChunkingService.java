@@ -84,7 +84,7 @@ public class ChunkingService {
 
                 // Apply overlap: keep the tail of the current chunk
                 if (overlap > 0 && current.length() > overlap && trimmed.length()<=chunkSize) {
-                    String tail = current.substring(current.length() - overlap);
+                    String tail = current.substring(boundaryAfter(current, current.length() - overlap));
                     current.setLength(0);
                     current.append(tail);
                 } else {
@@ -119,6 +119,15 @@ public class ChunkingService {
         return chunks;
     }
 
+    // Overlap starts and hard cuts must not split a UTF-16 surrogate pair.
+    private static int boundaryAfter(CharSequence text, int index) {
+        if (index > 0 && index < text.length()
+                && Character.isSurrogatePair(text.charAt(index - 1), text.charAt(index))) {
+            return index + 1;
+        }
+        return index;
+    }
+
     private List<ChunkResult> splitLargeParagraph(String text, int chunkSize, int overlap, int startIndex) {
         List<ChunkResult> results = new ArrayList<>();
         int idx = startIndex;
@@ -135,6 +144,7 @@ public class ChunkingService {
                 }
             }
 
+            end = boundaryAfter(text, end);
             results.add(buildChunk(text.substring(pos, end).trim(), idx++));
 
             // If we've reached the end, stop
@@ -150,7 +160,7 @@ public class ChunkingService {
             if (nextPos <= pos || nextPos > end+1) {
                 nextPos = end; // Safety: avoid infinite loop
             }
-            pos = nextPos;
+            pos = boundaryAfter(text, nextPos);
         }
         return results;
     }

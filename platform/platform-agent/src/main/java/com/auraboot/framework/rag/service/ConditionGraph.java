@@ -14,7 +14,9 @@ final class ConditionGraph<T> {
     private static final Pattern POINT=Pattern.compile("[+−-]?[0-9]+(?:[.][0-9]+)?[a-zA-ZμµΩ℃°%/]{1,10}");
 
     private static String normalized(String part) {
-        if (SIMPLE.matcher(part).matches()) return part;
+        part=part.replace("°C","℃").replace("−","-").replace(">=","≥").replace("<=","≤");
+        if (SIMPLE.matcher(part).matches() || part.matches("[A-Za-z]{1,10}[=≤≥<>][+−-]?[0-9]{1,9}(?:[.][0-9]{1,6})?[a-zA-ZμµΩ℃%/]{1,8}")
+                || part.matches("[0-9]{1,6}(?:[.][0-9]+)?[a-zA-Z]{1,5}[A-Z]{2,4}-[0-9]{1,3}")) return part;
         String[] points=part.split("[、和及与]",-1);
         if (points.length<2 || points.length>3 || !Arrays.stream(points).allMatch(s->POINT.matcher(s).matches()))
             return "";
@@ -38,7 +40,7 @@ final class ConditionGraph<T> {
 
     static String withoutCondition(String query,String condition) {
         if (condition.isEmpty()) return query;
-        return QUERY.matcher(query.replace(" ","")).replaceFirst("");
+        return QUERY.matcher(query).replaceFirst("");
     }
 
     void add(String model,String field,String value,T source) {
