@@ -1,7 +1,8 @@
+import { SceneContext } from '../SharedScene';
 import { useConditions } from '../Continuity';
 import { DrillPath, Documents } from '../DrillPath';
 import { PanelContext } from '../panel/Panel';
-import { useCallback, useState, useEffect, useRef, type ReactNode } from 'react';
+import { useContext, useCallback, useState, useEffect, useRef, type ReactNode } from 'react';
 import type { CellGridReport, GridAnalysis, Parameter } from '../report';
 import type { Edit } from './commands';
 import { Coordinates } from './coordinates';
@@ -343,6 +344,10 @@ export function LiveAnalysis<Plan>({
 }) {
   const t = useLabel();
   const [response, show] = useState<Output>({ tabs: [] });
+  const scene = useContext(SceneContext),
+    live = scene?.live;
+  const snapshot = useRef(scene);
+  const pending = useRef(snapshot.current?.pending.grid);
   const [query, set] = useState(initial(-1));
   const [busy, working] = useState(false),
     [error, warn] = useState(false);
@@ -351,13 +356,27 @@ export function LiveAnalysis<Plan>({
   const serial = useRef(0);
   useSealedAccess(linked?.job.runId);
   const { tabs, data, target, metric } = response;
+  useEffect(() => {
+    if (!live || !data || error || busy) return;
+    live.grid = query;
+    return () => {
+      delete live.grid;
+    };
+  }, [live, data, query, error, busy]);
   const { path } = query;
   useConditions(
     data && !busy && !error
       ? [
           ...path.map((value, i) => ({ id: '', label: data.labels[i], value })),
           ...(query.minimum || query.maximum
-            ? [{ id: '', label: t('金额区间', 'Amount range'), value: null }]
+            ? [
+                {
+                  id: '',
+                  label: t('金额区间', 'Amount range'),
+                  value: { start: query.minimum, end: query.maximum },
+                  amount: true,
+                },
+              ]
             : []),
         ]
       : [],
@@ -377,17 +396,28 @@ export function LiveAnalysis<Plan>({
           body: JSON.stringify(q),
         });
         if (n !== serial.current) return;
+        if (
+          pending.current === q &&
+          (!res.data ||
+            !res.tabs.some((tab) => tab.index === q.sheet) ||
+            !q.path.every((v, i) => res.data?.options[i]?.includes(v)))
+        )
+          throw Error('UNAVAILABLE');
         set(q);
         show(res);
         expand(new Set());
       } catch {
         if (n === serial.current) {
+          if (pending.current === q) snapshot.current?.reject();
           warn(true);
           show({ tabs: [] });
           set(initial(-1));
         }
       } finally {
-        if (n === serial.current) working(false);
+        if (n === serial.current) {
+          pending.current = undefined;
+          working(false);
+        }
       }
     },
     [id],
@@ -399,7 +429,10 @@ export function LiveAnalysis<Plan>({
     // A StrictMode probe unmounts before this microtask. Only start the live read.
     const current = serial.current;
     queueMicrotask(() => {
-      if (current === serial.current) void load(initial(-1));
+      if (current === serial.current) {
+        if (snapshot.current) delete snapshot.current.pending.grid;
+        void load(pending.current ?? initial(-1));
+      }
     });
     return () => {
       invalidate();

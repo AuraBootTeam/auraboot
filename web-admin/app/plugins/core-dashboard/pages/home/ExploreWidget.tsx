@@ -50,12 +50,14 @@ export function recommendation(p: Plan) {
 export function Results({
   p,
   data,
+  exclude,
   onKeep,
   onDrill,
   linkMode,
 }: {
   p: DisplayPlan | Plan;
   data: Result;
+  exclude?: (g: Group) => void;
   onKeep?: (g: Group) => void;
   onDrill?: (g: Group, measure?: string) => void;
   linkMode?: boolean;
@@ -194,6 +196,15 @@ export function Results({
                             onClick={() => onKeep(g)}
                           >
                             {l('只看', 'Keep')}
+                          </button>
+                        )}
+                        {g && exclude && !i && g.key.length === 1 && g.key[0] != null && (
+                          <button
+                            className="mr-2 rounded border px-1 text-xs"
+                            onClick={() => exclude(g)}
+                            title={l('排除', 'Exclude') + ' ' + text(g.key)}
+                          >
+                            {l('排除', 'Exclude')}
                           </button>
                         )}
                         {!g ? (

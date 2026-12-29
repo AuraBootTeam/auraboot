@@ -1,3 +1,5 @@
+import { SharedScene, SceneActions, type Scene } from './contract/SharedScene';
+import { locked, matchesInput } from './contract/panel/bindings';
 import { Continuity, ReadingTools, visibleConditions, type Condition } from './contract/Continuity';
 import './contract/reader.css';
 import { ArrowLeft, ChartColumn, FileSpreadsheet } from 'lucide-react';
@@ -63,7 +65,18 @@ function ReaderView(props: { report: Reader; route?: Values }) {
           setObserved(next);
       })}
     >
-      <ReaderContent {...props} report={current} />
+      {props.route || r.fill || r.analysis ? (
+        <ReaderContent {...props} report={current} />
+      ) : (
+        <SharedScene
+          report={current}
+          identity={[r.pid, r.revision, r.generation].join('.')}
+          fields={r.parameters}
+          panel={r.panel}
+        >
+          {(saved) => <ReaderContent {...props} report={current} saved={saved} />}
+        </SharedScene>
+      )}
     </ReaderAccess>
   );
 }
@@ -94,24 +107,46 @@ function ReaderBack() {
   );
 }
 const defaults: Values = {};
-function ReaderContent({ report: r, route }: { report: Reader; route?: Values }) {
+function ReaderContent({
+  report: r,
+  route,
+  saved,
+}: {
+  report: Reader;
+  route?: Values;
+  saved?: Scene;
+}) {
   const t = useLabel();
   useVisit(r.pid);
-  const ctx = usePanel(r.panel, r.parameters, {
-    pid: r.pid,
-    revision: r.revision,
-    publication: r.generation,
-  });
+  const ctx = usePanel(
+    r.panel,
+    r.parameters,
+    {
+      pid: r.pid,
+      revision: r.revision,
+      publication: r.generation,
+    },
+    saved?.params,
+  );
   const { state } = useLocation();
   const reading = !route && !r.fill && !r.analysis;
   const SymbolIcon = r.panel?.dashboard ? ChartColumn : FileSpreadsheet;
-  const selection = !route && r.monthQuery ? resolvePeriod(state?.businessPeriod) : undefined;
+  const selection =
+    !saved && !route && r.monthQuery ? resolvePeriod(state?.businessPeriod) : undefined;
   const targets = r.parameters.filter(
     (p) => p.kind === 'dateRange' && p.input === 'user' && !p.readOnly,
   );
   const [axis, chooseAxis] = useState(targets.length === 1 ? targets[0].id : '');
   const [plain, setParams] = useState<Params>(() =>
-    selection && axis ? { [axis]: { start: selection.start, end: selection.end } } : {},
+    saved
+      ? Object.fromEntries(
+          Object.entries(saved.params).filter(
+            (p): p is [string, Params[string]] => !Array.isArray(p[1]),
+          ),
+        )
+      : selection && axis
+        ? { [axis]: { start: selection.start, end: selection.end } }
+        : {},
   );
   const requiresAxis = !!selection && !axis;
   const params = r.panel ? ctx.state.values : plain;
@@ -169,6 +204,20 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
                 </div>
                 <SourceStatus value={r} />
                 <ReaderReview key={axis} />
+                <SceneActions
+                  values={Object.fromEntries(
+                    writable
+                      .filter(
+                        (p) =>
+                          !locked(p, params) &&
+                          (!p.visibleWhen || matchesInput(p.visibleWhen, params)) &&
+                          !ctx.state.hidden[p.id] &&
+                          !ctx.state.disabled[p.id] &&
+                          Object.hasOwn(displayed, p.id),
+                      )
+                      .map((p) => [p.id, displayed[p.id]]),
+                  )}
+                />
                 <ReadingTools
                   labels={labels}
                   folded={hide}

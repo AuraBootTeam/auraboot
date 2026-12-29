@@ -141,6 +141,22 @@ export function BlockEditor({
     )
       place(makeBlock(doc, kind), at);
   }
+  function canvasStyle(b: Block) {
+    const s = b.kind !== 'pageBreak' && doc.styles.find((s) => s.id === b.style);
+    if (!s) return;
+    const edge = '1px solid currentColor';
+    return {
+      backgroundColor: s.fill,
+      color: s.color,
+      fontSize: s.fontPt ? s.fontPt + 'pt' : undefined,
+      fontWeight: s.bold ? 700 : 400,
+      textAlign: s.align,
+      whiteSpace: s.wrap ? ('pre-wrap' as const) : undefined,
+      border: s.border === 'all' ? edge : undefined,
+      borderBottom: s.border === 'bottom' ? edge : undefined,
+      borderTop: s.border === 'top' ? edge : undefined,
+    };
+  }
   function summary(b: Block) {
     if (b.kind === 'richText') return b.runs.map((r) => r.text).join('');
     if (b.kind === 'watermark') return b.text;
@@ -176,6 +192,24 @@ export function BlockEditor({
         >
           {block && (
             <>
+              {block.kind !== 'pageBreak' && (
+                <label>
+                  {t('区块样式', 'Block style')}{' '}
+                  <select
+                    className={input}
+                    value={block.style ?? ''}
+                    onChange={(e) => update({ ...block, style: e.target.value || undefined })}
+                  >
+                    <option value="">{t('默认', 'Default')}</option>
+                    {doc.styles.map((s, i) => (
+                      <option key={s.id} value={s.id}>
+                        {t('样式', 'Style')} {i + 1} · {s.fontPt ?? 11} pt {s.bold ? 'B' : ''}{' '}
+                        {s.fill}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 aria-label={t('向上移动', 'Move up')}
                 className={btn}
@@ -494,7 +528,18 @@ export function BlockEditor({
                     <span className="text-xs font-medium text-blue-700">
                       {String(i + 1).padStart(2, '0')}　{names[b.kind]}　{'title' in b && b.title}
                     </span>
-                    <span className="mt-2 block font-medium break-words whitespace-pre-wrap">
+                    {b.kind !== 'pageBreak' && b.breakBefore && (
+                      <span className="block border-t border-dashed text-xs">
+                        {t('从新页开始', 'New page')}
+                      </span>
+                    )}
+                    {b.kind !== 'pageBreak' && b.keepTogether && (
+                      <small>{t('尽量同页', 'Keep together')}</small>
+                    )}
+                    <span
+                      style={canvasStyle(b)}
+                      className="mt-2 block font-medium break-words whitespace-pre-wrap"
+                    >
                       {b.kind === 'table' && b.columns.length > 0 ? (
                         <HeaderPreview columns={b.columns} />
                       ) : (

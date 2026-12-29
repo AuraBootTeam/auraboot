@@ -515,6 +515,44 @@ function RuntimeContent({
                 {t('输出选项', 'Output options')}
               </button>
             )}
+            {shown && input.publication != null && (
+              <button
+                className={buttonClass}
+                onClick={() => {
+                  const box = root.current?.parentElement?.querySelector<HTMLDetailsElement>(
+                    '[data-testid="report-discussion"]',
+                  );
+                  if (box) {
+                    box.open = true;
+                    box.scrollIntoView({ block: 'center' });
+                    box.querySelector('select')?.focus();
+                  }
+                }}
+              >
+                {t('查看与添加批注', 'Review or add notes')}
+              </button>
+            )}
+            {subscribe && (
+              <button
+                disabled={blocked || busy}
+                className={buttonClass}
+                onClick={() => {
+                  toggle(true);
+                  requestAnimationFrame(() => {
+                    const policy = root.current?.querySelector<HTMLDetailsElement>(
+                      '[data-testid="subscription-policy"]',
+                    );
+                    if (policy) {
+                      policy.open = true;
+                      policy.scrollIntoView({ block: 'center' });
+                      policy.querySelector<HTMLSelectElement>('[data-alert-rule]')?.focus();
+                    }
+                  });
+                }}
+              >
+                {t('异常提醒', 'Metric alert')}
+              </button>
+            )}
             {subscribe && (
               <button
                 disabled={blocked || busy}

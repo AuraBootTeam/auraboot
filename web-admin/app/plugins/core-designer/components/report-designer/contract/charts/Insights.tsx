@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { SceneContext } from '../SharedScene';
+import { useContext, useState, useEffect } from 'react';
 import Decimal from 'decimal.js';
 import { Bookmark, Copy, ChartColumn, Layers3, Target, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '~/contexts/AuthContext';
@@ -112,7 +113,15 @@ export function chartConditions(charts: Chart[], links: Links) {
     if (!v || v.source !== c.spec.id) return [];
     return [
       ...v.prefix,
-      ...(v.keys.length ? [v.pairs || v.keys.length !== 1 ? null : v.keys[0]] : []),
+      ...(v.keys.length
+        ? [
+            v.pairs || v.keys.includes(null)
+              ? null
+              : v.keys.length === 1
+                ? v.keys[0]
+                : v.keys.filter((k): k is string => k !== null),
+          ]
+        : []),
     ].map((value, i) => ({ id: c.spec.levels[i], label: c.labels[i], value }));
   });
 }
@@ -138,12 +147,35 @@ export function readView(raw: string, scope: string, charts: Chart[]): Links | u
         !Array.isArray(v.prefix) ||
         v.prefix.length >= c.spec.levels.length ||
         v.keys.length > 250 ||
-        v.pairs ||
+        (v.pairs !== undefined &&
+          (!Array.isArray(v.pairs) ||
+            !v.pairs.length ||
+            v.pairs.length > 250 ||
+            c.spec.mark !== 'heatmap' ||
+            v.prefix.length + 2 > c.spec.levels.length)) ||
         (!v.prefix.length && !v.keys.length)
       )
         return;
       if (![...v.prefix, ...v.keys].every((k) => k === null || typeof k === 'string')) return;
+      if (
+        v.pairs &&
+        (!v.pairs.every(
+          (pair: unknown) =>
+            Array.isArray(pair) &&
+            pair.length === 2 &&
+            v.keys.includes(pair[0]) &&
+            c.leaves.some(
+              (l) =>
+                v.prefix.every((k: unknown, i: number) => l.path[i] === k) &&
+                l.path[v.prefix.length] === pair[0] &&
+                l.path[v.prefix.length + 1] === pair[1],
+            ),
+        ) ||
+          !v.keys.every((k: unknown) => v.pairs.some((p: unknown[]) => p[0] === k)))
+      )
+        return;
       const sel: Selection = {
+        ...(v.pairs ? { pairs: v.pairs } : {}),
         source: c.spec.id,
         group: c.spec.group,
         keys: v.keys,
@@ -180,6 +212,7 @@ export function ViewTools({
   const [open, toggle] = useState(false),
     [notice, say] = useState(''),
     [url, link] = useState('');
+  const scene = useContext(SceneContext);
   const identity = JSON.stringify([base, user?.tenantId, criteria]);
   const [stamp, stampView] = useState<{ identity: string; scope: string }>();
   useEffect(() => {
@@ -293,12 +326,7 @@ export function ViewTools({
               .join(' / ')}
           </p>
           {!available && (
-            <p>
-              {t(
-                '请先下钻或选择普通图形。矩阵框选不支持保存。',
-                'Drill or select a mark first. Matrix selections are unsupported.',
-              )}
-            </p>
+            <p>{t('请先下钻或选择图形，最多可选 250 项。', 'Drill or select up to 250 marks.')}</p>
           )}
           <div className="ux-row my-3">
             <button
@@ -349,8 +377,16 @@ export function ViewTools({
           </p>
           <button
             className="ux-tool my-2"
-            disabled={!available}
+            disabled={!available || !scene?.share}
             onClick={async () => {
+              link('');
+              try {
+                if (!scene?.share) return;
+                await scene.share();
+              } catch {
+                say(t('无法分享，请刷新', 'Refresh before sharing'));
+                return;
+              }
               const src = location.origin + location.pathname + '#chart=' + encodeURIComponent(raw);
               link(src);
               try {

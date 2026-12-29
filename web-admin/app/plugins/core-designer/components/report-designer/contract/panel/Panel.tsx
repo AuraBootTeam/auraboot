@@ -38,9 +38,12 @@ export function usePanel(
   const key = JSON.stringify([config, config ? parameters : null, publication]);
   const [store, save] = useState(() => {
     const initial = initialize(panel, config ? parameters : []);
+    // A restored publication runs via the cancellable opening effect. A
+    // synthetic change pulse here would race the StrictMode probe unmount.
+    const restored = config && resume ? restoreQuery(panel, parameters, initial, resume) : initial;
     return {
       key,
-      state: config && resume ? restoreQuery(panel, parameters, initial, resume) : initial,
+      state: resume && publication?.publication ? { ...restored, refresh: 0 } : restored,
     };
   });
   const state = store.key === key ? store.state : initialize(panel, parameters);

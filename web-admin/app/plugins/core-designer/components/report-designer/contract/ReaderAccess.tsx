@@ -63,7 +63,7 @@ export function ReaderAccess({
   onDenied?: () => void;
 }) {
   const t = useLabel();
-  const [state, set] = useState<'ready' | 'checking' | 'offline' | 'denied'>(() =>
+  const [state, set] = useState<'ready' | 'checking' | 'offline' | 'denied' | 'unavailable'>(() =>
     typeof navigator !== 'undefined' && navigator.onLine === false
       ? 'offline'
       : typeof document !== 'undefined' && document.hidden
@@ -82,6 +82,14 @@ export function ReaderAccess({
     let active: AbortController | undefined;
     let timeout: number | undefined, next: number | undefined;
     let denied = false;
+    let failures = 0;
+    function unavailable() {
+      if (denied) return;
+      for (const current of runs) suspended.add(current());
+      cancel();
+      set('unavailable');
+      if (++failures <= 2) next = window.setTimeout(check, 500 * failures);
+    }
     const suspended = new Set<string>();
     function cancel() {
       window.clearTimeout(timeout);
@@ -118,23 +126,77 @@ export function ReaderAccess({
       window.clearTimeout(next);
       const { signal } = (active = new AbortController());
       const started = performance.now();
-      timeout = window.setTimeout(deny, 4500);
+      timeout = window.setTimeout(unavailable, 4500);
       const ids = new Set([...Array.from(runs, (get) => get()), ...suspended]);
+      // Retry transport failures only, inside the original deadline. A denial
+      // from either probe wins immediately even if the other request stalls.
+      async function verify(probe: Probe) {
+        for (let attempt = 0; !signal.aborted; attempt++) {
+          try {
+            // Replace one stalled transport, without extending the access deadline.
+            const child = new AbortController();
+            const abort = () => child.abort();
+            signal.addEventListener('abort', abort, { once: true });
+            let slow: number | undefined;
+            let allowed: boolean;
+            try {
+              allowed = await Promise.race([
+                probe(child.signal),
+                new Promise<boolean>((_, reject) => {
+                  if (!attempt)
+                    slow = window.setTimeout(
+                      () => reject(new TypeError('Access check stalled')),
+                      2600,
+                    );
+                }),
+              ]);
+            } finally {
+              window.clearTimeout(slow);
+              signal.removeEventListener('abort', abort);
+              abort();
+            }
+            if (!signal.aborted && allowed !== true) deny();
+            return;
+          } catch (e) {
+            if (signal.aborted) return;
+            const status = (e as { status?: number })?.status;
+            if (
+              !(
+                e instanceof TypeError ||
+                status === 408 ||
+                status === 429 ||
+                (status && status >= 500)
+              )
+            ) {
+              deny();
+              return;
+            }
+            if (attempt || performance.now() - started >= 4200) {
+              unavailable();
+              return;
+            }
+            await new Promise((resolve) => window.setTimeout(resolve, 120));
+          }
+        }
+      }
       void Promise.all([
-        latest.current(signal),
+        verify(latest.current),
         ...Array.from(ids, (id) =>
-          request<boolean>('/api/report-runs/' + encodeURIComponent(id) + '/access', {
-            signal,
-            cache: 'no-store',
-          }),
+          verify((signal) =>
+            request<boolean>('/api/report-runs/' + encodeURIComponent(id) + '/access', {
+              signal,
+              cache: 'no-store',
+            }),
+          ),
         ),
       ])
-        .then((results) => {
+        .then(() => {
           if (signal.aborted) return;
-          if (!results.every((x) => x === true)) {
-            deny();
+          if (performance.now() - started >= 4500) {
+            unavailable();
             return;
           }
+          failures = 0;
           suspended.clear();
           cancel();
           set('ready');
@@ -171,18 +233,23 @@ export function ReaderAccess({
       document.removeEventListener('visibilitychange', visible);
     };
   }, [runs, parentDeny]);
-  if (state === 'offline' || state === 'denied')
+  if (state === 'offline' || state === 'denied' || state === 'unavailable')
     return (
       <section role="alert" className="m-auto p-6" data-testid="reader-shield">
-        {state === 'offline'
+        {state === 'unavailable'
           ? t(
-              '连接中断，恢复后将重新检查访问权限。',
-              'Offline. Access will be checked on reconnect.',
+              '访问核验暂时无响应，内容已隐藏。若未自动恢复，请重新打开。',
+              'Access check unavailable. Content hidden. Reopen if automatic retry fails.',
             )
-          : t(
-              '访问权限或版本已变化，或无法验证权限。请重新打开。',
-              'Access or version changed, or verification failed. Reopen to check access.',
-            )}
+          : state === 'offline'
+            ? t(
+                '连接中断，恢复后将重新检查访问权限。',
+                'Offline. Access will be checked on reconnect.',
+              )
+            : t(
+                '访问权限或版本已变化，或无法验证权限。请重新打开。',
+                'Access or version changed, or verification failed. Reopen to check access.',
+              )}
         <button
           type="button"
           className="ml-3 text-blue-700 underline"

@@ -190,6 +190,28 @@ export function GridEditor({
     reset();
     setPosition(undefined);
   }
+  const [destination, locate] = useState('');
+  function gotoAddress(raw: string) {
+    const tokens = raw.trim().toUpperCase().split(':');
+    const points = tokens.map((token) => {
+      const m = /^([A-Z]{1,4})([1-9]\d{0,5})$/.exec(token);
+      if (!m) return;
+      return {
+        r: Number(m[2]) - 1,
+        c: Array.from(m[1]).reduce((n, v) => n * 26 + v.charCodeAt(0) - 64, 0) - 1,
+      };
+    });
+    const start = points[0],
+      end = points.at(-1);
+    if (!start || !end || tokens.length > 2 || !idx.contains(start) || !idx.contains(end))
+      return false;
+    single({ start, end });
+    locate('');
+    requestAnimationFrame(() =>
+      table.current?.querySelector<HTMLElement>('[data-slot="' + address(start) + '"]')?.focus(),
+    );
+    return true;
+  }
   function caption(c?: Cell): string {
     if (!c) return '';
     const n = c.content;
@@ -703,23 +725,64 @@ export function GridEditor({
                   {t('回到来源', 'Go back')}
                 </button>
               )}
-              {links.map(({ id, label }, i) => (
-                <button
-                  className={buttonClass}
-                  key={i}
-                  disabled={!idx.owners.has(id)}
-                  onClick={() => {
-                    if (cell) trace([...trail.slice(-19), cell.id]);
-                    jump(id);
-                  }}
-                >
-                  {label} · {idx.owners.has(id) ? idx.label(id) : t('引用失效', 'Unavailable')}
-                </button>
-              ))}
+              {links.map(({ id, label }, i) => {
+                const refValue = local.values.get(id);
+                return (
+                  <span key={i} className="inline-flex items-center gap-1">
+                    <button
+                      className={buttonClass}
+                      key={i}
+                      disabled={!idx.owners.has(id)}
+                      onClick={() => {
+                        if (cell) trace([...trail.slice(-19), cell.id]);
+                        jump(id);
+                      }}
+                    >
+                      {label} · {idx.owners.has(id) ? idx.label(id) : t('引用失效', 'Unavailable')}
+                    </button>
+                    <small className="font-mono">
+                      {refValue?.kind === 'number' || refValue?.kind === 'text'
+                        ? (refValue.value ?? '—')
+                        : refValue?.kind === 'error'
+                          ? t('计算错误', 'Error')
+                          : t('运行时取值', 'Runtime value')}
+                    </small>
+                  </span>
+                );
+              })}
             </div>
           </details>
         )}
-        <span className="w-16 font-mono font-semibold text-blue-700">{address(p)}</span>
+        <input
+          className="w-24 rounded border bg-white px-1 font-mono font-semibold text-blue-700"
+          aria-label={t('定位单元格或区域', 'Go to cell or range')}
+          value={destination}
+          placeholder={address(p)}
+          disabled={editing}
+          onChange={(e) => {
+            e.target.setCustomValidity('');
+            locate(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!gotoAddress(destination)) {
+                e.currentTarget.setCustomValidity(
+                  t(
+                    '请输入表内地址，例如 A1 或 A1:B3',
+                    'Enter an address in this sheet, e.g. A1 or A1:B3',
+                  ),
+                );
+                e.currentTarget.reportValidity();
+              }
+            }
+            if (e.key === 'Escape') {
+              locate('');
+              e.currentTarget.setCustomValidity('');
+            }
+          }}
+        />
         <span className="font-serif text-base text-slate-500 italic">fx</span>
         <input
           ref={input}
@@ -986,6 +1049,32 @@ export function GridEditor({
                   setBrush(undefined);
                   show(undefined);
                   filling.current = false;
+                  return;
+                }
+                if (
+                  key === 'Home' ||
+                  key === 'End' ||
+                  ((e.ctrlKey || e.metaKey) &&
+                    ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key))
+                ) {
+                  e.preventDefault();
+                  const from = e.shiftKey ? s.end : p;
+                  const to = { ...from };
+                  if (key === 'Home' || key === 'End') {
+                    to.c = key === 'Home' ? 0 : grid.columns.length - 1;
+                    if (e.ctrlKey || e.metaKey) to.r = key === 'Home' ? 0 : grid.rows.length - 1;
+                  } else {
+                    const step = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+                    const axis = key === 'ArrowUp' || key === 'ArrowDown' ? 'r' : 'c';
+                    const next = () => ({ ...to, [axis]: to[axis] + step });
+                    const occupied = !!idx.get(to) && idx.contains(next()) && !!idx.get(next());
+                    while (idx.contains(next())) {
+                      if (occupied && !idx.get(next())) break;
+                      to[axis] += step;
+                      if (!occupied && idx.get(to)) break;
+                    }
+                  }
+                  choose(to, e.shiftKey);
                   return;
                 }
                 if (e.ctrlKey || e.metaKey) {
