@@ -41,3 +41,8 @@ it('never reports partial amounts from on-demand or oversized results', async ()
     expect(page.rows).toBeUndefined();
   }
 });
+
+it('does not add averages, unit costs or cumulative measures', () => {
+  for (const label of ['平均工时（小时）', '单位费用（元）', '累计金额（元）', 'Unit cost (CNY)'])
+    expect(recordTotals([{ ...amount, label }], [{ v: 8 }], 'zh')).toEqual([]);
+});

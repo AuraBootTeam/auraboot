@@ -6,6 +6,12 @@ type Measure = { fieldCode: string; label: string; fieldType: string };
 // Conservative fallback for models with units in the business label. Never infer from a key.
 export function measureUnit({ label, fieldType }: Measure) {
   if (!/^(integer|decimal|number|int|long|double|float)$/i.test(fieldType)) return;
+  if (
+    /平均|累计|单次|单位|余额|剩余|每|上限|下限|最大|最小|中位|\b(?:avg|average|per|unit|remaining|balance|median|min|max|cumulative)\b/i.test(
+      label,
+    )
+  )
+    return;
   if (/(?:工时|时长)[（(]小时[）)]$|\b(?:duration|effort) \(hours\)$/i.test(label)) return 'h';
   if (/(?:金额|费用)[（(]元[）)]$|\b(?:amount|cost) \(CNY\)$/i.test(label)) return 'CNY';
 }
