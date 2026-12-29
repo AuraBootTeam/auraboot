@@ -1,3 +1,4 @@
+import { DrillPath } from '~/plugins/core-designer/components/report-designer/contract/DrillPath';
 import { uid } from '~/plugins/core-designer/components/report-designer/contract/grid/commands';
 import './analysis-studio.css';
 import { MAX_TOP } from './analysisOrder';
@@ -254,12 +255,20 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
   const [p, update] = useState(initial),
     [draft, saveDraft] = useState<string>(),
     [result, show] = useState<Result>(),
-    [parents, back] = useState<Plan[]>([]),
+    [parents, back] = useState<{ plan: Plan; name: string }[]>([]),
     [busy, lock] = useState(false),
     [note, message] = useState(''),
     [error, warn] = useState(''),
     [link, to] = useState('');
-  const parent = parents.at(-1);
+  const parent = parents.at(-1)?.plan;
+  const nextLevel = p.levels?.[0];
+  const drillLabel = nextLevel
+    ? l('下钻至', 'Drill into') +
+      ' ' +
+      (p.ds.fields.find((f) => f.id === nextLevel)?.label ?? nextLevel)
+    : parent && !parent.levels?.length
+      ? l('明细', 'Details')
+      : l('点击数值查明细', 'Select a value for details');
   const selectedMetric = parent?.measures.find((m) => m.id === inspected) ?? parent?.measures[0];
   const [past, remember] = useState<Plan[]>([]),
     [future, redo] = useState<Plan[]>([]);
@@ -407,17 +416,6 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             ? l('共享数据集', 'Shared dataset') + ' v' + source.version
             : l('业务模型', 'Business model')}
         </span>
-        {parent && (
-          <button
-            className={btn}
-            onClick={() => {
-              back(parents.slice(0, -1));
-              void execute(parent);
-            }}
-          >
-            {l('返回汇总', 'Back to summary')}
-          </button>
-        )}
         <div className="ml-auto flex flex-wrap gap-2">
           <button
             type="button"
@@ -473,6 +471,17 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             )}
           </p>
         </div>
+      )}
+      {(result || parent) && (
+        <DrillPath
+          steps={parents.map((s) => s.name)}
+          root={l('返回汇总', 'Back to summary')}
+          current={drillLabel}
+          onGo={(i) => {
+            back(parents.slice(0, i));
+            void execute(parents[i].plan);
+          }}
+        />
       )}
       <div className="analysis-layout">
         <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
@@ -614,7 +623,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
                 data={result}
                 p={p}
                 onDrill={
-                  parent && !p.levels?.length
+                  parent && !p.levels?.length && !parent.levels?.length
                     ? undefined
                     : (g, measure) => {
                         if (p.remainder && g.key.every((k) => k === p.remainder)) {
@@ -627,7 +636,13 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
                           return;
                         }
                         inspect(measure ?? p.measures[0].id);
-                        back([...parents, p]);
+                        back([
+                          ...parents,
+                          {
+                            plan: p,
+                            name: g.key.map((k) => k || l('空文本', 'Empty text')).join(' / '),
+                          },
+                        ]);
                         void execute(drill(p, g));
                       }
                 }
@@ -654,38 +669,47 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
                 p={p}
                 result={result}
               />
-              {parent && (
-                <div className="space-y-2">
-                  {p.ds.source.kind === 'shared' && (
-                    <select
-                      value={selectedMetric?.id}
-                      aria-label={l('核查指标', 'Review measure')}
-                      className={input}
-                      onChange={(e) => inspect(e.target.value)}
-                    >
-                      {parent.measures.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </select>
+              {parent && p.buckets?.some((rule) => !rule.label) ? (
+                <p role="status">
+                  {l(
+                    '当前集合仅展示分组结果。请改用字段筛选后核对原单。',
+                    'This set shows groups only. Use field filters to verify original documents.',
                   )}
-                  {selectedMetric?.kind === 'derived' && (
-                    <p>
-                      {l('衍生指标仅追溯来源行数', 'Derived metrics show source row counts only')}
-                    </p>
-                  )}
-                  <RecordActions
-                    key={JSON.stringify([manage, p.ds, selectedMetric?.id])}
-                    dataset={p.ds}
-                    manage={manage}
-                    metric={
-                      selectedMetric?.kind === 'aggregate'
-                        ? { field: selectedMetric.field, op: selectedMetric.op }
-                        : undefined
-                    }
-                  />
-                </div>
+                </p>
+              ) : (
+                parent && (
+                  <div className="space-y-2">
+                    {p.ds.source.kind === 'shared' && (
+                      <select
+                        value={selectedMetric?.id}
+                        aria-label={l('核查指标', 'Review measure')}
+                        className={input}
+                        onChange={(e) => inspect(e.target.value)}
+                      >
+                        {parent.measures.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {selectedMetric?.kind === 'derived' && (
+                      <p>
+                        {l('衍生指标仅追溯来源行数', 'Derived metrics show source row counts only')}
+                      </p>
+                    )}
+                    <RecordActions
+                      key={JSON.stringify([manage, p.ds, selectedMetric?.id])}
+                      dataset={p.ds}
+                      manage={manage}
+                      metric={
+                        selectedMetric?.kind === 'aggregate'
+                          ? { field: selectedMetric.field, op: selectedMetric.op }
+                          : undefined
+                      }
+                    />
+                  </div>
+                )
               )}
               <div className="flex flex-wrap items-center gap-2 border-t pt-4">
                 <button

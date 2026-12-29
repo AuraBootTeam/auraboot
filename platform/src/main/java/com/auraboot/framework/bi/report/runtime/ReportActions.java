@@ -82,6 +82,10 @@ public class ReportActions {
     @Transactional
     public List<Map<String, Object>> follow(FollowUp input) {
         var a = actor();
+        if (input.dataset() != null && input.dataset().has("_drill")) {
+            require("LIST".equals(input.action()), 422, "DRILL_INPUT");
+            return analysis.documents(input.dataset().path("_drill"), input.page(), reader, this::checkProjection);
+        }
         boolean resume = "OPEN".equals(input.action()) || "RESOLVE".equals(input.action());
         String reference = input.pid();
         String expected = input.dataset() == null ? null : input.dataset().path("_expected").asText(null);
@@ -270,6 +274,7 @@ public class ReportActions {
                                         r.get("client_item_id").toString(),
                                         r.get("status").toString()));
         for (int i = 0; i < rows.size(); i++) {
+            if (!Boolean.TRUE.equals(rows.get(i).get("_readOnly"))) rows.get(i).put("_model", model);
             rows.get(i).put("_followUp", statuses.getOrDefault(keys.get(i), "none"));
             rows.get(i).put("_reference", keys.get(i).substring(7, 15));
             if (statuses.containsKey(keys.get(i))) rows.get(i).put("_task", keys.get(i));

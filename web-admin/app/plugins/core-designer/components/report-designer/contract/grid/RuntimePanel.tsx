@@ -354,7 +354,7 @@ function RuntimeContent({
       page={shown.plan.pages[0]}
     >
       <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
-      {dashboard ? sheet : charts(sheet)}
+      {primary ? sheet : charts(sheet)}
     </ResultLineage>
   );
   const reading = shown && (
@@ -411,7 +411,7 @@ function RuntimeContent({
                 page={shown.plan.pages[0]}
               />
             )}
-          {primary ? (dashboard ? charts(reading) : reading) : null}
+          {primary ? charts(reading) : null}
           {primary && input.publication != null && (
             <Discussion
               key={'discussion:' + shown.job.jobId}

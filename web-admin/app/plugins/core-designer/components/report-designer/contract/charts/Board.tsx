@@ -1,3 +1,4 @@
+import { DrillPath, Documents } from '../DrillPath';
 import type { InitialBoard } from '../grid/dashboardPreview';
 import { GeoSummary } from './GeoSummary';
 import { mapView } from './geoAudit';
@@ -9,7 +10,7 @@ import { useBus } from '../panel/Panel';
 import { useLabel, buttonClass } from '../grid/GridSetup';
 import { Plot } from './Plot';
 import { project, type Chart, type Key, type Selection, type Board } from './model';
-import { RefreshCw, ChevronRight, MousePointer2, ArrowDownToLine, RotateCcw } from 'lucide-react';
+import { RefreshCw, MousePointer2, ArrowDownToLine, RotateCcw } from 'lucide-react';
 
 import { StageView, type Rotation } from './Stage';
 import { Pivot } from './PivotPanel';
@@ -95,12 +96,13 @@ function useBoard(id: string, initial?: InitialBoard) {
 }
 
 function Tile({
+  run,
   chart,
   selection,
   choose,
   reset,
   glance,
-}: { chart: Chart; reset: number; glance?: boolean } & Link) {
+}: { run: string; chart: Chart; reset: number; glance?: boolean } & Link) {
   const bus = useBus(),
     t = useLabel();
   const { spec, labels } = chart;
@@ -215,24 +217,47 @@ function Tile({
             {drill ? t('选择下钻项', 'Pick to drill') : t('下钻', 'Drill down')}
           </button>
         )}
-        {(path.length > 0 || selection) && (
-          <button className={button} onClick={() => navigate([])}>
-            {t('返回全部', 'All levels')}
+        {!matrix &&
+          !geo &&
+          !spec.channels?.toX &&
+          (!selection || !selection.keys.length || (owner && selection.keys.length === 1)) && (
+            <Documents
+              key={JSON.stringify([path, active])}
+              title={spec.title}
+              scope={{
+                run,
+                chart: spec.id,
+                path: active.length === 1 ? [...path, active[0]] : path,
+              }}
+            />
+          )}
+        {deeper && active.length === 1 && (
+          <button className={button} onClick={() => navigate([...path, active[0]])}>
+            {t('进入', 'Explore')} {name(active[0])} → {labels[path.length + 1]}
           </button>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
-        {path.map((k, i) => (
-          <button
-            key={i}
-            className="flex items-center gap-1 text-blue-700"
-            onClick={() => navigate(path.slice(0, i + 1))}
-          >
-            {layer(spec.regions ?? [], spec.levels, spec.levels[i]).find((r) => r.key === k)
-              ?.label ?? name(k)}
-            <ChevronRight size={13} />
-          </button>
-        ))}
+        {(spec.levels.length > 1 || selection) && (
+          <DrillPath
+            steps={path.map(
+              (k, i) =>
+                layer(spec.regions ?? [], spec.levels, spec.levels[i]).find((r) => r.key === k)
+                  ?.label ?? name(k),
+            )}
+            root={t('返回全部', 'All levels')}
+            allowReset={!!selection}
+            current={
+              deeper
+                ? (drill ? t('请选择图形', 'Select a mark') + ' · ' : '') +
+                  labels[path.length] +
+                  ' → ' +
+                  labels[path.length + 1]
+                : labels[path.length]
+            }
+            onGo={(i) => navigate(path.slice(0, i))}
+          />
+        )}
         <span>
           {labels[path.length]}
           {matrix ? ' × ' + labels[path.length + 1] : ''} · {matrix?.count ?? rows.length}{' '}
@@ -494,6 +519,7 @@ export function ChartArea({
                 return (
                   <Tile
                     key={c.spec.id}
+                    run={id}
                     chart={c}
                     glance={glance && !board.stage}
                     reset={reset}
