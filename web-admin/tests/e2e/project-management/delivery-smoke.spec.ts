@@ -343,15 +343,23 @@ test('first login exposes the quotation, eight personal views and linked dashboa
   await menu('交付报价单');
   await expect(main).toContainText('华辰制造 · 供应链协同平台交付报价');
   await capture('quotes');
-  const accessible = page.waitForResponse(response => {
-    const url = new URL(response.url());
-    return url.pathname === '/api/views/initial' && url.searchParams.get('modelCode') === 'atq_line'
-      && url.searchParams.get('pageKey') === 'atq_line_list'
-      && response.ok();
-  });
+  // The page bootstrap now includes the view inventory, so no second request is required.
+  const initial = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/dynamic/atq_line_list/page-initial',
+  );
   await menu('交付事项 · 多视图');
-  const savedViews: Array<{ pid: string; name: string }> = (await (await accessible).json()).data.accessible;
+  const response = await initial;
+  expect(response.status()).toBe(200);
+  const payload = await response.json();
+  expect(String(payload.code)).toBe('0');
+  const savedViews: Array<{ pid: string; name: string; modelCode: string; pageKey: string }> =
+    payload.data.settings.views.accessible;
   expect(savedViews).toHaveLength(8);
+  expect(new Set(savedViews.map(view => view.pid)).size).toBe(8);
+  for (const view of savedViews) {
+    expect(view.modelCode).toBe('atq_line');
+    expect(view.pageKey).toBe('atq_line_list');
+  }
   await expect(page).toHaveURL(url => url.pathname === '/p/atq_line');
   await expect(page.getByTestId('view-selector-trigger')).toContainText('交付清单');
   const views = [
