@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { groups, inspect, verifyPublic } from './toolchain.mjs';
+import { groups, inspect, registryURL, verifyPublic } from './toolchain.mjs';
 
 const registry = 'https://registry.npmjs.org';
 export function selection(name, version) {
@@ -19,7 +19,7 @@ export function selection(name, version) {
 
 export async function checkRegistry(pkg, request = fetch) {
   const read = async name => {
-    const res = await request(registry + '/' + name.replace('/', '%2f'), {
+    const res = await request(registryURL(name), {
       redirect: 'error', signal: AbortSignal.timeout(30000),
     });
     assert.equal(res.status, 200, name + ' needs an existing package and stage-only trust before OIDC staging');

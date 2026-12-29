@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { selection, checkRegistry } from './npm-candidate.mjs';
-import { groups } from './toolchain.mjs';
+import { groups, registryURL } from './toolchain.mjs';
 
 const workflow = readFileSync('.github/workflows/npm-toolchain.yml', 'utf8');
 const [build, stage] = workflow.split('\n  stage:\n');
@@ -37,4 +37,13 @@ test('staging requires an existing package, a free version and published SDK dep
   await assert.rejects(checkRegistry(pkg, mock({ '1.2.3': {} })), /already published/);
   await assert.rejects(checkRegistry(pkg, mock({})), /published first/);
   await checkRegistry(pkg, mock({}, { '1.0.0': { dist: { integrity: 'sha512-test' } } }));
+});
+
+test('registry URLs accept only one known scoped name', () => {
+  for (const key of Object.values(groups).flat()) {
+    assert.equal(registryURL('@auraboot/' + key), 'https://registry.npmjs.org/@auraboot%2f' + key);
+  }
+  for (const invalid of ['@auraboot/cli/extra', '@auraboot/cli%2fother', '@other/cli', '@auraboot/cli?x']) {
+    assert.throws(() => registryURL(invalid), /Unsupported registry package/);
+  }
 });

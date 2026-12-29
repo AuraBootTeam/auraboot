@@ -51,8 +51,14 @@ export function inspect(name, out) {
   return { name: pkg.name, version: pkg.version, file, bytes: bytes.length, integrity: integrity(bytes) };
 }
 
+export function registryURL(name) {
+  const key = Object.values(groups).flat().find(key => name === '@auraboot/' + key);
+  assert.ok(key, 'Unsupported registry package');
+  return registry + '/@auraboot%2f' + key;
+}
+
 export async function verifyPublic(item, request = fetch) {
-  const url = registry + '/' + item.name.replace('/', '%2f');
+  const url = registryURL(item.name);
   const read = async address => {
     const res = await request(address, { redirect: 'error', signal: AbortSignal.timeout(30000) });
     assert.equal(res.status, 200, address + ' HTTP ' + res.status);
