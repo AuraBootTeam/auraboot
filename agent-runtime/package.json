@@ -3,14 +3,33 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test bridge.test.mjs"
+    "test": "node --test bridge.test.mjs skill-archive.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/dsh": "0.3.0-rc.4",
     "@deepseek-ai/dsh-sdk-client": "0.3.0-rc.4",
-    "@modelcontextprotocol/sdk": "1.29.0"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "tar": "file:./skill-archive",
+    "archive-reader": "npm:tar@8.2.3"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
+  },
+  "overrides": {
+    "@deepseek-ai/dsh-upstream-skills": {
+      "tar": "$tar"
+    },
+    "@deepseek-ai/libreoffice-kit": {
+      "fflate": "0.8.4"
+    },
+    "@deepseek-ai/dsh-mcp-client": {
+      "@modelcontextprotocol/client": "2.3.0"
+    },
+    "@deepseek-ai/dsh-cua-mcp": {
+      "@modelcontextprotocol/server": "2.3.0"
+    },
+    "@modelcontextprotocol/sdk": {
+      "@hono/node-server": "2.1.6"
+    }
   }
 }
