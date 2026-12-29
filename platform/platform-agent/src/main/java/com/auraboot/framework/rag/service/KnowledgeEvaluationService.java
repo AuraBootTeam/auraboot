@@ -197,13 +197,20 @@ public class KnowledgeEvaluationService {
         String reason = !row.retrievalPassed() ? "retrieval_miss" : rawPass ? "supported"
                 : refusal ? "expected_abstention" : !KnowledgeFactGuard.containsFact(output.answer(),expected)
                 ? "missing_reference" : "unverified_claims";
-        EvaluationJudgment judgment = judge ? judgment(tenant,question,output) : null;
+        EvaluationJudgment judgment = judge ? judgment(tenant,question,output,output.answer()) : null;
         var detail = new GenerationScore(output.model(),output.answer(),rawPass,quoted ? direct : null,
                 quotePass,preferred || direct == null ? delivery.text() : direct,route,passed,reason,judgment);
         List<String> notes=new ArrayList<>(row.warnings());
         if (judgment!=null && !judgment.model().isBlank())
             notes.add("judge.independent="+!judgment.model().equalsIgnoreCase(output.model()));
         if (relation) {
+            if (judge) {
+                String delivered=preferred || direct==null ? delivery.text() : direct;
+                var finalJudge=output.answer().equals(delivered) ? judgment : judgment(tenant,question,output,delivered);
+                notes.add("judge.delivered="+finalJudge.verdict());
+                if (!finalJudge.model().isBlank())
+                    notes.add("judge.delivered.independent="+!finalJudge.model().equalsIgnoreCase(output.model()));
+            }
             notes.add("semantic.raw="+SemanticFactScore.matches(expected,output.answer()));
             notes.add("semantic.delivered="+SemanticFactScore.matches(expected,preferred || direct==null ? delivery.text() : direct));
         }
@@ -211,10 +218,10 @@ public class KnowledgeEvaluationService {
                 row.retrievalPassed(),rawPass ? "accepted" : "rejected",passed,detail);
     }
 
-    private EvaluationJudgment judgment(long tenant, String question, KnowledgeEvaluationModel.Output output) {
+    private EvaluationJudgment judgment(long tenant, String question, KnowledgeEvaluationModel.Output output, String answer) {
         try {
             var data = json.writeValueAsString(Map.of("question",question,
-                    "answer",output.answer(),"sources",output.evidence()));
+                    "answer",answer,"sources",output.evidence()));
             var result = model.judge(tenant,data);
             return EvaluationJudgment.parse(json,result.model(),result.response(),output.evidence());
         } catch (Exception failure) {

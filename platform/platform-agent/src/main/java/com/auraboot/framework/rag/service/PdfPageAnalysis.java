@@ -162,6 +162,7 @@ final class PdfPageAnalysis {
     static String merge(String text,List<Page> pages,Map<Integer,Result> results,List<String> tables) {
         StringBuilder body=new StringBuilder();
         var grids=new GridEvidence();
+        var fallback=new PageEvidence();
         var cards=new ParameterCard();
         var relations=new DocumentRelations();
         int start=0;
@@ -181,11 +182,12 @@ final class PdfPageAnalysis {
             var previous=results.get(p.number-1);
             if (r!=null && previous!=null && p.quality==Quality.BROKEN && previous.confidence>=0.9 && r.confidence>=0.9)
                 RatedSeries.project(previous.text,layer,p.number,r.tables,tables);
+            if(!p.projected && (p.quality==Quality.NATIVE || r!=null && r.confidence>=0.90)) fallback.add(p.number,layer);
             body.append(layer);
             if (!p.projected && (r!=null || p.technical && p.quality==Quality.NATIVE))
                 grids.page(p.number,layer,r==null?List.of():r.tables,tables);
             start=p.end;
         }
-        return body.append(text.substring(start)).toString();
+        return fallback.append(body.append(text.substring(start)).toString(),tables);
     }
 }

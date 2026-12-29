@@ -9,7 +9,7 @@ final class RoleTable {
     private RoleTable() {}
     enum Role { FIELD, SYMBOL, CONDITION, UNIT, VALUE, MODEL, SUBJECT, MIN, TYP, MAX, UNKNOWN }
     record Column(Role role, String label, float center) {}
-    record Fact(String model,String field,String condition,String quantity) {}
+
     private static final Pattern VALUE=Pattern.compile("([+±−<>≤≥-]?[0-9]+(?:,[0-9]{3})*(?:[.][0-9]+)?)([a-zA-Z°℃μµΩ%/²³]{0,12})");
     private static final Pattern UNITS=Pattern.compile("(?:[pnumkMGμµ]?(?:V|A|W|Wp|VA|Wh|Ah|Hz|F|H|Ω|s|J|Pa|m|g|N)|°C|℃|%|rpm|mm/s|m/s|L/min|bar|dB|nm|cm|kg|m²|mm²)");
     private static final Pattern SUFFIX=Pattern.compile("(.+?)\\s*[(（]([^()（）]{1,12})[)）]");
@@ -25,7 +25,7 @@ final class RoleTable {
             case "min","minimum","最小值" -> Role.MIN;
             case "max","maximum","最大值" -> Role.MAX;
             case "typ","typical","典型值" -> Role.TYP;
-            default -> SpecificationTable.validModel(raw) && !raw.contains(" ")?Role.MODEL:Role.UNKNOWN;
+            default -> SpecificationTable.validModel(raw) && !raw.contains(" ")?Role.MODEL:HeaderModel.DEFAULT.predict(raw);
         };
     }
 
@@ -42,10 +42,13 @@ final class RoleTable {
             }
             if(!row.isEmpty()) rows.add(row);
         }
-        project(page,rows,tables);
+        project(page,rows,tables,"visual");
     }
 
     static void project(int page,List<List<Box>> rows,List<String> tables) {
+        project(page,rows,tables,"native");
+    }
+    private static void project(int page,List<List<Box>> rows,List<String> tables,String source) {
         Set<String> titles=new LinkedHashSet<>();
         for(var r:rows.stream().limit(14).toList())
             if(r.size()==1 && classify(r.getFirst().text())==Role.MODEL) titles.add(r.getFirst().text());
@@ -71,7 +74,7 @@ final class RoleTable {
                     && (ids.isEmpty() || !indices.containsKey(Role.UNIT) && !indices.containsKey(Role.CONDITION))) continue;
             String rating="";
             for(int n=Math.max(0,i-3);n<i;n++) if(rows.get(n).getFirst().text().matches("(?i)(absolute )?maximum ratings?|最大额定值")) rating="最大";
-            var facts=new ArrayList<Fact>();
+            var facts=new ArrayList<ManufacturingFact>();
             for(int j=i+1;j<rows.size() && j<=i+120;j++) {
                 var row=rows.get(j);
                 if(row.isEmpty() || row.getFirst().y()-rows.get(j-1).getFirst().y()>40) break;
@@ -107,7 +110,7 @@ final class RoleTable {
                     String u=unit.isEmpty()?m.group(2):unit;
                     if(!UNITS.matcher(u).matches()) continue;
                     String label=field.startsWith(prefix)?field:prefix+field;
-                    facts.add(new Fact(id,label,condition,m.group(1).replace(",","")+u));
+                    facts.add(ManufacturingFact.of(id,label,condition,m.group(1),u,page,j,k,source));
                 }
             }
             emit(page,facts,tables);
@@ -131,7 +134,7 @@ final class RoleTable {
             ids.add(new Column(Role.MODEL,model,a.center()));
         }
         if(ids.stream().map(Column::label).distinct().count()!=ids.size()) return;
-        List<Fact> facts=new ArrayList<>();
+        List<ManufacturingFact> facts=new ArrayList<>();
         for(int i=start+2;i<rows.size() && i<start+60;i++) {
             var row=rows.get(i);
             if(row.isEmpty() || row.getFirst().left()>top.getLast().right()) continue;
@@ -143,7 +146,7 @@ final class RoleTable {
             if(!label.matches("[一-龥]{2,32}")) continue;
             var bound=bind(ids,row.subList(1,row.size()));
             if(bound==null || Arrays.stream(bound).anyMatch(x->!x.matches("[0-9]+(?:[.][0-9]+)?"))) continue;
-            for(int k=0;k<ids.size();k++) facts.add(new Fact(ids.get(k).label,label,caption.group(2),bound[k]+field.group(2)));
+            for(int k=0;k<ids.size();k++) facts.add(ManufacturingFact.of(ids.get(k).label,label,caption.group(2),bound[k],field.group(2),page,i,k+1,"stacked"));
         }
         emit(page,facts,tables);
     }
@@ -164,15 +167,15 @@ final class RoleTable {
         return cells;
     }
 
-    private static void emit(int page,List<Fact> facts,List<String> tables) {
+    private static void emit(int page,List<ManufacturingFact> facts,List<String> tables) {
         Map<String,Map<String,String>> groups=new LinkedHashMap<>();
         var conflicts=new HashSet<String>();
         for(var f:facts) {
-            String cond=f.condition.isEmpty()?"":"(@"+f.condition+")";
-            var group=groups.computeIfAbsent(f.model,x->new LinkedHashMap<>());
-            String line=f.field+"\t"+f.quantity+cond;
-            String before=group.putIfAbsent(f.field+"\t"+cond,line);
-            if(before!=null && !before.equals(line)) conflicts.add(f.model);
+            String cond=f.condition().isEmpty()?"":"(@"+f.condition()+")";
+            var group=groups.computeIfAbsent(f.subject(),x->new LinkedHashMap<>());
+            String line=f.property()+"\t"+f.quantity()+cond;
+            String before=group.putIfAbsent(f.property()+"\t"+cond,line);
+            if(before!=null && !before.equals(line)) conflicts.add(f.subject());
         }
         for(var g:groups.entrySet()) {
             if(tables.size()>=500) break;

@@ -53,7 +53,11 @@ public class ChunkingService {
         var tables = SpecificationTable.blocks(text,markdown,chunkSize);
         int appendix = text.indexOf(SpecificationTable.APPENDIX);
         String body = appendix<0 || tables.isEmpty() ? text : text.substring(0,appendix);
-        var parts = sections(body,chunkSize,overlap,markdown);
+        var pages=markdown?new String[]{body}:body.split(PageEvidence.SEP);
+        if(pages.length==0) return List.of();
+        var parts = new ArrayList<>(sections(pages[0],chunkSize,overlap,markdown));
+        for(int i=1;i<pages.length;i++)
+            for(var part:plain(pages[i],chunkSize,overlap)) parts.add(buildChunk(part.content(),parts.size()));
         for (String table : tables) parts.add(buildChunk(table,parts.size()));
         return parts;
     }

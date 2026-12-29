@@ -199,6 +199,8 @@ final class SpecificationTable {
                 rest=rest.replace(dimension.getKey(),"");
         }
         if (rest.matches(".*(?:额定|最大|最小|峰值|典型|默认|极限|空载|过载|满载|工况|模式|版本|上限|下限|[0-9]).*")) return missing;
+        // A substring match must not answer a different physical dimension.
+        for (String dimension:DIMENSIONS.keySet()) if (rest.contains(dimension)) return missing;
         if (JOIN.matcher(rest).find() && !rest.replaceAll("分别|对比|以及|[和与及、的为是各有是多少几什么哪些参数？?，,]","").isBlank())
             return missing;
         if (fields.size()*ids.size()>10) return missing;
