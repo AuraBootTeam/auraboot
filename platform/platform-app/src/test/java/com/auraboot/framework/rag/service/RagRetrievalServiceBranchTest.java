@@ -306,4 +306,28 @@ class RagRetrievalServiceBranchTest {
     void buildTsQueryPunctOnly() {
         assertEquals("", RagRetrievalService.buildTsQuery("!!!,."));
     }
+
+    @Test
+    void keywordFallbackFollowsAnExactOrderAndKeepsTheDegradationWarning() {
+        String query = "BA25 涉及的最终客户";
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setEmbeddingProvider("offline");
+        when(kbService.findKb(1L, "kb1")).thenReturn(kb);
+        var actual = new RagRetrievalService(embeddingService, kbService,
+                new QueryRewriteService(new com.auraboot.framework.rag.config.SynonymConfig()), jdbcTemplate,
+                new RagRetrievalMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), props, accessPolicy);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation -> {
+            int call = calls.incrementAndGet();
+            assertTrue(invocation.getArgument(0, String.class).contains("c.index_release_pid = kb.active_index_release_pid"));
+            assertTrue(java.util.Arrays.toString(invocation.getArguments()).contains(call == 1 ? "BA25" : "PO32"));
+            return List.of(java.util.Map.of("chunk_index", 0, "chunk_pid", "c" + call, "kb_pid", "kb1", "index_release_pid", "v2",
+                    "content", call == 1 ? "批次 BA25 工单 PO32" : "工单 PO32 发给客户甲"));
+        });
+        var result = actual.retrieveWithDiagnostics(1L, query, List.of("kb1"), 5, null);
+        assertEquals(2, calls.get());
+        assertEquals(2, result.getResults().size());
+        assertEquals("keyword", result.getPath());
+        assertFalse(result.getWarnings().isEmpty());
+    }
 }

@@ -24,7 +24,7 @@ class KnowledgeOnlyReplyTest {
     void liveFactsRequireBusinessDataEvenWithStaticHits() {
         var request = new ChatRequest();
         request.setKnowledgeBaseIds(List.of("kb"));
-        for (String message : List.of("今天库存多少", "报警现在还有吗", "本月客户投诉数量", "当前可用库存")) {
+        for (String message : List.of("今天库存多少", "报警现在还有吗", "本月客户投诉数量", "本月客诉总量", "当前可用库存")) {
             request.setMessage(message);
             assertThat(AuraBotChatService.knowledgeOnlyReply(request, false, false, "old")).contains("实时业务数据");
             assertThat(AuraBotChatService.knowledgeOnlyReply(request, true, false, "old")).isNull();

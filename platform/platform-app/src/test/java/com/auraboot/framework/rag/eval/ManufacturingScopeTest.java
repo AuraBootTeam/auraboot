@@ -48,6 +48,9 @@ class ManufacturingScopeTest {
                     assertThat(actual).as(q[0]).containsExactlyElementsOf(expected);
                 }
                 String excerpt = scope.sourceExcerpt(rows);
+                if ("口语".equals(q[1]) || q[4].contains("客户") && "跨文档".equals(q[1])) {
+                    assertThat(excerpt).as(q[0]).isNotNull();
+                }
                 if (excerpt != null) assertThat(excerpt).as(q[0]).containsPattern(Pattern.compile(q[3], Pattern.DOTALL));
             } else if (Set.of("33", "34", "35", "36", "38").contains(q[0])) {
                 assertThat(actual).as(q[0]).isEmpty();

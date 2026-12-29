@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -21,12 +22,17 @@ public final class KnowledgeScope {
             "替代料|替代品|首查|先查|峰值温度|传送速度|炉温|阻值公差|工艺参数|故障码|报警代码");
     private static final Pattern PROCESS = Pattern.compile("峰值温度|传送速度|炉温|工艺参数|工艺设定");
     private static final Pattern CURRENT = Pattern.compile("现行版|当前有效|已批准|已生效");
-    private static final Pattern TRACE = Pattern.compile("追溯|最终客户|发给|涉及.*客户|traceability", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRACE = Pattern.compile("追溯|最终客户|发给|收货客户|涉及.*客户|traceability", Pattern.CASE_INSENSITIVE);
     private final String question;
     private final Set<String> codes;
     private final String factory;
     private final boolean multiple;
+    private static final Pattern MACHINE = Pattern.compile("(?<![0-9一二三四五六七八九十])([一二三四五六七八九十]|[0-9]{1,3})号(?:贴片机|贴装机)");
+    private static final Pattern WORK_ORDER = Pattern.compile("工单[：:# ]*([A-Z]+[-_]?[0-9]+(?:[-_][A-Z0-9]+)*)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SHIPPING = Pattern.compile("发给|发往|交付给|收货客户");
     private final boolean trace;
+    private final ManufacturingTerms terms;
+    private final Pattern machine;
 
     public KnowledgeScope(String query) {
         String current = query == null ? "" : query.strip();
@@ -37,6 +43,17 @@ public final class KnowledgeScope {
         multiple = question.contains("分别") || question.contains("和") || question.contains("与")
                 || question.contains("、") || question.contains("对比");
         trace = TRACE.matcher(question).find();
+        terms = ManufacturingTerms.from(question);
+        Matcher numbered = MACHINE.matcher(question);
+        if (numbered.find()) {
+            String label = numbered.group(1);
+            int digit = "零一二三四五六七八九十".indexOf(label);
+            int number = digit >= 0 ? digit : Integer.parseInt(label);
+            machine = Pattern.compile("(?i)(?<![A-Z0-9])SMT[-_ ]?0*" + number
+                    + "(?![A-Z0-9_-])|(?<![0-9一二三四五六七八九十])" + label + "号(?:贴片机|贴装机)");
+        } else {
+            machine = null;
+        }
     }
 
     private static Set<String> codes(String text) {
@@ -58,10 +75,30 @@ public final class KnowledgeScope {
     // The tokenizer accepts only alphanumerics and literal separators. Bind each
     // expression as a parameter; exact identifiers must survive the SQL LIMIT.
     List<String> requiredPatterns() {
-        if (trace || multiple) return List.of();
+        if (multiple || (trace && !shipmentLookup())) return List.of();
         return codes.stream().limit(8)
                 .map(id -> "(^|[^A-Za-z0-9_./-]|(^|[^A-Za-z0-9])[-_./])" + id.replace(".", "[.]") + "([^A-Za-z0-9_./-]|[-_./]($|[^A-Za-z0-9])|$)")
                 .toList();
+    }
+
+    boolean shipmentLookup() {
+        return trace && !question.contains("工单") && codes.size() == 1 && !multiple && question.contains("客户");
+    }
+
+    String searchText(String query) {
+        return terms.expand(query);
+    }
+
+    boolean supported(String text) {
+        return terms.supportedBy(text) || (shipmentLookup() && codes(text).containsAll(codes)
+                && order(text) != null);
+    }
+
+    static String order(String text) {
+        Matcher m = WORK_ORDER.matcher(text);
+        if (!m.find()) return null;
+        String order = m.group(1).toUpperCase(Locale.ROOT);
+        return m.find() || !codes(text).contains(order) ? null : order;
     }
 
     boolean matchesDocument(String text) {
@@ -69,6 +106,7 @@ public final class KnowledgeScope {
     }
 
     private boolean applicable(String text) {
+        if (machine != null && !machine.matcher(text).find()) return false;
         if (WITHDRAWN.matcher(text).find()) return false;
         if (!factory.isEmpty() && !text.contains(factory)) return false;
         if (question.contains("开封前") && !text.contains("开封前")) return false;
@@ -110,7 +148,7 @@ public final class KnowledgeScope {
     public List<RetrievalResult> filter(List<RetrievalResult> candidates) {
         List<RetrievalResult> accepted = new ArrayList<>();
         Set<String> covered = new LinkedHashSet<>();
-        Set<String> linked = new LinkedHashSet<>();
+
         for (RetrievalResult row : candidates) {
             String text = row.getContent();
             if (text == null || !applicable(text)) continue;
@@ -127,16 +165,26 @@ public final class KnowledgeScope {
             }
             accepted.add(row);
             covered.addAll(found);
-            if (trace) linked.addAll(found);
+
         }
         if (!covered.containsAll(codes)) return List.of();
-        if (trace && !codes.isEmpty()) {
-            linked.removeAll(codes);
-            linked.removeIf(key -> REVISION.matcher(key).matches());
-            for (RetrievalResult row : candidates) {
-                if (row.getContent() != null && !accepted.contains(row) && applicable(row.getContent())
-                        && codes(row.getContent()).stream().anyMatch(linked::contains)) accepted.add(row);
+        if (shipmentLookup() && accepted.size() != 1) return List.of();
+        if (shipmentLookup()) {
+            RetrievalResult origin = accepted.getFirst();
+            String key = order(origin.getContent());
+            if (key != null) {
+                for (RetrievalResult row : candidates) {
+                    String body = row.getContent();
+                    if (body != null && row != origin && Objects.equals(origin.getKbPid(), row.getKbPid())
+                            && Objects.equals(origin.getIndexReleasePid(), row.getIndexReleasePid())
+                            && applicable(body) && body.contains("客户")
+                            && (key.equals(order(body)) || (!body.contains("工单") && codes(body).equals(Set.of(key))))) {
+                        accepted.add(row);
+                    }
+                }
             }
+        } else if (terms.anchors().size() >= 2) {
+            accepted.sort(java.util.Comparator.comparing(row -> !terms.supportedBy(row.getContent())));
         }
         return accepted;
     }
@@ -147,14 +195,30 @@ public final class KnowledgeScope {
 
     /** For exact controlled lookups, display source text without synthesizing values across records. */
     public String sourceExcerpt(List<RetrievalResult> rows) {
-        if (codes.isEmpty() || !CONTROLLED_LOOKUP.matcher(question).find() || rows.isEmpty()) return null;
-        if (rows.size() > 1 && !multiple) return "暂未找到唯一适用的记录，请补充型号、工厂或版次。";
+        if (rows.isEmpty()) return null;
+        boolean shipment = shipmentLookup();
+        if (shipment) {
+            rows = filter(rows);
+            if (rows.size() != 2 || order(rows.getLast().getContent()) == null
+                    || !SHIPPING.matcher(rows.getLast().getContent()).find()
+                    || rows.stream().anyMatch(row -> row.getContent().matches("(?s).*(?:未发|取消|撤销|待发|计划发|拟发|未交付).*"))) {
+                return "暂未找到唯一且完整的工单发货依据，请核对批次与客户。";
+            }
+        } else if (terms.anchors().size() >= 2) {
+            List<RetrievalResult> matches = rows.stream().filter(row -> terms.supportedBy(row.getContent())).toList();
+            if (matches.size() > 1 && !multiple) return "暂未找到唯一适用的记录，请补充型号、工厂或版次。";
+            if (matches.size() == 1) rows = matches;
+            else if (codes.isEmpty() || !CONTROLLED_LOOKUP.matcher(question).find()) return null;
+        } else if (codes.isEmpty() || !CONTROLLED_LOOKUP.matcher(question).find()) return null;
+        if (rows.size() > 1 && !multiple && !shipment) return "暂未找到唯一适用的记录，请补充型号、工厂或版次。";
         Set<String> covered = new LinkedHashSet<>();
         List<String> quotes = new ArrayList<>();
         for (RetrievalResult row : rows) {
             String body = row.getContent();
             if (body.startsWith("@scope ")) body = body.substring(body.indexOf('\n') + 1);
-            if (body.isBlank() || body.length() > 500 || body.contains("\n") || body.contains("`")) return null;
+            if (body.isBlank() || body.length() > 500 || body.contains("\n") || body.contains("`")) {
+                return shipment ? "暂未找到可核验的简短发货记录，请查询业务系统。" : null;
+            }
             if (question.contains("替代料") && !body.contains("替代料")) {
                 return "暂未找到该物料的替代料记录，请核对料号或联系人工客服。";
             }

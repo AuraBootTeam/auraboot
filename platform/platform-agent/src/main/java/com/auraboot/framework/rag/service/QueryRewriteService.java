@@ -84,6 +84,7 @@ public class QueryRewriteService {
 
         if (queryTerms.isEmpty()) return results;
 
+        ManufacturingTerms terms = ManufacturingTerms.from(query);
         // Score each result by term overlap
         List<ScoredResult> scored = results.stream()
                 .map(r -> {
@@ -93,7 +94,7 @@ public class QueryRewriteService {
                         if (contentLower.contains(term)) termHits++;
                     }
                     // Overlap ratio (0..1)
-                    double overlapScore = termHits / queryTerms.size();
+                    double overlapScore = terms.supportedBy(r.getContent()) ? 1.0 : termHits / queryTerms.size();
 
                     // Combined score: 60% hybrid (vector+bm25) + 40% term overlap
                     double rerankedScore = 0.6 * r.getHybridScore() + 0.4 * overlapScore;

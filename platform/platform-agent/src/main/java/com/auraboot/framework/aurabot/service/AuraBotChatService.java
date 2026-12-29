@@ -650,8 +650,8 @@ public class AuraBotChatService {
     // =========================================================================
 
     private static final java.util.regex.Pattern LIVE_FACT = java.util.regex.Pattern.compile(
-            "(?:今天|当前|现在|本月|实时|此刻|目前).{0,30}(?:库存|报警|投诉|在制数量|产量|工单进度)"
-            + "|(?:库存|报警|投诉|在制数量|产量|工单进度).{0,20}(?:今天|当前|现在|本月|实时|此刻|目前)");
+            "(?:今天|当前|现在|本月|实时|此刻|目前).{0,30}(?:库存|报警|投诉|客诉|在制数量|产量|工单进度)"
+            + "|(?:库存|报警|投诉|客诉|在制数量|产量|工单进度).{0,20}(?:今天|当前|现在|本月|实时|此刻|目前)");
 
     static String knowledgeOnlyReply(ChatRequest request, boolean hasTools, boolean empty, String excerpt) {
         if (hasTools || request.getKnowledgeBaseIds() == null || request.getKnowledgeBaseIds().isEmpty()) {

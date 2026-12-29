@@ -81,4 +81,42 @@ class KnowledgeScopeTest {
         assertThat(query.matchesDocument("@scope product=MX7;status=active\n峰值温度 200")).isTrue();
         assertThat(new KnowledgeScope("AP90 油滤采购单价").matchesDocument("AP90 每运行1200小时更换油滤")).isFalse();
     }
+
+    @Test
+    void requiresMultipleAnchorsAndUniqueEvidenceForColloquialExcerpts() {
+        var scope = new KnowledgeScope("未验的货能算入可用数吗");
+        assertThat(scope.searchText("未验")).contains("待检库存", "可用库存");
+        var rule = row("待检库存不得转为可用库存。");
+        assertThat(scope.supported("仅可用库存")).isFalse();
+        assertThat(scope.supported(rule.getContent())).isTrue();
+        assertThat(scope.sourceExcerpt(List.of(row("可用库存"), rule))).contains("不得转为");
+        assertThat(scope.sourceExcerpt(List.of(rule, row("待检库存可以转为可用库存")))).contains("暂未找到");
+        assertThat(new KnowledgeScope("客户资料").searchText("客户资料")).isEqualTo("客户资料");
+    }
+
+    @Test
+    void resolvesOneWorkOrderOnlyWithinTheSameRelease() {
+        var scope = new KnowledgeScope("BT77 最终客户");
+        var origin = row("批次 BT77 工单 JT23");
+        var target = row("工单 JT23 发给客户 阿甲");
+        var other = row("工单 JT23 发给客户 阿乙");
+        other.setKbPid("foreign");
+        assertThat(scope.sourceExcerpt(List.of(target, other, origin))).contains("阿甲", "BT77").doesNotContain("阿乙");
+        other.setKbPid(null);
+        other.setIndexReleasePid("previous");
+        assertThat(scope.filter(List.of(origin, other))).containsExactly(origin);
+        other.setIndexReleasePid(null);
+        assertThat(scope.sourceExcerpt(List.of(origin, target, other))).contains("暂未找到");
+        assertThat(scope.sourceExcerpt(List.of(origin, row("工单 JT23 计划发给客户 阿乙")))).contains("暂未找到");
+        assertThat(scope.sourceExcerpt(List.of(origin, row("工单 JT230 发给客户 阿乙")))).contains("暂未找到");
+        assertThat(scope.sourceExcerpt(List.of(origin, row("工单 JT23 发给客户 阿乙 已作废")))).contains("暂未找到");
+    }
+
+    @Test
+    void recognizesEquipmentNumbersWithoutCrossingMachineBoundaries() {
+        var scope = new KnowledgeScope("三号贴片机吸力不足先查什么");
+        var expected = row("贴片机 SMT-03 负压不足 首查管路");
+        assertThat(scope.filter(List.of(expected, row("贴片机 SMT-30 负压不足 首查接头"),
+                row("贴片机 SMT-03-A 负压不足 首查开关")))).containsExactly(expected);
+    }
 }

@@ -134,20 +134,30 @@ public class RagRetrievalService {
         List<RetrievalResult> results;
         String path;
         KnowledgeScope scope = new KnowledgeScope(query);
-        int candidateLimit = scope.constrained() ? Math.max(50, k) : k;
+        searchQuery = scope.searchText(searchQuery);
+        int candidateLimit = scope.constrained() || !searchQuery.equals(query) ? Math.max(50, k) : k;
         List<String> identifiers = scope.requiredPatterns();
-        if (queryEmbedding != null) {
-            path = "hybrid";
-            results = rerankedResults(
-                    scope.filter(hybridSearch(tenantId, queryEmbedding, searchQuery, targetKbs, candidateLimit, dist, identifiers)),
-                    query, k);
-        } else {
-            path = "keyword";
-            results = rerankedResults(
-                    scope.filter(keywordSearch(tenantId, searchQuery, targetKbs, candidateLimit, identifiers)), query, k);
+        path = queryEmbedding != null ? "hybrid" : "keyword";
+        List<RetrievalResult> candidates = queryEmbedding != null
+                ? hybridSearch(tenantId, queryEmbedding, searchQuery, targetKbs, candidateLimit, dist, identifiers)
+                : keywordSearch(tenantId, searchQuery, targetKbs, candidateLimit, identifiers);
+        List<RetrievalResult> eligible = scope.filter(candidates);
+        if (scope.shipmentLookup() && eligible.size() == 1) {
+            RetrievalResult origin = eligible.getFirst();
+            String order = KnowledgeScope.order(origin.getContent());
+            if (order != null && targetKbs.contains(origin.getKbPid())) {
+                // Follow one explicit work order within the original authorized KB and release.
+                var chain = new ArrayList<>(eligible);
+                chain.addAll(keywordSearch(tenantId, order, List.of(origin.getKbPid()), 50,
+                        new KnowledgeScope(order).requiredPatterns()).stream()
+                        .filter(row -> !java.util.Objects.equals(origin.getChunkPid(), row.getChunkPid())).toList());
+                eligible = scope.filter(chain);
+                if (eligible.size() != 2) eligible = List.of();
+            }
         }
+        results = rerankedResults(eligible, query, k);
         // G10: drop results below the relevance floor so off-topic queries return empty.
-        results = applyRejectionFloor(results, query);
+        results = applyRejectionFloor(results, query, scope);
         metrics.recordRetrieval(path, System.currentTimeMillis() - startedAt, results.size());
         return new RetrievalOutcome(results, warnings, path);
     }
@@ -379,7 +389,7 @@ public class RagRetrievalService {
      *
      * @see RagRetrievalProperties
      */
-    private List<RetrievalResult> applyRejectionFloor(List<RetrievalResult> results, String query) {
+    private List<RetrievalResult> applyRejectionFloor(List<RetrievalResult> results, String query, KnowledgeScope scope) {
         if (!retrievalProperties.isRejectionFloorEnabled() || results.isEmpty()) {
             return results;
         }
@@ -389,7 +399,7 @@ public class RagRetrievalService {
             boolean hasVector = r.getDistance() < 1.0;
             return hasVector
                     ? r.getSimilarity() >= minSim
-                    : KeywordCoverage.coverage(query, r.getContent()) >= minCov;
+                    : KeywordCoverage.coverage(query, r.getContent()) >= minCov || scope.supported(r.getContent());
         });
         if (anyRelevant) {
             return results;
