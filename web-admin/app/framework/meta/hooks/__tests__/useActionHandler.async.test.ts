@@ -2351,6 +2351,173 @@ describe('useActionHandler dynamic choices fail before submission', () => {
     },
   );
 
+  it.each([
+    ['network_error', true, true, 2],
+    ['NETWORK_ERROR', false, true, 1],
+    ['NETWORK_ERROR', true, false, 1],
+    ['403', true, true, 1],
+    ['40900', true, true, 1],
+    ['35000', true, true, 1],
+  ] as const)('bounds transport retry for %s, opt-in %s, idempotent %s', async (code, retryOnceOnNetworkError, idempotent, calls) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code, message: 'Not confirmed' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { idempotent, retryOnceOnNetworkError },
+    } } }) as any;
+    const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+      tableName: 'example', locale: 'en-US', t: ((key: string) => key) as any }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false, payload: { quantity: 6 } } } as unknown as ButtonConfig;
+    await act(async () => result.current.handleAction(action, { pid: 'original', row_version: 7 }));
+    expect(fetchResultMock).toHaveBeenCalledTimes(calls);
+    if (calls === 2) {
+      const body = fetchResultMock.mock.calls[0][1].params;
+      expect(body.clientRequestId).toBeTruthy();
+      expect(body.expectedVersion).toBe(7);
+      expect(fetchResultMock.mock.calls[1][1].params).toEqual(body);
+    }
+  });
+
+  it.each([
+    ['403', true, 1], ['41001', true, 1], ['403', false, 0], ['NETWORK_ERROR', true, 0],
+  ] as const)('refreshes a rejected target without resending %s (opt-in %s)', async (code, enabled, reads) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code, context: 'Access denied: you do not have permission to view this record' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { refreshOnTargetRejection: enabled },
+    } } }) as any;
+    const loadData = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+      context: { loadData } as any, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false } } as unknown as ButtonConfig;
+    await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 2 }));
+    expect(fetchResultMock).toHaveBeenCalledTimes(1);
+    expect(loadData).toHaveBeenCalledTimes(reads);
+    if (code === '403') expect(result.current.error).toContain('本次操作未生效');
+  });
+
+  it.each([true, false])('uses the strict detail read for inline conflicts (read fails %s)', async (failed) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code: '41001', message: 'Conflict' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { refreshOnTargetRejection: true },
+    } } }) as any;
+    const loadData = vi.fn();
+    const loadDataForReview = vi.fn(async () => {
+      if (failed) throw new Error('offline');
+    });
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useActionHandler({
+      runtime, navigate: vi.fn() as any, showToast, inlineRejectionFeedback: true,
+      context: { loadData, loadDataForReview }, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any,
+    }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false } } as unknown as ButtonConfig;
+    await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 2 }));
+    expect(fetchResultMock).toHaveBeenCalledTimes(1);
+    expect(loadDataForReview).toHaveBeenCalledTimes(1);
+    expect(loadData).not.toHaveBeenCalled();
+    expect(result.current.error).toContain(failed ? '刷新失败' : '已刷新');
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['41001', true, 1], ['41001', false, 0], ['403', true, 0], ['NETWORK_ERROR', true, 0],
+  ] as const)('reloads pinned reviews once without replaying %s (opt-in %s)', async (code, enabled, reads) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code, message: 'Review rejected' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:review': { refreshOnReviewConflict: enabled },
+    } } }) as any;
+    const loadData = vi.fn().mockResolvedValue(undefined);
+    const prompt = vi.spyOn(actionRegistry, 'promptInputForm').mockResolvedValue({ reason: 'ok' });
+    try {
+      const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+        context: { loadData } as any, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any }));
+      const action = { code: 'review', action: { type: 'command', command: 'example:review',
+        inputFields: [{ field: 'reason', type: 'textarea' }], expectedVersion: 4,
+        includeRecordPayload: false } } as unknown as ButtonConfig;
+      await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 4, oldData: 'private' }));
+      expect(fetchResultMock).toHaveBeenCalledTimes(1);
+      expect(fetchResultMock.mock.calls[0][1].params).toMatchObject({ expectedVersion: 4, payload: { reason: 'ok' } });
+      expect(fetchResultMock.mock.calls[0][1].params.payload).not.toHaveProperty('oldData');
+      expect(loadData).toHaveBeenCalledTimes(reads);
+      if (reads) expect(result.current.error).toContain('已刷新');
+      else expect(result.current.error).not.toContain('已刷新');
+      expect(result.current.error).toBeTruthy();
+    } finally {
+      prompt.mockRestore();
+    }
+  });
+
+  it.each([true, false])('checks the table read result after a stale review (failed %s)', async (failed) => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code: '41001', message: 'Review rejected' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:review': { refreshOnReviewConflict: true },
+    } } }) as any;
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const prompt = vi.spyOn(actionRegistry, 'promptInputForm').mockResolvedValue({ reason: 'ok' });
+    try {
+      const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+        dataSourceManager: { reload, getState: () => ({ error: failed ? 'offline' : null }) } as any,
+        context: {} as any, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any }));
+      const action = { code: 'review', action: { type: 'command', command: 'example:review',
+        inputFields: [{ field: 'reason', type: 'textarea' }], expectedVersion: 4, refresh: ['queue', 'counts'],
+        includeRecordPayload: false } } as unknown as ButtonConfig;
+      await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 4 }));
+      expect(fetchResultMock).toHaveBeenCalledTimes(1);
+      expect(reload).toHaveBeenCalledWith(['queue', 'counts']);
+      expect(result.current.error).toContain(failed ? '刷新失败' : '已刷新');
+    } finally {
+      prompt.mockRestore();
+    }
+  });
+
+  it('keeps the rejection visible when the follow-up read fails', async () => {
+    fetchResultMock.mockReset();
+    fetchResultMock.mockResolvedValue({ code: '403', message: 'Access forbidden' });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { refreshOnTargetRejection: true },
+    } } }) as any;
+    const loadData = vi.fn().mockRejectedValue(new Error('network down'));
+    const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+      context: { loadData } as any, tableName: 'example', locale: 'zh-CN', t: ((key: string) => key) as any }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false } } as unknown as ButtonConfig;
+    await act(async () => result.current.handleAction(action, { pid: 'target', row_version: 2 }));
+    expect(fetchResultMock).toHaveBeenCalledTimes(1);
+    expect(loadData).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toContain('记录刷新失败');
+  });
+
+  it('does not retry a lost reply after the initiating page has unmounted', async () => {
+    let settle!: (reply: unknown) => void;
+    fetchResultMock.mockReset();
+    fetchResultMock.mockImplementation(() => new Promise(resolve => { settle = resolve; }));
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { idempotent: true, retryOnceOnNetworkError: true },
+    } } }) as any;
+    const { result, unmount } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+      tableName: 'example', locale: 'en-US', t: ((key: string) => key) as any }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false, payload: { quantity: 6 } } } as unknown as ButtonConfig;
+    const pending = result.current.handleAction(action, { pid: 'original', row_version: 7 });
+    await waitFor(() => expect(fetchResultMock).toHaveBeenCalledTimes(1));
+    unmount();
+    settle({ code: 'network_error', message: 'Reply lost' });
+    await pending;
+    expect(fetchResultMock).toHaveBeenCalledTimes(1);
+  });
+
   it('opens a new opted-in intent after a confirmed completed reply while retaining an uncertain attempt', async () => {
     fetchResultMock.mockReset();
     fetchResultMock.mockResolvedValueOnce({ code: 'NETWORK_ERROR', message: 'Reply lost' });

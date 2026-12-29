@@ -1048,7 +1048,13 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
     presentation: 'links' | 'buttons' = 'links',
   ) => {
     return (
-      <div className="flex flex-wrap gap-2">
+      <div
+        className={
+          presentation === 'buttons' && mobileCardConfig.actionColumns === 2
+            ? 'grid w-full grid-cols-2 gap-2'
+            : 'flex flex-wrap gap-2'
+        }
+      >
         {actions.map((button) => {
           if (!hasButtonPermissions(button, hasPermission)) {
             return null;

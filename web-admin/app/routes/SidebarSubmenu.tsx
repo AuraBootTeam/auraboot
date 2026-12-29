@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import NavigationLink, { matchesNavigationTarget } from './NavigationLink';
-import { useLocation, Link } from 'react-router';
+import { useLocation } from 'react-router';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '~/contexts/I18nContext';
 import { resolveIcon } from '~/utils/icon-resolver';
@@ -33,7 +33,12 @@ export function resolveMenuLabel(
   return t(item.nameKey, undefined, fallback);
 }
 
-function isPathInSubmenu(items: SubmenuItem[], pathname: string): boolean {
+interface NavigationBranch {
+  path?: string | null;
+  submenu?: NavigationBranch[] | null;
+}
+
+export function isPathInSubmenu(items: NavigationBranch[], pathname: string): boolean {
   for (const item of items) {
     // Group and action-only menus legitimately have no navigation path.
     if (typeof item.path === 'string' && item.path.split('?')[0] === pathname) return true;

@@ -211,6 +211,7 @@ export class DataSourceManager {
   private projectionKeys = new Map<string, string>();
   // A batch belongs to this page and one synchronous mounting wave only.
   private dictionaryBatch?: { codes: Set<string>; result: Promise<Map<string, unknown>> };
+  private queuedListReads = new Map<string, Promise<void>>();
   private batchReads = new Map<string, Promise<unknown>>();
   private inFlightFetches = new Map<string, Promise<any>>();
   private lastFetchStartedAt = new Map<string, number>();
@@ -325,6 +326,7 @@ export class DataSourceManager {
       this.projectionKeys.clear();
       this.dictionaryBatch = undefined;
       this.batchReads.clear();
+      this.queuedListReads.clear();
       this.inFlightFetches.clear();
       this.lastFetchStartedAt.clear();
     }
@@ -455,6 +457,7 @@ export class DataSourceManager {
       id,
     };
 
+    this.queuedListReads.delete(id);
     this.dataSources.set(id, configWithDefaults);
 
     // 初始化状态
@@ -1189,6 +1192,19 @@ export class DataSourceManager {
       config?.coalesceStateReads &&
       (config.type === 'namedQuery' || (config.type === 'api' && config.shareReadBatch === true))
     ) {
+      if (config.type === 'api' && config.method === 'get') {
+        // Only combine synchronous notifications. A later click, even with identical
+        // filters, needs a fresh read (for example when a deadline has elapsed).
+        const queued = this.queuedListReads.get(id);
+        if (queued) return queued;
+        const read = Promise.resolve().then(async () => {
+          if (this.queuedListReads.get(id) !== read) return;
+          this.queuedListReads.delete(id);
+          if (this.dataSources.get(id) === config) await this.fetch(id, undefined, { force: true });
+        });
+        this.queuedListReads.set(id, read);
+        return read;
+      }
       // A single filter action writes several state fields and notifies multiple observers.
       await Promise.resolve();
       if (this.dataSources.get(id) === config) {
@@ -1303,6 +1319,7 @@ export class DataSourceManager {
    * 清理数据源
    */
   unregister(id: string): void {
+    this.queuedListReads.delete(id);
     this.projectionKeys.delete(id);
     this.apiReadScopes.delete(id);
     this.dataSources.delete(id);
@@ -1350,6 +1367,7 @@ export class DataSourceManager {
     this.fetchVersions.clear();
     this.projectionKeys.clear();
     this.batchReads.clear();
+    this.queuedListReads.clear();
     this.inFlightFetches.clear();
     this.lastFetchStartedAt.clear();
     this.rateLimitBackoffUntil.clear();

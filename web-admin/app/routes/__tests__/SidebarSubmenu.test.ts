@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveMenuLabel } from '../SidebarSubmenu';
+import { isPathInSubmenu, resolveMenuLabel } from '../SidebarSubmenu';
 
 describe('resolveMenuLabel', () => {
   it('falls back to menu name when translation key is missing', () => {
@@ -28,4 +28,10 @@ describe('resolveMenuLabel', () => {
       '请假 Demo',
     );
   });
+});
+
+it('finds nested destinations through pathless groups and skips action-only items', () => {
+  const branches = [{ path: null, submenu: [{}, { path: '/dispatch?view=mine' }] }];
+  expect(isPathInSubmenu(branches, '/dispatch')).toBe(true);
+  expect(isPathInSubmenu(branches, '/other')).toBe(false);
 });

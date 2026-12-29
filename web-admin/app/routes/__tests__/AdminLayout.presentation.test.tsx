@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import AdminLayout from '../AdminLayout';
@@ -10,9 +10,16 @@ vi.mock('~/contexts/ApplicationCapabilitiesContext', () => ({
 vi.mock('~/contexts/I18nContext', () => ({
   useI18n: () => ({ locale: 'en', t: (key: string) => key }),
 }));
-vi.mock('../Header', () => ({ default: () => null }));
+vi.mock('../Header', () => ({
+  default: ({ setSidebarOpen }: { setSidebarOpen: (open: boolean) => void }) => (
+    <button data-testid="header-sidebar-toggle" onClick={() => setSidebarOpen(true)}>
+      Menu
+    </button>
+  ),
+}));
 vi.mock('../LeftSidebar', () => ({ default: () => null }));
-vi.mock('../PageContent', () => ({ default: () => <Owner /> }));
+const layout = vi.hoisted(() => ({ configured: true }));
+vi.mock('../PageContent', () => ({ default: () => (layout.configured ? <Owner /> : null) }));
 vi.mock('~/plugins/core-aurabot/components-shell/AuraBotProvider', () => ({
   useAuraBot: () => ({ state: { panelState: 'expanded' } }),
 }));
@@ -82,4 +89,46 @@ describe('actual shell geometry consumers', () => {
       resize(previous);
     }
   });
+});
+
+it('clears the default drawer across desktop and returns focus on Escape', () => {
+  const previous = window.innerWidth;
+  const original = window.matchMedia('all');
+  const media = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...original,
+    matches: query === '(width < 64rem)' && window.innerWidth < 1024,
+  }));
+  const resize = (width: number) =>
+    act(() => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+      window.dispatchEvent(new Event('resize'));
+    });
+  layout.configured = false;
+  resize(390);
+  const view = render(
+    <MemoryRouter>
+      <AdminLayout />
+    </MemoryRouter>,
+  );
+  try {
+    const toggle = screen.getByTestId('header-sidebar-toggle');
+    const drawer = () => screen.queryByTestId('sidebar-mobile-backdrop');
+    fireEvent.click(toggle);
+    expect(drawer()).not.toBeNull();
+    resize(844);
+    expect(drawer()).not.toBeNull();
+    resize(1024);
+    expect(drawer()).toBeNull();
+    resize(390);
+    expect(drawer()).toBeNull();
+    fireEvent.click(toggle);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(drawer()).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  } finally {
+    view.unmount();
+    layout.configured = true;
+    media.mockRestore();
+    resize(previous);
+  }
 });

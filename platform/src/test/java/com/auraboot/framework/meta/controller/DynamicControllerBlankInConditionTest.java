@@ -15,6 +15,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class DynamicControllerBlankInConditionTest {
 
+    @Test
+    void usesServerClockAndRejectsCallerSuppliedDatesOrMixedResolvers() {
+        var start = java.time.Instant.now();
+        var value = DynamicController.currentInstantFilter(java.util.Map.of("$currentInstant", true));
+        assertThat(java.time.Instant.parse(value)).isBetween(start, java.time.Instant.now());
+        for (var spec : java.util.List.of(java.util.Map.of("$currentInstant", false),
+                java.util.Map.of("$currentInstant", "2099-01-01"),
+                java.util.Map.of("$currentInstant", true, "$recordInternalId", "other"))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> DynamicController.currentInstantFilter(spec))
+                    .hasMessageContaining("$currentInstant");
+        }
+    }
+
     private QueryCondition inCondition(Object... values) {
         QueryCondition condition = new QueryCondition();
         condition.setFieldName("qo_ql_risk");

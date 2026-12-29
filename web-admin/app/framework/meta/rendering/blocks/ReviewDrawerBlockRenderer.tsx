@@ -329,7 +329,9 @@ export const ReviewDrawerBlockRenderer: React.FC<ReviewDrawerBlockRendererProps>
     : record;
   const sourceSummaryItems =
     sourceConfig.showInMain !== false && Array.isArray(sourceConfig.summary?.items)
-      ? sourceConfig.summary.items
+      ? sourceConfig.summary.items.filter(
+          (field: any) => !field.hideWhenEmpty || !isEmptyValue(readFieldValue(sourceRecord, field)),
+        )
       : [];
   const rawFields = Array.isArray(compareConfig.rawFields) ? compareConfig.rawFields : [];
   const rawColumnGroups = resolveRawColumnGroups(rawRecord, compareConfig);
