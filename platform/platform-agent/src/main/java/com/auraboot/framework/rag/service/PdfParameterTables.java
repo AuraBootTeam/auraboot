@@ -8,7 +8,7 @@ import org.apache.pdfbox.text.TextPosition;
 
 /** Preserve the normal PDF text stream. Reconstruct only unambiguous, aligned parameter tables. */
 final class PdfParameterTables extends PDFTextStripper {
-    private record Cell(float x, float y, String text) {}
+    record Cell(float x, float y, String text) {}
     private final List<Cell> cells = new ArrayList<>();
     private final List<String> tables = new ArrayList<>();
 
@@ -90,6 +90,7 @@ final class PdfParameterTables extends PDFTextStripper {
             lines.getLast().add(cell);
         }
         for (var line : lines) line.sort(Comparator.comparingDouble(Cell::x));
+        ChannelGrid.extract(lines,getCurrentPageNo(),tables);
         for (int i=0;i<lines.size();i++) {
             var header = lines.get(i);
             if (header.size()<2 || header.size()>8 || !SpecificationTable.header(header.getFirst().text())) continue;

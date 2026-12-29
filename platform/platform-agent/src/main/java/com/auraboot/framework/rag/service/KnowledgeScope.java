@@ -255,6 +255,14 @@ public final class KnowledgeScope {
 
     /** For exact controlled lookups, display source text without synthesizing values across records. */
     public String sourceExcerpt(List<RetrievalResult> rows) {
+        String excerpt=selectExcerpt(rows);
+        if (excerpt!=null && excerpt.contains("匹配到以下原文") && parameterRequest()
+                && !ParameterAxis.covered(question,excerpt))
+            return "暂未找到与所问参数类型一致的完整依据，请核对原表。";
+        return excerpt;
+    }
+
+    private String selectExcerpt(List<RetrievalResult> rows) {
         if (rows.isEmpty()) return null;
         if (parameterRequest()) {
             String table = SpecificationTable.quote(question,rows);

@@ -31,7 +31,7 @@ final class SpecificationTable {
 
     static Set<String> subjects(String query) {
         Set<String> ids = new LinkedHashSet<>();
-        MODEL.matcher(query).results().forEach(m -> ids.add(key(m.group())));
+        MODEL.matcher(ParameterAxis.withoutAxes(query)).results().forEach(m -> ids.add(key(m.group())));
         return ids;
     }
 
@@ -99,6 +99,7 @@ final class SpecificationTable {
         var ids=subjects(query);
         if (ids.isEmpty() || ids.size()>5 || query.length()>300) return List.of();
         String compact=compact(query);
+        var requested=ParameterAxis.requested(query);
         List<Entry> matches=new ArrayList<>();
         for (var hit:rows) {
             String raw=hit.getContent();
@@ -109,6 +110,11 @@ final class SpecificationTable {
             for (String line:lines.subList(1,lines.size())) {
                 String[] pair=line.split("\t",-1);
                 if (pair.length!=2 || pair[0].isBlank() || pair[1].isBlank() || line.length()>250) continue;
+                if (!requested.isEmpty() || pair[0].contains(" · ")) {
+                    if (ParameterAxis.matches(pair[0],requested))
+                        matches.add(new Entry(title[0],title[1],pair[0],pair[1],hit));
+                    continue;
+                }
                 String field=compact(pair[0]);
                 String bare = field.replaceFirst("[(（][^()（）]{1,15}[)）]$", "");
                 if (bare.length()<2 || !compact.contains(bare)) continue;
@@ -127,12 +133,21 @@ final class SpecificationTable {
     static String quote(String question,List<RetrievalResult> rows) {
         var matches=entries(question,rows);
         var ids=subjects(question);
-        if (matches.isEmpty()) return null;
+        var axes=ParameterAxis.requested(question);
+        if (matches.isEmpty()) return axes.isEmpty() || ids.isEmpty() ? null : "暂未找到与型号、通道和参数类型一致的依据，请核对原表。";
         String missing="暂未找到全部型号和字段的完整依据，请核对原表。";
         if (LIMIT.matcher(question).find() || question.matches(".*(?:为什么|能否|是否|如何|可否|换算|差多少|哪个更).*")) return missing;
         Set<String> fields=new LinkedHashSet<>();
         for (var m:matches) fields.add(compact(m.label));
-        String rest=compact(MODEL.matcher(question).replaceAll(""));
+        if (!axes.isEmpty()) {
+            if (axes.size()!=fields.size() || question.matches(".*(?:条件下|温度|例外|除外|可以|同时|误差|纹波|精度|调节率|分辨率|持续|脉冲|\\d+\\s*(?:℃|°C)).*")) return missing;
+            if (question.matches(".*(?:额定|保护).*") && fields.stream().noneMatch(f->f.contains("额定") || f.contains("保护"))) return missing;
+        }
+        String rest=compact(MODEL.matcher(ParameterAxis.withoutAxes(question)).replaceAll(""));
+        if (!axes.isEmpty()) {
+            rest=rest.replaceAll("额定输入|额定输出|过压保护|过流保护|输入|输出|额定|保护|电流|电压|功率|上限|下限|范围|最低|最高|最大|最小|到|伏特?|安培|瓦特?|分别|对比|以及|[和与及、的为是各有多少几什么哪些参数？?，,]","");
+            if (!rest.isEmpty()) return missing;
+        }
         for (String field:fields) rest=rest.replace(field.replaceFirst("[(（][^()（）]{1,15}[)）]$", ""),"");
         for (var dimension:DIMENSIONS.entrySet()) {
             if (matches.stream().allMatch(m -> dimension.getValue().matcher(m.value).find()))

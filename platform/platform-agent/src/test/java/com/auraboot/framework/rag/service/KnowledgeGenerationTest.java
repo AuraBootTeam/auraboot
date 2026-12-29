@@ -26,6 +26,20 @@ class KnowledgeGenerationTest {
     private final List<RetrievalResult> hits = List.of(RetrievalResult.builder().content(raw).build());
     private final EvaluationSuite suite=new EvaluationSuite("quality",List.of(new EvaluationCase(q,"3小时","")),true);
 
+    @Test void distinguishesActiveIndexMissFromRankingAndUnavailableCheck() {
+        var item=new EvaluationCase("XY34 CH2 输出电压","20V","");
+        var row=KnowledgeEvaluationService.score(item,"keyword",List.of("existing"),hits);
+        when(jdbc.queryForObject(contains("active_index_release_pid"),eq(Boolean.class),eq(1L),eq("kb"),eq("20V")))
+                .thenReturn(true,false).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("private"));
+        var indexed=service.diagnose(1L,"kb",row,hits);
+        var absent=service.diagnose(1L,"kb",row,hits);
+        var unknown=service.diagnose(1L,"kb",row,hits);
+        assertThat(indexed.warnings()).contains("existing").anyMatch(s->s.contains("CH2·输出电压"));
+        assertThat(Set.of(indexed.warnings(),absent.warnings(),unknown.warnings())).hasSize(3);
+        assertThat(unknown.warnings().toString()).doesNotContain("private");
+        assertThat(indexed.passed()).isFalse();
+    }
+
     private String prepare() {
         when(vocab.current(1L)).thenReturn(new TenantVocabulary.VocabularyVersion(4,Map.of(),"",""));
         when(retrieval.retrieveWithDiagnostics(1L,q,List.of("kb"),5,null))

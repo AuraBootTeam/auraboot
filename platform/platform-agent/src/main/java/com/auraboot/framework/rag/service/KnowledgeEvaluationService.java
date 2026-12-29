@@ -72,7 +72,9 @@ public class KnowledgeEvaluationService {
             if (!Set.of("keyword","hybrid").contains(found.getPath()))
                 throw new BusinessException("Retrieval unavailable");
             var base = score(item,found.getPath(),found.getWarnings(),found.getResults());
-            rows.add(Boolean.TRUE.equals(suite.generate()) ? generate(tenant,kb,found,base,Boolean.TRUE.equals(suite.judge())) : base);
+            var evaluated = Boolean.TRUE.equals(suite.generate())
+                    ? generate(tenant,kb,found,base,Boolean.TRUE.equals(suite.judge())) : base;
+            rows.add(diagnose(tenant,kb,evaluated,found.getResults()));
         }
         access.requireActiveManage(tenant,kb);
         if (!Objects.equals(release,release(tenant,kb)) || revision != vocabulary.current(tenant).revision())
@@ -105,6 +107,49 @@ public class KnowledgeEvaluationService {
                     || item.expected().length()>256 || (item.candidate()!=null && (item.candidate().length()>1000 || (generate && !item.candidate().isBlank()))))
                 throw new BusinessException("Invalid or duplicate evaluation query.");
         }
+    }
+
+    EvaluationRow diagnose(long tenant,String kb,EvaluationRow row,List<RetrievalResult> hits) {
+        boolean zh="zh".equals(org.springframework.context.i18n.LocaleContextHolder.getLocale().getLanguage());
+        List<String> notes=new ArrayList<>(row.warnings());
+        String expected=row.input().expected().strip();
+        if (!row.retrievalPassed()) {
+            if ("-".equals(expected)) notes.add(zh ? "预期无证据，但检索有返回" : "Unexpected retrieval for abstention");
+            else {
+                Boolean indexed=null;
+                try {
+                    indexed=jdbc.queryForObject("""
+                            select exists (select 1 from ab_kb_chunk c
+                            join ab_knowledge_base k on k.tenant_id=c.tenant_id and k.pid=c.kb_id
+                              and k.active_index_release_pid=c.index_release_pid
+                            join ab_kb_document d on d.tenant_id=c.tenant_id and d.kb_id=c.kb_id and d.pid=c.doc_id
+                            where c.tenant_id=? and c.kb_id=? and coalesce(d.deleted_flag,false)=false
+                              and strpos(c.content,?)>0)
+                            """,Boolean.class,tenant,kb,expected);
+                } catch (org.springframework.dao.DataAccessException ignored) {
+                    // A failed diagnostic must never imply missing evidence.
+                }
+                if (indexed==null) notes.add(zh ? "无法确认索引覆盖" : "Index coverage unknown");
+                else if (indexed) notes.add(zh ? "当前索引含预期片段，前五条未命中" : "Expected fragment indexed but outside top five");
+                else notes.add(zh ? "当前索引无完整预期片段，请检查版本、解析、切块和标注"
+                        : "No exact fragment in active index. Check release, parsing, chunks and labels");
+            }
+        } else if (row.generation()!=null && !row.generation().modelPassed())
+            notes.add(zh ? "模型独立回答未通过" : "Independent model answer failed");
+        else if ("rejected".equals(row.verification()))
+            notes.add(zh ? "候选答案未通过校验" : "Candidate failed verification");
+        if (row.generation()!=null && Boolean.FALSE.equals(row.generation().excerptPassed()))
+            notes.add(zh ? "引文未通过校验" : "Excerpt failed verification");
+        if (!row.passed() && !"-".equals(expected)) {
+            String question=row.input().question();
+            for (String field:ParameterAxis.requested(question)) {
+                if (hits.stream().map(RetrievalResult::getContent)
+                        .noneMatch(t -> t.replace(" ","").toUpperCase(Locale.ROOT).contains(field)))
+                    notes.add((zh ? "召回片段缺少完整字段 " : "Missing literal field in hits ")+field);
+            }
+        }
+        return new EvaluationRow(row.input(),row.path(),List.copyOf(notes),row.documents(),row.rank(),
+                row.retrievalPassed(),row.verification(),row.passed(),row.generation());
     }
 
     private EvaluationRow generate(long tenant, String kb, RetrievalOutcome found, EvaluationRow row, boolean judge) {
