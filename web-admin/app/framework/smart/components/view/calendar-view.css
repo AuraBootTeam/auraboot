@@ -1,0 +1,22 @@
+.saved-calendar .fc {
+  --fc-border-color: var(--color-border, #e2e8f0);
+  --fc-today-bg-color: rgba(59, 130, 246, 0.06);
+  --fc-button-bg-color: var(--color-panel, white);
+  --fc-button-border-color: var(--fc-border-color);
+  --fc-button-text-color: var(--color-text, #344054);
+  --fc-button-hover-bg-color: rgba(59, 130, 246, 0.08);
+  --fc-button-hover-border-color: #93b4ed;
+  --fc-button-active-bg-color: #245bd6;
+  --fc-button-active-border-color: #245bd6;
+}
+.saved-calendar .fc .fc-button-primary:not(:disabled).fc-button-active { color: white; }
+.saved-calendar .fc .fc-toolbar { flex-wrap: wrap; gap: .5rem; font-size: .875rem; }
+.saved-calendar .fc .fc-toolbar-title { font-size: 1.125rem; font-weight: 600; }
+.saved-calendar .fc .fc-col-header-cell { background: var(--color-subtle, #f7f9fc); padding: .375rem 0; font-size: .8125rem; }
+.saved-calendar .fc .fc-daygrid-day-number { padding: .375rem .5rem; font-size: .8125rem; }
+.saved-calendar .fc .fc-daygrid-block-event { border-width: 0 0 0 3px; padding: .15rem .375rem; font-weight: 500; }
+.saved-calendar .fc .fc-daygrid-event { font-size:12px; line-height:18px; border-radius:4px; margin-bottom:2px; }
+.saved-calendar .fc .fc-daygrid-more-link { color:var(--color-accent); font-size:12px; padding:3px 6px; font-weight:600; }
+.saved-calendar .fc .fc-popover { background:var(--color-panel); color:var(--color-text); border-radius:10px; box-shadow:var(--shadow-pop); max-width:min(360px,90vw); }
+.saved-calendar .fc .fc-popover-body { max-height:48vh; overflow:auto; }
+.saved-calendar .fc .fc-popover .fc-event-title { white-space:normal; overflow-wrap:anywhere; }

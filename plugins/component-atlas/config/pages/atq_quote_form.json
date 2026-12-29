@@ -17,13 +17,13 @@
       "id": "identity",
       "blockType": "form-section",
       "title": {
-        "zh-CN": "客户、负责人及交付日期",
-        "en-US": "Customer, owner and delivery dates"
+        "zh-CN": "报价与交付计划",
+        "en-US": "Quotation and delivery plan"
       },
       "fields": [
         {
           "field": "atq_name",
-          "colSpan": 6,
+          "colSpan": 4,
           "required": true,
           "props": {
             "placeholder": {
@@ -38,12 +38,12 @@
           "dataType": "string",
           "component": "input",
           "layout": {
-            "colSpan": 6
+            "colSpan": 4
           }
         },
         {
           "field": "atq_project",
-          "colSpan": 6,
+          "colSpan": 4,
           "label": {
             "zh-CN": "关联项目",
             "en-US": "Project"
@@ -51,12 +51,12 @@
           "dataType": "reference",
           "component": "select",
           "layout": {
-            "colSpan": 6
+            "colSpan": 4
           }
         },
         {
           "field": "atq_customer",
-          "colSpan": 6,
+          "colSpan": 4,
           "required": true,
           "props": {
             "placeholder": {
@@ -71,12 +71,12 @@
           "dataType": "reference",
           "component": "select",
           "layout": {
-            "colSpan": 6
+            "colSpan": 4
           }
         },
         {
           "field": "atq_owner",
-          "colSpan": 6,
+          "colSpan": 4,
           "required": true,
           "props": {
             "placeholder": {
@@ -91,12 +91,12 @@
           "dataType": "string",
           "component": "input",
           "layout": {
-            "colSpan": 6
+            "colSpan": 4
           }
         },
         {
           "field": "atq_lead",
-          "colSpan": 6,
+          "colSpan": 4,
           "required": false,
           "props": {
             "placeholder": "选择本租户的项目经理"
@@ -108,12 +108,12 @@
           "dataType": "string",
           "component": "memberpicker",
           "layout": {
-            "colSpan": 6
+            "colSpan": 4
           }
         },
         {
           "field": "atq_organization",
-          "colSpan": 6,
+          "colSpan": 4,
           "required": false,
           "props": {
             "placeholder": "选择交付团队"
@@ -125,12 +125,12 @@
           "dataType": "string",
           "component": "organizationselect",
           "layout": {
-            "colSpan": 6
+            "colSpan": 4
           }
         },
         {
           "field": "atq_date",
-          "colSpan": 6,
+          "colSpan": 4,
           "required": true,
           "props": {
             "placeholder": {
@@ -145,12 +145,12 @@
           "dataType": "date",
           "component": "datepicker",
           "layout": {
-            "colSpan": 6
+            "colSpan": 4
           }
         },
         {
           "field": "atq_due",
-          "colSpan": 6,
+          "colSpan": 4,
           "required": false,
           "props": {
             "placeholder": {
@@ -165,10 +165,31 @@
           "dataType": "date",
           "component": "datepicker",
           "layout": {
-            "colSpan": 6
+            "colSpan": 4
+          }
+        },
+        {
+          "field": "atq_budget",
+          "colSpan": 4,
+          "required": true,
+          "props": {
+            "placeholder": {
+              "zh-CN": "请填写预算上限（元）",
+              "en-US": "Enter value"
+            }
+          },
+          "label": {
+            "zh-CN": "预算上限（元）",
+            "en-US": "Budget limit (CNY)"
+          },
+          "dataType": "decimal",
+          "component": "moneyinput",
+          "layout": {
+            "colSpan": 4
           }
         }
-      ]
+      ],
+      "columns": 3
     },
     {
       "id": "quote_lines",
@@ -354,26 +375,6 @@
                   },
                   "dataType": "json",
                   "component": "daterange",
-                  "layout": {
-                    "colSpan": 6
-                  }
-                },
-                {
-                  "field": "atq_budget",
-                  "colSpan": 6,
-                  "required": true,
-                  "props": {
-                    "placeholder": {
-                      "zh-CN": "请填写预算上限（元）",
-                      "en-US": "Enter value"
-                    }
-                  },
-                  "label": {
-                    "zh-CN": "预算上限（元）",
-                    "en-US": "Budget limit (CNY)"
-                  },
-                  "dataType": "decimal",
-                  "component": "moneyinput",
                   "layout": {
                     "colSpan": 6
                   }

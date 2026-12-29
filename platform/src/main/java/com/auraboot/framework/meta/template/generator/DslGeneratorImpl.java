@@ -92,10 +92,21 @@ public class DslGeneratorImpl implements DslGenerator {
         Object declared = model.getExtension() == null ? null : model.getExtension().get("titleField");
         Set<Long> visible = bindings.stream().filter(b -> Boolean.TRUE.equals(b.getVisible()))
                 .map(ModelFieldBinding::getFieldId).collect(Collectors.toSet());
-        return fields.stream().filter(f -> visible.contains(f.getId()))
+        var identity = fields.stream().filter(f -> visible.contains(f.getId()))
                 .filter(f -> f.getFeature() == null || !Boolean.TRUE.equals(f.getFeature().getHidden()))
                 .filter(f -> declared instanceof String ? declared.equals(f.getCode())
                         : f.getExtension() != null && Boolean.TRUE.equals(f.getExtension().get("displayField")))
+                 .map(Field::getCode).findFirst().orElse(null);
+        if (identity != null || declared instanceof String) return identity;
+        // Only infer unambiguous text identities, never arbitrary required fields.
+        return bindings.stream().filter(b -> visible.contains(b.getFieldId()))
+                .flatMap(b -> fields.stream().filter(f -> b.getFieldId().equals(f.getId())))
+                .filter(f -> !SystemFieldConstants.isSystemField(f.getCode()))
+                .filter(f -> f.getFeature() == null || !Boolean.TRUE.equals(f.getFeature().getHidden()))
+                .filter(f -> "string".equalsIgnoreCase(f.getDataType()) && "SmartInput".equalsIgnoreCase(fieldTypeMapper.getFormComponent(f)))
+                .filter(f -> f.getCode().matches("(?i)(.*_)?(title|name)")
+                        || (f.getUiSchema() != null && f.getUiSchema().getLabel() != null
+                        && f.getUiSchema().getLabel().matches("(?i)(.*标题|名称|title|name)")))
                 .map(Field::getCode).findFirst().orElse(null);
     }
 
@@ -261,7 +272,8 @@ public class DslGeneratorImpl implements DslGenerator {
                 model.getDisplayName() + " Detail"
         ));
         String titleField = resolveTitleField(model, bindings, fields);
-        if (titleField != null) {
+        if (titleField != null && (config.getDetailFields() == null || config.getDetailFields().isEmpty()
+                || config.getDetailFields().contains(titleField))) {
             var extension = new com.auraboot.framework.meta.entity.payload.ExtensionBean();
             extension.setExtension(Map.of("headerTitleField", titleField));
             pageSchema.setExtension(extension);
@@ -588,7 +600,8 @@ public class DslGeneratorImpl implements DslGenerator {
                     .map(b -> fields.stream().filter(f -> f.getId().equals(b.getFieldId())).findFirst().orElse(null))
                     .filter(Objects::nonNull)
                     .filter(f -> f.getFeature() == null || !Boolean.TRUE.equals(f.getFeature().getHidden()))
-                    .sorted(Comparator.comparing(f -> !Objects.equals(f.getCode(), titleField)))
+                    .sorted(Comparator.comparing((Field f) -> !Objects.equals(f.getCode(), titleField))
+                            .thenComparing(f -> SystemFieldConstants.isSystemField(f.getCode())))
                     .toList();
             List<Field> compact = candidates.stream()
                     .filter(f -> Objects.equals(f.getCode(), titleField) || !needsFullWidth(f)).limit(7).toList();
@@ -629,6 +642,11 @@ public class DslGeneratorImpl implements DslGenerator {
         String valueType = fieldTypeMapper.getColumnValueType(field);
         if (!"text".equals(valueType)) {
             column.put("valueType", valueType);
+        }
+
+        // Keep plain numeric semantics available without choosing a visual preset.
+        if (fieldTypeMapper.isNumberField(field) && (dictCode == null || dictCode.isBlank())) {
+            column.put("dataType", field.getDataType());
         }
 
         // Add sortable for common fields
@@ -981,12 +999,13 @@ public class DslGeneratorImpl implements DslGenerator {
                             .findFirst()
                             .orElse(null);
 
-                    if (field != null) {
+                    if (field != null && (field.getFeature() == null || !Boolean.TRUE.equals(field.getFeature().getHidden()))) {
                         String dictCode = dictBindings.get(field.getId());
                         detailFields.add(buildDetailField(model, field, dictCode));
                     }
                 }
             }
+            detailFields.sort(Comparator.comparing(item -> SystemFieldConstants.isSystemField((String) item.get("field"))));
         } else {
             // Display specified fields only
             for (String fieldCode : displayFields) {

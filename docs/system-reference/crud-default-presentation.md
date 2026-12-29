@@ -86,3 +86,31 @@ Preview accepts only a same-origin `/api/file/download/{ULID}` reference and a n
 The protected provider explicitly marks its validated PDF Blob for the browser's native PDF renderer. That mode requires a Blob URL and the exact PDF MIME; arbitrary URLs, missing MIME and ordinary callers retain the historical iframe sandbox. A sandboxed frame cannot host Chrome's native PDF renderer. The opt-in is not available through page metadata and does not authorize HTML or other uploaded content.
 
 Closing, leaving the source route, changing the authenticated identity, parent cancellation or unmount aborts the read and releases the Blob URL. Retained openers and late bytes cannot replace a newer identity's preview. Close focus returns to the still-connected initiating action only in its original route and identity. Existing presentations without this opt-in retain their behavior. Hermetic lifecycle/dispatch checks do not qualify a product menu, server configuration or downloaded business artifact; each product needs its own browser evidence.
+
+## Record surfaces and field presentation
+
+Generate list, form and detail together with empty visual options. Inspect the posted configuration as well as the rendered pages. The shared fieldPresentation helper uses declared types only. Explicit column alignment, field spans, renderers, dictionary labels and saved widths retain priority. Numeric metadata must survive list generation even when the value is plain text in the table. Never parse a label or a record value to guess money, progress, identity or permission.
+
+Standard controls use the generated field token (36px) and body token (14px). Multi-value, upload and rich content may grow. A standard untitled single form section with more than four fields gains a heading. Narrow containers stack columns. Keep explicit section labels and layout, embedded actions, unmodified field order and permission filtering. Standard detail timestamps get secondary styling. A table count requires settled query metadata. Preserve zero as a value. Validate narrow toolbars, keyboard focus, blocked submission, persisted changes, custom components, and existing workspace pages before accepting a default change.
+
+### 默认列表与密集视图
+
+- 无视觉配置时，容器不超过 640px 且列宽超出容器的普通列表自动展示卡片。保留本页全选、单选和行操作，可切回表格排序。分组、树、展开、汇总或行内编辑沿用专用表格。
+- 使用记录标题作为辨识依据。已有工作区布局、摘要和描述继续使用显式配置。
+- 显示标题的画廊仅合并相邻相同封面的展示，保留每条记录入口与顺序。月历单日最多直接展示三条，更多事项在弹层查看。甘特超过十二行后在图内同步滚动任务和时间条。
+
+### 列表密度与详情摘要
+
+普通列表未指定行高、列不少于 6 且当前数据不少于 10 行时，默认行高 38px。显式行高、工作区及移动卡片保留各自的布局。详情中，无标题、无嵌套数据绑定、无显式列数和展示变体的默认分区，至少有 6 个业务字段且其中有 2–4 个数值或日期字段时，优先展示这些字段。使用原字段控件与格式，跳过审计字段和字典。非默认网格、条件字段和手工分组保留原序。此规则不计算指标、不推断业务状态。
+
+### 导航、列表工具与额度表达
+
+展开的导航标记命中分组和当前页，收起时保留原图标导航。普通列表保留搜索、排序、字段、视图分析和筛选的业务开关，快捷筛选展示当前选择。子表仅在可见列同时声明合计和求和上限时显示额度，使用率需要正上限和有效非负合计。只读桌面明细的色条分母为同一上限。超限时仅截断色条，保留实际比例和超额金额。未配置约束的表格不生成推测性指标。
+
+## Adaptive surfaces and semantic defaults
+
+- The ordinary single-section page can narrow the form and join its actions to the field surface. Preserve explicit form presentation, custom sections, embedded forms and authored spans. A generated full-width text field does not invalidate adjacent numeric/date highlights.
+- Prefer declared component, type, dictionary and reference metadata to label matching. Never infer currency, overdue status, personnel, totals or transitions from a field name. The generated string identity already displayed in the heading need not be repeated as a plain read-only property. Keep custom, conditional and multi-section properties.
+- Object columns can wrap long names on normal rows. Respect dense rows, saved widths and user sorting. Keep resolved reference labels in tooltips instead of raw identifiers. Narrow secondary controls retain accessible names.
+- For wide read-only non-tree lines with no explicit layout, cards below 1024 CSS pixels keep the original table available. Preserve existing editable, sortable and explicit layouts. Test the aggregate and the final line after switching both ways.
+- Verify through the standard generation request with omitted presentation, empty listColumns/formFields/detailFields, fresh business records and a second unrelated model. Capture both first paint after data settles and the post-save readback.

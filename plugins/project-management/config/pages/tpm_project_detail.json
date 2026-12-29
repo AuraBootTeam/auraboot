@@ -163,67 +163,16 @@
           },
           "blocks": [
             {
-              "id": "overview",
+              "id": "delivery-priorities",
               "blockType": "detail-section",
-              "readOnly": true,
               "title": {
-                "zh-CN": "项目信息",
-                "en": "Project information"
+                "zh-CN": "交付重点",
+                "en": "Delivery priorities"
               },
               "fields": [
                 {
-                  "field": "tpm_pj_customer_id",
-                  "colSpan": 6,
-                  "label": {
-                    "zh-CN": "所属客户",
-                    "en": "Customer"
-                  }
-                },
-                {
-                  "field": "tpm_pj_customer_id",
-                  "referenceDisplayField": "tpm_cu_contact",
-                  "label": {
-                    "zh-CN": "客户联系人",
-                    "en": "Customer contact"
-                  },
-                  "colSpan": 6
-                },
-                {
-                  "field": "tpm_pj_start_date",
-                  "colSpan": 6,
-                  "label": {
-                    "zh-CN": "计划开始",
-                    "en": "Planned start"
-                  }
-                },
-                {
-                  "field": "tpm_pj_type",
-                  "colSpan": 6,
-                  "label": {
-                    "zh-CN": "项目类型",
-                    "en": "Project type"
-                  }
-                },
-                {
-                  "field": "tpm_pj_description",
-                  "colSpan": 12,
-                  "label": {
-                    "zh-CN": "项目说明",
-                    "en": "Project description"
-                  }
-                },
-                {
-                  "field": "tpm_pj_notes",
-                  "colSpan": 12,
-                  "visibleWhen": "!!form.tpm_pj_notes",
-                  "label": {
-                    "zh-CN": "内部备注",
-                    "en": "Internal notes"
-                  }
-                },
-                {
                   "field": "tpm_pj_risk_summary",
-                  "colSpan": 12,
+                  "colSpan": 6,
                   "label": {
                     "zh-CN": "交付风险",
                     "en": "Delivery risks"
@@ -231,16 +180,18 @@
                 },
                 {
                   "field": "tpm_pj_next_action",
-                  "colSpan": 12,
+                  "colSpan": 6,
                   "label": {
                     "zh-CN": "下一步行动",
                     "en": "Next action"
                   }
                 }
               ],
+              "readOnly": true,
               "extension": {
                 "displayVariant": "object"
-              }
+              },
+              "visibleWhen": "!!form.tpm_pj_risk_summary || !!form.tpm_pj_next_action"
             },
             {
               "id": "milestones",
@@ -320,6 +271,70 @@
                     "reached"
                   ]
                 }
+              }
+            },
+            {
+              "id": "overview",
+              "blockType": "detail-section",
+              "readOnly": true,
+              "title": {
+                "zh-CN": "项目信息",
+                "en": "Project information"
+              },
+              "fields": [
+                {
+                  "field": "tpm_pj_customer_id",
+                  "colSpan": 6,
+                  "label": {
+                    "zh-CN": "所属客户",
+                    "en": "Customer"
+                  }
+                },
+                {
+                  "field": "tpm_pj_customer_id",
+                  "referenceDisplayField": "tpm_cu_contact",
+                  "label": {
+                    "zh-CN": "客户联系人",
+                    "en": "Customer contact"
+                  },
+                  "colSpan": 6
+                },
+                {
+                  "field": "tpm_pj_start_date",
+                  "colSpan": 6,
+                  "label": {
+                    "zh-CN": "计划开始",
+                    "en": "Planned start"
+                  }
+                },
+                {
+                  "field": "tpm_pj_type",
+                  "colSpan": 6,
+                  "label": {
+                    "zh-CN": "项目类型",
+                    "en": "Project type"
+                  }
+                },
+                {
+                  "field": "tpm_pj_description",
+                  "colSpan": 12,
+                  "label": {
+                    "zh-CN": "项目说明",
+                    "en": "Project description"
+                  }
+                },
+                {
+                  "field": "tpm_pj_notes",
+                  "colSpan": 12,
+                  "visibleWhen": "!!form.tpm_pj_notes",
+                  "label": {
+                    "zh-CN": "内部备注",
+                    "en": "Internal notes"
+                  }
+                }
+              ],
+              "extension": {
+                "displayVariant": "object"
               }
             },
             {

@@ -1,4 +1,5 @@
 import React from 'react';
+import { dateDisplay } from '~/ui/smart/datetime/dateDisplay';
 import { sanitizeHtml } from '~/framework/meta/utils/sanitizeHtml';
 import { resolveStatusTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
 import { MemberPicker } from '~/ui/smart/picker/MemberPicker';
@@ -637,7 +638,9 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
           maximumFractionDigits: Number(field.props?.precision ?? 8),
         }).format(Number(value));
       } else if (['smartdate', 'date'].includes(componentType) && value) {
-        formattedDisplayValue = new Date(value).toLocaleDateString(locale);
+        // A calendar date has no time zone. Parsing ISO midnight shifts it a day west of UTC.
+        formattedDisplayValue = dateDisplay(String(value), field.props?.format ?? 'yyyy-MM-dd')
+          || new Date(value).toLocaleDateString(locale);
       } else if (['smartdatetime', 'datetime'].includes(componentType) && value) {
         formattedDisplayValue = new Date(value).toLocaleString(locale);
       } else if (options.length > 0) {

@@ -38,7 +38,7 @@ export const SubTableSummaryRow: React.FC<SubTableSummaryRowProps> = ({
   if (summaryValues.length === 0 || rows.length === 0) return null;
 
   return (
-    <tfoot className="border-t-2 border-gray-200 bg-gray-50" data-testid="subtable-summary">
+    <tfoot className="border-t-2 border-border bg-accent-weak text-text tabular-nums" data-testid="subtable-summary">
       <tr>
         {columns.map((col: ColumnConfig, colIndex: number) => {
           const summaryItem = summaryValues.find((s) => s.field === col.field);
@@ -46,7 +46,7 @@ export const SubTableSummaryRow: React.FC<SubTableSummaryRowProps> = ({
             return (
               <td
                 key={col.field}
-                className={`px-4 py-2.5 text-sm font-semibold whitespace-nowrap tabular-nums text-gray-900 ${
+                className={`px-4 py-2.5 text-sm font-semibold whitespace-nowrap tabular-nums text-text ${
                   col.align === 'right'
                     ? 'text-right'
                     : col.align === 'center'
@@ -55,7 +55,7 @@ export const SubTableSummaryRow: React.FC<SubTableSummaryRowProps> = ({
                 }`}
               >
                 {summaryItem.label && (
-                  <span className="mr-1 text-gray-500">
+                  <span className="mr-1 text-text-2">
                     {getLocalizedText(summaryItem.label, locale, t)}:
                   </span>
                 )}
@@ -66,7 +66,7 @@ export const SubTableSummaryRow: React.FC<SubTableSummaryRowProps> = ({
           // First column without a summary value shows the summary label.
           if (colIndex === 0 && !summaryValues.some((s) => s.field === col.field)) {
             return (
-              <td key={col.field} className="px-4 py-2.5 text-sm font-semibold text-gray-500">
+              <td key={col.field} className="px-4 py-2.5 text-sm font-semibold text-text-2">
                 {t('common.total') !== 'common.total' ? t('common.total') : locale.startsWith('en') ? 'Total' : '合计'}
               </td>
             );

@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import NavigationLink, { matchesNavigationTarget } from './NavigationLink';
-import { useLocation, Link } from 'react-router';
+import { useLocation } from 'react-router';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '~/contexts/I18nContext';
-import { resolveIcon } from '~/utils/icon-resolver';
+import { sidebarSymbol } from './sidebarSymbol';
 import { usePagePresentation } from '~/shared/layout/PagePresentationContext';
 
 interface SubmenuItem {
@@ -73,7 +73,7 @@ export default function SidebarSubmenu({
   const paddingLeft = depth > 0 ? 'ps-4' : 'ps-6';
 
   return (
-    <div className="space-y-1">
+    <div className="nav-branch space-y-1">
       {/* Parent menu button */}
       <button
         aria-expanded={isExpanded}
@@ -84,7 +84,7 @@ export default function SidebarSubmenu({
           aria-hidden="true"
           className="me-3 flex h-4 w-4 flex-shrink-0 items-center justify-center"
         >
-          {resolveIcon(typeof icon === 'string' ? icon : null, name, 16)}
+          {sidebarSymbol(typeof icon === 'string' ? icon : null, name, 16)}
         </span>
         <span className="flex-1 truncate text-start">{name}</span>
         <ChevronDownIcon
@@ -128,6 +128,7 @@ export default function SidebarSubmenu({
                 key={item.id || index}
                 to={item.path}
                 opening={item.opening}
+                title={itemName}
                 aria-current={isActive ? 'page' : undefined}
                 onClick={onNavigate}
                 className={`group flex items-center rounded-lg px-3 py-2 text-sm transition-all duration-200 ${
@@ -144,7 +145,7 @@ export default function SidebarSubmenu({
                   aria-hidden="true"
                   className="me-3 flex h-4 w-4 flex-shrink-0 items-center justify-center"
                 >
-                  {resolveIcon(typeof item.icon === 'string' ? item.icon : null, itemName, 14)}
+                  {sidebarSymbol(typeof item.icon === 'string' ? item.icon : null, itemName, 14)}
                 </span>
                 <span className="truncate">{itemName}</span>
                 {isActive && (
