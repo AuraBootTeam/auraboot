@@ -38,11 +38,11 @@ class JwtSessionLifetimeTest {
         time(START.plus(Duration.ofDays(179))); token = jwt.renewSessionToken(token, sid);
         assertThat(jwt.extractExpiration(token).toInstant()).isEqualTo(START.plus(Duration.ofDays(180)));
         String finalToken = token; time(START.plus(Duration.ofDays(180)).plusSeconds(1));
-        assertThatThrownBy(() -> jwt.renewSessionToken(finalToken, sid)).isInstanceOf(io.jsonwebtoken.ExpiredJwtException.class);
+        assertThatThrownBy(() -> jwt.renewSessionToken(finalToken, sid)).isInstanceOf(JwtUtil.ExpiredToken.class);
     }
     @Test void expired_token_cannot_be_revived_even_inside_180_days() {
         String token = login(); time(START.plus(Duration.ofDays(8)));
-        assertThatThrownBy(() -> jwt.renewSessionToken(token, "sid")).isInstanceOf(io.jsonwebtoken.ExpiredJwtException.class);
+        assertThatThrownBy(() -> jwt.renewSessionToken(token, "sid")).isInstanceOf(JwtUtil.ExpiredToken.class);
     }
     @Test void token_at_exact_expiry_cannot_renew() {
         String token = login(); String sid = jwt.extractSessionId(token);
