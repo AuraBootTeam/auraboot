@@ -78,6 +78,7 @@ public class RelatedSetQuery {
             route.nodes().forEach(n -> visited.add(n.model()));
             return Map.of("outcome", "definitions", "object", node.label(),
                     "fields", SetCriterion.definitions(node), "level", path.size(),
+                    "terminalTimeline", route.timeline() != null,
                     "next", view == null || path.size() == 3 || route.timeline() != null ? List.of()
                             : RelatedRecordQuery.options(node.model(), view.links(), visited),
                     "timelines", path.isEmpty() ? timelines.captions(tenant, model) : List.of());
@@ -133,6 +134,11 @@ public class RelatedSetQuery {
             receipt.put("monitorable",true);
             receipt.put("watchKeyword", scope.get("keyword"));
         }
+        if (plan.containsKey("deadline") && !Boolean.TRUE.equals(receipt.get("partial"))) {
+            receipt.put("monitorable",true);
+            receipt.put("deadlineWatch",true);
+            receipt.put("watchKeyword", scope.get("keyword"));
+        }
         if (parent != null) receipt.put("summary", "重新核算 · " + receipt.get("summary"));
         if (!session.isBlank()) history.save(session, parent, plan, result.codes(), receipt, result.rows(), result.ids());
         return receipt;
@@ -176,9 +182,13 @@ public class RelatedSetQuery {
     }
 
     Evaluation observe(AnalysisHistory.Snapshot source) {
+        return observe(source,null,true);
+    }
+
+    Evaluation observe(AnalysisHistory.Snapshot source,String watch,boolean force) {
         var tenant = MetaContext.getCurrentTenantId();
         var root = records.node(tenant, (String) source.plan().get("page"));
-        var result = evaluate(tenant, root, (Map<?, ?>) source.plan().get("scope"), source.plan());
+        var result = evaluate(tenant, root, (Map<?, ?>) source.plan().get("scope"), source.plan(),null,watch,force);
         if (!source.versions().keySet().equals(result.codes()) || result.ids().size() > 20) throw unavailable();
         return result;
     }
@@ -221,6 +231,10 @@ public class RelatedSetQuery {
     }
 
     private Evaluation evaluate(Long tenant, Node root, Map<?, ?> scope, Map<String, Object> input, String target) {
+        return evaluate(tenant,root,scope,input,target,null,true);
+    }
+
+    private Evaluation evaluate(Long tenant, Node root, Map<?, ?> scope, Map<String, Object> input, String target,String watch,boolean force) {
         var model = root.model();
         var codes = new HashSet<String>();
         codes.add(model);
@@ -239,6 +253,15 @@ public class RelatedSetQuery {
                     + String.join(" → ", path.stream().map(String::valueOf).toList()))
                     + " " + String.join("、", filters.stream().map(SetCriterion::caption).toList());
             rules.add(new Rule(route, exclude, filters, caption.strip()));
+        }
+        if(input.get("deadline") instanceof Map<?,?> deadline){
+            if(!input.keySet().equals(Set.of("page","scope","deadline"))
+                    || !List.of("selected","excluded","filters").stream().allMatch(k -> List.of().equals(scope.get(k)))
+                    || !(scope.get("keyword") instanceof String keyword) || keyword.length()>128)throw unavailable();
+            var spec=new DeadlinePlan(this,root,deadline);
+            var base=scopeConditions(root,scope);
+            if(target!=null)base.add(QueryCondition.builder().fieldName("pid").operator(QueryCondition.Operator.IN).values(List.of(target)).build());
+            return spec.evaluate(read(model,base,keyword),now,watch,force);
         }
         if (rules.isEmpty() && !input.containsKey("aggregate") || rules.stream().filter(r -> r.route().timeline() != null).count() > 1) throw unavailable();
         rules.forEach(rule -> rule.route().nodes().forEach(n -> codes.add(n.model())));

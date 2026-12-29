@@ -1,16 +1,19 @@
 package com.auraboot.framework.aurabot.controller;
 
 import com.auraboot.framework.agent.provider.AnalysisActions;
+import com.auraboot.framework.agent.provider.ObservationRetry;
 import com.auraboot.framework.agent.provider.ObservationService;
 import com.auraboot.framework.common.dto.ApiResponse;
+import com.auraboot.framework.meta.exception.NamedQueryRateLimitException;
 import com.auraboot.framework.permission.annotation.AuthenticatedAccess;
 
-import com.auraboot.framework.meta.exception.NamedQueryRateLimitException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequiredArgsConstructor
@@ -29,10 +32,19 @@ public class AnalysisActionController {
     @PostMapping("/api/ai/aurabot/observations")
     public ApiResponse<ObservationService.ObservationFeed> analysisObservations(
             @RequestBody ObservationService.ObservationChange change) {
-        try {
-            return ApiResponse.success(observations.apply(change));
-        } catch (IllegalArgumentException invalid) {
-            throw new AccessDeniedException("请核对委托范围、状态和当前权限。");
+        // Retry only a confirmed serialization abort, outside the transactional proxy.
+        // The command endpoint below never enters this loop.
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return ApiResponse.success(observations.apply(change));
+            } catch (IllegalArgumentException invalid) {
+                throw new AccessDeniedException("请核对委托范围、状态和当前权限。");
+            } catch (RuntimeException failure) {
+                if (!ObservationRetry.aborted(failure)) throw failure;
+                if (!ObservationRetry.backoff(attempt)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "委托同时更新，请刷新后重试。");
+                }
+            }
         }
     }
 

@@ -15,7 +15,7 @@ export function observations({
   output,
   button,
 }) {
-  async function watch(restart = false, revoke = false) {
+  async function watch(restart = false, revoke = false, limit = false) {
     const sales = await login('sales');
     const mark = '关注' + Date.now().toString().slice(-8);
     const cmd = (code, payload) =>
@@ -71,7 +71,7 @@ export function observations({
     const analysis = page.getByTestId('analysis-actions').last();
     await analysis.getByTestId('watch-open').click({ timeout: 10000 });
     await analysis.getByTestId('watch-interval').selectOption('1');
-    await analysis.getByTestId('watch-budget').fill('10');
+    await analysis.getByTestId('watch-budget').fill(limit ? '80' : '10');
     await capture(page, 'S11-plan');
     const feed = await click(analysis, 'start');
     const job = feed.entries.find((e) => e.kind === 'watch' && e.conditions.includes(mark));
@@ -91,6 +91,53 @@ export function observations({
     await page.context().close();
     await waitCases(2);
     assert.equal(count(), '0');
+    if (limit) {
+      const invoke = (op) =>
+        sales.request.post(endpoint, {
+          headers,
+          data: { op, id: job.id, revision: Number(db('revision')) },
+        });
+      try {
+        let limited = false;
+        for (let attempt = 0; attempt < 40; attempt++) {
+          const res = await invoke('check');
+          if (res.status() === 429) {
+            limited = true;
+            break;
+          }
+          assert.equal(res.status(), 200);
+        }
+        assert.ok(limited, 'Expected a real sliding-window limit');
+        const remaining = Number(db('remaining'));
+        assert.equal((await invoke('pause')).status(), 200);
+        assert.equal((await invoke('resume')).status(), 200);
+        const revision = db('revision');
+        const retry = db('due_at');
+        await expect.poll(() => db('due_at'), { timeout: 18000 }).not.toBe(retry);
+        assert.equal(db('revision'), revision);
+        assert.equal(Number(db('remaining')), remaining);
+        console.log('429 and worker retry; unchanged budget', remaining);
+        await expect
+          .poll(() => Number(db('remaining')), { timeout: 90000, intervals: [1500] })
+          .toBe(remaining - 1);
+        assert.equal(db('state'), 'active');
+        assert.equal(count(), '0');
+        await waitCases(2);
+        writeFileSync(
+          output + '/rate-proof.json',
+          JSON.stringify({
+            job: job.id,
+            remaining,
+            after: db('remaining'),
+            revision,
+            afterRevision: db('revision'),
+          }),
+        );
+      } finally {
+        assert.equal((await invoke('stop')).status(), 200);
+      }
+      return;
+    }
     const viewer = await login('viewer');
     const other = await viewer.request.post(endpoint, { headers, data: { op: 'list' } });
     assert.ok(!JSON.stringify(await other.json()).includes(mark));
@@ -287,5 +334,10 @@ export function observations({
       JSON.stringify({ mark, job: job.id, cases, perCustomer, taskCount: count() }),
     );
   }
-  return { watch, watchRevoke: () => watch(false, true), watchRestart: () => watch(true) };
+  return {
+    watch,
+    watchLimit: () => watch(false, false, true),
+    watchRevoke: () => watch(false, true),
+    watchRestart: () => watch(true),
+  };
 }

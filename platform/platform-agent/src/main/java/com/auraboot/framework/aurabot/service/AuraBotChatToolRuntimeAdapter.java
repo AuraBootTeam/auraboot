@@ -194,7 +194,7 @@ class AuraBotChatToolRuntimeAdapter {
                             || input.containsKey("follow") != MetricTurn.follow(sourceText)
                             || !MetricTurn.allowed(input, sourceText)
                             || !(input.containsKey("metric") || input.containsKey("report")
-                            || input.containsKey("follow") || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
+                            || input.containsKey("deadline") || input.containsKey("follow") || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
                         return unavailableToolResult(call.toolName());
                     }
                     input = new java.util.LinkedHashMap<>(input);
@@ -214,13 +214,15 @@ class AuraBotChatToolRuntimeAdapter {
                         input.clear();
                         input.put("inspect", List.of());
                     }
-                    var correction = input.get("aggregate") instanceof Map<?, ?> plan
+                    var correction = input.get("deadline") instanceof Map<?,?> deadline
+                            ? coverage.deadlineCorrection(deadline,sourceText)
+                            : input.get("aggregate") instanceof Map<?, ?> plan
                             ? coverage.aggregateCorrection(plan, sourceText)
                             : coverage.correction(input.get("rules"));
                     if (correction != null) return correction;
                     input.put("page", modelCode);
                     input.put("scope", listScope);
-                    if (sessionId != null && (input.containsKey("rules") || input.containsKey("aggregate")
+                    if (sessionId != null && (input.containsKey("deadline") || input.containsKey("rules") || input.containsKey("aggregate")
                             || input.containsKey("follow"))) input.put("conversation", sessionId);
                 }
                 if ("platform_related_records".equals(call.toolName())) {

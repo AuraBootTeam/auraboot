@@ -22,6 +22,10 @@ assert.equal(
   ),
   '1',
 );
+const isolatedDeadline = config.fixture === 'deadline-only';
+if(isolatedDeadline) {
+  assert.ok(['publishBook','publishHire','verifyVariant','deadlineQueue'].includes(process.argv[3]));
+} else {
 assert.match(lead, /^[0-9A-Z]{26}$/);
 assert.equal(
   read(
@@ -29,6 +33,7 @@ assert.equal(
   ),
   account + '/' + opportunity,
 );
+}
 const completed = [];
 const browser = await chromium.launch();
 async function login(role) {
@@ -51,6 +56,13 @@ async function login(role) {
   if (new URL(page.url()).pathname === '/tenant-selection') {
     await page.getByText(user.tenantName, { exact: true }).first().click();
     await page.waitForURL((url) => url.pathname !== '/tenant-selection');
+  }
+  if(isolatedDeadline) {
+    const active=(await (await page.request.get('/api/auth/me')).json()).data.user;
+    if (String(active.tenantId)!==tenant) {
+      await page.getByTestId('user-menu').getByRole('button').first().click();
+      await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.getByTestId('tenant-switch-'+tenant).click()]);
+    }
   }
   // A previous space switch can persist across logins, even when the picker is skipped.
   const identity = await (await page.request.get('/api/auth/me')).json();

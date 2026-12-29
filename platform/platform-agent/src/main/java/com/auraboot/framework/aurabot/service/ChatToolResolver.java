@@ -405,6 +405,7 @@ public class ChatToolResolver {
             aggregate.put("properties", fields);
             props.put("aggregate", aggregate);
         }
+        if (bound) props.put("deadline", deadlineSchema());
         props.put("inspect", path);
         props.put("rules", Map.of("type", "array", "items", rule, "maxItems", 5));
         if (bound) {
@@ -413,6 +414,13 @@ public class ChatToolResolver {
             props.put("scope", Map.of("type", "object"));
         }
         return Map.of("type", "object", "properties", props, "additionalProperties", false);
+    }
+
+    private static Map<String,Object> deadlineSchema() {
+        var fields = new LinkedHashMap<String,Object>();
+        for(String name: List.of("due","quantity","completed","state","active","settlement","extension","decision","approved","revised","priority","action"))
+            fields.put(name,Map.of("type","string"));
+        return Map.of("type","object","properties",fields,"required",List.of("due","quantity","completed","state","active","action"),"additionalProperties",false);
     }
 
     private static final LlmChatRequest.Tool FILTER_SET = listTool(true);
@@ -424,6 +432,8 @@ public class ChatToolResolver {
                 .description("Filter the current authorized list/selection by related records, including exclusions. "
                     + "ALWAYS start with inspect:[] to discover exact paths, then inspect ONE branch at a time. "
                     + "Each inspect is a single ordered path, NEVER a list of independent relations. "
+                    + "Each timeline is a separate one-step path. For terminalTimeline=true use exactly that path, "
+                    + "all timeline fields at level 1. Never append its object name. "
                     + "Each branch has a single witness. All conditions on a shared prefix bind the SAME row. "
                     + (aggregate ? "For grouped statistics send aggregate ONLY, never rules. groupBy=each for each current record, "
                     + "all for one total, or a root scalar field label. One metric per statistic, in user order. "
@@ -510,12 +520,34 @@ public class ChatToolResolver {
                         """ + brief.description()).build());
             }
         } else {
-            if (SetPlanCoverage.membershipOnly(question)
-                    && question.matches("(?s).*(当前列表|当前筛选|当前选中|已选中|勾选).*")
-                    && !question.matches("(?s).*(创建|新建|删除|提交|导出|更新|修改|审批|发送).*")) {
+            if (SetPlanCoverage.deadlineRequest(question)) {
                 tools.clear();
+                tools.add(LlmChatRequest.Tool.builder().name(FILTER_SET.getName())
+                    .inputSchema(Map.of("type", "object", "properties", Map.of(
+                            "inspect", Map.of("type", "array", "items", Map.of("type", "string", "minLength", 1),
+                                    "minItems", 0, "maxItems", 1),
+                            "deadline", deadlineSchema()), "minProperties", 1, "maxProperties", 1,
+                            "additionalProperties", false))
+                    .description("""
+                    Read-only overdue obligation preview. First inspect:[], then inspect each child path individually.
+                    Finally send deadline ONLY with exact business labels, no codes. Never prefix a field with its
+                    relationship or object. Copy each field directly from the inspected fields. due=date field,
+                    state=status field, active=valid status choice, quantity=original amount field,
+                    completed=fulfilled quantity field (on root if cumulative, otherwise on settlement).
+                    settlement=exact child path label for additive detail rows. For approved postponements set
+                    extension=exact child path label, decision=approval field, approved=approved choice,
+                    revised=extended due date field. priority=optional numeric ranking field descending.
+                    action=exact internal task child path label. Child paths are strings copied verbatim from next.
+                    Never omit requested criteria. Ask if ambiguous. This cannot create records.
+                    """).build());
+            } else {
+                if (SetPlanCoverage.membershipOnly(question)
+                        && question.matches("(?s).*(当前列表|当前筛选|当前选中|已选中|勾选).*")
+                        && !question.matches("(?s).*(创建|新建|删除|提交|导出|更新|修改|审批|发送).*")) {
+                    tools.clear();
+                }
+                tools.add(SetPlanCoverage.membershipOnly(question) ? MEMBERSHIP_SET : FILTER_SET);
             }
-            tools.add(SetPlanCoverage.membershipOnly(question) ? MEMBERSHIP_SET : FILTER_SET);
         }
         cacheSyntheticPlatformTool(FILTER_SET, "platform.filter_set", true, "L0");
         return new ResolvedTools(tools, resolved.intent(), resolved.object(), resolved.isReadOnly(), null, scope);
