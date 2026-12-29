@@ -1,5 +1,8 @@
+import { FieldConfigEditor } from './FieldConfigEditor';
+import { amountColumns } from '../utils/amountColumns';
 import { hasRequiredRule } from '../utils/fieldRequirement';
-import { Search } from 'lucide-react';
+import { glyphs, StudioContext } from '../workbench/FormStudio';
+import { Braces, Search, SlidersHorizontal } from 'lucide-react';
 import { ReportBindings } from './ReportBindings';
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '~/contexts/I18nContext';
@@ -200,6 +203,7 @@ function propertyGroup(key: string) {
       'props.aiLocked',
       'props.permissionCode',
       'props.visibleWhen',
+      'props.disabledWhen',
       'props.validationRules',
     ].includes(key)
   )
@@ -233,7 +237,7 @@ export function SchemaInspector({
 }: SchemaInspectorProps) {
   const { locale, t } = useI18n();
   const fields = getInspectorFields(block).filter(field =>
-    !formPage || !block || appliesToForm(block, field.key),
+    formPage && block ? appliesToForm(block, field.key) : field.key !== 'props.lineAmount',
   ).filter(
     (field) =>
       editablePropertyPaths === undefined ||
@@ -251,13 +255,19 @@ export function SchemaInspector({
   const remoteOptions = useRemoteOptions(
     fields.filter((field) => REMOTE_SELECT_TYPES.has(field.type)).map((field) => field.type),
   );
+  const studio = React.useContext(StudioContext);
+  const [category, setCategory] = useState<'content' | 'style' | 'rules'>('content');
   const [activeTab, setActiveTab] = useState<'basic' | 'advanced'>('basic');
 
   const [query, setQuery] = useState('');
   useEffect(() => {
     setQuery('');
+    setCategory('content');
     setActiveTab('basic');
   }, [block?.id]);
+
+  const scroller=React.useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(scroller.current)scroller.current.scrollTop=0},[category,activeTab,query]);
 
   if (!block) {
     return (
@@ -268,7 +278,7 @@ export function SchemaInspector({
   }
 
   const copy = DESIGNER_I18N.unified;
-  const grouped = ['field', 'form', 'form-section'].includes(block.blockType);
+  const grouped = Boolean(studio) || ['field', 'form', 'form-section'].includes(block.blockType);
   const groups = grouped
     ? (['propertyDisplay', 'propertyData', 'propertyLayout', 'propertyRules'] as const)
     : ([null] as const);
@@ -277,6 +287,16 @@ export function SchemaInspector({
     [field.key, String(field.label), resolveInspectorLabel(String(field.label), locale)].some(
       (text) => text.toLowerCase().includes(needle),
     );
+  const zh = locale.startsWith('zh');
+  const Glyph = glyphs[String(block.props?.component)] ?? SlidersHorizontal;
+  const categories = [
+    ['content', zh ? '内容' : 'Content', ['propertyDisplay','propertyData']],
+    ['style', zh ? '样式' : 'Style', ['propertyLayout']],
+    ['rules', zh ? '规则' : 'Rules', ['propertyRules']],
+  ] as const;
+  const available = categories.filter(([, , sections]) => fields.some(field =>
+    sections.some(section => section === propertyGroup(field.key))));
+  const chosen = available.find(([id]) => id === category) ?? available[0];
   const heading = getBlockLabel(block, locale, t, modelFields);
   const component = fields.find((field) => field.key === 'props.component')
     ?.options?.find((option) => option.value === block.props?.component);
@@ -285,7 +305,8 @@ export function SchemaInspector({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-slate-200 px-4 py-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
+          {studio && <span className="studio-inspector-icon"><Glyph size={19}/></span>}
+          <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold text-slate-900" title={heading}>
               {heading}
             </div>
@@ -298,12 +319,22 @@ export function SchemaInspector({
                   {resolveInspectorLabel(String(component.label), locale)}
                 </span>
               )}
-              <span data-testid="inspector-selected-id">{block.id}</span>
+              <span className={studio ? 'sr-only' : undefined} data-testid="inspector-selected-id">{block.id}</span>
             </div>
           </div>
           {actions}
+          {studio && advancedFields.length > 0 && <button type="button" data-testid="inspector-tab-advanced"
+            className="studio-json" title={resolveDesignerText(copy.advancedJson,locale)}
+            aria-label={resolveDesignerText(copy.advancedJson,locale)} aria-pressed={activeTab==='advanced'}
+            onClick={()=>setActiveTab(activeTab==='basic'?'advanced':'basic')}><Braces size={17}/></button>}
         </div>
-        <div className="mt-3 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-xs">
+        {studio ? <div className="studio-categories">
+          {available.map(([id, label]) => <button key={id} type="button"
+            data-testid={'inspector-tab-'+(id==='content'?'basic':id)}
+            aria-pressed={activeTab==='basic' && chosen?.[0]===id}
+            onClick={()=>{setActiveTab('basic');setCategory(id);setQuery('')}}>{label}</button>)}
+          {activeTab==='advanced' && <strong>JSON</strong>}
+        </div> : <div className="mt-3 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-xs">
           <button
             type="button"
             data-testid="inspector-tab-basic"
@@ -331,7 +362,7 @@ export function SchemaInspector({
           >
             {resolveDesignerText(DESIGNER_I18N.unified.advancedJson, locale)}
           </button>
-        </div>
+        </div>}
 
         {activeTab === 'basic' && fields.length > 5 && (
           <label className="mt-3 flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
@@ -348,7 +379,7 @@ export function SchemaInspector({
         )}
       </div>
       <div key={block.id} className="flex min-h-0 flex-1 flex-col">
-        <div hidden={activeTab !== 'basic'} className="overflow-auto overscroll-contain">
+        <div ref={scroller} hidden={activeTab !== 'basic'} className="overflow-auto overscroll-contain">
           {needle && !fields.some(matches) && (
             <div role="status" className="p-5 text-center text-sm text-slate-500">
               {resolveDesignerText(copy.propertyEmpty, locale)}
@@ -361,7 +392,7 @@ export function SchemaInspector({
               </button>
             </div>
           )}
-          {block.blockType === 'report-embed' &&
+          {(!studio || chosen?.[0]==='content') && block.blockType === 'report-embed' &&
           (!editablePropertyPaths ||
             editablePropertyPaths.some((path) => propertyPathAllowed('props', path))) ? (
             <ReportBindings
@@ -382,7 +413,7 @@ export function SchemaInspector({
               <section
                 key={group ?? 'all'}
                 data-group={group}
-                hidden={!members.some(matches)}
+                hidden={!members.some(matches) || Boolean(studio && !needle && !chosen?.[2].some(section => section === group))}
                 className="space-y-3 border-b border-slate-200 p-4"
               >
                 {group && (
@@ -881,8 +912,32 @@ function InspectorField({
     );
   }
 
+  if (path==='props.lineAmount') {
+    const numeric=amountColumns(block,locale).filter(c=>c.numeric);
+    const mapping=(value??{}) as Record<string,string>;
+    const zh=locale.startsWith('zh');
+    return <div className="space-y-2">
+      <strong>{zh?'明细金额计算':'Line totals'}</strong>
+      {(['quantity','price'] as const).map(key=><label key={key} className="block">
+        {key==='quantity'?(zh?'数量字段':'Quantity'):(zh?'单价字段':'Unit price')}
+        <select data-testid={id+'-'+key} className="mt-1 w-full border bg-white p-2"
+          value={mapping[key]??''} onChange={e=>{
+            const next={...mapping,[key]:e.target.value};
+            onChange(path,next.quantity||next.price?next:undefined)
+          }}>
+          <option value="">{zh?'未设置':'Not set'}</option>
+          {numeric.map(c=><option key={c.key} value={c.key} disabled={mapping[key==='quantity'?'price':'quantity']===c.key}>{c.label}</option>)}
+        </select>
+      </label>)}
+      <p className="text-xs text-slate-500">{zh?'选择两个数值字段，按行计算数量 × 单价，保留两位小数后汇总。':'Select two numbers. Each product is rounded to cents before summing.'}</p>
+    </div>
+  }
   if (type === 'json') {
-    return (
+    const driver = (value as {field?:string}|undefined)?.field;
+    return (<>
+      {formPage && <FieldConfigEditor component={String(block.props?.component ?? "")} path={path} value={value} locale={locale}
+        fields={createModelFieldOptions(modelFields,typeof driver==='string'?driver:'',locale).filter(f=>f.value!==block.field||driver===f.value)}
+        onChange={next=>onChange(path,next)} />}
       <details
         className="rounded-md border border-slate-200 bg-white p-3"
         data-testid={`inspector-json-section-${path}`}
@@ -923,7 +978,7 @@ function InspectorField({
             </div>
           ) : null}
         </div>
-      </details>
+      </details></>
     );
   }
 

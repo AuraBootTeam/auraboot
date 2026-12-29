@@ -1,0 +1,116 @@
+.amount-lines {
+  container: amount-list / inline-size;
+  min-width: 0;
+  font-size: 13px;
+  & h3 {
+    font-size: 15px;
+    margin-bottom: 14px;
+    font-weight: 600;
+    border-inline-start: 3px solid var(--color-accent, #356afa);
+    padding-inline-start: 10px;
+  }
+  & .amount-scroll {
+    overflow: auto;
+    border: 1px solid var(--color-border, #e2e7ef);
+    border-radius: 9px;
+  }
+  & :is(.amount-line, .amount-head) {
+    display: grid;
+    gap: 10px;
+    padding: 8px 12px;
+    align-items: center;
+    text-align: right;
+    min-height: 42px;
+    font-variant-numeric: tabular-nums;
+  }
+  & .amount-head {
+    font-size: 12px;
+    min-height: 35px;
+    background: var(--color-subtle, #f6f8fc);
+    color: var(--color-text-2, #5a6880);
+  }
+  & .amount-line {
+    border-top: 1px solid var(--color-border, #e2e7ef);
+  }
+  & :is(.amount-line, .amount-head) > :first-child {
+    text-align: left;
+  }
+  & .amount-line :is(label, .amount-value) > span {
+    display: none;
+  }
+  & .amount-line :is(label, b) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 400;
+  }
+  & .amount-line input {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--color-border, #dae2ee);
+    border-radius: 6px;
+    padding: 6px 8px;
+    background: var(--color-panel, white);
+    text-align: inherit;
+  }
+  & .amount-line small {
+    color: var(--color-status-red, #bd2938);
+  }
+  & button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 5px;
+    color: var(--color-text-2, #65738b);
+    border-radius: 5px;
+  }
+  & button:hover {
+    background: var(--color-hover, #edf3ff);
+  }
+  & .amount-summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: flex-end;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  & .amount-summary button {
+    margin-right: auto;
+    color: var(--color-accent, #285ded);
+  }
+  & output {
+    font-size: 18px;
+    font-weight: 600;
+  }
+}
+@container amount-list (max-width:510px) {
+  .amount-lines .amount-head {
+    display: none;
+  }
+  .amount-lines .amount-line {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    position: relative;
+    align-items: end;
+    padding: 12px;
+  }
+  .amount-lines .amount-line label:first-child {
+    grid-column: 1/-1;
+    padding-right: 25px;
+  }
+  .amount-lines .amount-line :is(label, .amount-value) > span {
+    display: block;
+    font-size: 12px;
+    color: var(--color-text-2, #63748a);
+    margin-bottom: 4px;
+  }
+  .amount-lines .amount-line button {
+    position: absolute;
+    right: 5px;
+    top: 10px;
+  }
+  .amount-lines .amount-value {
+    padding-bottom: 6px;
+    overflow-wrap: anywhere;
+  }
+}

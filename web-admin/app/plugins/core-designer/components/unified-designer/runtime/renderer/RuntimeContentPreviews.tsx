@@ -463,7 +463,7 @@ export function RuntimeToolbarPreview({
       data-testid={`${testId}-${block.id}`}
       style={getSpanGridStyle(block)}
     >
-      <RuntimeTitle block={block} />
+      {(variant !== 'form-buttons' || block.title) && <RuntimeTitle block={block} />}
       {buttons.length > 0 ? (
         <div className={`flex flex-wrap gap-2 ${justify}`} data-testid={`${testId}-buttons-${block.id}`}>
           {buttons.map((button, index) => {
@@ -479,7 +479,7 @@ export function RuntimeToolbarPreview({
             const tone = danger
               ? 'border-rose-200 bg-rose-50 text-rose-700'
               : primary
-                ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                ? 'border-blue-600 bg-blue-600 text-white'
                 : 'border-slate-200 bg-white text-slate-600';
             return (
               <span

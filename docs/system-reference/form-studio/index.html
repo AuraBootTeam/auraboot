@@ -1,0 +1,2609 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="UTF-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>AuraBoot · 表单设计器 V5 交互提案</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #19253a;
+      background: #f4f6fa;
+      font:
+        13px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        "PingFang SC",
+        "Microsoft YaHei",
+        sans-serif;
+      --blue: #285ded;
+      --line: #e6eaf1;
+      --muted: #758299;
+      --soft: #eef4ff;
+      --side: clamp(252px, 19vw, 308px);
+      --right: clamp(293px, 22vw, 360px);
+    }
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    summary {
+      cursor: pointer;
+    }
+    button {
+      border: none;
+      background: none;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      white-space: nowrap;
+      border-radius: 7px;
+      transition:
+        background 0.14s,
+        color 0.14s,
+        box-shadow 0.14s;
+    }
+    button:hover {
+      background: #f0f4fb;
+      color: var(--blue);
+    }
+    button:disabled {
+      opacity: 0.38;
+      pointer-events: none;
+    }
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--blue);
+    }
+    svg {
+      flex: none;
+      vertical-align: middle;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    small,
+    .dim {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    b,
+    strong {
+      font-weight: 600;
+    }
+    .row,
+    header,
+    .bar,
+    .fieldlabel,
+    .group,
+    .tabs,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .between,
+    .bar,
+    .group,
+    .fieldlabel,
+    footer {
+      justify-content: space-between;
+    }
+    .grow {
+      flex: 1;
+      min-width: 0;
+    }
+    .icon {
+      width: 31px;
+      height: 31px;
+      color: #52617a;
+    }
+    .btn {
+      padding: 0 15px;
+      height: 35px;
+      background: white;
+      border: 1px solid #dce2ec;
+      box-shadow: 0 1px 2px #10244709;
+      font-weight: 500;
+    }
+    .primary,
+    .primary:hover {
+      background: var(--blue);
+      border-color: transparent;
+      color: white;
+      box-shadow: 0 2px 5px #265bea22;
+    }
+    .primary:hover {
+      background: #174ee1;
+    }
+    .sep {
+      height: 19px;
+      border-left: 1px solid var(--line);
+      margin: 0 4px;
+    }
+    .blue {
+      color: var(--blue);
+    }
+    .badge {
+      background: var(--soft);
+      color: var(--blue);
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      flex: none;
+    }
+    header {
+      height: 62px;
+      background: white;
+      border-bottom: 1px solid var(--line);
+      padding: 0 21px;
+      justify-content: space-between;
+      position: relative;
+      z-index: 8;
+    }
+    .mark {
+      width: 31px;
+      height: 31px;
+    }
+    .name {
+      font-size: 16px;
+      font-weight: 600;
+      padding: 5px;
+    }
+    .status {
+      font-size: 12px;
+      color: #78869a;
+      gap: 5px;
+    }
+    .mode,
+    .segment {
+      padding: 3px;
+      border-radius: 9px;
+      background: #f1f4f8;
+      display: flex;
+      gap: 3px;
+    }
+    .mode {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    .mode button,
+    .segment button {
+      padding: 6px 18px;
+      color: #5e6a80;
+      font-weight: 500;
+    }
+    .mode .on,
+    .segment .on {
+      background: white;
+      color: var(--blue);
+      box-shadow: 0 1px 4px #273a5e1c;
+    }
+    .tools {
+      gap: 5px;
+    }
+    .menu {
+      position: absolute;
+      top: 53px;
+      left: 61px;
+      width: 240px;
+      background: white;
+      border: 1px solid var(--line);
+      padding: 7px;
+      border-radius: 12px;
+      box-shadow: 0 12px 36px #1e355522;
+    }
+    .menu button {
+      padding: 11px;
+      justify-content: flex-start;
+      width: 100%;
+    }
+    .menu small {
+      display: block;
+      padding: 6px 11px;
+    }
+    .menu .on {
+      color: var(--blue);
+      background: var(--soft);
+    }
+    main {
+      display: grid;
+      grid-template-columns: var(--side) minmax(0, 1fr) var(--right);
+      height: calc(100dvh - 62px);
+    }
+    aside {
+      background: white;
+      overflow: auto;
+      scrollbar-width: thin;
+      scrollbar-color: #e1e6ef transparent;
+    }
+    .left {
+      border-right: 1px solid var(--line);
+    }
+    .right {
+      border-left: 1px solid var(--line);
+    }
+    .tabs {
+      height: 50px;
+      justify-content: space-around;
+      gap: 0;
+      border-bottom: 1px solid var(--line);
+      padding: 0 9px;
+    }
+    .tabs button {
+      border-radius: 0;
+      position: relative;
+      height: 100%;
+      color: #627086;
+      flex: 1;
+      font-size: 14px;
+    }
+    .tabs button.on {
+      color: var(--blue);
+      font-weight: 600;
+    }
+    .tabs button.on:after {
+      content: "";
+      position: absolute;
+      bottom: -1px;
+      width: 32px;
+      height: 2px;
+      background: currentColor;
+    }
+    .search,
+    .box,
+    input:not([type="checkbox"], [type="file"]),
+    select,
+    textarea {
+      border: 1px solid #dce2ec;
+      background: white;
+      border-radius: 7px;
+      min-height: 35px;
+      width: 100%;
+      padding: 8px 11px;
+      outline: none;
+      box-shadow: 0 1px 2px #15294504;
+    }
+    input:focus,
+    select:focus,
+    textarea:focus,
+    .search:focus-within {
+      border-color: #749aff !important;
+      box-shadow: 0 0 0 3px #ecf2ff !important;
+    }
+    .search {
+      background: #f7f9fc;
+      color: #8793a7;
+      gap: 7px;
+      margin-bottom: 18px;
+      padding: 6px 9px;
+    }
+    .search input:not([type="checkbox"], [type="file"]) {
+      background: none;
+      padding: 0;
+      border: 0;
+      box-shadow: none !important;
+      min-height: 22px;
+    }
+    kbd {
+      font: 12px system-ui;
+      padding: 0 6px;
+      border-radius: 4px;
+      background: white;
+      border: 1px solid var(--line);
+    }
+    input::placeholder,
+    textarea::placeholder,
+    .placeholder {
+      color: #96a1b4;
+    }
+    .pad {
+      padding: 17px 16px;
+    }
+    .group {
+      font-weight: 600;
+      margin: 0 0 11px;
+      gap: 7px;
+    }
+    .group small {
+      font-weight: 400;
+      color: #8b98ac;
+    }
+    .tiles {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px;
+    }
+    .tiles button {
+      height: 68px;
+      flex-direction: column;
+      gap: 6px;
+      border: 1px solid #e9edf4;
+      font-size: 12px;
+      color: #37465d;
+      background: #fafbfd;
+      cursor: grab;
+      border-radius: 9px;
+    }
+    .tiles svg {
+      color: #536781;
+    }
+    .tiles button:hover,
+    .tiles button:focus-visible {
+      border-color: #9ab6ff;
+      color: var(--blue);
+      background: #f1f6ff;
+      box-shadow: 0 3px 8px #3269df0c;
+    }
+    .tiles button:hover svg {
+      color: inherit;
+    }
+    details + details {
+      margin-top: 22px;
+    }
+    summary {
+      list-style: none;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    details:not([open]) summary svg {
+      transform: rotate(-90deg);
+    }
+    .tree {
+      display: flex;
+      justify-content: flex-start;
+      padding: 10px;
+      width: 100%;
+      text-align: left;
+    }
+    .tree.on {
+      background: var(--soft);
+      color: var(--blue);
+    }
+    .stage {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      background:
+        radial-gradient(#dbe2ee 0.8px, transparent 1px) 0 0/16px 16px,
+        #f3f6fb;
+    }
+    .bar {
+      padding: 0 21px;
+      height: 53px;
+      flex: none;
+      color: #728099;
+      font-size: 12px;
+      position: relative;
+      background: #f3f6fb;
+    }
+    .devices {
+      display: flex;
+      gap: 4px;
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    .devices .on {
+      background: #e2ebff;
+      color: var(--blue);
+    }
+    .bar .row {
+      gap: 4px;
+    }
+    .scroll {
+      overflow: auto;
+      flex: 1;
+      padding: 6px 4.4% 58px;
+      scrollbar-width: thin;
+    }
+    .paper {
+      container-type: inline-size;
+      max-width: 1020px;
+      margin: 0 auto;
+      border: 1px solid #e1e6ee;
+      background: white;
+      border-radius: 14px;
+      box-shadow:
+        0 4px 16px #1a315109,
+        0 1px 3px #1a315105;
+      padding: clamp(22px, 2.35vw, 42px);
+    }
+    .paperHead {
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+    .paperHead .badge {
+      width: 46px;
+      height: 46px;
+      border-radius: 13px;
+      background: linear-gradient(140deg, #e6eeff, #f4f7ff);
+      color: #3265ef;
+    }
+    h1 {
+      font-size: 22px;
+      letter-spacing: 0.2px;
+      line-height: 1.4;
+    }
+    .paperHead p {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .section {
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 22px 0 14px;
+      font-weight: 600;
+    }
+    .section:before {
+      content: "";
+      width: 3px;
+      height: 15px;
+      background: #386afb;
+      border-radius: 3px;
+    }
+    .section:after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: #edf0f5;
+      margin-left: 5px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 17px 20px;
+      align-items: start;
+    }
+    .field {
+      grid-column: span var(--span);
+      min-width: 0;
+      position: relative;
+      cursor: pointer;
+      isolation: isolate;
+    }
+    .fieldlabel {
+      height: 21px;
+      margin-bottom: 6px;
+      font-weight: 500;
+      justify-content: flex-start;
+      gap: 4px;
+      color: #344055;
+    }
+    .req {
+      color: #e54a59;
+      font-size: 14px;
+    }
+    .box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 38px;
+    }
+    .box > svg {
+      color: #8592a6;
+    }
+    .box .grow {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .box.multi {
+      min-height: 63px;
+      align-items: flex-start;
+    }
+    .avatar {
+      border-radius: 50%;
+      background: #e5edff;
+      color: #3859b2;
+      font-size: 11px;
+      width: 21px;
+      height: 21px;
+      display: grid;
+      place-items: center;
+    }
+    .field:before {
+      content: "";
+      position: absolute;
+      inset: -7px;
+      border-radius: 9px;
+      pointer-events: none;
+      z-index: -1;
+    }
+    .edit .field:hover:before {
+      background: #f6f9ff;
+      outline: 1px dashed #aac2fd;
+    }
+    .edit .field.sel:before {
+      background: #f3f7ff;
+      outline: 1.5px solid #477aff;
+      box-shadow: 0 0 0 3px #3269fc0a;
+    }
+    .float {
+      display: flex;
+      align-items: center;
+      gap: 1px;
+      position: absolute;
+      right: 1px;
+      top: -18px;
+      background: white;
+      color: #3667db;
+      padding: 2px 4px;
+      border: 1px solid #ccdaff;
+      border-radius: 7px;
+      font-size: 11px;
+      box-shadow: 0 2px 6px #12368b12;
+    }
+    .float button {
+      width: 23px;
+      height: 21px;
+    }
+    .float button:hover {
+      background: #edf3ff;
+    }
+    .float button:last-child:hover {
+      background: #fff0f0;
+      color: #ce4252;
+    }
+    .float .sep {
+      height: 13px;
+    }
+    .handle {
+      position: absolute;
+      right: -9px;
+      top: calc(50% - 8px);
+      width: 5px;
+      height: 16px;
+      border-radius: 4px;
+      background: #4373fb;
+      cursor: ew-resize;
+      touch-action: none;
+    }
+    .sel {
+      z-index: 2;
+    }
+    .edit .field.over:before {
+      border-top: 3px solid var(--blue);
+    }
+    .meta {
+      font-size: 12px;
+      color: #808da3;
+      margin-top: 5px;
+    }
+    .lineitems {
+      border: 1px solid #e2e7ef;
+      border-radius: 9px;
+      overflow: auto;
+    }
+    .tr {
+      display: grid;
+      grid-template-columns: minmax(110px, 1.8fr) 0.65fr 1fr 1fr;
+      gap: 8px;
+      align-items: center;
+      min-height: 43px;
+      padding: 0 14px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .tr + .tr {
+      border-top: 1px solid #eff2f6;
+    }
+    .tr > :first-child {
+      text-align: left;
+    }
+    .th {
+      color: #66748a;
+      background: #f7f9fc;
+      font-size: 12px;
+      min-height: 35px;
+    }
+    .total {
+      justify-content: flex-end;
+      padding: 12px 2px 0;
+      gap: 12px;
+      color: #64728a;
+    }
+    .total b {
+      font-size: 18px;
+      color: #162843;
+    }
+    .file {
+      border: 1px dashed #c9d4e5;
+      background: #fafcff;
+      border-radius: 8px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      padding: 13px;
+      color: #60708a;
+    }
+    .file input {
+      max-width: 100%;
+    }
+    .add {
+      width: 100%;
+      border: 1px dashed #ced8e7;
+      color: #73839e;
+      margin-top: 24px;
+      padding: 10px;
+    }
+    .bottom {
+      background: #fff;
+      border-top: 1px solid var(--line);
+      height: 36px;
+      padding: 0 20px;
+      color: #7c8899;
+      font-size: 12px;
+    }
+    .bottom svg {
+      opacity: 0.65;
+    }
+    .head {
+      padding: 19px 20px 9px;
+    }
+    .head b {
+      font-size: 15px;
+    }
+    .head p {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .props {
+      padding: 19px 21px;
+      border-bottom: 1px solid var(--line);
+    }
+    .props h3 {
+      font-size: 14px;
+      margin-bottom: 15px;
+    }
+    .props label {
+      display: block;
+      margin: 13px 0 6px;
+      color: #49566d;
+    }
+    .props .row {
+      margin-top: 15px;
+    }
+    .switch {
+      background: #c7cfdd;
+      width: 31px;
+      height: 18px;
+      padding: 2px;
+      justify-content: flex-start;
+      border-radius: 12px;
+    }
+    .switch:before {
+      content: "";
+      display: block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: white;
+      box-shadow: 0 1px 3px #23344f20;
+    }
+    .switch.on {
+      justify-content: flex-end;
+      background: var(--blue);
+    }
+    .segment button {
+      flex: 1;
+      padding: 6px 2px;
+      font-size: 12px;
+    }
+    .widths button {
+      flex-direction: column;
+      gap: 5px;
+    }
+    .widths i {
+      width: 80%;
+      height: 9px;
+      background: #dfe5ed;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .widths i:before {
+      content: "";
+      display: block;
+      width: var(--w);
+      height: 100%;
+      background: #99a9c0;
+    }
+    .widths .on i:before {
+      background: var(--blue);
+    }
+    .props .hint {
+      line-height: 1.75;
+      margin-top: 12px;
+      color: #778398;
+      font-size: 12px;
+    }
+    .props .box {
+      min-height: 35px;
+    }
+    .props textarea {
+      resize: vertical;
+    }
+    .tiny {
+      padding: 6px 8px;
+      color: var(--blue);
+      font-size: 12px;
+      background: var(--soft);
+    }
+    .notice {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: #f1f5ff;
+      color: #3155ac;
+      border-radius: 9px;
+      padding: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .notice button {
+      color: #285ded;
+      font-weight: 600;
+    }
+    .preview {
+      display: flex;
+      justify-content: center;
+      padding: 20px 14px 28px;
+      background: #eef2f8;
+    }
+    .frame {
+      background: #f7f8fa;
+      border: 1px solid #e2e7ed;
+      box-shadow: 0 4px 16px #0a24530b;
+      max-width: 100%;
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+    .preview .paper {
+      width: 100%;
+      box-shadow: none;
+    }
+    .preview .field {
+      cursor: default;
+    }
+    .preview .scroll {
+      padding: 26px 5%;
+      background: #f7f8fa;
+    }
+    .preview footer,
+    .appHead {
+      background: white;
+      min-height: 56px;
+      padding: 10px 22px;
+      border-top: 1px solid var(--line);
+      gap: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+    }
+    .appHead {
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      justify-content: flex-start;
+    }
+    .preview .bar {
+      background: none;
+    }
+    .preview .tr input:not([type="checkbox"], [type="file"]) {
+      text-align: right;
+      padding: 4px;
+      min-height: 29px;
+    }
+    .preview .tr input:first-child {
+      text-align: left;
+    }
+    .preview .tr {
+      grid-template-columns: minmax(80px, 1.8fr) 0.7fr 1fr 1fr 24px;
+    }
+    .preview .scroll {
+      scrollbar-width: thin;
+    }
+    .preview .tr.th {
+      grid-template-columns: minmax(80px, 1.8fr) 0.7fr 1fr 1fr 24px;
+    }
+    .invalid input,
+    .invalid select,
+    .invalid textarea {
+      border-color: #ef7171 !important;
+    }
+    .error {
+      color: #d44354;
+      font-size: 12px;
+      margin-top: 4px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 42px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 12px 20px;
+      border-radius: 10px;
+      background: #18263c;
+      box-shadow: 0 5px 24px #17305822;
+      color: white;
+      z-index: 20;
+    }
+    .toast:empty,
+    dialog:not([open]) {
+      display: none;
+    }
+    dialog {
+      border: 0;
+      border-radius: 16px;
+      width: min(410px, 92vw);
+      box-shadow: 0 15px 60px #12254227;
+      padding: 25px;
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #10203a45;
+      backdrop-filter: blur(2px);
+    }
+    dialog p {
+      margin: 12px 0 24px;
+      line-height: 1.7;
+      color: #64718a;
+    }
+    dialog .row {
+      justify-content: flex-end;
+    }
+    .new {
+      background: #eef3ff;
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: #3660ce;
+      font-size: 11px;
+    }
+    .preview .field input,
+    .preview .field select {
+      min-height: 38px;
+    }
+    @container (max-width:500px) {
+      .grid .field {
+        grid-column: span 12;
+      }
+      .tr,
+      .preview .tr,
+      .preview .tr.th {
+        min-width: 430px;
+      }
+      .paperHead h1 {
+        font-size: 19px;
+      }
+      .paperHead .badge {
+        width: 38px;
+        height: 38px;
+      }
+      .paperHead {
+        gap: 10px;
+      }
+      .section {
+        margin-top: 19px;
+      }
+    }
+    @media (max-width: 1130px) {
+      body {
+        --side: 218px;
+        --right: 260px;
+      }
+      .pad,
+      .props {
+        padding: 14px 12px;
+      }
+      .tiles button {
+        font-size: 11px;
+      }
+      .scroll {
+        padding-inline: 18px;
+      }
+      .status,
+      .bar .crumb {
+        display: none;
+      }
+      .paper {
+        padding: 21px;
+      }
+      .grid {
+        column-gap: 16px;
+      }
+      .bar {
+        justify-content: flex-end;
+      }
+    }
+    @media (max-width: 900px) {
+      .edit {
+        grid-template-columns: 185px minmax(0, 1fr) 234px;
+      }
+      .tiles {
+        grid-template-columns: 1fr 1fr;
+      }
+      .mode {
+        position: static;
+        transform: none;
+      }
+      .mode button {
+        padding: 5px 9px;
+      }
+      .tools .sep,
+      .tools .icon,
+      .head small {
+        display: none;
+      }
+      header {
+        padding: 0 10px;
+      }
+      .tools .btn {
+        padding: 0 9px;
+      }
+      .edit .devices {
+        display: none;
+      }
+    }
+    @media (max-width: 740px) {
+      .edit {
+        display: flex;
+        flex-direction: column;
+        overflow: auto;
+      }
+      .edit .stage {
+        order: -1;
+        min-height: 70vh;
+      }
+      .edit aside {
+        overflow: visible;
+      }
+      .tiles {
+        grid-template-columns: repeat(4, 1fr);
+      }
+      .name {
+        font-size: 14px;
+      }
+      .tools .btn,
+      .mark,
+      .sep,
+      .mode svg,
+      .preview .bar .dim {
+        display: none;
+      }
+      .preview {
+        padding: 0;
+      }
+      .preview .frame {
+        border-radius: 0;
+      }
+      .preview .scroll {
+        padding: 10px;
+      }
+      .preview .paper {
+        padding: 16px;
+      }
+      .preview footer {
+        padding: 8px 12px;
+      }
+      .preview .bar {
+        height: 42px;
+      }
+      .preview .devices {
+        position: static;
+        transform: none;
+      }
+      .preview .bar {
+        justify-content: center;
+      }
+      .appHead {
+        padding: 8px 14px;
+      }
+      .bar .devices {
+        display: flex;
+      }
+      .edit .bar {
+        justify-content: space-between;
+      }
+      .edit .bar .devices {
+        position: static;
+        transform: none;
+      }
+      .edit .right {
+        order: 0;
+      }
+      .edit .left {
+        order: 1;
+      }
+      .tools {
+        display: none;
+      }
+      header {
+        height: 54px;
+      }
+      main {
+        height: calc(100dvh - 54px);
+      }
+    }
+
+    .file {
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+    }
+    .file input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+    .file:focus-within {
+      outline: 2px solid var(--blue);
+    }
+    .file span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tr .cell {
+      min-width: 0;
+    }
+    .cell input {
+      width: 100%;
+    }
+    .cell small {
+      display: none;
+    }
+    @container (max-width:500px) {
+      .tr,
+      .preview .tr {
+        min-width: 0;
+        grid-template-columns: 1fr 1fr 1.2fr;
+        padding: 12px;
+        gap: 9px;
+        position: relative;
+        align-items: end;
+      }
+      .tr.th,
+      .preview .tr.th {
+        display: none;
+      }
+      .tr .cell:first-child {
+        grid-column: 1/-1;
+        padding-right: 26px;
+        font-weight: 600;
+      }
+      .tr .cell small {
+        display: block;
+        font-size: 11px;
+        margin-bottom: 3px;
+        text-align: right;
+      }
+      .tr .icon {
+        position: absolute;
+        top: 10px;
+        right: 2px;
+      }
+      .tr + .tr {
+        border-top: 1px solid #dce3ee;
+      }
+      .preview .tr .cell:first-child input {
+        text-align: left;
+      }
+      .tr input {
+        min-width: 0;
+      }
+      .total {
+        gap: 6px;
+        font-size: 12px;
+      }
+      .total b {
+        font-size: 15px;
+      }
+    }
+  </style>
+  <div id="app"></div>
+  <dialog id="modal"></dialog>
+  <div class="toast" aria-live="polite" id="toast"></div>
+  <script>
+    const icons = {
+        X: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>',
+        Type: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-type" aria-hidden="true"><path d="M12 4v16"></path><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"></path><path d="M9 20h6"></path></svg>',
+        AlignLeft:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-text-align-start" aria-hidden="true"><path d="M21 5H3"></path><path d="M15 12H3"></path><path d="M17 19H3"></path></svg>',
+        Hash: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-hash" aria-hidden="true"><line x1="4" x2="20" y1="9" y2="9"></line><line x1="4" x2="20" y1="15" y2="15"></line><line x1="10" x2="8" y1="3" y2="21"></line><line x1="16" x2="14" y1="3" y2="21"></line></svg>',
+        CircleDollarSign:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-dollar-sign" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"></path><path d="M12 18V6"></path></svg>',
+        CircleDot:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-dot" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="1"></circle></svg>',
+        ListChecks:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-checks" aria-hidden="true"><path d="M13 5h8"></path><path d="M13 12h8"></path><path d="M13 19h8"></path><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path></svg>',
+        ChevronDownSquare:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square-chevron-down" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="m16 10-4 4-4-4"></path></svg>',
+        CalendarDays:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-days" aria-hidden="true"><path d="M8 2v4"></path><path d="M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path><path d="M8 14h.01"></path><path d="M12 14h.01"></path><path d="M16 14h.01"></path><path d="M8 18h.01"></path><path d="M12 18h.01"></path><path d="M16 18h.01"></path></svg>',
+        Clock3:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3 lucide-clock-3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6h4"></path></svg>',
+        ToggleLeft:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-toggle-left" aria-hidden="true"><circle cx="9" cy="12" r="3"></circle><rect width="20" height="14" x="2" y="5" rx="7"></rect></svg>',
+        Paperclip:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-paperclip" aria-hidden="true"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"></path></svg>',
+        Star: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-star" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"></path></svg>',
+        UserRound:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user-round" aria-hidden="true"><circle cx="12" cy="8" r="5"></circle><path d="M20 21a8 8 0 0 0-16 0"></path></svg>',
+        Network:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-network" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1"></rect><rect x="2" y="16" width="6" height="6" rx="1"></rect><rect x="9" y="2" width="6" height="6" rx="1"></rect><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"></path><path d="M12 12V8"></path></svg>',
+        MapPin:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-map-pin" aria-hidden="true"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"></path><circle cx="12" cy="10" r="3"></circle></svg>',
+        Phone:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-phone" aria-hidden="true"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"></path></svg>',
+        Mail: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-mail" aria-hidden="true"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"></path><rect x="2" y="4" width="20" height="16" rx="2"></rect></svg>',
+        Building2:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-building2 lucide-building-2" aria-hidden="true"><path d="M10 12h4"></path><path d="M10 8h4"></path><path d="M14 21v-3a2 2 0 0 0-4 0v3"></path><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"></path><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"></path></svg>',
+        Table2:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-table2 lucide-table-2" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"></path></svg>',
+        Heading:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-heading" aria-hidden="true"><path d="M6 12h12"></path><path d="M6 20V4"></path><path d="M18 20V4"></path></svg>',
+        SeparatorHorizontal:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-separator-horizontal" aria-hidden="true"><path d="m16 16-4 4-4-4"></path><path d="M3 12h18"></path><path d="m8 8 4-4 4 4"></path></svg>',
+        ShoppingBag:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shopping-bag" aria-hidden="true"><path d="M16 10a4 4 0 0 1-8 0"></path><path d="M3.103 6.034h17.794"></path><path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z"></path></svg>',
+        ContactRound:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-contact-round" aria-hidden="true"><path d="M16 2v2"></path><path d="M17.915 22a6 6 0 0 0-12 0"></path><path d="M8 2v2"></path><circle cx="12" cy="12" r="4"></circle><rect x="3" y="4" width="18" height="18" rx="2"></rect></svg>',
+        ReceiptText:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-receipt-text" aria-hidden="true"><path d="M13 16H8"></path><path d="M14 8H8"></path><path d="M16 12H8"></path><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"></path></svg>',
+        List: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg>',
+        ChevronDown:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>',
+        CircleDashed:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-dashed" aria-hidden="true"><path d="M10.1 2.182a10 10 0 0 1 3.8 0"></path><path d="M13.9 21.818a10 10 0 0 1-3.8 0"></path><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"></path><path d="M2.182 13.9a10 10 0 0 1 0-3.8"></path><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"></path><path d="M21.818 10.1a10 10 0 0 1 0 3.8"></path><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"></path><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"></path></svg>',
+        CloudCheck:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-cloud-check" aria-hidden="true"><path d="m17 15-5.5 5.5L9 18"></path><path d="M5.516 16.07A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 3.501 7.327"></path></svg>',
+        PanelsTopLeft:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panels-top-left" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M3 9h18"></path><path d="M9 21V9"></path></svg>',
+        Eye: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eye" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle></svg>',
+        Undo2:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-undo2 lucide-undo-2" aria-hidden="true"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"></path></svg>',
+        Redo2:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-redo2 lucide-redo-2" aria-hidden="true"><path d="m15 14 5-5-5-5"></path><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"></path></svg>',
+        Ellipsis:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis" aria-hidden="true"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>',
+        Send: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-send" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"></path><path d="m21.854 2.147-10.94 10.939"></path></svg>',
+        RotateCcw:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>',
+        Info: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-info" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>',
+        Search:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg>',
+        UploadCloud:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-cloud-upload" aria-hidden="true"><path d="M12 13v8"></path><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="m8 17 4-4 4 4"></path></svg>',
+        Plus: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>',
+        GripVertical:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-grip-vertical" aria-hidden="true"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>',
+        Copy: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>',
+        Trash2:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash2 lucide-trash-2" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>',
+        LockKeyhole:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lock-keyhole" aria-hidden="true"><circle cx="12" cy="16" r="1"></circle><rect x="3" y="10" width="18" height="12" rx="2"></rect><path d="M7 10V7a5 5 0 0 1 10 0v3"></path></svg>',
+        Sparkles:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg>',
+        Monitor:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-monitor" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line></svg>',
+        Tablet:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-tablet" aria-hidden="true"><rect width="16" height="20" x="4" y="2" rx="2" ry="2"></rect><line x1="12" x2="12.01" y1="18" y2="18"></line></svg>',
+        Smartphone:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-smartphone" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"></rect><path d="M12 18h.01"></path></svg>',
+        Minus:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-minus" aria-hidden="true"><path d="M5 12h14"></path></svg>',
+        ChevronRight:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>',
+        Layers:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layers" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"></path><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"></path><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"></path></svg>',
+        Key: '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-key" aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"></path><path d="m21 2-9.6 9.6"></path><circle cx="7.5" cy="15.5" r="5.5"></circle></svg>',
+        Delete:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-delete" aria-hidden="true"><path d="M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"></path><path d="m12 9 6 6"></path><path d="m18 9-6 6"></path></svg>',
+      },
+      logo =
+        "data:image/png;base64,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";
+    const $ = (s) => document.querySelector(s),
+      esc = (value) =>
+        String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+    function i(name, size = 16) {
+      return icons[name].replaceAll("24px", size + "px");
+    }
+    function button(key, txt, cl = "", title = "") {
+      return (
+        '<button data-act="' +
+        esc(key) +
+        '" class="' +
+        esc(cl) +
+        '" ' +
+        (title ? 'title="' + esc(title) + '" aria-label="' + esc(title) + '"' : "") +
+        ">" +
+        txt +
+        "</button>"
+      );
+    }
+    const ib = (key, ico, title, on = false) =>
+      button(key, i(ico), "icon " + (on ? "on" : ""), title);
+    const groups = {
+      基础组件: {
+        Type: "单行文本",
+        AlignLeft: "多行文本",
+        Hash: "数字",
+        CircleDollarSign: "金额",
+        CircleDot: "单选",
+        ListChecks: "多选",
+        ChevronDownSquare: "下拉选择",
+        CalendarDays: "日期",
+        Clock3: "时间",
+        ToggleLeft: "开关",
+        Paperclip: "附件",
+        Star: "评分",
+      },
+      业务组件: {
+        UserRound: "成员",
+        Network: "部门",
+        MapPin: "地址",
+        Phone: "电话",
+        Mail: "邮箱",
+        Building2: "企业",
+      },
+      布局与明细: {
+        Table2: "明细表",
+        Heading: "分组",
+        SeparatorHorizontal: "分割线",
+      },
+    };
+    const names = Object.assign({}, ...Object.values(groups)),
+      scenes = ["采购申请", "客户资料", "费用报销"],
+      glyph = ["ShoppingBag", "ContactRound", "ReceiptText"],
+      descriptions = [
+        "填写采购用途与物品明细，提交后由部门负责人审批。",
+        "维护客户基本信息和联系方式，便于团队跟进。",
+        "核对报销明细并上传发票，提交后由财务审核。",
+      ];
+    const title = ["采购申请单", "客户资料", "费用报销单"],
+      currency = (n) =>
+        "¥ " +
+        Number(n).toLocaleString("zh-CN", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+
+    function field(
+      id,
+      label,
+      kind,
+      value = "",
+      span = 6,
+      required = true,
+      options = "",
+    ) {
+      return {
+        id,
+        label,
+        kind,
+        value,
+        span,
+        required,
+        options,
+        placeholder: "请输入" + label,
+        help: "",
+        bind: label,
+        limit: 100,
+        readonly: false,
+        locked: false,
+      };
+    }
+    const fields = [
+      [
+        field("applicant", "申请人", "UserRound", "林知夏"),
+        field(
+          "dept",
+          "申请部门",
+          "Network",
+          "产品设计部",
+          6,
+          true,
+          "产品设计部,采购部,财务部",
+        ),
+        field("reason", "采购事由", "Type", "设计团队新增工位设备采购", 12),
+        field(
+          "category",
+          "采购类型",
+          "ChevronDownSquare",
+          "办公设备",
+          6,
+          true,
+          "办公设备,软件服务,办公用品",
+        ),
+        field("date", "期望到货日期", "CalendarDays", "2026-12-30"),
+        field("items", "采购明细", "Table2", "", 12),
+        field("note", "补充说明", "AlignLeft", "", 12, false),
+      ],
+      [
+        field("company", "客户名称", "Building2", "云帆科技有限公司", 12),
+        field("code", "客户编号", "Type", "KH-2026-0318"),
+        field(
+          "tier",
+          "客户等级",
+          "ChevronDownSquare",
+          "重点客户",
+          6,
+          true,
+          "重点客户,普通客户,潜在客户",
+        ),
+        field("contact", "联系人", "UserRound", ""),
+        field("phone", "联系电话", "Phone", ""),
+        field("email", "电子邮箱", "Mail", "", 12, false),
+        field(
+          "addr",
+          "联系地址",
+          "MapPin",
+          "上海市浦东新区科苑路 88 号",
+          12,
+          false,
+        ),
+      ],
+      [
+        field("applicant", "报销人", "UserRound", "林知夏"),
+        field(
+          "dept",
+          "所属部门",
+          "Network",
+          "产品设计部",
+          6,
+          true,
+          "产品设计部,销售部,财务部",
+        ),
+        field("reason", "报销事由", "Type", "杭州客户现场调研差旅费", 12),
+        field("date", "报销日期", "CalendarDays", "2026-12-21"),
+        field(
+          "kind",
+          "费用类型",
+          "ChevronDownSquare",
+          "差旅费",
+          6,
+          true,
+          "差旅费,交通费,办公费",
+        ),
+        field("items", "费用明细", "Table2", "", 12),
+        field("files", "发票附件", "Paperclip", "", 12),
+      ],
+    ];
+    const lines = [
+      [
+        ["27 英寸 4K 显示器", 2, 2399],
+        ["无线键鼠套装", 2, 369],
+      ],
+      [],
+      [
+        ["高铁往返 · 上海至杭州", 2, 73],
+        ["住宿费 · 2 晚", 2, 420],
+      ],
+    ];
+    const defaults = fields.map((list, j) => ({ list, lines: lines[j] }));
+    let models = structuredClone(defaults),
+      saved = "",
+      scene = 0,
+      selected = "reason",
+      pane = 0,
+      left = 0,
+      device = 0,
+      zoom = 100,
+      preview = false,
+      menu = false,
+      historyList = [],
+      next = [],
+      query = "",
+      draft = {},
+      items = [],
+      ai = null,
+      errors = {},
+      drag = "",
+      timer;
+    try {
+      saved = localStorage.getItem("aura-design-v5") || "";
+      if (saved) {
+        const stored = JSON.parse(saved);
+        if (!Array.isArray(stored) || stored.length !== defaults.length ||
+            !stored.every((model) => Array.isArray(model?.list) && model.list.length &&
+              model.list.every((field) => /^[a-z0-9_-]+$/i.test(field.id) &&
+                Object.hasOwn(names, field.kind) && Number.isInteger(field.span) &&
+                field.span > 0 && field.span <= 12))) throw new Error("Invalid draft");
+        models = stored;
+        selected = models[0].list[0].id;
+      }
+    } catch {}
+    const list = () => models[scene].list,
+      current = () => list().find((f) => f.id === selected) || list()[0],
+      snapshot = () => JSON.stringify(models),
+      dirty = () => snapshot() !== (saved || JSON.stringify(defaults));
+    function note(msg) {
+      $("#toast").textContent = msg;
+      clearTimeout(timer);
+      timer = setTimeout(() => ($("#toast").textContent = ""), 2600);
+    }
+    function record() {
+      historyList.push({ data: snapshot(), scene, selected });
+      next = [];
+    }
+    function restore(a, b) {
+      if (!a.length) return;
+      b.push({ data: snapshot(), scene, selected });
+      const prev = a.pop();
+      models = JSON.parse(prev.data);
+      scene = prev.scene;
+      selected = prev.selected;
+      render();
+    }
+    function start() {
+      draft = Object.fromEntries(list().map((f) => [f.id, f.value]));
+      items = structuredClone(models[scene].lines);
+      ai = null;
+      errors = {};
+    }
+    function head() {
+      return (
+        '<header><div class="row"><img class="mark" src="' +
+        logo +
+        '" alt="AuraBoot"><span class="sep"></span>' +
+        button(
+          "menu",
+          scenes[scene] + i("ChevronDown", 15),
+          "name",
+          "切换业务表单",
+        ) +
+        '<span class="row status">' +
+        i(dirty() ? "CircleDashed" : "CloudCheck", 15) +
+        (dirty() ? "有未保存修改" : saved ? "已保存至本机" : "示例草稿") +
+        '</span></div><div class="mode">' +
+        button("edit", i("PanelsTopLeft") + "设计", !preview ? "on" : "") +
+        button("view", i("Eye") + "预览", preview ? "on" : "") +
+        '</div><div class="row tools">' +
+        (preview
+          ? "<small>交互原型 · 模拟提交</small>"
+          : ib("undo", "Undo2", "撤销 ⌘Z") +
+            ib("redo", "Redo2", "重做 ⇧⌘Z") +
+            ib("more", "Ellipsis", "更多操作") +
+            '<span class="sep"></span>' +
+            button("save", "保存", "btn") +
+            button("publish", i("Send", 15) + "发布", "btn primary")) +
+        "</div>" +
+        (menu
+          ? '<div class="menu" ' +
+            (menu === "more" ? 'style="left:auto;right:95px"' : "") +
+            ">" +
+            (menu === "more"
+              ? button("reset", i("RotateCcw") + "恢复当前示例") +
+                button("about", i("Info") + "原型说明")
+              : "<small>切换业务表单</small>" +
+                scenes
+                  .map((s, j) =>
+                    button(
+                      "scene:" + j,
+                      i(glyph[j]) + s,
+                      j === scene ? "on" : "",
+                    ),
+                  )
+                  .join("")) +
+            "</div>"
+          : "") +
+        "</header>"
+      );
+    }
+    const tabs = (arr, idx, act) =>
+      '<div class="tabs">' +
+      arr
+        .map((x, n) => button(act + ":" + n, x, n === idx ? "on" : ""))
+        .join("") +
+      "</div>";
+    function library() {
+      if (left)
+        return (
+          list()
+            .filter((f) => f.label.includes(query))
+            .map((f) =>
+              button(
+                "pick:" + f.id,
+                i(names[f.kind] ? f.kind : "Type") + esc(f.label),
+                "tree " + (selected === f.id ? "on" : ""),
+              ),
+            )
+            .join("") || "<small>未找到字段</small>"
+        );
+      return (
+        Object.entries(groups)
+          .map(([label, g]) => {
+            const a = Object.keys(g).filter((k) =>
+              (g[k] + k).toLowerCase().includes(query.toLowerCase()),
+            );
+            return a.length
+              ? '<details open><summary class="group">' +
+                  label +
+                  ' <small class="grow">' +
+                  a.length +
+                  "</small>" +
+                  i("ChevronDown", 14) +
+                  '</summary><div class="tiles">' +
+                  a
+                    .map((k) =>
+                      button(
+                        "add:" + k,
+                        i(k, 21) + g[k],
+                        "",
+                        "点击添加或拖入画布",
+                      ).replace("<button", '<button draggable="true"'),
+                    )
+                    .join("") +
+                  "</div></details>"
+              : "";
+          })
+          .join("") || "<small>没有匹配的组件</small>"
+      );
+    }
+    function sidebar() {
+      return (
+        '<aside class="left">' +
+        tabs(["组件库", "表单大纲"], left, "left") +
+        '<div class="pad"><div class="search row">' +
+        i("Search") +
+        '<input id="search" placeholder="搜索' +
+        (left ? "字段" : "组件") +
+        '" value="' +
+        esc(query) +
+        '"><kbd>/</kbd></div><div id="library">' +
+        library() +
+        "</div></div></aside>"
+      );
+    }
+    const options = (f) => f.options.split(/[,，]/).filter(Boolean);
+    function control(f) {
+      const v = preview ? draft[f.id] : f.value,
+        k = f.kind,
+        t = esc(v),
+        attr =
+          ' data-id="' +
+          esc(f.id) +
+          '" ' +
+          (f.readonly ? "disabled " : "") +
+          'aria-label="' +
+          esc(f.label) +
+          '" placeholder="' +
+          esc(f.placeholder) +
+          '" maxlength="' +
+          Number(f.limit) +
+          '"';
+      if (k === "Table2") return table();
+      if (k === "Heading" || k === "SeparatorHorizontal")
+        return (
+          '<div class="section">' +
+          (k === "Heading" ? esc(f.label) : "") +
+          "</div>"
+        );
+      if (k === "Paperclip")
+        return (
+          '<label class="file">' +
+          i("UploadCloud", 22) +
+          "<span>" +
+          ((preview && t) || "选择文件或拖放至此") +
+          "</span>" +
+          (preview ? '<input type="file" ' + attr + ">" : "") +
+          "</label>"
+        );
+      if (k === "ToggleLeft")
+        return (
+          '<input type="checkbox" ' +
+          attr +
+          (v ? " checked" : "") +
+          (!preview ? " disabled" : "") +
+          ">"
+        );
+      if (["ListChecks", "CircleDot"].includes(k))
+        return (
+          '<div class="row">' +
+          options(f)
+            .map(
+              (x) =>
+                "<label><input " +
+                attr +
+                ' name="' +
+                esc(f.id) +
+                '" type="' +
+                (k === "CircleDot" ? "radio" : "checkbox") +
+                '" value="' +
+                esc(x) +
+                '" ' +
+                (String(v).split(",").includes(x) ? "checked " : "") +
+                (!preview ? " disabled" : "") +
+                ">" +
+                esc(x) +
+                "</label>",
+            )
+            .join("") +
+          "</div>"
+        );
+      if (k === "Star")
+        return (
+          '<div class="row">' +
+          [1, 2, 3, 4, 5]
+            .map((n) =>
+              button(
+                "rate:" + f.id + ":" + n,
+                i("Star", 19),
+                n <= Number(v) ? "blue" : "dim",
+              ),
+            )
+            .join("") +
+          "</div>"
+        );
+      if (preview) {
+        if (k === "AlignLeft")
+          return "<textarea " + attr + ' rows="3">' + t + "</textarea>";
+        if (k === "ChevronDownSquare" || k === "Network")
+          return (
+            "<select " +
+            attr +
+            '><option value="">请选择</option>' +
+            options(f)
+              .map(
+                (x) =>
+                  "<option " +
+                  (x === v ? "selected" : "") +
+                  ">" +
+                  esc(x) +
+                  "</option>",
+              )
+              .join("") +
+            "</select>"
+          );
+        return (
+          "<input " +
+          attr +
+          ' type="' +
+          ({
+            CalendarDays: "date",
+            Clock3: "time",
+            Hash: "number",
+            CircleDollarSign: "number",
+            Mail: "email",
+          }[k] || "text") +
+          '" value="' +
+          t +
+          '">'
+        );
+      }
+      const tail = {
+        Network: "ChevronDown",
+        ChevronDownSquare: "ChevronDown",
+        UserRound: "ChevronDown",
+        CalendarDays: "CalendarDays",
+        Clock3: "Clock3",
+      }[k];
+      return (
+        '<div class="box ' +
+        (k === "AlignLeft" ? "multi" : "") +
+        '">' +
+        (k === "UserRound" && v
+          ? '<span class="avatar">' + esc(v[0]) + "</span>"
+          : k === "Network"
+            ? i("Network", 15)
+            : k === "CircleDollarSign"
+              ? "¥"
+              : "") +
+        '<span class="grow ' +
+        (!v ? "placeholder" : "") +
+        '">' +
+        (t.replace(/^(\d{4})-(\d\d)-(\d\d)$/, "$1 / $2 / $3") ||
+          esc(f.placeholder)) +
+        "</span>" +
+        (tail ? i(tail, 15) : "") +
+        "</div>"
+      );
+    }
+    const sum = () =>
+      currency(
+        (preview ? items : models[scene].lines).reduce(
+          (n, r) => n + r[1] * r[2],
+          0,
+        ),
+      );
+    function table() {
+      return (
+        '<div class="lineitems"><div class="tr th"><span>' +
+        (scene === 2 ? "费用项目" : "物品名称") +
+        "</span><span>数量</span><span>单价（元）</span><span>金额（元）</span></div>" +
+        (preview ? items : models[scene].lines)
+          .map(
+            (r, n) =>
+              '<div class="tr">' +
+              r
+                .map(
+                  (v, j) =>
+                    '<div class="cell">' +
+                    (j
+                      ? "<small>" +
+                        (j === 1 ? "数量" : "单价（元）") +
+                        "</small>"
+                      : "") +
+                    (preview
+                      ? '<input aria-label="明细 ' +
+                        (n + 1) +
+                        "-" +
+                        j +
+                        '" data-cell="' +
+                        n +
+                        ":" +
+                        j +
+                        '" type="' +
+                        (j ? "number" : "text") +
+                        '" min="' +
+                        (j === 1 ? 1 : 0) +
+                        '" value="' +
+                        esc(v) +
+                        '">'
+                      : "<span>" +
+                        esc(j === 2 ? currency(v).slice(2) : v) +
+                        "</span>") +
+                    "</div>",
+                )
+                .join("") +
+              '<div class="cell"><small>金额（元）</small><span id="sub' +
+              n +
+              '">' +
+              currency(r[1] * r[2]).slice(2) +
+              "</span></div>" +
+              (preview ? ib("delrow:" + n, "X", "移除行") : "") +
+              "</div>",
+          )
+          .join("") +
+        '</div><div class="row total">' +
+        (preview
+          ? button("row", i("Plus", 14) + "添加明细", "blue") +
+            '<span class="grow"></span>'
+          : "") +
+        '合计金额 <b id="sum">' +
+        sum() +
+        "</b></div>"
+      );
+    }
+    function block(f) {
+      const sel = !preview && f.id === selected,
+        k = f.kind;
+      return (
+        '<div class="field ' +
+        (sel ? "sel" : "") +
+        (errors[f.id] ? " invalid" : "") +
+        '" style="--span:' +
+        Number(f.span) +
+        '" data-field="' +
+        esc(f.id) +
+        '" ' +
+        (!preview ? 'draggable="true" tabindex="0"' : "") +
+        ">" +
+        (sel
+          ? '<div class="float">' +
+            button("move", i("GripVertical", 14), "", "拖动调整顺序") +
+            '<span class="sep"></span>' +
+            Number(f.span) +
+            ' / 12<span class="sep"></span>' +
+            button("copy", i("Copy", 14), "", "复制") +
+            button("remove", i("Trash2", 14), "", "删除") +
+            '</div><button class="handle" data-act="size" title="拖动调宽，点击切换半宽与全宽"></button>'
+          : "") +
+        (!["Table2", "Heading", "SeparatorHorizontal"].includes(k)
+          ? '<div class="fieldlabel" style="font-weight:' +
+            (f.bold ? 650 : 500) +
+            '">' +
+            esc(f.label) +
+            (f.required ? '<span class="req">*</span>' : "") +
+            (f.locked && !preview ? i("LockKeyhole", 12) : "") +
+            (ai && ai.changed.includes(f.id)
+              ? '<span class="new">已填入</span>'
+              : "") +
+            "</div>"
+          : "") +
+        control(f) +
+        (errors[f.id]
+          ? '<div class="error">' + esc(errors[f.id]) + "</div>"
+          : "") +
+        (f.help ? '<p class="meta">' + esc(f.help) + "</p>" : "") +
+        "</div>"
+      );
+    }
+    function paper() {
+      const a = list(),
+        cut = a.findIndex((f) => f.kind === "Table2");
+      return (
+        '<article class="paper" style="zoom:' +
+        (preview ? 1 : zoom / 100) +
+        '"><div class="row paperHead"><div class="badge">' +
+        i(glyph[scene], 25) +
+        "</div><div><h1>" +
+        title[scene] +
+        "</h1><p>" +
+        descriptions[scene] +
+        "</p></div></div>" +
+        (scene === 1
+          ? '<div class="notice">' +
+            i("Sparkles", 17) +
+            (ai
+              ? "已填入 " + ai.changed.length + " 项，原有内容已保留"
+              : "从客户名片提取联系方式") +
+            '<span class="grow"></span>' +
+            button(ai ? "revert" : "ai", ai ? "撤销填写" : "智能填写") +
+            "</div>"
+          : "") +
+        '<div class="section">' +
+        ["申请信息", "基本信息", "报销信息"][scene] +
+        '</div><div class="grid">' +
+        a
+          .slice(0, cut < 0 ? a.length : cut)
+          .map(block)
+          .join("") +
+        "</div>" +
+        (cut < 0
+          ? ""
+          : '<div class="section">' +
+            esc(a[cut].label) +
+            '</div><div class="grid">' +
+            a.slice(cut).map(block).join("") +
+            "</div>") +
+        (!preview ? button("insert", i("Plus") + "添加组件", "add") : "") +
+        "</article>"
+      );
+    }
+    function stage() {
+      return (
+        '<div class="bar"><div class="row crumb">' +
+        (preview ? "预览效果" : i("PanelsTopLeft", 14) + " 表单画布") +
+        '</div><div class="devices">' +
+        ["Monitor", "Tablet", "Smartphone"]
+          .map((x, n) =>
+            ib("device:" + n, x, ["桌面", "平板", "手机"][n], device === n),
+          )
+          .join("") +
+        "</div>" +
+        (preview
+          ? '<small class="dim">模拟数据 · 不会提交至服务器</small>'
+          : '<div class="row">' +
+            ib("out", "Minus", "缩小") +
+            button("zoom", zoom + "%", "", "还原") +
+            ib("in", "Plus", "放大") +
+            "</div>") +
+        "</div>" +
+        (preview
+          ? '<div class="frame" style="width:' +
+            ["100%", "768px", "390px"][device] +
+            ';align-self:center"><div class="appHead"><img width="23" src="' +
+            logo +
+            '" alt="">AuraBoot ' +
+            i("ChevronRight", 13) +
+            scenes[scene] +
+            "</div>"
+          : "") +
+        '<div class="scroll"><div id="page" style="max-width:' +
+        (preview ? "none" : ["100%", "768px", "390px"][device]) +
+        ';margin:auto">' +
+        paper() +
+        "</div></div>" +
+        (preview
+          ? "<footer>" +
+            button("edit", "返回设计", "btn") +
+            button(
+              "submit",
+              scene === 1 ? "保存客户" : "提交审批",
+              "btn primary",
+            ) +
+            "</footer></div>"
+          : '<div class="bottom row">' +
+            i("Layers", 14) +
+            scenes[scene] +
+            i("ChevronRight", 12) +
+            esc(current().label) +
+            '<span class="grow"></span>' +
+            list().length +
+            " 个组件</div>")
+      );
+    }
+    const sw = (f, k, name) =>
+      '<div class="row between">' +
+      name +
+      '<button data-act="toggle:' +
+      k +
+      '" role="switch" aria-label="' +
+      name +
+      '" aria-checked="' +
+      !!f[k] +
+      '" class="switch ' +
+      (f[k] ? "on" : "") +
+      '"></button></div>';
+    const entry = (f, k, name, tip = "") =>
+      '<label for="p-' +
+      k +
+      '">' +
+      name +
+      '</label><input id="p-' +
+      k +
+      '" data-prop="' +
+      k +
+      '" value="' +
+      esc(f[k]) +
+      '" placeholder="' +
+      tip +
+      '">';
+    function inspector() {
+      const f = current(),
+        k = f.kind,
+        layout = ["Heading", "SeparatorHorizontal", "Table2"].includes(k);
+      const widths =
+        '<div class="segment widths">' +
+        [3, 4, 6, 9, 12]
+          .map((n) =>
+            button(
+              "span:" + n,
+              '<i style="--w:' +
+                Math.round((n * 100) / 12) +
+                '%"></i>' +
+                Math.round((n * 100) / 12) +
+                "%",
+              f.span === n ? "on" : "",
+            ),
+          )
+          .join("") +
+        "</div>";
+      const section = (title, body) =>
+        '<div class="props"><h3>' + esc(title) + "</h3>" + body + "</div>";
+      let content = "";
+      if (!pane) {
+        content = section(
+          "基本信息",
+          entry(f, "label", "字段标题") +
+            (layout
+              ? ""
+              : '<label>绑定字段</label><select data-prop="bind">' +
+                [
+                  ...new Set([
+                    f.bind,
+                    ...defaults[scene].list.map((x) => x.bind),
+                    "未绑定",
+                  ]),
+                ]
+                  .map(
+                    (x) =>
+                      "<option " +
+                      (x === f.bind ? "selected" : "") +
+                      ">" +
+                      esc(x) +
+                      "</option>",
+                  )
+                  .join("") +
+                "</select>" +
+                sw(f, "required", "必填") +
+                sw(f, "readonly", "只读")),
+        );
+        if (k === "Table2")
+          content += section(
+            "明细列",
+            '<p class="hint">名称、数量、单价、金额</p><p class="hint">预览时可调整数量和单价，金额自动重算。</p>',
+          );
+        if (!layout)
+          content += section(
+            "内容设置",
+            ([
+              "ListChecks",
+              "ChevronDownSquare",
+              "CircleDot",
+              "Network",
+            ].includes(k)
+              ? entry(f, "options", "选项（用逗号分隔）")
+              : ["Paperclip", "ToggleLeft", "Star"].includes(k)
+                ? ""
+                : entry(f, "placeholder", "占位提示") +
+                  entry(f, "value", "示例值")) +
+              entry(f, "help", "帮助文字", "添加填写说明"),
+          );
+        content += section("布局", "<label>组件宽度</label>" + widths);
+      } else if (pane === 1)
+        content =
+          section(
+            "组件宽度",
+            widths +
+              '<p class="hint">桌面画布使用 12 列栅格。窄屏下自动铺满一行。</p>',
+          ) + section("文字", sw(f, "bold", "加粗标题"));
+      else
+        content = layout
+          ? section("布局组件", "无需设置字段规则。")
+          : section(
+              "填写规则",
+              sw(f, "required", "必填") +
+                sw(f, "readonly", "只读") +
+                entry(f, "message", "必填提示", "请填写" + esc(f.label)) +
+                (["Type", "AlignLeft", "Phone", "Mail"].includes(k)
+                  ? entry(f, "limit", "最多字符数")
+                  : ""),
+            ) +
+            section(
+              "智能填写",
+              sw(f, "locked", "保护此字段") +
+                '<p class="hint">开启后，智能填写会跳过该字段。</p>',
+            );
+      return (
+        '<div class="head row"><span class="badge">' +
+        i(k, 20) +
+        '</span><div class="grow"><b>' +
+        names[k] +
+        "</b><p>组件属性</p></div>" +
+        ib("copy", "Copy", "复制组件") +
+        ib("remove", "Trash2", "删除组件") +
+        "</div>" +
+        tabs(["内容", "样式", "规则"], pane, "pane") +
+        content
+      );
+    }
+    function render(scroll = false) {
+      const top = $(".scroll")?.scrollTop || 0,
+        l = $(".left")?.scrollTop || 0,
+        r = $(".right")?.scrollTop || 0;
+      $("#app").innerHTML =
+        head() +
+        (preview
+          ? '<main class="preview"><div class="stage" style="width:100%;background:none">' +
+            stage() +
+            "</div></main>"
+          : '<main class="edit">' +
+            sidebar() +
+            '<div class="stage">' +
+            stage() +
+            '</div><aside class="right">' +
+            inspector() +
+            "</aside></main>");
+      if (!preview) {
+        $(".left").scrollTop = l;
+        $(".right").scrollTop = r;
+        $("[data-act=undo]").disabled = !historyList.length;
+        $("[data-act=redo]").disabled = !next.length;
+      }
+      $(".scroll").scrollTop = scroll ? 0 : top;
+    }
+    function focusField() {
+      if (!preview) {
+        $(".right").scrollTop = 0;
+        $(".sel")?.scrollIntoView({ block: "nearest" });
+      }
+    }
+    function insert(k, pos) {
+      if (k === "Table2" && list().some((f) => f.kind === k))
+        return note("示例表单只保留一张明细表");
+      record();
+      let f = field(
+        "new" + Date.now(),
+        names[k],
+        k,
+        "",
+        [
+          "AlignLeft",
+          "Heading",
+          "SeparatorHorizontal",
+          "Paperclip",
+          "Table2",
+        ].includes(k)
+          ? 12
+          : 6,
+        false,
+        "选项一,选项二",
+      );
+      f.bind = "未绑定";
+      list().splice(pos ?? list().indexOf(current()) + 1, 0, f);
+      selected = f.id;
+      pane = 0;
+      render();
+      focusField();
+    }
+    function modal(title, description, ok, cb) {
+      const d = $("#modal");
+      d.innerHTML =
+        "<h2>" +
+        title +
+        "</h2><p>" +
+        description +
+        '</p><div class="row">' +
+        button("cancel", "取消", "btn") +
+        button("confirm", ok, "btn primary") +
+        "</div>";
+      d.querySelector("[data-act=cancel]").onclick = () => d.close();
+      d.querySelector("[data-act=confirm]").onclick = () => {
+        d.close();
+        cb();
+      };
+      d.showModal();
+    }
+    function save() {
+      try {
+        const data = snapshot();
+        localStorage.setItem("aura-design-v5", data);
+        saved = data;
+        render();
+        note("已保存在当前浏览器");
+      } catch {
+        note("当前浏览器不支持本地保存");
+      }
+    }
+    function action(a) {
+      const [op, v, n] = a.split(":"),
+        f = current(),
+        idx = list().indexOf(f);
+      if (op === "menu" || op === "more") {
+        menu = menu === op ? false : op;
+        render();
+        return;
+      }
+      menu = false;
+      if (op === "scene") {
+        scene = +v;
+        selected = list().find((x) => x.id === "reason")?.id || list()[0].id;
+        query = "";
+        pane = 0;
+        start();
+        render(true);
+        return;
+      }
+      if (op === "edit" || op === "view") {
+        if (preview === (op === "view")) return;
+        preview = !preview;
+        start();
+        render(true);
+        return;
+      }
+      if (op === "undo" || op === "redo")
+        return op === "undo"
+          ? restore(historyList, next)
+          : restore(next, historyList);
+
+      if (op === "save") return save();
+      if (op === "publish" || op === "about" || op === "reset") {
+        render();
+        return modal(
+          op === "reset"
+            ? "恢复示例？"
+            : op === "publish"
+              ? "发布前预览"
+              : "V5 交互提案",
+          op === "reset"
+            ? "恢复这张表单的初始设置，可以撤销。"
+            : "三个示例均使用虚构数据。保存仅写入本机，填写、审批和发布均为模拟。",
+          op === "reset" ? "恢复" : "进入预览",
+          () => {
+            if (op === "reset") {
+              record();
+              models[scene] = structuredClone(defaults[scene]);
+              selected = list()[0].id;
+              render(true);
+            } else action("view");
+          },
+        );
+      }
+      if (op === "add") return insert(v);
+      if (op === "insert") {
+        left = 0;
+        query = "";
+        render();
+        $("#search").focus();
+        note("选择组件，将插入当前字段之后");
+        return;
+      }
+      if (op === "pick") {
+        selected = v;
+        pane = 0;
+        render();
+        focusField();
+        return;
+      }
+      if (op === "left") {
+        left = +v;
+        query = "";
+      }
+      if (op === "pane") pane = +v;
+      if (op === "device") device = +v;
+      if (["in", "out", "zoom"].includes(op))
+        zoom =
+          op === "zoom"
+            ? 100
+            : Math.max(70, Math.min(120, zoom + (op === "in" ? 10 : -10)));
+      if (op === "toggle") {
+        record();
+        f[v] = !f[v];
+        if (f[v] && ["required", "readonly"].includes(v))
+          f[v === "required" ? "readonly" : "required"] = false;
+      }
+      if (op === "span" || op === "size") {
+        record();
+        f.span = op === "size" ? (f.span === 12 ? 6 : 12) : +v;
+      }
+      if (op === "copy") {
+        if (f.kind === "Table2") return note("当前示例只支持一张明细表");
+        record();
+        let copy = {
+          ...f,
+          id: "copy" + Date.now(),
+          label: f.label + " 副本",
+          bind: "未绑定",
+        };
+        list().splice(idx + 1, 0, copy);
+        selected = copy.id;
+      }
+      if (op === "remove") {
+        if (list().length === 1) return note("至少保留一个组件");
+        record();
+        list().splice(idx, 1);
+        selected = list()[Math.min(idx, list().length - 1)].id;
+        pane = 0;
+        note("已删除，可用 ⌘Z 或 Ctrl+Z 撤销");
+      }
+      if (op === "ai") {
+        if (!preview) {
+          preview = true;
+          start();
+        }
+        ai = { before: { ...draft }, changed: [] };
+        for (let [id, val] of Object.entries({
+          contact: "陈雨晴",
+          phone: "138 0000 1234",
+          email: "chen@example.com",
+        })) {
+          let x = list().find((y) => y.id === id);
+          if (x && !x.locked && !x.readonly && !draft[id]) {
+            draft[id] = val;
+            ai.changed.push(id);
+            delete errors[id];
+          }
+        }
+        ai.after = { ...draft };
+      }
+      if (op === "revert") {
+        ai.changed.forEach((id) => {
+          if (draft[id] === ai.after[id]) draft[id] = ai.before[id];
+        });
+        ai = null;
+      }
+      if (op === "row") items.push(["", 1, 0]);
+      if (op === "delrow") items.splice(+v, 1);
+      if (
+        op === "rate" &&
+        preview &&
+        !list().find((x) => x.id === v).readonly
+      ) {
+        draft[v] = n;
+        delete errors[v];
+      }
+      if (op === "submit") {
+        errors = {};
+        for (let x of list()) {
+          if (x.readonly) continue;
+          if (x.kind === "Table2") {
+            if (
+              !items.length ||
+              items.some((r) => !r[0].trim() || r[1] < 1 || r[2] < 0)
+            )
+              errors[x.id] = "请补全明细名称、数量和单价";
+            continue;
+          }
+          if (x.required && !String(draft[x.id] || "").trim())
+            errors[x.id] = x.message || "请填写" + x.label;
+          if (
+            x.kind === "Mail" &&
+            draft[x.id] &&
+            !/^[^@ ]+@[^@ ]+\.[^@ ]+$/.test(draft[x.id])
+          )
+            errors[x.id] = "请输入有效邮箱";
+        }
+        if (Object.keys(errors).length) {
+          render();
+          $(".invalid").scrollIntoView({ block: "center" });
+          note("还有 " + Object.keys(errors).length + " 项需要确认");
+          return;
+        }
+        return modal(
+          scene === 1 ? "确认保存客户？" : "确认提交审批？",
+          scene === 1
+            ? "仅演示客户保存流程，不会写入真实客户库。"
+            : "合计 " +
+                sum() +
+                "，模拟提交至" +
+                (scene === 2 ? "财务审核" : "部门负责人") +
+                "。不会发起真实审批。",
+          "模拟确认",
+          () => note("演示完成，未写入业务系统"),
+        );
+      }
+      render();
+      if (op === "copy") focusField();
+    }
+    let lastLabel = null;
+    document.addEventListener("pointerdown", (e) => {
+      const grip = e.target.closest(".handle");
+      if (!grip || preview) return;
+      e.preventDefault();
+      const field = current(),
+        box = grip.closest(".field"),
+        grid = box.closest(".grid");
+      const gap = parseFloat(getComputedStyle(grid).columnGap),
+        step = (grid.clientWidth + gap) / 12;
+      const x = e.clientX,
+        initial = field.span;
+      let span = initial;
+      grip.setPointerCapture(e.pointerId);
+      grip.onpointermove = (ev) => {
+        span = Math.max(
+          3,
+          Math.min(12, initial + Math.round((ev.clientX - x) / step)),
+        );
+        box.style.setProperty("--span", span);
+        grip.title = span + " / 12";
+        const label = Array.from(box.querySelector(".float").childNodes).find(
+          (n) => n.nodeType === 3,
+        );
+        if (label) label.textContent = grip.title;
+      };
+      grip.onpointerup = () => {
+        grip.onpointermove = null;
+        if (span !== initial) {
+          record();
+          field.span = span;
+          render();
+        }
+      };
+      grip.onpointercancel = () => render();
+    });
+    function inlineLabel(id) {
+      const box = document.querySelector(".sel .fieldlabel"),
+        f = current();
+      if (!box || f.id !== id) return;
+      const editor = document.createElement("input");
+      editor.value = f.label;
+      editor.style.cssText =
+        "padding:1px 4px;min-height:23px;width:80%;max-width:250px";
+      editor.setAttribute("aria-label", "原位修改标题");
+      box.replaceChildren(editor);
+      editor.focus();
+      editor.select();
+      editor.onclick = (ev) => ev.stopPropagation();
+      editor.onkeydown = (ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Escape") {
+          editor.value = f.label;
+          editor.blur();
+        }
+        if (ev.key === "Enter" && !ev.isComposing) editor.blur();
+      };
+      editor.onblur = () => {
+        if (editor.value.trim() && editor.value.trim() !== f.label) {
+          record();
+          f.label = editor.value.trim();
+        }
+        render();
+      };
+    }
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act]"),
+        f = e.target.closest("[data-field]");
+      if (e.target.closest("dialog")) return;
+      if (!preview && f && e.target.closest(".fieldlabel")) {
+        const id = f.dataset.field,
+          now = Date.now();
+        if (lastLabel?.id === id && now - lastLabel.time < 520) {
+          lastLabel = null;
+          inlineLabel(id);
+          return;
+        }
+        lastLabel = { id, time: now };
+      }
+      if (!preview && f && (!b || b.dataset.act.startsWith("rate:")))
+        action("pick:" + f.dataset.field);
+      else if (b) action(b.dataset.act);
+      else if (menu) {
+        menu = false;
+        render();
+      }
+    });
+    document.addEventListener("input", (e) => {
+      const x = e.target,
+        { prop, id, cell } = x.dataset;
+      if (x.id === "search") {
+        query = x.value;
+        $("#library").innerHTML = library();
+        return;
+      }
+      if (["bind","label","options","placeholder","value","help","message","limit"].includes(prop)) {
+        if (!x.dataset.started) {
+          record();
+          x.dataset.started = "yes";
+        }
+        let f = current();
+        f[prop] =
+          prop === "limit"
+            ? Math.max(1, Math.min(5000, parseInt(x.value) || 100))
+            : x.value;
+        $("#page").innerHTML = paper();
+        $(".status").innerHTML = i("CircleDashed", 15) + "有未保存修改";
+        $("[data-act=undo]").disabled = false;
+        $("[data-act=redo]").disabled = true;
+        $(".bottom").childNodes[3].textContent = f.label;
+      }
+      if (id && preview) {
+        draft[id] =
+          x.type === "file"
+            ? x.files[0]?.name
+            : x.type === "checkbox"
+              ? x.name
+                ? [...document.getElementsByName(x.name)]
+                    .filter((y) => y.checked)
+                    .map((y) => y.value)
+                    .join(",")
+                : x.checked
+              : x.value;
+        if (x.type === "file")
+          x.previousElementSibling.textContent =
+            draft[id] || "选择文件或拖放至此";
+        const f = x.closest(".field");
+        f.classList.remove("invalid");
+        f.querySelector(".error")?.remove();
+        delete errors[id];
+      }
+      if (cell) {
+        let [n, j] = cell.split(":").map(Number);
+        items[n][j] = j ? Number(x.value) : x.value;
+        $("#sub" + n).textContent = currency(items[n][1] * items[n][2]).slice(
+          2,
+        );
+        $("#sum").textContent = sum();
+      }
+    });
+    document.addEventListener("focusout", (e) => {
+      if (e.target.dataset.prop) delete e.target.dataset.started;
+    });
+    document.addEventListener("keydown", (e) => {
+      if ($("#modal").open) return;
+      if (e.key === "Escape") {
+        menu = false;
+        if (preview) action("edit");
+        else render();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "s" && !preview) {
+        e.preventDefault();
+        save();
+        return;
+      }
+      if (e.target.matches("input,textarea,select") || preview) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        $("#search").focus();
+      }
+      if (e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        action(e.shiftKey ? "redo" : "undo");
+      }
+      if (e.key === "Delete") action("remove");
+      if (e.key === "Enter" && e.target.dataset.field)
+        action("pick:" + e.target.dataset.field);
+    });
+    document.addEventListener("dragstart", (e) => {
+      const src = e.target.closest("[draggable=true]");
+      if (!src) return;
+      drag = src.dataset.field || src.dataset.act;
+      e.dataTransfer.setData("text/plain", drag);
+    });
+    document.addEventListener("dragover", (e) => {
+      if (!drag) return;
+      e.preventDefault();
+      const dest = e.target.closest(".field");
+      document
+        .querySelectorAll(".over")
+        .forEach((x) => x.classList.remove("over"));
+      dest?.classList.add("over");
+    });
+    document.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (!drag || !e.target.closest(".paper")) return;
+      const id = e.target.closest(".field")?.dataset.field,
+        src = drag;
+      drag = "";
+      if (src.startsWith("add:"))
+        return insert(
+          src.split(":")[1],
+          id ? list().findIndex((x) => x.id === id) : list().length,
+        );
+      if (id === src) return render();
+      record();
+      const obj = list().splice(
+        list().findIndex((x) => x.id === src),
+        1,
+      )[0];
+      list().splice(
+        id ? list().findIndex((x) => x.id === id) : list().length,
+        0,
+        obj,
+      );
+      selected = src;
+      render();
+    });
+    document.addEventListener("dragend", () => {
+      drag = "";
+      document
+        .querySelectorAll(".over")
+        .forEach((x) => x.classList.remove("over"));
+    });
+    start();
+    render();
+  </script>
+</html>
+<!--
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The MIT License (MIT) (for portions derived from Feather)
+
+Copyright (c) 2013-2026 Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->

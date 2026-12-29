@@ -424,6 +424,7 @@ const subTableFields: PropertySchema<string>[] = [
 ];
 
 const repeaterFields: PropertySchema<string>[] = [
+  { key: 'props.lineAmount', label: 'Line totals', type: 'json' },
   { key: 'title', label: 'Title', type: 'localizedText' },
   { key: 'props.rows', label: 'Preview rows JSON', type: 'json' },
   { key: 'layout.span', label: 'Span', type: 'number', min: 1, max: 24 },

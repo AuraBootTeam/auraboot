@@ -35,6 +35,7 @@ export interface DevicePreviewPreset {
  */
 export const DEVICE_PREVIEW_PRESETS: DevicePreviewPreset[] = [
   { id: 'full', label: '桌面', width: null, safeAreaTop: 0, safeAreaBottom: 0 },
+  { id: 'tablet', label: '平板', width: 768, safeAreaTop: 0, safeAreaBottom: 0 },
   { id: 'mobile', label: '手机 H5', width: 375, safeAreaTop: 0, safeAreaBottom: 0 },
   { id: 'wechat', label: '微信小程序', width: 375, safeAreaTop: 44, safeAreaBottom: 34 },
   { id: 'alipay', label: '支付宝小程序', width: 375, safeAreaTop: 48, safeAreaBottom: 34 },

@@ -369,8 +369,15 @@ export function renderFormPageView({
                   style={authoredGrid ? {
                     '--field-span': Math.min(12, Math.max(1, Math.round(authoredSpan) || 12)),
                   } as React.CSSProperties : undefined}
-                  data-field-role={fieldPresentation(field)} className={fieldSpanClass}
+                  data-field-role={fieldPresentation(field)} className={`relative ${fieldSpanClass}`}
                 >
+                  {aiFill.receipt?.applied?.[field.field] &&
+                    Object.is(formData?.[field.field], aiFill.receipt.applied[field.field].after) && (
+                    <span data-testid={`ai-applied-${field.field}`}
+                      className="bg-accent-weak text-accent pointer-events-none absolute end-0 top-0 inline-flex rounded px-1.5 py-0.5 text-xs">
+                      {locale.startsWith('zh') ? 'AI 已填入' : 'Filled by AI'}
+                    </span>
+                  )}
                   {renderSmartField(field)}
                 </div>
               );
@@ -660,6 +667,9 @@ export function renderFormPageView({
                               fields={aiFields}
                               t={t}
                               onUndo={aiFill.undo}
+                              locale={locale}
+                              currentValues={formData}
+                              onReview={aiFill.reviewField}
                             />
                           </Suspense>
                         )}

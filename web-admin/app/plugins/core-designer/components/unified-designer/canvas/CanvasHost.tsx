@@ -1,8 +1,12 @@
+import {RepeaterAmounts} from '~/shared/designer/RepeaterAmounts';
+import {amountView} from '../utils/amountColumns';
+import {getRuntimeRepeaterRows} from '../runtime/renderer/runtimeFormLogic';
+import { getDevicePreviewPreset } from '../preview/devicePreviewPresets';
 import { DesignerFormFrame } from '../runtime/DesignerFormFrame';
 import { RuntimeBlock } from '../runtime/renderer/RuntimeBlockTree';
 import { usePermissions } from '~/contexts/AuthContext';
 import { RuntimeLocaleContext, RuntimePermissionContext } from '../runtime/renderer/runtimeContexts';
-import { StudioContext, FieldTools, PanelToggle } from '../workbench/FormStudio';
+import { StudioContext, FieldTools, CanvasBar } from '../workbench/FormStudio';
 import { formGridClass, resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
 import { designerFormPresentation, withSectionSpan } from '../utils/formLayout';
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
@@ -105,6 +109,8 @@ export function CanvasHost({
   modelFields,
 }: CanvasHostProps) {
   const { locale } = useI18n();
+  const studio = React.useContext(StudioContext);
+  const [zoom,setZoom] = React.useState(100);
   const hostRef = React.useRef<HTMLElement | null>(null);
   // The canvas host renders only in edit / layout modes (preview swaps in the
   // runtime renderer), so box-select is available in both designer modes.
@@ -184,21 +190,20 @@ export function CanvasHost({
       ) : null}
       <div className="mx-auto min-w-0 max-w-7xl space-y-4">
         <RootDropZone rootAccepts={rootAccepts}>
-          <div className="flex items-center gap-3 text-xs">
-            <PanelToggle side="left" />
+          {studio ? <><span className="sr-only">{resolveDesignerText(DESIGNER_I18N.unified.mode, locale)}: {resolveDesignerText(DESIGNER_I18N.unified[mode], locale)}</span><CanvasBar zoom={zoom} change={setZoom}/></> : <div className="flex items-center gap-3 text-xs">
             <span className="shrink-0 font-semibold text-slate-800">{kindLabel}</span>
             <span className="min-w-0 flex-1 truncate text-slate-500" title={canvasSubject}>{canvasSubject}</span>
             <span className="shrink-0 rounded bg-blue-50 px-2 py-1 font-medium text-blue-700">
               {resolveDesignerText(DESIGNER_I18N.unified.mode, locale)}:{' '}
               {resolveDesignerText(DESIGNER_I18N.unified[mode], locale)}
             </span>
-            <PanelToggle side="right" />
-          </div>
+          </div>}
         </RootDropZone>
         {document.kind === 'form' ? (
+          <div className="studio-sheet" style={studio ? {zoom:zoom/100, maxWidth:getDevicePreviewPreset(studio.device).width ?? undefined} : undefined}>
           <DesignerFormFrame presentation={presentation} extension={document.extension} locale={locale}>
             {frames}
-          </DesignerFormFrame>
+          </DesignerFormFrame></div>
         ) : frames}
       </div>
     </main>
@@ -525,6 +530,7 @@ function BlockFrame(props: BlockFrameProps) {
       ref={setRefs}
       data-testid={`canvas-block-${block.id}`}
       data-studio-block={studio ? block.blockType : undefined}
+      data-authored-title={block.title ? 'true' : undefined}
       data-form-footer={block.blockType === 'form-buttons' ||
         (block.blockType === 'action-bar' && block.region === 'footer') || undefined}
       onDoubleClick={event => {
@@ -601,7 +607,8 @@ function BlockFrame(props: BlockFrameProps) {
                 if (!e.isPrimary || e.button !== 0) return;
                 const frame = e.currentTarget.parentElement!;
                 const gap = parseFloat(getComputedStyle(frame.parentElement!).columnGap) || 0;
-                const unit = (frame.getBoundingClientRect().width + gap) / columnSpan;
+                const scale = frame.getBoundingClientRect().width / (frame.offsetWidth || 1);
+                const unit = (frame.getBoundingClientRect().width + gap * scale) / columnSpan;
                 dragWidth.current = { x: e.clientX, unit, start: columnSpan };
                 e.currentTarget.setPointerCapture(e.pointerId);
               }}
@@ -763,6 +770,7 @@ function BlockFrame(props: BlockFrameProps) {
 type BlockContentProps = Omit<BlockFrameProps, 'siblingBlocks' | 'dashboardSiblings'>;
 
 function BlockContent(props: BlockContentProps) {
+  const activeStudio = React.useContext(StudioContext);
   const { block } = props;
   if (block.blockType === 'form' || block.blockType === 'form-section') {
     return <FormBlockContent {...props} />;
@@ -779,11 +787,17 @@ function BlockContent(props: BlockContentProps) {
   if (block.blockType === 'dashboard') {
     return <DashboardBlockContent {...props} />;
   }
+  if(block.blockType==='repeater' && props.mode==='edit'){
+    const view=amountView(block,props.locale);
+    if(view)return <div className="p-3">
+      <RepeaterAmounts {...view} id={block.id} title="" locale={props.locale} rows={getRuntimeRepeaterRows(block)}/>
+    </div>;
+  }
   if (block.blocks?.length) {
     return <NestedBlocks {...props} />;
   }
   if (block.blockType === 'field') {
-    return <CanvasFieldLeaf block={block} locale={props.locale} />;
+    return <CanvasFieldLeaf studio={!!activeStudio} block={block} locale={props.locale} />;
   }
   if (block.blockType === 'column') {
     return <CanvasColumnLeaf block={block} locale={props.locale} />;
@@ -965,8 +979,7 @@ function CanvasContentPreview({ block, locale }: { block: DslBlockV3; locale: st
  * field, render the real platform control (true WYSIWYG, non-interactive) via
  * {@link EditCanvasFieldPreview}; otherwise fall back to the field-code placeholder.
  */
-function CanvasFieldLeaf({ block, locale }: { block: DslBlockV3; locale: string }) {
-  const studio = React.useContext(StudioContext);
+const CanvasFieldLeaf=React.memo(function CanvasFieldLeaf({ block, locale, studio }: { block: DslBlockV3; locale: string;studio:boolean }) {
   const modelFields = React.useContext(DesignerModelFieldsContext);
   const modelField = block.field
     ? modelFields.find((candidate) => candidate.code === block.field)
@@ -975,7 +988,7 @@ function CanvasFieldLeaf({ block, locale }: { block: DslBlockV3; locale: string 
     return <EditCanvasFieldPreview block={block} modelField={modelField} locale={locale} />;
   }
   return <LeafBlock block={block} locale={locale} />;
-}
+});
 
 function resolveModelFieldLabel(
   modelField: ModelFieldDefinition | undefined,
