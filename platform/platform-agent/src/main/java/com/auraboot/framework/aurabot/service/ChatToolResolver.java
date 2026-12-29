@@ -405,7 +405,11 @@ public class ChatToolResolver {
             aggregate.put("properties", fields);
             props.put("aggregate", aggregate);
         }
-        if (bound) props.put("deadline", deadlineSchema());
+        if (bound) {
+            props.put("deadline",deadlineSchema());
+            props.put("overview",Map.of("type","boolean"));
+            props.put("projection",projectionSchema(true));
+        }
         props.put("inspect", path);
         props.put("rules", Map.of("type", "array", "items", rule, "maxItems", 5));
         if (bound) {
@@ -414,6 +418,18 @@ public class ChatToolResolver {
             props.put("scope", Map.of("type", "object"));
         }
         return Map.of("type", "object", "properties", props, "additionalProperties", false);
+    }
+
+    private static Map<String,Object> projectionSchema(boolean bound) {
+        var fields = new LinkedHashMap<String,Object>();
+        var flow = new LinkedHashMap<String,Object>();
+        for (String key : List.of("path","date","quantity","state","active","unit"))
+            flow.put(key,Map.of("type","string"));
+        for (String key : List.of("opening","safety","unit")) fields.put(key,Map.of("type","string"));
+        for (String key : List.of("incoming","outgoing"))
+            fields.put(key,Map.of("type","object","properties",flow,"required",List.copyOf(flow.keySet()),"additionalProperties",false));
+        if (bound) fields.put("days",Map.of("type","integer","minimum",1,"maximum",90));
+        return Map.of("type","object","properties",fields,"required",List.copyOf(fields.keySet()),"additionalProperties",false);
     }
 
     private static Map<String,Object> deadlineSchema() {
@@ -453,7 +469,20 @@ public class ChatToolResolver {
     ResolvedTools bindList(ResolvedTools resolved, Map<String, Object> scope, String question, String model) {
         var tools = new ArrayList<>(resolved.tools());
         tools.removeIf(tool -> PLATFORM_EXECUTE_SQL_TOOL.getName().equals(tool.getName()));
-        if (MetricTurn.follow(question)) {
+        if (SetPlanCoverage.horizon(question) > 0) {
+            tools.clear();
+            tools.add(LlmChatRequest.Tool.builder().name(FILTER_SET.getName())
+                    .inputSchema(Map.of("type","object","properties",Map.of("inspect",Map.of("type","array","maxItems",0,
+                            "items",Map.of("type","string")),"projection",projectionSchema(false)),"additionalProperties",false))
+                    .description("""
+                    Read-only daily supply risk projection. First send inspect:[] alone. All authorized definitions
+                    come together. Then send projection ONLY. Use exact labels, never codes. opening = currently
+                    available balance net of reservations, safety = buffer, unit = unit field. incoming = expected
+                    outstanding receipts; outgoing = outstanding requirements. Each path is an exact child key.
+                    Use date, remaining quantity, unit, state field and one active dictionary choice per child.
+                    Never use original amounts for partially completed obligations. If ambiguous ask for clarification.
+                    """).build());
+        } else if (MetricTurn.follow(question)) {
             tools.clear();
             var properties = (Map<?, ?>) setSchema(true,true).get("properties");
             var follow = new LinkedHashMap<>((Map<String,Object>) properties.get("follow"));
@@ -524,16 +553,21 @@ public class ChatToolResolver {
                 tools.clear();
                 tools.add(LlmChatRequest.Tool.builder().name(FILTER_SET.getName())
                     .inputSchema(Map.of("type", "object", "properties", Map.of(
-                            "inspect", Map.of("type", "array", "items", Map.of("type", "string", "minLength", 1),
-                                    "minItems", 0, "maxItems", 1),
+                            "overview", Map.of("type", "boolean", "enum", List.of(true)),
                             "deadline", deadlineSchema()), "minProperties", 1, "maxProperties", 1,
                             "additionalProperties", false))
                     .description("""
-                    Read-only overdue obligation preview. First inspect:[], then inspect each child path individually.
+                    Read-only overdue obligation preview. First send {"overview":true} alone for the root and ALL children.
+                    Infer the outstanding obligation from their labels. Include approved extensions when present.
+                    Root fields contain the status, original quantity and due date. The server supplies today's date.
+                    The task needs ONLY a title and parent link (implicit in its path), never quantities or state.
+                    Use root cumulative completion when available, otherwise sum the child completion quantity.
+                    Use each inspected child key as a path. Clarify only if a material definition is ambiguous.
                     Finally send deadline ONLY with exact business labels, no codes. Never prefix a field with its
                     relationship or object. Copy each field directly from the inspected fields. due=date field,
                     state=status field, active=valid status choice, quantity=original amount field,
-                    completed=fulfilled quantity field (on root if cumulative, otherwise on settlement).
+                    completed=fulfilled quantity field. If it is on a child, BOTH settlement and completed
+                    are mandatory. Use the bare child quantity label as completed, never blank or qualified.
                     settlement=exact child path label for additive detail rows. For approved postponements set
                     extension=exact child path label, decision=approval field, approved=approved choice,
                     revised=extended due date field. priority=optional numeric ranking field descending.
