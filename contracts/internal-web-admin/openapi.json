@@ -18323,6 +18323,32 @@
         },
         "type": "object"
       },
+      "ApiResponseTextPreview": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseTimezoneInfo": {
         "properties": {
           "code": {
@@ -23031,6 +23057,26 @@
           "status",
           "templateId"
         ],
+        "type": "object"
+      },
+      "ChunkResult": {
+        "properties": {
+          "charCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "content": {
+            "type": "string"
+          },
+          "index": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tokenCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "ClientConfig": {
@@ -60201,6 +60247,28 @@
         },
         "type": "object"
       },
+      "TextPreview": {
+        "properties": {
+          "characterCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "chunkCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/ChunkResult"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "TimeRange": {
         "properties": {
           "field": {
@@ -71104,6 +71172,54 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseKbDocumentDTO"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "knowledge-base-controller"
+        ]
+      }
+    },
+    "/api/ai/knowledge/{kbPid}/documents/preview": {
+      "post": {
+        "operationId": "previewDocument",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kbPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTextPreview"
                 }
               }
             },

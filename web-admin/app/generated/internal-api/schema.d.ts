@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: b2a6eb9f7aadc923aab3cfe2be1a53071fd69d296f079d5857d89ccb713da2be
+ * Contract SHA-256: 39555b8aeb28d916737ac3f27446e462500f349ca4c0292b89a68923b250c41f
  */
 export interface paths {
     "/api/activities": {
@@ -3482,6 +3482,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["addDocumentFromUrl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/knowledge/{kbPid}/documents/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewDocument"];
         delete?: never;
         options?: never;
         head?: never;
@@ -31904,6 +31920,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseTextPreview: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["TextPreview"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseTimezoneInfo: {
             code?: string;
             context?: unknown;
@@ -33546,6 +33570,15 @@ export interface components {
         Choice: {
             status: string;
             templateId: string;
+        };
+        ChunkResult: {
+            /** Format: int32 */
+            charCount?: number;
+            content?: string;
+            /** Format: int32 */
+            index?: number;
+            /** Format: int32 */
+            tokenCount?: number;
         };
         ClientConfig: {
             components?: components["schemas"]["ComponentConfig"][];
@@ -46321,6 +46354,14 @@ export interface components {
             tenantId?: number;
             tenantName?: string;
         };
+        TextPreview: {
+            /** Format: int32 */
+            characterCount?: number;
+            /** Format: int32 */
+            chunkCount?: number;
+            chunks?: components["schemas"]["ChunkResult"][];
+            text?: string;
+        };
         TimeRange: {
             field?: string;
             from?: string;
@@ -52992,6 +53033,35 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseKbDocumentDTO"];
+                };
+            };
+        };
+    };
+    previewDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kbPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: binary */
+                    file: Blob;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTextPreview"];
                 };
             };
         };

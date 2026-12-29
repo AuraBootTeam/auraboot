@@ -1,0 +1,44 @@
+# Knowledge ingestion and controlled lookups
+
+## Check a file before indexing
+
+Under Knowledge Base → Documents, expand **Preview text and chunks before upload**. The preview requires active KB management access. It reads one supported non-image file up to 10 MiB, returns at most 32,000 characters and the first 50 chunks, and does not persist the file, create a document or call a vision or embedding provider. Embedded image descriptions may add text during actual ingestion. Select **Upload this file** to start the normal upload and processing workflow. Discarding a preview has no storage effects.
+
+XLS and XLSX files use the first nonempty row of each sheet as column headings. Put units in that row, use one header row, keep one record per row and name the sheet for its context. Rows retain one-based Excel row numbers and blank column positions. Tabs and newlines inside a cell become spaces. Headers and sheet names are repeated in every chunk. Wide rows can exceed the character target. Do not assume merged headers, hidden data or spreadsheet formulas are resolved into validated business facts. Review the preview and prepare a flat export when needed.
+
+Reprocess existing files from the original documents to apply parsing or chunking changes. Rebuilding a text or vector index over previously flattened chunks cannot recover lost columns. Verify the new chunks and retrieval in a disposable knowledge base first. This change does not rewrite existing customer data.
+
+## Declare scope on a text document
+
+For a controlled document, start the extracted text with a single line like this and place the content on subsequent lines.
+
+```text
+@scope factory=苏州厂;product=PX6;equipment=M-30;revision=V7;status=active
+...
+```
+
+Use semicolon-separated fields. Keep the header under 512 characters. Declared factory, product and equipment must match the question. For identifiers use complete alphanumeric codes, including suffixes. Use V or REV followed by a number for explicit revisions. A requested revision must match. Use one active revision per scope. Inactive declarations and unknown fields are excluded. The header is repeated on each chunk. This is an applicability filter, independent of KB authorization. Document owners remain responsible for reviewing and retiring stale or contradictory sources.
+
+Retrieval also checks recognized codes in existing text, excludes explicit withdrawal markers and distinguishes pre-opening and post-opening conditions. For comparison queries, check every returned entity. Related identifiers used for traceability are candidate links, not verified business joins. Untagged documents have no authoritative lifecycle metadata. These rules cannot guarantee applicability for free-form text, multi-row cells, inferred dates or complex multi-turn references.
+
+With an explicitly bound KB and no tools, AuraBot returns a clarification on empty context. Selected Chinese controlled lookups can return short matching source excerpts directly. This avoids synthesizing critical values across similar records. Treat the result as a passage for human review. Use approved master data and the normal authorization workflow for any operational decision.
+
+## Regression checks
+
+Run from the platform directory.
+
+```bash
+./gradlew :platform-agent:test --tests '*rag.*' --tests '*AuraBotChatService*' --tests '*KnowledgeOnlyReplyTest' \
+  :platform-app:test --tests '*RagRetrievalServiceBranchTest' --tests '*ManufacturingScopeTest'
+```
+
+The [manufacturing fixtures](../../platform/platform-app/src/test/resources/rag-eval/manufacturing/) are synthetic. The eligibility test checks the document set, identifier matching, exclusions and excerpt contents. It does not measure live model answer quality. Keep the model, prompt, vectors, questions and document set fixed when comparing execution paths. Report model-only and final served answers separately.
+
+Run from web-admin with the workspace dependencies available.
+
+```bash
+pnpm exec vitest run app/plugins/core-aurabot/__tests__/KnowledgePreview.test.tsx app/plugins/core-aurabot/pages/aurabot/__tests__/knowledge-upload.test.tsx
+pnpm typecheck
+```
+
+The signed-in smoke scenario is in [knowledge-base-smoke.spec.ts](../../web-admin/tests/e2e/ai/knowledge-base-smoke.spec.ts).

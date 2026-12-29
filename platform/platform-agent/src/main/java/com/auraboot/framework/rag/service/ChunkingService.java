@@ -29,6 +29,23 @@ public class ChunkingService {
         if (overlap < 0) overlap = 0;
         if (overlap >= chunkSize) overlap = chunkSize / 5;
 
+        if (text.startsWith("# Sheet: ") && text.contains("\n[Row ")) {
+            return workbookChunks(text, chunkSize);
+        }
+        if (text.startsWith("@scope ") && text.contains("\n")) {
+            int split = text.indexOf('\n');
+            String prefix = text.substring(0, split).strip() + "\n";
+            String body = text.substring(split + 1).strip();
+            if (prefix.length() > 512 || body.startsWith("@scope ")) {
+                throw new IllegalArgumentException("Invalid document scope");
+            }
+            List<ChunkResult> scoped = new ArrayList<>();
+            for (ChunkResult part : chunk(body, Math.max(64, chunkSize - prefix.length()), overlap)) {
+                scoped.add(buildChunk(prefix + part.content(), part.index()));
+            }
+            return scoped;
+        }
+
         // Split by paragraphs first for paragraph-aware chunking
         String[] paragraphs = text.split("\\n\\s*\\n");
         List<ChunkResult> chunks = new ArrayList<>();
@@ -128,6 +145,32 @@ public class ChunkingService {
             }
         }
         return end; // No good break found
+    }
+
+    // Keep a wide row intact even if it exceeds the target. Overlap would
+    // duplicate records or produce partial values, so repeat only the header.
+    private List<ChunkResult> workbookChunks(String text, int size) {
+        List<ChunkResult> result = new ArrayList<>();
+        String header = null;
+        StringBuilder rows = new StringBuilder();
+        for (String line : text.lines().toList()) {
+            if (line.startsWith("# Sheet: ")) {
+                if (!rows.isEmpty()) result.add(buildChunk(rows.toString(), result.size()));
+                rows = new StringBuilder(line);
+                header = null;
+            } else if (header == null) {
+                rows.append('\n').append(line);
+                header = rows.toString();
+            } else {
+                if (rows.length() > header.length() && rows.length() + line.length() + 1 > size) {
+                    result.add(buildChunk(rows.toString(), result.size()));
+                    rows = new StringBuilder(header);
+                }
+                rows.append('\n').append(line);
+            }
+        }
+        if (!rows.isEmpty()) result.add(buildChunk(rows.toString(), result.size()));
+        return result;
     }
 
     private ChunkResult buildChunk(String content, int index) {

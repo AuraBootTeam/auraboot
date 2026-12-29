@@ -274,21 +274,32 @@ public class DocumentParserService {
         StringBuilder sb = new StringBuilder();
 
         for (Sheet sheet : workbook) {
-            sb.append("# Sheet: ").append(sheet.getSheetName()).append('\n');
+            int width = 0;
             for (Row row : sheet) {
+                width = Math.max(width, row.getLastCellNum());
+            }
+            boolean first = true;
+            for (Row row : sheet) {
+                if (row.getPhysicalNumberOfCells() == 0) continue;
                 StringBuilder line = new StringBuilder();
-                for (Cell cell : row) {
-                    String value = formatter.formatCellValue(cell);
-                    if (!value.isBlank()) {
-                        if (!line.isEmpty()) {
-                            line.append('\t');
-                        }
-                        line.append(value.strip());
+                for (int column = 0; column < width; column++) {
+                    if (column > 0) line.append('\t');
+                    Cell cell = row.getCell(column);
+                    if (cell != null) {
+                        line.append(formatter.formatCellValue(cell).strip()
+                                .replace('\t', ' ').replace('\r', ' ').replace('\n', ' '));
                     }
                 }
-                appendLine(sb, line.toString());
+                if (line.toString().isBlank()) continue;
+                if (first) {
+                    sb.append("# Sheet: ").append(sheet.getSheetName()).append('\n');
+                    first = false;
+                }
+                sb.append("[Row ").append(row.getRowNum() + 1).append("]\t").append(line).append('\n');
+                if (sb.length() > 16_000_000) {
+                    throw new IllegalArgumentException("Workbook exceeds the extracted text limit");
+                }
             }
-            sb.append('\n');
         }
         return sb.toString();
     }

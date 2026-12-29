@@ -133,14 +133,18 @@ public class RagRetrievalService {
 
         List<RetrievalResult> results;
         String path;
+        KnowledgeScope scope = new KnowledgeScope(query);
+        int candidateLimit = scope.constrained() ? Math.max(50, k) : k;
+        List<String> identifiers = scope.requiredPatterns();
         if (queryEmbedding != null) {
             path = "hybrid";
             results = rerankedResults(
-                    hybridSearch(tenantId, queryEmbedding, searchQuery, targetKbs, k, dist),
+                    scope.filter(hybridSearch(tenantId, queryEmbedding, searchQuery, targetKbs, candidateLimit, dist, identifiers)),
                     query, k);
         } else {
             path = "keyword";
-            results = rerankedResults(keywordSearch(tenantId, searchQuery, targetKbs, k), query, k);
+            results = rerankedResults(
+                    scope.filter(keywordSearch(tenantId, searchQuery, targetKbs, candidateLimit, identifiers)), query, k);
         }
         // G10: drop results below the relevance floor so off-topic queries return empty.
         results = applyRejectionFloor(results, query);
@@ -152,7 +156,7 @@ public class RagRetrievalService {
      * Hybrid search combining vector distance and BM25 keyword scoring.
      */
     private List<RetrievalResult> hybridSearch(Long tenantId, float[] queryEmbedding, String query,
-                                                 List<String> targetKbs, int topK, double threshold) {
+                                                 List<String> targetKbs, int topK, double threshold, List<String> identifiers) {
         String vectorStr = VectorUtils.toVectorString(queryEmbedding);
         String tsQuery = buildTsQuery(query);
         String placeholders = String.join(",", Collections.nCopies(targetKbs.size(), "?"));
@@ -172,6 +176,7 @@ public class RagRetrievalService {
                 + "WHERE c.tenant_id = ? AND c.kb_id IN (" + placeholders + ") "
                 + "AND c.index_release_pid = kb.active_index_release_pid "
                 + "AND (d.deleted_flag IS NULL OR d.deleted_flag = FALSE) "
+                + "AND c.content ~* ? ".repeat(identifiers.size())
                 + "AND ("
                 + "  (c.embedding IS NOT NULL AND c.embedding_status = 'completed' AND (c.embedding <=> ?::vector) < ?) "
                 + "  OR (c.tsv IS NOT NULL AND ?::tsquery @@ c.tsv)"
@@ -192,6 +197,7 @@ public class RagRetrievalService {
         params.add(tsQuery);
         params.add(tenantId);
         params.addAll(targetKbs);
+        params.addAll(identifiers);
         params.add(vectorStr);
         params.add(threshold);
         params.add(tsQuery);
@@ -203,7 +209,7 @@ public class RagRetrievalService {
         } catch (Exception e) {
             log.error("Hybrid search failed, falling back to vector-only: {}", e.getMessage());
             metrics.recordDegraded("hybrid_sql_failed");
-            return vectorOnlySearch(tenantId, queryEmbedding, targetKbs, topK, threshold);
+            return vectorOnlySearch(tenantId, queryEmbedding, targetKbs, topK, threshold, identifiers);
         }
     }
 
@@ -222,7 +228,7 @@ public class RagRetrievalService {
      * cluster 1.
      */
     private List<RetrievalResult> keywordSearch(
-            Long tenantId, String query, List<String> targetKbs, int topK) {
+            Long tenantId, String query, List<String> targetKbs, int topK, List<String> identifiers) {
         String tsQuery = buildTsQuery(query);
         String placeholders = String.join(",", Collections.nCopies(targetKbs.size(), "?"));
 
@@ -240,6 +246,7 @@ public class RagRetrievalService {
                 + "WHERE c.tenant_id = ? AND c.kb_id IN (" + placeholders + ") "
                 + "AND c.index_release_pid = kb.active_index_release_pid "
                 + "AND (d.deleted_flag IS NULL OR d.deleted_flag = FALSE) "
+                + "AND c.content ~* ? ".repeat(identifiers.size())
                 + "AND c.tsv IS NOT NULL AND ?::tsquery @@ c.tsv "
                 + "ORDER BY hybrid_score DESC LIMIT ?";
 
@@ -249,6 +256,7 @@ public class RagRetrievalService {
         params.add(tsQuery);
         params.add(tenantId);
         params.addAll(targetKbs);
+        params.addAll(identifiers);
         params.add(tsQuery);
         params.add(topK);
 
@@ -274,7 +282,7 @@ public class RagRetrievalService {
      * docs/backlog/2026-05-27-rag-catch-exception-audit.md cluster 1.
      */
     private List<RetrievalResult> vectorOnlySearch(Long tenantId, float[] queryEmbedding,
-                                                     List<String> targetKbs, int topK, double threshold) {
+                                                     List<String> targetKbs, int topK, double threshold, List<String> identifiers) {
         String vectorStr = VectorUtils.toVectorString(queryEmbedding);
         String placeholders = String.join(",", Collections.nCopies(targetKbs.size(), "?"));
 
@@ -290,6 +298,7 @@ public class RagRetrievalService {
                 + "WHERE c.tenant_id = ? AND c.kb_id IN (" + placeholders + ") "
                 + "AND c.index_release_pid = kb.active_index_release_pid "
                 + "AND (d.deleted_flag IS NULL OR d.deleted_flag = FALSE) "
+                + "AND c.content ~* ? ".repeat(identifiers.size())
                 + "AND c.embedding IS NOT NULL "
                 + "AND c.embedding_status = 'completed' "
                 + "AND (c.embedding <=> ?::vector) < ? "
@@ -300,6 +309,7 @@ public class RagRetrievalService {
         params.add(vectorStr);
         params.add(tenantId);
         params.addAll(targetKbs);
+        params.addAll(identifiers);
         params.add(vectorStr);
         params.add(threshold);
         params.add(vectorStr);

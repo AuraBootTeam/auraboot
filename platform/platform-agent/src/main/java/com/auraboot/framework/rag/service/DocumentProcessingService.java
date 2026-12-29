@@ -120,6 +120,19 @@ public class DocumentProcessingService {
         }
     }
 
+    public record TextPreview(String text, int characterCount, int chunkCount,
+                              List<ChunkingService.ChunkResult> chunks) {}
+
+    /** No storage, vision provider, embedding or index writes during preview. */
+    public TextPreview preview(InputStream stream, String type, KnowledgeBase kb) throws IOException {
+        String text = parserService.parse(stream, type);
+        var chunks = ingestPipeline.split(text, kb.getChunkSize(), kb.getChunkOverlap());
+        int limit = Math.min(32_000, text.length());
+        if (limit > 0 && Character.isHighSurrogate(text.charAt(limit - 1))) limit--;
+        return new TextPreview(text.substring(0, limit), text.length(), chunks.size(),
+                chunks.stream().limit(50).toList());
+    }
+
     /**
      * Extract text content from a document.
      * For FILE source: stream the object out of the configured storage backend and parse it.

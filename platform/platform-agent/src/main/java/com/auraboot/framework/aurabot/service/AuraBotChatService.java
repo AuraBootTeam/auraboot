@@ -616,7 +616,13 @@ public class AuraBotChatService {
 
         try {
             TurnOutcome streamOutcome;
-            if (tools != null && !tools.isEmpty()) {
+            String reply = knowledgeOnlyReply(request, (tools != null && !tools.isEmpty()) || formSkill != null,
+                    contextAssembly.emptyKnowledge(), contextAssembly.sourceExcerpt());
+            if (reply != null) {
+                sink.onTextChunk(reply);
+                sink.onDone(reply, trace != null ? trace.getTraceId() : null);
+                streamOutcome = new TurnOutcome.Success(reply, Map.of("source", "knowledge"));
+            } else if (tools != null && !tools.isEmpty()) {
                 streamOutcome = toolRuntimeAdapterFactory.run(
                         ctx, providerCode, config, model, systemPrompt,
                         request.getHistory(), request.getMessage(), maxTokens, tools,
@@ -642,6 +648,17 @@ public class AuraBotChatService {
     // =========================================================================
     // System prompt
     // =========================================================================
+
+    static String knowledgeOnlyReply(ChatRequest request, boolean hasTools, boolean empty, String excerpt) {
+        if (hasTools || request.getKnowledgeBaseIds() == null || request.getKnowledgeBaseIds().isEmpty()) {
+            return null;
+        }
+        if (!empty) return excerpt;
+        String message = Objects.toString(request.getMessage(), "");
+        return message.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)
+                ? "抱歉，暂未找到适用的知识库依据。请补充条件或转接人工客服。"
+                : "No applicable knowledge was found. Please clarify the request or contact a human agent.";
+    }
 
     /**
      * Build the system prompt, optionally enriched with page context and tool hint.
@@ -784,13 +801,15 @@ public class AuraBotChatService {
         return new ContextAssembly(
                 contextBundle,
                 retrieved.diagnostics(),
-                retrieved.evidence());
+                retrieved.evidence(), retrieved.sourceExcerpt(), retrieved.context().isBlank());
     }
 
     private record ContextAssembly(
             AgentContextBundle bundle,
             RagContextProvider.RetrievalDiagnostics retrievalDiagnostics,
-            List<RagContextProvider.RetrievalEvidence> retrievalEvidence) {
+            List<RagContextProvider.RetrievalEvidence> retrievalEvidence,
+            String sourceExcerpt,
+            boolean emptyKnowledge) {
         private ContextAssembly {
             retrievalEvidence = retrievalEvidence == null
                     ? List.of()

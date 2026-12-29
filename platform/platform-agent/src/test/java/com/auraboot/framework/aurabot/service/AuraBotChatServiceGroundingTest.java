@@ -125,6 +125,49 @@ class AuraBotChatServiceGroundingTest {
     }
 
     @Test
+    @DisplayName("A bound empty knowledge base terminates the stream before generation")
+    void emptyBoundKnowledgeStopsBeforeGeneration() {
+        MetaContext.setContext(1L, 100L, null, "tester");
+
+        AuraBotChatService service = new AuraBotChatService(
+                llmProviderFactory,
+                promptTemplateService,
+                chatToolResolver,
+                chatToolExecutor,
+                new ObjectMapper(),
+                aiTraceService,
+                metaModelService,
+                new ChatTurnRuntime(),
+                (Executor) Runnable::run);
+
+        ChatRequest request = new ChatRequest();
+        request.setSessionId("session-1");
+        request.setMessage("hello");
+        ChatRequest.ChatOptions options = new ChatRequest.ChatOptions();
+        options.setProvider("anthropic");
+        request.setOptions(options);
+
+        when(llmProviderFactory.resolveConfig(eq(1L), eq("anthropic")))
+                .thenReturn(LlmProviderFactory.ProviderConfig.builder()
+                        .providerCode(StubLlmProvider.PROVIDER_CODE)
+                        .apiKey(StubLlmProvider.STUB_API_KEY_SENTINEL)
+                        .baseUrl("stub://local")
+                        .defaultModel("stub-model")
+                        .maxTokens(4096)
+                        .build());
+        when(chatToolResolver.resolveTools(eq("hello"), eq(null), eq(null), any()))
+                .thenReturn(new ChatToolResolver.ResolvedTools(List.of(), null, null, true));
+        request.setKnowledgeBaseIds(List.of("explicit-kb"));
+        var outcome = service.executeAuraBotTurn(TurnContext.legacyDefault(1L, 100L, 100L), request, sink);
+        assertThat(outcome).isInstanceOf(TurnOutcome.Success.class);
+        String reply = ((TurnOutcome.Success) outcome).finalResponse();
+        assertThat(reply).contains("No applicable knowledge");
+        verify(sink).onTextChunk(reply);
+        verify(sink).onDone(reply, null);
+        verify(llmProviderFactory, never()).getProvider(any());
+    }
+
+    @Test
     @DisplayName("stub provider config streams through provider abstraction instead of raw HTTP")
     void stubProviderConfigStreamsThroughProviderAbstractionInsteadOfRawHttp() {
         MetaContext.setContext(1L, 100L, null, "tester");

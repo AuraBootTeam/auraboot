@@ -68,7 +68,12 @@ public interface RagContextProvider {
     /** Rendered prompt context plus the retrieval evidence used to build it. */
     record RetrievedContext(String context,
                             RetrievalDiagnostics diagnostics,
-                            List<RetrievalEvidence> evidence) {
+                            List<RetrievalEvidence> evidence,
+                            String sourceExcerpt) {
+        public RetrievedContext(String context, RetrievalDiagnostics diagnostics, List<RetrievalEvidence> evidence) {
+            this(context, diagnostics, evidence, null);
+        }
+
         public RetrievedContext {
             context = context == null ? "" : context;
             evidence = evidence == null ? List.of() : List.copyOf(evidence);

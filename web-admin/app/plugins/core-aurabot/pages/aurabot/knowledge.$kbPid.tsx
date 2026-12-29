@@ -19,6 +19,7 @@ import {
   ChevronRightIcon,
 } from '@heroicons/react/24/outline';
 import { get, post, del } from '~/shared/services/http-client';
+import { KnowledgePreview } from './KnowledgePreview';
 import { useToastContext } from '~/contexts/ToastContext';
 import { useI18n } from '~/contexts/I18nContext';
 
@@ -407,9 +408,13 @@ function DocumentsTab({ kbPid, onUpdate }: { kbPid: string; onUpdate: () => void
     const files = e.target.files;
     if (!files?.length) return;
 
+    await uploadFiles(Array.from(files));
+  };
+
+  const uploadFiles = async (files: File[]) => {
     setUploading(true);
     try {
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         const formData = new FormData();
         formData.append('file', file);
         const resp = await fetch(`/api/ai/knowledge/${kbPid}/documents/upload`, {
@@ -423,8 +428,10 @@ function DocumentsTab({ kbPid, onUpdate }: { kbPid: string; onUpdate: () => void
       toast.showSuccessToast(t('ai.knowledge.detail.toast.uploaded', { count: files.length }, `${files.length} file(s) uploaded — processing started`));
       fetchDocs();
       onUpdate();
+      return true;
     } catch {
       toast.showErrorToast(t('ai.knowledge.detail.toast.uploadFailed', undefined, 'Upload failed'));
+      return false;
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -640,6 +647,7 @@ function DocumentsTab({ kbPid, onUpdate }: { kbPid: string; onUpdate: () => void
         </div>
       </div>
 
+      <KnowledgePreview key={kbPid} kbPid={kbPid} busy={uploading} onUpload={uploadFiles} />
       <div className="mb-4 flex items-center gap-2">
         <LinkIcon className="h-5 w-5 shrink-0 text-gray-400" />
         <input
