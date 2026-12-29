@@ -33,6 +33,13 @@ public class RagRetrievalService {
     private final RagRetrievalProperties retrievalProperties;
     private final KnowledgeBaseAccessPolicy accessPolicy;
 
+    private SemanticReranker semanticReranker;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSemanticReranker(@org.springframework.context.annotation.Lazy SemanticReranker reranker) {
+        this.semanticReranker = reranker;
+    }
+
     private static final int DEFAULT_TOP_K = 5;
     private static final double DEFAULT_THRESHOLD = 0.8;
     private static final double DEFAULT_VECTOR_WEIGHT = 0.7;
@@ -161,6 +168,15 @@ public class RagRetrievalService {
         // G10: drop results below the relevance floor so off-topic queries return empty.
         results = applyRejectionFloor(results, query, scope);
         RelatedConditions.attach(jdbcTemplate, tenantId, results);
+        String model = retrievalProperties.getRerankModel();
+        if (semanticReranker != null && model != null && !model.isBlank() && !scope.shipmentLookup()) {
+            try {
+                results = semanticReranker.rank(tenantId,model,query,results);
+            } catch (Exception failure) {
+                if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+                warnings.add("Semantic reranking unavailable. Original ranking retained.");
+            }
+        }
         metrics.recordRetrieval(path, System.currentTimeMillis() - startedAt, results.size());
         return new RetrievalOutcome(results, warnings, path);
     }

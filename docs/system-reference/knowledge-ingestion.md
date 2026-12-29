@@ -96,3 +96,13 @@ Multi-claim equivalence requires complete numeric assertions from a single unres
 Enable the optional semantic judge with automatic generation. It requests one additional completion per generated candidate from the tenant default model. It receives the question, candidate and visible evidence, without the expected phrase. The verdict concerns the candidate, even when delivery falls back to an excerpt. A missing citation for a substantive verdict, a citation outside the supplied evidence, malformed output or a failed call yields an unavailable verdict. A literal match does not prove entailment. The same model can repeat its own mistakes. Scores and delivery are independent of this opinion.
 
 Managers can append pass or fail decisions with a reason to a delivered row. The server records identity and time. On a concurrent update, refresh the run before retrying. Review history is visible to other managers and cannot overwrite automated results. Keep sensitive data out of review notes.
+
+### Technical manuals and optional semantic ranking
+
+Reindex a new release to apply section-aware chunking. Plain ATX headings are carried into the text below them. Pipe tables with a delimiter row keep a header on every chunk and an individual row may exceed the target size. Fenced code disables this pass. Existing indexed chunks retain their original boundaries. PDF text extraction can lose layout and table labels. Review a sample before activating a release.
+
+A manual line with strong query anchors can supply a verbatim excerpt. Numeric operating points and adjacent restrictions matter. Ties, mixed document sections and incomplete evidence can still require manual review. Equivalent spellings of a unit do not authorize changing its scale.
+
+The optional aurabot.rag.rerank-model property is empty by default. Set it only to a model supported by the tenant provider and approved for the same evidence. This installation-wide setting adds a synchronous model call on eligible searches, including retrieval tests. It sends the query and already authorized candidate text to that provider. Account for latency, provider timeouts and inference cost before enabling. Leave it empty to disable.
+
+Ranking runs after access and relevance checks, on 2–10 hits totaling at most 8000 characters and queries up to 600 characters. Shipment chains preserve their order. The response must be a permutation of the original ids. Invalid output or provider failure keeps the original order and reports a warning. The model cannot add evidence or override the fact checker. Original retrieval scores remain unchanged. This step cannot recover a document missing from the candidate set.

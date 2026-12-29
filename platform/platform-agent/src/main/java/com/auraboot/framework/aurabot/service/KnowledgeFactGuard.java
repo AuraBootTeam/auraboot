@@ -21,7 +21,7 @@ public final class KnowledgeFactGuard {
     private static final Pattern QUANTITY = Pattern.compile("多少|多久|多长|多重|多高|几[个件次台天小时分钟包套米克箱]|上限|下限|阈值|公差|周期|时限|间隔|频率|温度|速度|压力值|扭矩");
     private static final String UNITS = "个工作日|工作日|自然日|个小时|小时|分钟|毫秒|个月|毫米|厘米|千克|公斤|毫升|"
             + "千米|微米|摄氏度|升|米|克|秒|日|天|周|月|年|件|次|套|包|箱|批|个|人|倍|度|台|吨|"
-            + "N·m|MPa|kPa|Pa|rpm|kg|mg|mm|cm|ml|kW|Hz|ms|°C|℃|%|％|g|m|h|s";
+            + "毫安|毫伏|兆赫兹|欧姆|mA|mV|MHz|kHz|Ω|Ω|μF|µF|V|A|mil|N·m|MPa|kPa|Pa|rpm|kg|mg|mm|cm|ml|kW|Hz|ms|°C|℃|%|％|g|m|h|s";
     private static final Pattern REQUESTED = Pattern.compile("(?:多少|几)\\s*(" + UNITS + ")");
     private static final Pattern MEASURE = Pattern.compile(
             "(?<![A-Za-z0-9])(?:[<>≤≥±]=?\\s*)?[+−-]?(?:[0-9]+(?:[.,][0-9]+)*|[零〇一二三四五六七八九十百千万两半]+)"
@@ -42,6 +42,11 @@ public final class KnowledgeFactGuard {
             case "毫秒" -> "ms";
             case "摄氏度", "℃" -> "°C";
             case "％" -> "%";
+            case "毫安" -> "mA";
+            case "毫伏" -> "mV";
+            case "兆赫兹" -> "MHz";
+            case "欧姆", "Ω" -> "Ω";
+            case "µF" -> "μF";
             default -> name;
         };
     }
@@ -65,6 +70,22 @@ public final class KnowledgeFactGuard {
         return MEASURE.matcher(text).results().map(m -> m.group().replace(" ", "")).collect(Collectors.toSet());
     }
 
+    private static final Pattern OPERATING_POINT = Pattern.compile(
+            "(?<![a-zA-Z0-9_.])([+-]?\\d{1,12}(?:[.]\\d{1,9})?)\\s*(" + UNITS + ")\\s*(?:模式|档位?|工况|条件下|时|下)");
+
+    private static boolean wrongOperatingPoint(String question, String answer) {
+        var expected = OPERATING_POINT.matcher(question);
+        while (expected.find()) {
+            var stated = OPERATING_POINT.matcher(answer);
+            while (stated.find()) {
+                if (unit(expected.group(2)).equals(unit(stated.group(2)))
+                        && new java.math.BigDecimal(expected.group(1)).compareTo(new java.math.BigDecimal(stated.group(1)))!=0)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     private KnowledgeFactGuard() {}
 
     public static boolean quantitative(String text) {
@@ -82,6 +103,7 @@ public final class KnowledgeFactGuard {
 
     static Verdict check(String question, String answer, List<String> evidence) {
         if (answer == null || answer.isBlank()) return Verdict.UNVERIFIED_CONTEXT;
+        if (wrongOperatingPoint(question,answer)) return Verdict.UNSUPPORTED_MEASURE;
         if (!sensitive(answer) && !sensitive(question) && evidence.stream().noneMatch(s -> NEGATIVE.matcher(s).find())) {
             return Verdict.FREE_TEXT;
         }

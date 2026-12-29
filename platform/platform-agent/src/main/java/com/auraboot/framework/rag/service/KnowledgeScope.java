@@ -237,6 +237,10 @@ public final class KnowledgeScope {
     /** For exact controlled lookups, display source text without synthesizing values across records. */
     public String sourceExcerpt(List<RetrievalResult> rows) {
         if (rows.isEmpty()) return null;
+        if (!shipmentLookup() && factory.isEmpty() && !trace && !CONTROLLED_LOOKUP.matcher(question).find()) {
+            String technical = TechnicalPassage.quote(question,rows);
+            if (technical != null) return technical;
+        }
         if (codes.size() == 1 && !shipmentLookup()) {
             String passage = StructuredPassage.select(question,codes.iterator().next(),rows);
             if (passage != null) return passage;

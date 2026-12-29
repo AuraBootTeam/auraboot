@@ -46,6 +46,14 @@ public class ChunkingService {
             return scoped;
         }
 
+        var sections = ManualSections.split(text,chunkSize,overlap,this);
+        if (sections.isEmpty()) return plain(text,chunkSize,overlap);
+        List<ChunkResult> chunks = new ArrayList<>();
+        for (String section : sections) chunks.add(buildChunk(section,chunks.size()));
+        return chunks;
+    }
+
+    List<ChunkResult> plain(String text, int chunkSize, int overlap) {
         // Split by paragraphs first for paragraph-aware chunking
         String[] paragraphs = text.split("\\n\\s*\\n");
         List<ChunkResult> chunks = new ArrayList<>();
@@ -61,7 +69,7 @@ public class ChunkingService {
                 chunks.add(buildChunk(current.toString(), chunkIndex++));
 
                 // Apply overlap: keep the tail of the current chunk
-                if (overlap > 0 && current.length() > overlap) {
+                if (overlap > 0 && current.length() > overlap && trimmed.length()<=chunkSize) {
                     String tail = current.substring(current.length() - overlap);
                     current.setLength(0);
                     current.append(tail);
@@ -120,7 +128,12 @@ public class ChunkingService {
 
             // Advance with overlap
             int nextPos = end - overlap;
-            if (nextPos <= pos || nextPos >= end) {
+            // Avoid starting the next passage halfway through a line of a structured manual.
+            if (end < text.length() && text.charAt(end)=='\n') {
+                int boundary = text.indexOf('\n', Math.max(pos, nextPos-1));
+                if (boundary >= 0 && boundary <= end) nextPos = boundary+1;
+            }
+            if (nextPos <= pos || nextPos > end+1) {
                 nextPos = end; // Safety: avoid infinite loop
             }
             pos = nextPos;
@@ -132,15 +145,19 @@ public class ChunkingService {
      * Find a sentence-ending position (. ! ? 。！？) within [start, end].
      */
     private int findSentenceBreak(String text, int start, int end) {
+        int lineEnd = text.lastIndexOf('\n',end);
+        if (lineEnd>=start && lineEnd>0 && "。！？.!?".indexOf(text.charAt(lineEnd-1))>=0) return lineEnd;
         for (int i = end; i >= start; i--) {
+            if (i==0) break;
             char c = text.charAt(i - 1);
+            if (c == '.' && i<text.length() && Character.isLetterOrDigit(text.charAt(i))) continue;
             if (c == '.' || c == '!' || c == '?' || c == '。' || c == '！' || c == '？') {
                 return i;
             }
         }
         // Fallback: try to break at a space
         for (int i = end; i >= start; i--) {
-            if (Character.isWhitespace(text.charAt(i - 1))) {
+            if (i>0 && Character.isWhitespace(text.charAt(i - 1))) {
                 return i;
             }
         }
