@@ -76,9 +76,10 @@ function testOpen(file) {
 import { OpenPlatformClient } from '@auraboot/open-platform-sdk';
 const client = new OpenPlatformClient({
   baseUrl: 'https://tenant.example', accessToken: 'fixture',
-  fetch: async () => Response.json({ pid: 'demo', name: 'Example' }),
+  fetch: async () => Response.json({ pid: 'demo', name: 'Example' }, { headers: { ETag: '"demo-v1"' } }),
 });
-if ((await client.getAsset('demo')).pid !== 'demo' || typeof client.listStockIns !== 'function')
+const asset = await client.getAssetVersioned('demo');
+if (asset.resource.pid !== 'demo' || asset.etag !== '"demo-v1"' || typeof client.listStockIns !== 'function')
   throw new Error('Unexpected SDK interface');
 `);
     run(join(source('open-platform-sdk'), 'node_modules/.bin/tsc'),
