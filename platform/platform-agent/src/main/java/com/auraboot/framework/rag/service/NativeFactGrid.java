@@ -12,6 +12,10 @@ final class NativeFactGrid {
     private static final String UNIT="(?:[μµnumkMG]?(?:Hz|A|V|W|VA|Ω|m|g|s|F|J|N|Pa|Wh|Ah)|°C|℃|%|rpm|bar|dB|mm²|mm2|[a-zA-Z]{1,4}/[a-zA-Z]{1,3})";
     private static final Pattern MEASURE=Pattern.compile("("+NUMBER+"(?:[~～–]"+NUMBER+")?)("+UNIT+")?");
     private static final Pattern FIELD=Pattern.compile("[\\p{IsHan}A-Za-z][\\p{IsHan}A-Za-z0-9/]{1,32}");
+    // Qualifiers require a parent quantity. A complete field under a wider category
+    // keeps its own lookup label and the group coordinates in its header path.
+    private static final Pattern QUALIFIER=Pattern.compile(
+            "(?i)min(?:imum)?|max(?:imum)?|typ(?:ical)?|nom(?:inal)?|avg|average|peak|[上下]限|最[大小]值?|典型值?|峰值|额定值?");
     private static final Pattern CAUTION=Pattern.compile("例外|除外|除非|仅适用|不适用|仅限|禁止|[†＊]|(?i:\\bexcept|unless)");
     record Header(int line,int firstColumn,int lastColumn,String text) {}
     record Fact(String model,String field,String value,String unit,String condition,int page,
@@ -27,13 +31,14 @@ final class NativeFactGrid {
 
     static void project(org.apache.pdfbox.pdmodel.PDPage page,int number,List<List<Cell>> lines,List<String> out) {
         if (lines.size()>1200 || out.size()>=500) return;
-        boolean grid=lines.stream().anyMatch(NativeFactGrid::dataRow);
-        List<Edge> rules=grid ? PdfRulings.read(page) : List.of();
-        var facts=resolve(number,lines,rules);
+        boolean grid=lines.stream().anyMatch(line->dataRow(line) || RowSpanGrid.header(line));
+        var rules=grid ? PdfRulings.read(page) : new PdfRulings.Grid(List.of(),List.of());
+        var spans=RowSpanGrid.rebuild(lines,rules);
+        var facts=resolve(number,spans.lines(),rules.vertical(),spans.rows());
         Map<String,Set<String>> byModel=new LinkedHashMap<>();
         for (Fact fact:facts) {
             if (byModel.size()>=150 && !byModel.containsKey(fact.model)) continue;
-            byModel.computeIfAbsent(fact.model,k->new LinkedHashSet<>()).add(fact.data()+"\n"+fact.anchor());
+            byModel.computeIfAbsent(fact.model,k->new LinkedHashSet<>()).add(fact.data()+"\n"+fact.anchor()+spans.anchor(fact.row));
         }
         byModel.forEach((key,rows)->{
             if (out.size()<500 && rows.size()<=120)
@@ -51,6 +56,10 @@ final class NativeFactGrid {
     }
 
     static List<Fact> resolve(int page,List<List<Cell>> lines,List<Edge> rules) {
+        return resolve(page,lines,rules,Map.of());
+    }
+
+    private static List<Fact> resolve(int page,List<List<Cell>> lines,List<Edge> rules,Map<Integer,RowSpanGrid.Scope> spans) {
         List<Fact> facts=new ArrayList<>();
         if (lines.isEmpty() || lines.stream().flatMap(List::stream).anyMatch(c->c.text().contains("`")
                 || !KnowledgeScope.allowTableProjection(c.text()))) return facts;
@@ -59,6 +68,7 @@ final class NativeFactGrid {
         int previous=-2;
         for (int i=0;i<lines.size() && facts.size()<2500;i++) {
             var line=lines.get(i);
+            var scope=spans.get(i);
             if (!dataRow(line) || rules.isEmpty()) continue;
             if (i>previous+1) {
                 stops=boundaries(rules,line.getFirst().y());
@@ -67,7 +77,8 @@ final class NativeFactGrid {
             previous=i;
             if (headers.isEmpty() || !boundaries(rules,line.getFirst().y()).equals(stops)) continue;
             String model=line.getFirst().text();
-            for (int col=1;col<stops.size()-1;col++) {
+            if (scope==null && headers.stream().anyMatch(h->h.firstColumn==1 && RowSpanGrid.axis(h.text))) continue;
+            for (int col=scope==null?1:2;col<stops.size()-1;col++) {
                 final int k=col;
                 var path=headers.stream().filter(h->h.firstColumn<=k && h.lastColumn>=k).toList();
                 if (path.size()<2 || path.stream().anyMatch(h->CAUTION.matcher(h.text).find())) continue;
@@ -83,15 +94,23 @@ final class NativeFactGrid {
                     }
                     if (!FIELD.matcher(h.text).matches()) break;
                     field=h.text;
-                    while (j>0 && path.get(j-1).firstColumn==h.firstColumn
-                            && path.get(j-1).lastColumn==h.lastColumn && FIELD.matcher(path.get(j-1).text).matches()
+                    while (j>0 && path.get(j-1).firstColumn<=h.firstColumn
+                            && path.get(j-1).lastColumn>=h.lastColumn && FIELD.matcher(path.get(j-1).text).matches()
                             && h.line-path.get(j-1).line==1) {
-                        h=path.get(--j);
+                        Header parent=path.get(j-1);
+                        if ((parent.firstColumn!=h.firstColumn || parent.lastColumn!=h.lastColumn)
+                                && !QUALIFIER.matcher(field).matches()) break;
+                        h=parent;
+                        j--;
                         field=h.text+field;
                     }
                     break;
                 }
-                if (field.isEmpty()) continue;
+                if (field.isEmpty() || field.length()>64) continue;
+                if (scope!=null) {
+                    if (!condition.isEmpty()) continue;
+                    condition=scope.condition();
+                }
                 var cells=inside(line,stops.get(col),stops.get(col+1));
                 if (cells.size()!=1) continue;
                 Cell cell=cells.getFirst();
@@ -100,11 +119,11 @@ final class NativeFactGrid {
                 facts.add(new Fact(model,field,number,unit,condition,page,i,col,cell.x(),cell.y(),path));
             }
         }
-        if (facts.isEmpty()) vertical(page,lines,facts);
+        if (facts.isEmpty() && spans.isEmpty()) vertical(page,lines,facts);
         return facts;
     }
 
-    private static List<Float> boundaries(List<Edge> edges,float y) {
+    static List<Float> boundaries(List<Edge> edges,float y) {
         List<Float> xs=new ArrayList<>();
         edges.stream().filter(e->e.top()<y && e.bottom()>y).map(Edge::x).sorted().forEach(x->{
             if (xs.isEmpty() || x-xs.getLast()>2) xs.add((float)Math.round(x));

@@ -149,4 +149,14 @@ class NativeFactGridTest {
         assertThat(result).isPresent();
         assertThat(result.orElseThrow()).contains("但返工件禁止粘贴").doesNotContain("请使用");
     }
+
+    @Test void categoryHeadingDoesNotRenameACompleteField() {
+        var lines=List.of(row(10,"型号","电气参数","","机械参数"),row(20,"","电流","功率","重量"),
+                row(30,"","A","W","kg"),row(40,"JR76","3","45","9"));
+        var edges=List.of(new Edge(0,0,60),new Edge(60,0,60),new Edge(120,16,60),
+                new Edge(180,0,60),new Edge(240,0,60));
+        var facts=NativeFactGrid.resolve(3,lines,edges);
+        assertThat(facts).extracting(NativeFactGrid.Fact::data).startsWith("电流\t3A","功率\t45W");
+        assertThat(facts.getFirst().anchor()).contains("r0c1-2","r1c1-1");
+    }
 }
