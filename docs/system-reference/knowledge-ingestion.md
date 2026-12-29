@@ -154,3 +154,26 @@ In P11, model headers act as horizontal anchors. Sparse numeric rows keep their 
 At lookup time the service groups rows by model and field (including channel), then by the explicit operating condition. An exact condition can select a branch. Incompatible conditions, conflicting sources or ambiguous branches should be reviewed in the original publication. Only limited note syntax is recognized. A local measurement note can assign exceptions and a default rating when all referenced identifiers resolve within the table. This is a transient lookup structure, not a persistent graph database. Scanned documents, arbitrary nested exceptions, implicit version changes and unrestricted cross-page inference are outside its scope.
 
 Model comparison is limited to eligible structured excerpts with up to four claims. Simple ranges, explicit conditions and product expressions must retain their source values and units. Verification checks the source page, field and value. Additional unsupported clauses cannot qualify for this shortcut. A reconstructed excerpt can include normalized spacing, units from headers and a condition from an adjacent note. Always retain the original page for audit. Reprocess and reindex existing documents before evaluating extraction changes.
+
+## Optional offline PDF analysis (P12)
+
+Use a dedicated CPU Python 3.11 environment on the ingestion host. From the repository root, with a writable installation prefix, install and verify the bundled model files before starting the service.
+
+```sh
+set -eu
+prefix=/opt/aura/rag-pdf
+python3.11 -m venv "$prefix/env"
+"$prefix/env/bin/python" -m pip install -r platform/scripts/rag-pdf/requirements.txt
+"$prefix/env/bin/python" -m pip check
+site=$("$prefix/env/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+manifest="$PWD/platform/scripts/rag-pdf/models.sha256"
+(cd "$site" && shasum -a 256 -c "$manifest")
+cp platform/scripts/rag-pdf/worker.py "$prefix/"
+printf '%s\n' '#!/bin/sh' 'exec /opt/aura/rag-pdf/env/bin/python /opt/aura/rag-pdf/worker.py "$@"' > "$prefix/run"
+chmod 755 "$prefix/run"
+export AURA_RAG_PDF_WORKER="$prefix/run"
+```
+
+Set this absolute path in the actual service environment. Run under a restricted account with a private writable temporary directory and no network access. Reimport PDFs and rebuild the index. Without the executable the service uses native extraction. The worker runs PP-OCRv4, CDLA layout detection and SLANet-plus locally. A JVM admits one worker at a time without queuing. It selects up to six pages per document, prioritizing damaged text, then empty pages, then unprojected technical pages. The longest rendered side is limited to 1920 pixels. The process timeout is 100 seconds. Capacity misses and process failures retain the original text. Monitor PdfPageAnalysis warnings and page quality logs.
+
+A successful OCR result needs a mean score of at least 0.80 and a usable replacement layer. Only empty or damaged pages have their entire layer replaced. Review signs, decimals and units against the PDF, especially on partially corrupted pages. Low-confidence table tokens leave gaps. A grid may inherit a compatible header from the immediately preceding page only with an explicit continuation and no conflicting subject. Unresolved notes, implicit continuation, long scans beyond the page budget and nested exceptions still need review. A model answer can take precedence when the bounded claim check verifies the subject, values and operating conditions. Audit raw and delivered text separately.

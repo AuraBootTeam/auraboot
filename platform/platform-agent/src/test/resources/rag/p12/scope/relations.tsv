@@ -1,0 +1,10 @@
+01	@fact MSO22||模拟通道|2|
+02	@fact MSO24||模拟通道|4|
+03	@fact MSO22||采样率|1.25GS/s|全通道
+04	@fact MSO24||采样率|2.5GS/s|半通道交错
+05	@fact MSO24||记录长度|10Mpts|
+06	@fact MSO22||数字通道|16|
+07	@fact TPP0100||带宽|100MHz|
+08	@fact 2-P6139B||探头带宽|500MHz|
+09	-
+10	-
