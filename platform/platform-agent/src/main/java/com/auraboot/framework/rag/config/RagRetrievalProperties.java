@@ -41,6 +41,9 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "aurabot.rag")
 public class RagRetrievalProperties {
 
+    /** Optional model on the tenant provider. Empty disables the extra inference. */
+    private String rerankModel = "";
+
     /** Master switch for the Path-A rejection floor (G10). Default on. */
     private boolean rejectionFloorEnabled = true;
 

@@ -33,5 +33,23 @@ public class SynonymConfig {
      * Query expansion map.
      * Key: trigger term (lowercase), Value: expansion terms to OR-join.
      */
+    private Map<String, List<String>> industry = Collections.emptyMap();
+
+    public void setIndustry(Map<String, List<String>> values) {
+        if (values == null || values.size() > 256) throw new IllegalArgumentException("Invalid industry dictionary size");
+        var copy = new java.util.LinkedHashMap<String, List<String>>();
+        values.forEach((key, aliases) -> {
+            if (!valid(key) || aliases == null || aliases.size() > 16 || !aliases.stream().allMatch(SynonymConfig::valid)) {
+                throw new IllegalArgumentException("Invalid industry alias group");
+            }
+            copy.put(key, List.copyOf(aliases));
+        });
+        industry = Collections.unmodifiableMap(copy);
+    }
+
+    private static boolean valid(String word) {
+        return word != null && word.matches("[\\p{L}\\p{N} _-]{2,40}") && !word.isBlank();
+    }
+
     private Map<String, List<String>> expansions = Collections.emptyMap();
 }

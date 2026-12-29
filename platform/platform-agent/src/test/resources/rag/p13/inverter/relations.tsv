@@ -1,0 +1,10 @@
+01	@fact ATV320U15M2B||额定功率|1.5kW|
+02	@fact ATV320U15M2B||最大输入电流|17.6A|200Vac
+03	@fact ATV320U15M2B||最大输入电流|14.8A|240Vac
+04	@fact ATV320U15M2B||视在功率|3.6kVA|
+05	@fact ATV320U22M2B||额定功率|2.2kW|
+06	@fact ATV320U22M2B||最大输入电流|20.1A|240Vac
+07	@fact ATV320U22M2B||最大浪涌电流|19.1A|
+08	@fact ATV320U22M2B||最大瞬时电流|16.5A|
+09	-
+10	-

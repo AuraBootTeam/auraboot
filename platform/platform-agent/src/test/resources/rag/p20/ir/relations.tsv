@@ -1,0 +1,5 @@
+01	@fact IRF540NSPbF||最大连续漏极电流|23A|壳温100℃且栅源电压10V
+02	@fact IRF540NLPbF||最大功耗|130W|壳温25℃
+03	@fact IRF540NSPbF||最大雪崩电流|16A|
+04	@fact IRF540NLPbF||最大重复雪崩能量|13mJ|
+05	-

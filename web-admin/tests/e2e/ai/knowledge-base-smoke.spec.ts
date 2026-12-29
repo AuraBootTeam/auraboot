@@ -113,6 +113,25 @@ test.describe('RAG Knowledge Base', () => {
     await expect(kbCard.getByText('active')).toBeVisible();
   });
 
+  test('previews text before ingestion without persisting documents', async ({ page }) => {
+    await page.goto(`/aurabot/knowledge/${kbPid}`);
+    await page.getByText('Preview text and chunks before upload', { exact: true }).click();
+    const response = page.waitForResponse(r =>
+      r.url().endsWith(`/api/ai/knowledge/${kbPid}/documents/preview`) && r.request().method() === 'POST');
+    await page.getByLabel('Select a document to preview').setInputFiles({
+      name: 'preflight.txt', mimeType: 'text/plain', buffer: Buffer.from(TEST_FILE_CONTENT),
+    });
+    const body = await (await response).json();
+    expect(body.code).toBe('0');
+    expect(body.data.chunks.length).toBeGreaterThan(1);
+    await page.getByText('Chunk #0', { exact: true }).click();
+    await expect(page.locator('details[open] details[open] pre')).toContainText('AuraBoot Platform Overview');
+    await page.getByRole('button', { name: 'Discard preview' }).click();
+    await expect(page.getByRole('button', { name: 'Upload this file' })).toHaveCount(0);
+    const docs = await page.request.get(`/api/ai/knowledge/${kbPid}/documents`);
+    expect((await docs.json()).data).toEqual([]);
+  });
+
   test('should upload a TXT document', async ({ page }) => {
     await page.goto(`/aurabot/knowledge/${kbPid}`);
     await page.waitForLoadState('domcontentloaded');
