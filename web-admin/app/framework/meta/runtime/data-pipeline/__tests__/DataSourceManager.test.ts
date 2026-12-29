@@ -1740,6 +1740,32 @@ describe('opt-in read projections', () => {
       expect(mockedFetchResult).toHaveBeenCalledTimes(2);
     },
   );
+  it('reads an opted-in GET list once with final filters, then rechecks unchanged time-sensitive filters', async () => {
+    mockedFetchResult.mockReset().mockResolvedValue({ code: '0', data: { records: [], total: 0 } } as any);
+    const manager = new DataSourceManager(createExpressionContext({ state: { mode: 'initial' } }));
+    manager.register('items', {
+      type: 'api', method: 'get', endpoint: '/api/dynamic/jobs/list', adaptor: 'raw',
+      autoFetch: false, shareReadBatch: true, coalesceStateReads: true,
+      dependOn: ['state.mode', 'state.status'], params: { mode: '${state.mode}' },
+    });
+    await waitFor(() => expect(manager.getData('items')).toMatchObject({ total: 0 }));
+    expect(mockedFetchResult).toHaveBeenCalledTimes(1);
+    mockedFetchResult.mockClear();
+    const first = manager.notifyStateChanged('status');
+    manager.updateContext(createExpressionContext({ state: { mode: 'overdue' } }));
+    await Promise.all([first, manager.notifyStateChanged('mode'), manager.notifyStateChanged('status')]);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(1);
+    expect(mockedFetchResult.mock.calls[0][1]?.params).toMatchObject({ mode: 'overdue' });
+    await manager.notifyStateChanged('status');
+    await manager.reload('items');
+    expect(mockedFetchResult).toHaveBeenCalledTimes(3);
+    const last = manager.notifyStateChanged('status');
+    manager.unregister('items');
+    await last;
+    expect(mockedFetchResult).toHaveBeenCalledTimes(3);
+    manager.clear();
+  });
+
   it('shares duplicate filter notifications, changes scope and keeps manual refresh fresh', async () => {
     mockedFetchResult.mockReset().mockResolvedValue(reply as any);
     const manager = new DataSourceManager(createExpressionContext({ state: { view: 'recent' } }));

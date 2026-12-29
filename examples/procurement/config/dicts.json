@@ -1,0 +1,38 @@
+[
+  {
+    "code": "pofx_status_values",
+    "name": "Status",
+    "name:zh-CN": "审批状态",
+    "dictType": "static",
+    "items": [
+      {
+        "value": "draft",
+        "label": "Draft",
+        "label:zh-CN": "草稿",
+        "sortNo": 10,
+        "status": "enabled"
+      },
+      {
+        "value": "submitted",
+        "label": "Submitted",
+        "label:zh-CN": "待审批",
+        "sortNo": 20,
+        "status": "enabled"
+      },
+      {
+        "value": "approved",
+        "label": "Approved",
+        "label:zh-CN": "已通过",
+        "sortNo": 30,
+        "status": "enabled"
+      },
+      {
+        "value": "rejected",
+        "label": "Rejected",
+        "label:zh-CN": "已驳回",
+        "sortNo": 40,
+        "status": "enabled"
+      }
+    ]
+  }
+]

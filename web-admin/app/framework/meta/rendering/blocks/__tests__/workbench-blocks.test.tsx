@@ -2561,6 +2561,20 @@ describe('ReviewDrawerBlockRenderer', () => {
     window.localStorage.clear();
   });
 
+  it('hides absent drawer summary values when requested and preserves zero', () => {
+    const config = JSON.parse(JSON.stringify(reviewDrawerBlock));
+    config.source.summary.items = [
+      { key: 'missing', field: 'missing', label: 'Missing note', hideWhenEmpty: true },
+      { key: 'duration', value: 0, label: 'Minutes', hideWhenEmpty: true, wrap: true },
+      { key: 'existing', field: 'missing', label: 'Legacy placeholder' },
+    ];
+    render(<ReviewDrawerBlockRenderer block={config} runtime={makeReviewDrawerRuntime()} />);
+    const summary = screen.getByTestId('review-drawer-parse-summary');
+    expect(summary).not.toHaveTextContent('Missing note');
+    expect(summary).toHaveTextContent('Minutes0');
+    expect(summary).toHaveTextContent('Legacy placeholder');
+  });
+
   it('renders row context evidence without a selected candidate or repeated status', () => {
     const runtime = makeRuntime({
       data: { matchEvidence: [] },

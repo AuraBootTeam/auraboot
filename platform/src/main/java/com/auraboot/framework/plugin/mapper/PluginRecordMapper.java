@@ -18,6 +18,10 @@ import java.util.List;
 @Mapper
 public interface PluginRecordMapper extends BaseMapper<PluginRecord> {
 
+    @Update("UPDATE ab_plugin SET manifest = manifest - 'rules' - 'slaConfigs', updated_at = NOW() "
+            + "WHERE tenant_id = #{tenantId} AND pid = #{pid} AND deleted_flag = false")
+    int clearPolicies(@Param("tenantId") Long tenantId, @Param("pid") String pid);
+
     /**
      * Find plugin by PID.
      *

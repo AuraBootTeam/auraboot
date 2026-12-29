@@ -657,6 +657,90 @@
         ]
       },
       "description": "Verified backend modules required before any resource in this plugin is imported. Does not grant permissions or select the application assembly."
+    },
+    "agentDefinitions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/agentDefinition"
+      }
+    },
+    "agentTemplates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/agentTemplateDefinition"
+      }
+    },
+    "automations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/automationDefinition"
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/capabilityDefinition"
+      }
+    },
+    "conditionFragments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/conditionFragmentDefinition"
+      }
+    },
+    "dashboards": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dashboardDefinition"
+      }
+    },
+    "decisionDefinitions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/decisionDefinition"
+      }
+    },
+    "eventPolicies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/eventPolicyDefinition"
+      }
+    },
+    "fieldMasks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fieldMaskDefinition"
+      }
+    },
+    "notificationTemplates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/notificationTemplateDefinition"
+      }
+    },
+    "pageContributions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pageContributionDefinition"
+      }
+    },
+    "savedViews": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/savedViewDefinition"
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ruleDefinition"
+      }
+    },
+    "slaConfigs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/slaConfigDefinition"
+      }
     }
   },
   "$defs": {
@@ -1252,6 +1336,30 @@
       },
       "additionalProperties": false
     },
+    "cascadeDeleteEntry": {
+      "type": "object",
+      "required": [
+        "childModel",
+        "parentField"
+      ],
+      "properties": {
+        "childModel": {
+          "type": "string",
+          "description": "Child model code to cascade delete"
+        },
+        "parentField": {
+          "type": "string",
+          "description": "Foreign key field in child model referencing parent"
+        },
+        "cascadeDelete": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cascadeDeleteEntry"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "commandDefinition": {
       "type": "object",
       "description": "Command definition for CRUD and business operations",
@@ -1355,6 +1463,10 @@
           "type": "string",
           "minLength": 1,
           "description": "Aggregate lock key template evaluated from the trusted command envelope"
+        },
+        "bpmTrigger": {
+          "type": "object",
+          "description": "Workflow trigger configuration for command execution."
         },
         "lockTimeoutMs": {
           "type": "integer",
@@ -1642,22 +1754,7 @@
           "type": "array",
           "description": "Cascade delete configuration for child models",
           "items": {
-            "type": "object",
-            "required": [
-              "childModel",
-              "parentField"
-            ],
-            "properties": {
-              "childModel": {
-                "type": "string",
-                "description": "Child model code to cascade delete"
-              },
-              "parentField": {
-                "type": "string",
-                "description": "Foreign key field in child model referencing parent"
-              }
-            },
-            "additionalProperties": false
+            "$ref": "#/$defs/cascadeDeleteEntry"
           }
         },
         "computedFields": {
@@ -2733,6 +2830,69 @@
           "type": "string",
           "description": "Query description"
         },
+        "resourceCode": {
+          "type": "string"
+        },
+        "actionCode": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "object"
+        },
+        "extension": {
+          "type": "object"
+        },
+        "name:zh-CN": {
+          "type": "string",
+          "description": "Legacy metadata. Use title:zh-CN for the runtime title."
+        },
+        "name:en": {
+          "type": "string",
+          "description": "Legacy metadata. Use title:en for the runtime title."
+        },
+        "purpose": {
+          "type": "string",
+          "description": "Authoring metadata only."
+        },
+        "parameter_schema": {
+          "type": "object",
+          "description": "Authoring metadata. Verify runtime parameters separately."
+        },
+        "outputFields": {
+          "type": "array",
+          "description": "Plugin import alias for fields. The importer fills omitted expressions and types.",
+          "items": {
+            "type": "object",
+            "anyOf": [
+              {
+                "required": [
+                  "code"
+                ]
+              },
+              {
+                "required": [
+                  "fieldCode"
+                ]
+              }
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 1
+              },
+              "fieldCode": {
+                "type": "string",
+                "minLength": 1
+              },
+              "columnExpr": {
+                "type": "string"
+              },
+              "dataType": {
+                "type": "string"
+              }
+            }
+          }
+        },
         "fromSql": {
           "type": "string",
           "description": "FROM clause SQL"
@@ -3273,6 +3433,1034 @@
         }
       },
       "additionalProperties": false
+    },
+    "agentDefinition": {
+      "type": "object",
+      "description": "OSS AgentDefinitionDTO",
+      "required": [
+        "agentCode",
+        "name"
+      ],
+      "properties": {
+        "agentCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string"
+        },
+        "avatarUrl": {
+          "type": "string"
+        },
+        "agentType": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "systemPrompt": {
+          "type": "string"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "guardrails": {
+          "type": "object"
+        },
+        "soulProfile": {
+          "type": "object"
+        },
+        "personality": {
+          "type": "string"
+        },
+        "expertise": {
+          "type": "string"
+        },
+        "communicationStyle": {
+          "type": "string"
+        },
+        "boundaries": {
+          "type": "string"
+        },
+        "soulGoals": {
+          "type": "string"
+        },
+        "allowedModels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "allowedOperations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "knowledgeBaseIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "maxTools": {
+          "type": "integer"
+        },
+        "maxConcurrentRuns": {
+          "type": "integer"
+        },
+        "executionTimeoutSeconds": {
+          "type": "integer"
+        },
+        "eventTriggers": {
+          "type": "object"
+        },
+        "autoReplyMode": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "stats": {
+          "type": "string"
+        },
+        "visibility": {
+          "type": "string"
+        },
+        "evalCases": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "examples": [
+        {
+          "agentCode": "sample",
+          "name": "sample"
+        }
+      ]
+    },
+    "agentTemplateDefinition": {
+      "type": "object",
+      "description": "OSS AgentDefinitionDTO",
+      "required": [
+        "agentCode",
+        "name"
+      ],
+      "properties": {
+        "agentCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string"
+        },
+        "avatarUrl": {
+          "type": "string"
+        },
+        "agentType": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "systemPrompt": {
+          "type": "string"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "guardrails": {
+          "type": "object"
+        },
+        "soulProfile": {
+          "type": "object"
+        },
+        "personality": {
+          "type": "string"
+        },
+        "expertise": {
+          "type": "string"
+        },
+        "communicationStyle": {
+          "type": "string"
+        },
+        "boundaries": {
+          "type": "string"
+        },
+        "soulGoals": {
+          "type": "string"
+        },
+        "allowedModels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "allowedOperations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "knowledgeBaseIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "maxTools": {
+          "type": "integer"
+        },
+        "maxConcurrentRuns": {
+          "type": "integer"
+        },
+        "executionTimeoutSeconds": {
+          "type": "integer"
+        },
+        "eventTriggers": {
+          "type": "object"
+        },
+        "autoReplyMode": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "stats": {
+          "type": "string"
+        },
+        "visibility": {
+          "type": "string"
+        },
+        "evalCases": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "examples": [
+        {
+          "agentCode": "sample",
+          "name": "sample"
+        }
+      ]
+    },
+    "automationDefinition": {
+      "type": "object",
+      "description": "OSS AutomationDefinitionDTO",
+      "required": [
+        "automationKey",
+        "name",
+        "modelCode",
+        "triggerType"
+      ],
+      "properties": {
+        "automationKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string"
+        },
+        "modelCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "triggerType": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "triggerConfig": {
+          "type": "object"
+        },
+        "triggerCondition": {
+          "type": "string"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "flowConfig": {
+          "type": "object"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "examples": [
+        {
+          "automationKey": "sample",
+          "name": "sample",
+          "modelCode": "sample",
+          "triggerType": "sample"
+        }
+      ]
+    },
+    "capabilityDefinition": {
+      "type": "object",
+      "description": "OSS CapabilityDefinitionDTO",
+      "required": [
+        "code",
+        "includes"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "group": {
+          "type": "string"
+        },
+        "name:zh-CN": {
+          "type": "string"
+        },
+        "name:en": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "description:en": {
+          "type": "string"
+        },
+        "includes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "tier": {
+          "type": "string"
+        },
+        "sensitive": {
+          "type": "boolean"
+        },
+        "unmasksFields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "order": {
+          "type": "integer"
+        },
+        "displayGroupOrder": {
+          "type": "integer"
+        }
+      },
+      "examples": [
+        {
+          "code": "sample",
+          "includes": [
+            "sample.read"
+          ]
+        }
+      ]
+    },
+    "conditionFragmentDefinition": {
+      "type": "object",
+      "description": "OSS ConditionFragmentSeedDTO",
+      "required": [
+        "fragmentCode",
+        "fragmentName",
+        "conditionSpec"
+      ],
+      "properties": {
+        "fragmentCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "fragmentName": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string"
+        },
+        "scopeType": {
+          "type": "string"
+        },
+        "scopeRef": {
+          "type": "string"
+        },
+        "ownerModule": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "conditionSpec": {
+          "type": "object"
+        },
+        "publish": {
+          "type": "boolean"
+        }
+      },
+      "examples": [
+        {
+          "fragmentCode": "sample",
+          "fragmentName": "sample",
+          "conditionSpec": {
+            "type": "example"
+          }
+        }
+      ]
+    },
+    "dashboardDefinition": {
+      "type": "object",
+      "description": "OSS DashboardDefinitionDTO",
+      "required": [
+        "code",
+        "title",
+        "widgets"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "title": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "layoutConfig": {
+          "type": "object"
+        },
+        "widgets": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 1
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "extension": {
+          "type": "object"
+        },
+        "title:en": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "title:zh-CN": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "examples": [
+        {
+          "code": "sample",
+          "title": "sample",
+          "widgets": [
+            {
+              "type": "example"
+            }
+          ]
+        }
+      ]
+    },
+    "decisionDefinition": {
+      "type": "object",
+      "description": "OSS DecisionDefinitionSeedDTO",
+      "required": [
+        "decisionCode",
+        "decisionName",
+        "kind",
+        "runtimeAdapter",
+        "contentJson"
+      ],
+      "properties": {
+        "decisionCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "decisionName": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string"
+        },
+        "scopeType": {
+          "type": "string"
+        },
+        "scopeRef": {
+          "type": "string"
+        },
+        "ownerModule": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "versionTag": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "runtimeAdapter": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "contentJson": {
+          "type": "object"
+        },
+        "inputSchemaJson": {
+          "type": "object"
+        },
+        "outputSchemaJson": {
+          "type": "object"
+        },
+        "contextSchemaJson": {
+          "type": "object"
+        },
+        "publish": {
+          "type": "boolean"
+        }
+      },
+      "examples": [
+        {
+          "decisionCode": "sample",
+          "decisionName": "sample",
+          "kind": "sample",
+          "runtimeAdapter": "sample",
+          "contentJson": {
+            "type": "example"
+          }
+        }
+      ]
+    },
+    "eventPolicyDefinition": {
+      "type": "object",
+      "description": "OSS EventPolicySeedDTO",
+      "required": [
+        "policyCode",
+        "policyName",
+        "eventType",
+        "targetType",
+        "targetKey",
+        "rulesJson"
+      ],
+      "properties": {
+        "policyCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "policyName": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "eventType": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "targetType": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "targetKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "matchMode": {
+          "type": "string"
+        },
+        "executionMode": {
+          "type": "string"
+        },
+        "failureStrategy": {
+          "type": "string"
+        },
+        "conflictStrategy": {
+          "type": "string"
+        },
+        "dedupStrategy": {
+          "type": "string"
+        },
+        "rulesJson": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 1
+        },
+        "publish": {
+          "type": "boolean"
+        }
+      },
+      "examples": [
+        {
+          "policyCode": "sample",
+          "policyName": "sample",
+          "eventType": "sample",
+          "targetType": "sample",
+          "targetKey": "sample",
+          "rulesJson": [
+            {
+              "type": "example"
+            }
+          ]
+        }
+      ]
+    },
+    "fieldMaskDefinition": {
+      "type": "object",
+      "description": "OSS FieldMaskDefinitionDTO",
+      "required": [
+        "modelCode",
+        "fieldCode",
+        "maskType"
+      ],
+      "properties": {
+        "modelCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "fieldCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "maskType": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "maskPattern": {
+          "type": "string"
+        },
+        "replacementChar": {
+          "type": "string"
+        },
+        "applyToList": {
+          "type": "boolean"
+        },
+        "applyToDetail": {
+          "type": "boolean"
+        },
+        "applyToExport": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "exemptRoles": {
+          "type": "string"
+        },
+        "exemptPermissionCodes": {
+          "type": "string"
+        }
+      },
+      "examples": [
+        {
+          "modelCode": "sample",
+          "fieldCode": "sample",
+          "maskType": "sample"
+        }
+      ]
+    },
+    "notificationTemplateDefinition": {
+      "type": "object",
+      "description": "OSS NotificationTemplateDefinitionDTO",
+      "required": [
+        "code",
+        "name",
+        "channel",
+        "bodyTemplate"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "channel": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "channels": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "subjectTemplate": {
+          "type": "string"
+        },
+        "bodyTemplate": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "variables": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "examples": [
+        {
+          "code": "sample",
+          "name": "sample",
+          "channel": "sample",
+          "bodyTemplate": "sample"
+        }
+      ]
+    },
+    "pageContributionDefinition": {
+      "type": "object",
+      "description": "OSS PageContributionDefinitionDTO",
+      "required": [
+        "id",
+        "targetPageKey",
+        "slotId",
+        "kind",
+        "payload"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "targetPageKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "slotId": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "payload": {
+          "type": "object",
+          "minProperties": 1
+        }
+      },
+      "examples": [
+        {
+          "id": "sample",
+          "targetPageKey": "sample",
+          "slotId": "sample",
+          "kind": "sample",
+          "payload": {
+            "type": "example"
+          }
+        }
+      ]
+    },
+    "savedViewDefinition": {
+      "type": "object",
+      "description": "OSS SavedViewDefinitionDTO",
+      "required": [
+        "name",
+        "modelCode",
+        "viewType"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string"
+        },
+        "modelCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "pageKey": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "viewType": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "viewKey": {
+          "type": "string"
+        },
+        "managedBy": {
+          "type": "string"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "allowUserCopy": {
+          "type": "boolean"
+        },
+        "allowUserOverride": {
+          "type": "boolean"
+        },
+        "viewConfig": {
+          "type": "object"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "pinAsQuickFilter": {
+          "type": "boolean"
+        },
+        "quickFilterIcon": {
+          "type": "string"
+        },
+        "quickFilterOrder": {
+          "type": "integer"
+        }
+      },
+      "examples": [
+        {
+          "name": "sample",
+          "modelCode": "sample",
+          "viewType": "sample"
+        }
+      ]
+    },
+    "ruleDefinition": {
+      "type": "object",
+      "description": "Numeric decision or provider-backed DRL. Exactly one source.",
+      "required": [
+        "ruleCode"
+      ],
+      "properties": {
+        "ruleCode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "ruleContent": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "ruleContentFile": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))\\S.*"
+        },
+        "field": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "operator": {
+          "enum": [
+            "lt",
+            "lte",
+            "eq",
+            "gte",
+            "gt"
+          ]
+        },
+        "threshold": {
+          "type": "number"
+        },
+        "onMatch": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "otherwise": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "ruleContent"
+          ]
+        },
+        {
+          "required": [
+            "ruleContentFile"
+          ]
+        },
+        {
+          "required": [
+            "field",
+            "operator",
+            "threshold",
+            "onMatch",
+            "otherwise"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "ruleCode": "priority",
+          "field": "total",
+          "operator": "gte",
+          "threshold": 100,
+          "onMatch": "30",
+          "otherwise": "120"
+        },
+        {
+          "ruleCode": "sample",
+          "ruleContentFile": "rules/check.drl"
+        }
+      ]
+    },
+    "slaConfigDefinition": {
+      "type": "object",
+      "description": "Plugin deadline in minutes or reference to a numeric decision. BPM calendar and binding options require the BPM provider.",
+      "required": [
+        "slaKey",
+        "name",
+        "targetType",
+        "targetKey",
+        "deadlineMode",
+        "deadlineValue"
+      ],
+      "properties": {
+        "slaKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "targetType": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "targetKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "deadlineMode": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "deadlineValue": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "suspendPolicy": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "businessCalendar": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "warningRules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "threshold": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "action": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "recipients": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "threshold",
+              "action"
+            ]
+          }
+        },
+        "ruleBinding": {
+          "type": "object"
+        }
+      },
+      "examples": [
+        {
+          "slaKey": "review",
+          "name": "Review",
+          "targetType": "node",
+          "targetKey": "review",
+          "deadlineMode": "DURATION",
+          "deadlineValue": "60"
+        }
+      ]
     }
   },
   "additionalProperties": true

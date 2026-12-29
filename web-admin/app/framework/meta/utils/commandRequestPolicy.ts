@@ -6,6 +6,12 @@ export interface CommandRequestPolicy {
   inputFieldsOnly?: boolean;
   /** Explicit later actions start new intents only after a confirmed completed command. */
   newIntentAfterSuccess?: boolean;
+  /** One transport retry with the original body while the caller and dialog remain active. */
+  retryOnceOnNetworkError?: boolean;
+  /** Re-read a stale target on denial or conflict. Never replay the write or discard form input. */
+  refreshOnTargetRejection?: boolean;
+  /** Reload after a rejected, version-pinned review. Never submit the decision against a newer version. */
+  refreshOnReviewConflict?: boolean;
 }
 
 export interface CommandRequestIdentity {

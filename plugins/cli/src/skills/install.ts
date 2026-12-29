@@ -79,13 +79,23 @@ export function resolveClients(sel: string | undefined): SkillClient[] {
   return parts as SkillClient[];
 }
 
+function selected(bundleDir: string, only?: string) {
+  const all = listBundledSkills(bundleDir);
+  if (only === undefined) return all;
+  const names = new Set(only.split(',').map(s => s.trim().replace(/^auraboot-/, '')));
+  const matches = all.filter(s => names.has(s.name.replace(/^auraboot-/, '')));
+  if (matches.length !== names.size) throw new Error('Unknown skill selection. Run aura skills find.');
+  return matches;
+}
+
 /** Copy every bundled skill into each client's skills dir (overwrites). */
 export function installSkills(opts: {
   bundleDir: string;
   root: string;
   clients: SkillClient[];
+  only?: string;
 }): InstalledSkill[] {
-  const skills = listBundledSkills(opts.bundleDir);
+  const skills = selected(opts.bundleDir, opts.only);
   const written: InstalledSkill[] = [];
   for (const client of opts.clients) {
     for (const skill of skills) {
@@ -104,8 +114,9 @@ export function checkSkills(opts: {
   bundleDir: string;
   root: string;
   clients: SkillClient[];
+  only?: string;
 }): SkillCheck[] {
-  const skills = listBundledSkills(opts.bundleDir);
+  const skills = selected(opts.bundleDir, opts.only);
   const out: SkillCheck[] = [];
   for (const client of opts.clients) {
     for (const skill of skills) {
@@ -124,8 +135,9 @@ export function removeSkills(opts: {
   bundleDir: string;
   root: string;
   clients: SkillClient[];
+  only?: string;
 }): string[] {
-  const skills = listBundledSkills(opts.bundleDir);
+  const skills = selected(opts.bundleDir, opts.only);
   const removed: string[] = [];
   for (const client of opts.clients) {
     for (const skill of skills) {

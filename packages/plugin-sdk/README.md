@@ -7,7 +7,8 @@
 ## Install
 
 ```bash
-pnpm add @auraboot/plugin-sdk
+npm install --ignore-scripts /path/auraboot-dsl-types-0.0.2.tgz \
+  /path/auraboot-nav-model-0.0.1.tgz /path/auraboot-plugin-sdk-0.0.1.tgz
 ```
 
 ## Usage
@@ -25,6 +26,8 @@ export default definePlugin({
   setup(ctx) {
     ctx.registerNavigationResource({
       key: 'my.page',
+      source: 'plugin',
+      plugin: 'my-plugin',
       path: '/my-page',
       title: { en: 'My Page', zh: '我的页面' },
       menu: true,
@@ -40,7 +43,11 @@ export default definePlugin({
 - `PluginContext` — registration APIs available during plugin setup
 - `PluginState` — five-state lifecycle (`discovered` / `installed` / `enabled` / `licensed` / `active`)
 
-See [the platform pivot roadmap](https://github.com/AuraBootTeam/auraboot/blob/main/docs/plans/2026-04/cheerful-moseying-whale.md) for the full architecture.
+Run `node scripts/check-plugin-sdk-consumer.mjs` at the OSS root after
+`pnpm install --frozen-lockfile`. It packs the three public dependencies, compiles
+this example in a temporary application and checks its navigation contribution.
+The host owns registration lifetime. When replacing an extension, remove the old
+registrations before loading the next version. Test this in the actual host too.
 
 ## Stability
 

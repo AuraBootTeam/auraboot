@@ -93,6 +93,21 @@ class CommandSideEffectAggregateTest {
         return dataCaptor.getValue();
     }
 
+    @Test
+    void aggregateOnlyIncludesLiveChildrenOfSoftDeleteModels() {
+        var model = mock(com.auraboot.framework.meta.dto.ModelDefinition.class);
+        when(model.isSoftDelete()).thenReturn(true);
+        when(metaModelService.getModelDefinition("pm_order_line")).thenReturn(java.util.Optional.of(model));
+        executeAggregateAndCapture("sum", List.of());
+        verify(dynamicDataMapper).selectByQuery(contains("AND deleted_flag = FALSE"), anyMap());
+    }
+
+    @Test
+    void aggregateDoesNotRequireDeletedFlagOnHardDeleteModels() {
+        executeAggregateAndCapture("sum", List.of());
+        verify(dynamicDataMapper).selectByQuery(argThat(sql -> !sql.contains("deleted_flag")), anyMap());
+    }
+
     // ── computeAggregate pure unit tests ──────────────────────────────────────
 
     @Nested

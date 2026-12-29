@@ -1,0 +1,142 @@
+[
+  {
+    "code": "pofx_supplier_name",
+    "displayName:zh-CN": "供应商名称",
+    "displayName:en": "Supplier name",
+    "dataType": "text",
+    "constraints": {
+      "required": true,
+      "maxLength": 100
+    }
+  },
+  {
+    "code": "pofx_title",
+    "displayName:zh-CN": "申请标题",
+    "displayName:en": "Title",
+    "dataType": "text",
+    "constraints": {
+      "required": true,
+      "maxLength": 100
+    }
+  },
+  {
+    "code": "pofx_vendor",
+    "displayName:zh-CN": "供应商",
+    "displayName:en": "Supplier",
+    "dataType": "reference",
+    "constraints": {
+      "required": true
+    },
+    "refTarget": {
+      "targetModel": "pofx_supplier",
+      "targetField": "pofx_supplier_name",
+      "valueField": "pid"
+    }
+  },
+  {
+    "code": "pofx_status",
+    "displayName:zh-CN": "审批状态",
+    "displayName:en": "Status",
+    "dataType": "enum",
+    "constraints": {
+      "required": false
+    },
+    "dictCode": "pofx_status_values",
+    "defaultValue": "draft"
+  },
+  {
+    "code": "pofx_total",
+    "displayName:zh-CN": "总金额",
+    "displayName:en": "Total",
+    "dataType": "decimal",
+    "constraints": {
+      "required": false,
+      "precision": 14,
+      "scale": 2,
+      "min": 0
+    },
+    "defaultValue": "0"
+  },
+  {
+    "code": "pofx_item",
+    "displayName:zh-CN": "物料",
+    "displayName:en": "Item",
+    "dataType": "text",
+    "constraints": {
+      "required": true,
+      "maxLength": 100
+    }
+  },
+  {
+    "code": "pofx_parent",
+    "displayName:zh-CN": "采购申请",
+    "displayName:en": "Request",
+    "dataType": "reference",
+    "constraints": {
+      "required": true
+    },
+    "refTarget": {
+      "targetModel": "pofx_request",
+      "targetField": "pofx_title",
+      "valueField": "pid"
+    }
+  },
+  {
+    "code": "pofx_quantity",
+    "displayName:zh-CN": "数量",
+    "displayName:en": "Quantity",
+    "dataType": "integer",
+    "constraints": {
+      "required": true,
+      "min": 1
+    }
+  },
+  {
+    "code": "pofx_price",
+    "displayName:zh-CN": "单价",
+    "displayName:en": "Price",
+    "dataType": "decimal",
+    "constraints": {
+      "required": true,
+      "precision": 14,
+      "scale": 2,
+      "min": 0
+    }
+  },
+  {
+    "code": "pofx_subtotal",
+    "displayName:zh-CN": "小计",
+    "displayName:en": "Subtotal",
+    "dataType": "decimal",
+    "constraints": {
+      "required": false,
+      "precision": 14,
+      "scale": 2,
+      "min": 0
+    }
+  },
+  {
+    "code": "pofx_event",
+    "displayName:zh-CN": "通知类型",
+    "displayName:en": "Event",
+    "dataType": "text",
+    "constraints": {
+      "required": true,
+      "maxLength": 100
+    }
+  },
+  {
+    "code": "pofx_source",
+    "displayName:zh-CN": "采购申请",
+    "displayName:en": "Request",
+    "dataType": "reference",
+    "constraints": {
+      "required": true
+    },
+    "refTarget": {
+      "targetModel": "pofx_request",
+      "targetField": "pofx_title",
+      "valueField": "pid"
+    }
+  }
+]

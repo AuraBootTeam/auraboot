@@ -173,7 +173,11 @@ export function ReviewDrawerEvidenceRail({
                 >
                   <span className="text-text-2 shrink-0 font-medium">{label}</span>
                   <span
-                    className="text-text max-w-[260px] min-w-0 truncate font-semibold"
+                    className={
+                      item.wrap
+                        ? 'text-text min-w-0 whitespace-pre-wrap break-words font-semibold [overflow-wrap:anywhere]'
+                        : 'text-text max-w-[260px] min-w-0 truncate font-semibold'
+                    }
                     title={value}
                   >
                     {value}

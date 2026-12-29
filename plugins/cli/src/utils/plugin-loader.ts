@@ -1,3 +1,4 @@
+import { extendedResources } from '../dsl/contracts.js';
 import { readFileSync, existsSync, readdirSync, statSync, realpathSync } from 'fs';
 import { join, resolve, relative, isAbsolute } from 'path';
 
@@ -5,6 +6,7 @@ export interface PluginManifest {
   pluginId: string;
   namespace: string;
   version: string;
+  requiredPermissions?: string[];
   resourceDirs?: Record<string, string>;
   displayName?: string;
   description?: string;
@@ -85,8 +87,9 @@ export function loadPlugin(dir: string): PluginFiles {
   }
 
   // Public declarations follow explicit manifest paths rather than conventional config filenames.
-  for (const resourceType of ['publicResources', 'publicQueries', 'pageContributions']) {
-    const declaredPath = manifest.resourceDirs?.[resourceType];
+  for (const resourceType of ['publicResources', 'publicQueries', ...extendedResources.map(([, ,key]) => key)]) {
+    const fileKey = extendedResources.find(([, ,key])=>key===resourceType)?.[1] ?? resourceType;
+    const declaredPath = manifest.resourceDirs?.[resourceType] ?? manifest.resourceDirs?.[fileKey];
     if (declaredPath === undefined) continue;
     if (typeof declaredPath !== 'string' || !declaredPath) {
       throw new Error(`Invalid public publication path: ${resourceType}`);
@@ -118,6 +121,10 @@ export function loadPlugin(dir: string): PluginFiles {
         throw new Error(`Invalid public publication file ${relative(pluginDir, file)}: ${(error as Error).message}`);
       }
     }
+    if(fileKey !== resourceType && JSON.stringify(resourceFiles.get(fileKey)) === JSON.stringify(resources))
+      resourceFiles.delete(fileKey);
+    if(resourceType==='pageContributions' && JSON.stringify(resourceFiles.get('page-contributions')) === JSON.stringify(resources))
+      resourceFiles.delete('page-contributions');
     resourceFiles.set(resourceType, resources);
   }
 

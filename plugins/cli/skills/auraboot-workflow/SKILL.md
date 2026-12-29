@@ -9,14 +9,17 @@ Add executable behavior to a model. All writes go through the command pipeline; 
 
 ## Before you start
 
+Local files can be authored offline. For live MCP discovery start with the read profile. Only use dsl-authoring for authorized creation, preview first and confirm the target tenant before writing.
+
 ```bash
-aura status && aura doctor
+# Live instance only: aura status && aura doctor
 aura exec --help
 ```
 
 ## Author a command
 
-- Create a command definition with the `create_command` MCP tool (`dryRun:true` first), or scaffold locally with `aura dsl scaffold`.
+- Create a command definition with the `create_command` MCP tool (`dryRun:true` first), or scaffold locally with `aura dsl scaffold commands <model_code>`.
+- Scaffolding generates create, update and delete. For state transitions define the target or transition rules explicitly. An enum alone does not define the allowed transitions.
 - `commands.json` `inputFields` is a **list of field codes** (`List<String>`); rich input schemas go in `inputSchema`, not `inputFields`.
 - **Binding rules must be a separate `bindingRules.json`** registered in `resourceDirs`. Inline `bindingRules` inside `commands.json` are silently ignored on import.
 
@@ -38,3 +41,7 @@ aura plugin validate . --agent-mode      # fix all errors, then import
 ```
 
 A validator pass proves the command is well-formed, not that the button wired to it does anything. After import, execute the command (or drive the page action) and confirm the record actually changed — check via `aura query <model>` or the detail page.
+
+## Test the approval boundary
+
+Write a table of actor, starting state, command, next state and side effects. Check `aura schema get command --examples`, then `aura diagnose command <code> -d .`. Include reject and resubmit. Test the boundary on both sides of a routing threshold. After approval retry with a stale version and read the parent, children and event IDs back. Require a single successful transition and no duplicate effect.

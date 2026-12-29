@@ -17,6 +17,7 @@ import { describeCommandPipelineTool } from './tools/read/describeCommandPipelin
 import { dispatchAgentTool } from './tools/read/dispatchAgent.js';
 import { listAgentsTool } from './tools/read/listAgents.js';
 import { listToolsTool } from './tools/read/listTools.js';
+import { queryDslSchemaTool } from './tools/read/queryDslSchema.js';
 import { queryDslCapabilitiesTool } from './tools/read/queryDslCapabilities.js';
 import { queryEntityTool } from './tools/read/queryEntity.js';
 import { queryExistingModelsTool } from './tools/read/queryExistingModels.js';
@@ -70,6 +71,7 @@ export function buildToolRegistry(
     askAuraBotTool(client),
     // Discovery tools — pre-create context for write tools.
     queryDslCapabilitiesTool(client),
+    queryDslSchemaTool(),
     queryExistingModelsTool(client),
     queryPageSchemasTool(client),
     // Static doc tool — pipeline phase reference for LLM context.
@@ -107,7 +109,7 @@ export async function startMcpServer(options: {
 
   const server = new McpServer({
     name: 'aura',
-    version: '2.0.0',
+    version: '2.0.1',
   });
 
   const discovery = await discoverAgent(client);

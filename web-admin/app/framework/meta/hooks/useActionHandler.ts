@@ -382,6 +382,7 @@ interface ExecuteCommandOptions {
   asyncTaskLabel?: string;
   expectedVersion?: number;
   clientRequestId?: string;
+  allowNetworkRetry?: () => boolean;
 }
 
 function notifyActionToast(
@@ -471,9 +472,14 @@ export interface UseActionHandlerOptions {
   // Toast (可选)
   showToast?: (message: string, type: 'success' | 'error' | 'warning' | 'info') => void;
 
+  /** The detail page renders rejected writes in its persistent alert. */
+  inlineRejectionFeedback?: boolean;
+
   // 错误回调 (可选)
   onError?: (error: Error) => void;
 }
+
+class RejectionRefreshError extends Error {}
 
 export interface UseActionHandlerResult {
   handleAction: (button: ButtonConfig, record?: Record<string, any>) => Promise<void>;
@@ -519,6 +525,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
     token,
     showToast,
     onError,
+    inlineRejectionFeedback,
   } = options;
   const effectiveShowToast = showToast ?? runtime?.getShowToast?.();
   const notifyToast = useCallback(
@@ -647,7 +654,23 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
           params: body,
           token,
         });
-      let result = await sendCommand();
+      let retriedNetworkFailure = false;
+      const sendWithRecovery = async () => {
+        const reply = await sendCommand();
+        // Re-opening the form reads a different version after a lost commit. Only an opted-in
+        // idempotent action can resend the original envelope, including its pinned version.
+        if (
+          !retriedNetworkFailure &&
+          String(reply?.code).toLowerCase() === 'network_error' &&
+          commandOptions.clientRequestId &&
+          commandOptions.allowNetworkRetry?.()
+        ) {
+          retriedNetworkFailure = true;
+          return sendCommand();
+        }
+        return reply;
+      };
+      let result = await sendWithRecovery();
 
       // Strict CAS contract (#1752): when no version was resolvable up front, a
       // CAS_VERSION_REQUIRED conflict names the target model — complete the
@@ -669,7 +692,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
           const version = toExpectedVersion(record?.row_version ?? record?.rowVersion);
           if (version != null) {
             body.expectedVersion = version;
-            result = await sendCommand();
+            result = await sendWithRecovery();
           }
         }
       }
@@ -1142,6 +1165,10 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
               operationType,
               {
                 ...requestMetadata,
+                allowNetworkRetry:
+                  policy?.idempotent === true && policy.retryOnceOnNetworkError === true
+                    ? () => !actionSignal?.aborted && !actionScope?.aborted
+                    : undefined,
                 suppressAsyncSubmitToast: promptUploadUsesPanelFeedback,
                 asyncTaskLabel: getLocalizedText(
                   normalizedButton.label || normalizedButton.content || normalizedButton.code,
@@ -1158,7 +1185,54 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                     token,
                   )),
               },
-            );
+            ).catch(async (failure: unknown) => {
+              const conflict =
+                failure instanceof CommandExecutionError &&
+                (failure.httpStatus === 409 || failure.code === '41001');
+              const refreshReview =
+                policy?.refreshOnReviewConflict === true &&
+                reviewedVersion !== undefined &&
+                !!collectedInputs &&
+                conflict;
+              const refreshTarget =
+                policy?.refreshOnTargetRejection === true &&
+                !collectedInputs &&
+                failure instanceof CommandExecutionError &&
+                (failure.httpStatus === 403 || failure.code === '403' || conflict);
+              const reload = context.loadDataForReview ?? context.loadData;
+              if (
+                (refreshTarget || refreshReview) &&
+                targetRecordPid &&
+                (reload || (refreshIds?.length && dataSourceManager?.reload)) &&
+                !actionSignal?.aborted &&
+                !actionScope?.aborted
+              ) {
+                try {
+                  if (reload) {
+                    await reload();
+                  } else if (refreshIds?.length && dataSourceManager) {
+                    await dataSourceManager.reload(refreshIds);
+                    const readFailure = refreshIds
+                      .map((id) => dataSourceManager.getState?.(id)?.error)
+                      .find(Boolean);
+                    if (readFailure) throw readFailure;
+                  }
+                } catch {
+                  // A failed read must never turn the rejected write into a success.
+                  throw new RejectionRefreshError(
+                    locale?.startsWith('zh')
+                      ? '本次操作未生效，记录刷新失败。请刷新页面后核对当前状态。'
+                      : 'The action was rejected and the record could not be refreshed. Reload the page to check its status.',
+                  );
+                }
+                throw new RejectionRefreshError(
+                  locale?.startsWith('zh')
+                    ? '本次操作未生效。已刷新，请核对当前状态。'
+                    : 'The action was rejected. Check the refreshed record.',
+                );
+              }
+              throw failure;
+            });
             reviewableConfirmation = false;
             if (actionSignal?.aborted || actionScope?.aborted) return;
             submissionFeedback.completeResult(commandResult, true);
@@ -1641,7 +1715,9 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
         console.error(`[useActionHandler] Action execution failed (${button.code}):`, err);
         submittedError = errorMessage;
         setError(errorMessage);
-        notifyToast(errorMessage, 'error');
+        if (!inlineRejectionFeedback || !(err instanceof RejectionRefreshError)) {
+          notifyToast(errorMessage, 'error');
+        }
         if (onError) onError(errorObject);
       } finally {
         submissionFeedback.finalize();
@@ -1659,6 +1735,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
       token,
       notifyToast,
       onError,
+      inlineRejectionFeedback,
       executeCommand,
       resolveNavigateTo,
       showConfirmDialog,

@@ -1,3 +1,4 @@
+import { deadline } from './deadline.mjs';
 import { repairWatch } from './repair-watch.mjs';
 import { observations } from './monitor.mjs';
 import { expect } from '@playwright/test';
@@ -60,7 +61,9 @@ export function operations({
     const detail = await popup;
     await expect(detail.locator('body')).toContainText(label, { timeout: 20000 });
     // The title renders before the asynchronous relationship label.
-    await expect(detail.getByText(row.label, { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    await expect(detail.getByText(row.label, { exact: true }).first()).toBeVisible({
+      timeout: 20000,
+    });
     assert.ok(detail.url().endsWith('/view/' + row.result));
     await capture(detail, id === 'A2' ? 'A3' : 'A6');
     return row.result;
@@ -286,8 +289,37 @@ export function operations({
     await capture(sales, 'B-recovered');
   }
   return {
-    ...observations({ waitForRestart, config, tenant, login, list, ask, read, capture, post, output, button }),
-    repairWatch: () => repairWatch({ config, tenant, login, list, ask, read, capture, insert, output, button }),
+    ...observations({
+      waitForRestart,
+      config,
+      tenant,
+      login,
+      list,
+      ask,
+      read,
+      capture,
+      post,
+      output,
+      button,
+    }),
+    startDeadlineSoak: () =>
+      deadline({
+        config,
+        tenant,
+        login,
+        list,
+        ask,
+        read,
+        capture,
+        insert,
+        output,
+        button,
+        soak: true,
+      }),
+    deadline: () =>
+      deadline({ config, tenant, login, list, ask, read, capture, insert, output, button }),
+    repairWatch: () =>
+      repairWatch({ config, tenant, login, list, ask, read, capture, insert, output, button }),
     changedBatch: () => accounts(true, true),
     recoverAction,
     actions: () => accounts(false),

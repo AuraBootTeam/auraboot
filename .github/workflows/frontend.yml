@@ -7,7 +7,9 @@ on:
       - 'web-admin/**'
       - 'scripts/performance/**'
       - 'plugins/cli/**'
-      - 'plugins/schemas/plugin-manifest.schema.json'
+      - 'plugins/schemas/**'
+      - 'plugins/test-fixtures/**'
+      - 'platform/src/testFixtures/resources/plugin/**'
       - 'scripts/import-plugins.sh'
       - 'scripts/dev/plugin-assembly*'
       - 'contracts/internal-web-admin/**'
@@ -20,8 +22,17 @@ on:
       - 'platform/platform-app/src/main/resources/**'
       - 'platform/build.gradle'
       - 'packages/**'
+      - 'scripts/check-plugin-sdk-consumer.mjs'
+      - 'scripts/check-agent-release.mjs'
+      - 'examples/procurement/**'
+      - 'scripts/audit-dsl-coverage.mjs'
+      - 'scripts/test-dsl-coverage.mjs'
+      - 'scripts/dsl-coverage-baseline.json'
+      - 'plugins/*/config/**'
+      - 'plugins/*/plugin.json'
+      - 'platform/src/main/java/com/auraboot/framework/meta/constant/DslRegistry.java'
+      - 'platform/src/main/java/com/auraboot/framework/plugin/**'
       - 'plugins/**/config/dashboards/**'
-      - 'plugins/schemas/dashboards.schema.json'
       - 'scripts/validate-plugin-dashboards.mjs'
       - 'scripts/oss-specialized-profiles.test.mjs'
       - 'oss-scope.json'
@@ -35,7 +46,9 @@ on:
       - 'web-admin/**'
       - 'scripts/performance/**'
       - 'plugins/cli/**'
-      - 'plugins/schemas/plugin-manifest.schema.json'
+      - 'plugins/schemas/**'
+      - 'plugins/test-fixtures/**'
+      - 'platform/src/testFixtures/resources/plugin/**'
       - 'scripts/import-plugins.sh'
       - 'scripts/dev/plugin-assembly*'
       - 'contracts/internal-web-admin/**'
@@ -48,8 +61,17 @@ on:
       - 'platform/platform-app/src/main/resources/**'
       - 'platform/build.gradle'
       - 'packages/**'
+      - 'scripts/check-plugin-sdk-consumer.mjs'
+      - 'scripts/check-agent-release.mjs'
+      - 'examples/procurement/**'
+      - 'scripts/audit-dsl-coverage.mjs'
+      - 'scripts/test-dsl-coverage.mjs'
+      - 'scripts/dsl-coverage-baseline.json'
+      - 'plugins/*/config/**'
+      - 'plugins/*/plugin.json'
+      - 'platform/src/main/java/com/auraboot/framework/meta/constant/DslRegistry.java'
+      - 'platform/src/main/java/com/auraboot/framework/plugin/**'
       - 'plugins/**/config/dashboards/**'
-      - 'plugins/schemas/dashboards.schema.json'
       - 'scripts/validate-plugin-dashboards.mjs'
       - 'scripts/oss-specialized-profiles.test.mjs'
       - 'oss-scope.json'
@@ -95,6 +117,8 @@ jobs:
 
       - name: Build workspace packages
         run: pnpm build:packages
+      - name: Verify packed extension SDK from a standalone consumer
+        run: node scripts/check-plugin-sdk-consumer.mjs
 
       - name: Lint web-admin
         working-directory: web-admin
@@ -125,6 +149,14 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
           npm test
+          npm run test:consumer
+
+      - name: Check DSL coverage and publishable CLI contents
+        run: |
+          node scripts/audit-dsl-coverage.mjs --out "$RUNNER_TEMP/dsl-coverage.json"
+          node scripts/test-dsl-coverage.mjs "$RUNNER_TEMP/dsl-coverage.json"
+          node examples/procurement/check-changes.mjs
+          node scripts/check-agent-release.mjs
 
       - name: Optional plugin assembly contract
         run: node --test scripts/dev/plugin-assembly.test.mjs

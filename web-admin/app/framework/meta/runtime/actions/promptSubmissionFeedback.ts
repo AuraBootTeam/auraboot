@@ -14,7 +14,7 @@ export interface PromptSubmissionFeedback {
   attach(requestId: number, signals: AbortSignal[], onDispose: () => void): void;
   submit(): boolean;
   getState(): Readonly<PromptSubmissionState>;
-  subscribe(listener: (state: Readonly<PromptSubmissionState>) => void): () => void;
+  subscribe(listener: (state: Readonly<PromptSubmissionState>, response?: unknown) => void): () => void;
   completeResult(result?: unknown, terminalConfirmed?: boolean): void;
   fail(error: unknown, messageOverride?: string): void;
   finalize(): void;
@@ -77,10 +77,10 @@ export function createPromptSubmissionFeedback(
   let state: PromptSubmissionState = { phase: 'idle' };
   let cleanup = () => {};
   let onDispose = () => {};
-  const listeners = new Set<(state: Readonly<PromptSubmissionState>) => void>();
-  const publish = (next: PromptSubmissionState) => {
+  const listeners = new Set<(state: Readonly<PromptSubmissionState>, response?: unknown) => void>();
+  const publish = (next: PromptSubmissionState, response?: unknown) => {
     state = next;
-    listeners.forEach((listener) => listener(state));
+    listeners.forEach((listener) => listener(state, response));
   };
   const fallback = (zh: string, en: string) =>
     options.locale?.toLowerCase().startsWith('zh') ? zh : en;
@@ -148,7 +148,7 @@ export function createPromptSubmissionFeedback(
             'The command was accepted; its final result is not confirmed. Close and refresh from the original page to review. Your inputs are retained.',
           ),
         });
-      } else publish({ phase: 'succeeded' });
+      } else publish({ phase: 'succeeded' }, result);
     },
     fail(error, messageOverride) {
       if (!attached || disposed || state.phase !== 'submitting') return;

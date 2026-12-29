@@ -133,7 +133,7 @@ chore: upgrade Spring Boot to 3.5.1
 > `main` run them too. For fast local feedback before pushing, the
 > self-contained gates remain available: the `scripts/check-*.sh` suite
 > (boundary, scope, schema, docs), the Gradle test gates
-> (`./gradlew test` / `check`), and the Playwright suites under `tests/e2e`.
+> (`./gradlew test` / `check`), and the Playwright suites under `web-admin/tests/e2e`.
 > If a CI check fails, fix the workflow or the code — either is a normal pull
 > request change.
 
@@ -200,13 +200,9 @@ Use the [Feature Request template](https://github.com/AuraBootTeam/auraboot/issu
 
 AuraBoot's plugin system lets you extend the platform through declarative JSON configuration.
 
-```bash
-# The CLI is not published to npm yet — run it from this repository.
-cd plugins/cli && pnpm install
-npx tsx src/index.ts plugin init my-plugin
-# Edit config files — add models, fields, commands, pages
-npx tsx src/index.ts plugin import ./my-plugin --target http://localhost:6443
-```
+Follow the [OSS agent quick start](AGENTS.md) for a local CLI build, a
+disposable plugin and isolated package tests. Inspect the target tenant and
+preview changes before importing into a test instance.
 
 See the [plugin development guide](https://docs.auraboot.com) for details.
 
@@ -249,6 +245,24 @@ For organizations, a Corporate CLA may be required if your employer holds rights
 
 ## Documentation contributions
 
-User-facing documentation is maintained separately from this code repository and published at [docs.auraboot.com](https://docs.auraboot.com). This repository intentionally keeps no `docs/` tree (beyond code-coupled test fixtures). To propose documentation changes, open a [GitHub issue](https://github.com/AuraBootTeam/auraboot/issues) or use the [website feedback form](https://www.auraboot.com/contact?interest=feedback), and the docs team will fold it into the site.
+User-facing documentation is maintained separately from this code repository and published at [docs.auraboot.com](https://docs.auraboot.com). See [engineering references](docs/README.md) and the [agent quick start](AGENTS.md) for repository-specific instructions. To propose documentation changes, open a [GitHub issue](https://github.com/AuraBootTeam/auraboot/issues) or use the [website feedback form](https://www.auraboot.com/contact?interest=feedback), and the docs team will fold it into the site.
 
 Thank you for helping make AuraBoot better!
+
+### Choosing an extension boundary
+
+| Requirement | Starting point | Regression evidence |
+|---|---|---|
+| Models, bindings, dictionary labels or pages | Plugin DSL and `aura schema list` | Strict validation, negative fixture and browser readback |
+| Authorized state change | Command and binding rules | Allowed execution, denial and unchanged data on rejection |
+| External service | [Open Platform SDK](packages/open-platform-sdk/README.md) | Versioned OpenAPI, granted scope, event signature and idempotency |
+| Server logic beyond declarative rules | Hybrid plugin handler behind a command | Focused Gradle tests, tenant context and command permission checks |
+| Web contribution | [Plugin SDK](packages/plugin-sdk/README.md) | `node scripts/check-plugin-sdk-consumer.mjs` and host registration tests |
+| Shared runtime behavior | Kernel change with a minimal failing example | Update affected schemas, CLI, SDK and runtime tests in the same change |
+
+For a CLI contribution reproduce the failing input in plugins/cli/tests, run
+`npm run build`, `npm test` and `npm run test:consumer` there. For DSL action
+changes also run `node scripts/check-dsl-actions.mjs` and
+`node --test scripts/command-input-source-contract.test.mjs` from the root.
+Report the public reproduction, changed contract, compatibility impact and
+the [acceptance checks](plugins/cli/README.md#live-acceptance) actually run.

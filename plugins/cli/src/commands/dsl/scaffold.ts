@@ -64,7 +64,7 @@ function pageTitle(modelCode: string, kind: 'list' | 'form' | 'detail') {
 function generateV4Pages(
   modelCode: string,
   namespace: string,
-  fields: Array<{ code: string; dataType?: string; binding?: { required?: boolean } }>,
+  fields: Array<{ code: string; dataType?: string; dictCode?: string; extension?: { dictCode?: string; referenceModel?: string }; binding?: { required?: boolean }; constraints?: { required?: boolean; maxLength?: number } }>,
 ) {
   const shortCode = modelCode.replace(`${namespace}_`, '');
   const permissionCode = `${namespace.toUpperCase()}.${shortCode}.manage`;
@@ -111,6 +111,7 @@ function generateV4Pages(
         columns: fields.slice(0, 8).map(field => ({
           field: field.code,
           label: fieldLabel(field.code),
+          dictCode: field.dictCode ?? field.extension?.dictCode,
           width: 150,
           sortable: true,
         })),
@@ -151,11 +152,11 @@ function generateV4Pages(
         blockType: 'form-section',
         area: 'main',
         title: { 'zh-CN': '基本信息', 'en-US': 'Basic Information' },
-        fields: fields.map((field, index) => ({
+        fields: fields.map(field => ({
           field: field.code,
           label: fieldLabel(field.code),
           colSpan: field.dataType === 'text' ? 12 : 6,
-          required: field.binding?.required === true || index === 0,
+          required: field.binding?.required === true || field.constraints?.required === true,
         })),
       },
       {
@@ -355,7 +356,7 @@ function generateModelScaffold(code: string, namespace: string, fields: ParsedFi
   return { model, fieldDefs, bindings, commands, listPage, formPage, detailPage, permissions, menu, i18n };
 }
 
-function generateCommandsForModel(modelCode: string, namespace: string, idx: any) {
+export function generateCommandsForModel(modelCode: string, namespace: string, idx: any) {
   const fields = idx.fieldsByModel.get(modelCode) || [];
   const editableFields = fields.filter((f: any) => f.binding?.editable !== false).map((f: any) => f.code);
 
@@ -408,27 +409,8 @@ function generateCommandsForModel(modelCode: string, namespace: string, idx: any
     },
   ];
 
-  // Add STATE_TRANSITION if model has a status-like field
-  const statusField = fields.find((f: any) =>
-    f.dataType === 'enum' && (f.code.includes('status') || f.code.includes('state')),
-  );
-  if (statusField) {
-    commands.push({
-      code: `${namespace}:transition_${shortCode}`,
-      'displayName:zh-CN': `Transition ${shortCode}`,
-      'displayName:en': `Transition ${shortCode}`,
-      type: 'state_transition',
-      modelCode,
-      stateField: statusField.code,
-      permissions: [`${namespace.toUpperCase()}.${shortCode}.manage`],
-      agent_hint: `Change the status of a ${shortCode}`,
-      cmd_risk_level: 'L1',
-      precondition_description: 'Record must exist and current status must allow transition',
-      idempotent: false,
-      reversible: true,
-    });
-  }
-
+  // An enum alone supplies neither target states nor authorized transitions.
+  // Leave state-changing commands to the author with explicit business rules.
   return commands;
 }
 

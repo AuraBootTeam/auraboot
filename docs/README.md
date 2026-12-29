@@ -4,6 +4,8 @@ User-facing documentation (guides, tutorials, API reference) lives at
 [auraboot.com/docs](https://www.auraboot.com/docs) — bilingual (English / 简体中文).
 This directory holds engineering-facing material that ships with the repository.
 
+Start with the [Agent + DSL guide](system-reference/agent/README.md) for CLI-only development, testing and delivery. See the [toolchain release matrix](system-reference/oss-toolchain-release.md) for published versions.
+
 ## Directory map
 
 | Directory | Contents |
@@ -15,6 +17,8 @@ This directory holds engineering-facing material that ships with the repository.
 | [`api-fixtures/`](./api-fixtures/) | Shared fixtures referenced by API contract tests. |
 
 ## Feature requirements and target contracts
+
+- [第三方 Agent 独立开发与交付专项](system-reference/oss-agent-delivery.md)
 
 - [插件导入中断恢复](system-reference/plugin-import-recovery.md) 说明重试条件和过期记录处理方式。
 - [Java Agent Harness 的职责与验收](system-reference/java-agent-harness.md)

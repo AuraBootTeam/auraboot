@@ -970,6 +970,21 @@
     "DataSourceConfig": {
       "type": "object",
       "properties": {
+        "anyPermissionCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Detail pages skip this source unless the viewer has at least one listed permission."
+        },
+        "shareReadBatch": {
+          "type": "boolean",
+          "description": "Opt in only for side-effect-free command projections in the same synchronous batch."
+        },
+        "coalesceStateReads": {
+          "type": "boolean",
+          "description": "For named queries and opt-in shareReadBatch API projections. Explicit reloads always request fresh rows."
+        },
         "id": {
           "type": "string"
         },
@@ -1914,6 +1929,39 @@
           "type": "boolean",
           "description": "Keep this command input draft until the native executor reports its result."
         },
+        "resultFields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/definitions/LocalizedText"
+                  }
+                ]
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/definitions/LocalizedText"
+                }
+              }
+            },
+            "required": [
+              "field",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Keep only these scalar receipt fields visible after a confirmed command. Requires waitForResult."
+        },
         "width": {
           "type": "number",
           "description": "Maximum pixel width, clamped to the viewport by the shared dialog."
@@ -2422,6 +2470,11 @@
     "TableConfig": {
       "type": "object",
       "properties": {
+        "mobileLayout": {
+          "type": "string",
+          "const": "cards",
+          "description": "Stack labeled fields for flat, read-only list pages in narrow containers."
+        },
         "showTitle": {
           "type": "boolean",
           "description": "Render the block title and existing block buttons together above the rows."
@@ -2856,6 +2909,10 @@
     "ColumnConfig": {
       "type": "object",
       "properties": {
+        "permissionCode": {
+          "type": "string",
+          "description": "Dynamic list visibility and reference lookup. APIs enforce access separately."
+        },
         "textPreviewLength": {
           "type": "number",
           "description": "Optional disclosure for long read-only text; the complete value remains available."
@@ -3746,6 +3803,11 @@
         "pinFirstColumn": {
           "type": "boolean",
           "description": "Overrides automatic first-column pinning for a read-only table."
+        },
+        "mobileLayout": {
+          "type": "string",
+          "const": "cards",
+          "description": "Stack labeled cells and keep actions visible on narrow, read-only lists."
         },
         "editableWhen": {
           "type": "string"

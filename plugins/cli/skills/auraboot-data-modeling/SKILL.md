@@ -9,7 +9,9 @@ Design and evolve dynamic models on an AuraBoot instance. **You navigate and aut
 
 ## Before you start
 
-1. Confirm the instance is reachable and you are authenticated to the right tenant:
+Local files can be authored offline. For live MCP discovery start with the read profile. Only use dsl-authoring for authorized creation, preview first and confirm the target tenant before writing.
+
+1. For online work, confirm the instance is reachable and you are authenticated to the right tenant:
    ```bash
    aura status        # health + connection
    aura doctor        # skills + MCP + tenant pinned + command service reachable
@@ -18,7 +20,9 @@ Design and evolve dynamic models on an AuraBoot instance. **You navigate and aut
 
 ## Discover before you create (avoid collisions)
 
-- `query_dsl_capabilities` (MCP) — the canonical map of supported kinds / block types / data types. **Call this before generating any schema** so you only use real capabilities.
+Offline, use the bundled schemas and inspect local resources with `aura dsl list models`. Recheck instance capabilities before import.
+
+- `query_dsl_capabilities` (MCP) — the canonical map of supported kinds / block types / data types. For online work call this before generating a schema so you only use real capabilities.
 - `query_existing_models` (MCP) — list models already in the tenant. **Call before `create_model`** so you don't collide with an existing model code.
 
 ## Author
@@ -43,3 +47,7 @@ Returns aggregated JSON `{ ok, errorCount, errors[] }`; each error carries `code
 ## Then
 
 Hand off to `auraboot-ui-builder` to build pages over the model, or `auraboot-workflow` to add commands.
+
+## Check a relation end to end
+
+Use the CLI and bundled Skills for DSL development. No SDK or repository is required. Inspect `aura schema list` and `aura schema get field --examples` before declaring a relation. Resolve both model codes, stored key and display field against the actual definitions. Check the same codes in command inputs, pages and grants with `aura plugin validate . --strict` and `aura dsl diagnose`. A JSON Schema match alone cannot prove the lookup resolves. Link two parents to separate children and verify reassignment or deletion updates only the intended total.

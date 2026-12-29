@@ -13,6 +13,40 @@ final class SetPlanCoverage {
     private final Set<String> timelines = new LinkedHashSet<>();
     private final Map<String, String> timelineObjects = new java.util.LinkedHashMap<>();
     private boolean started;
+    private final Set<String> inspectedChildren = new LinkedHashSet<>();
+    private final Set<String> namedChildren = new LinkedHashSet<>();
+    private boolean rootInspected;
+
+    static boolean deadlineRequest(String question) {
+        return question != null && question.matches("(?s).*(持续关注|持续监控|持续跟踪).*")
+                && question.matches("(?s).*(逾期|到期|超期).*");
+    }
+
+    Map<String,Object> deadlineCorrection(Map<?,?> plan,String question) {
+        if (!deadlineRequest(question) || !rootInspected)
+            return Map.of("success",true,"outcome","definitions","instruction","Inspect the current root first with inspect:[].");
+        var missing = new LinkedHashSet<>(List.of("due","quantity","completed","state","active","action"));
+        if (plan.containsKey("extension") || question.matches("(?s).*(延期|续期|续借).*"))
+            missing.addAll(List.of("extension","decision","approved","revised"));
+        if (question.matches("(?s).*(降序|从高到低).*")) missing.add("priority");
+        missing.removeIf(key -> plan.get(key) instanceof String value && !value.isBlank());
+        var required = new LinkedHashSet<>(namedChildren);
+        for (var key : List.of("action","settlement","extension")) {
+            if (plan.get(key) instanceof String path) {
+                if (!inspectedChildren.contains(path)) missing.add(key);
+                required.remove(path);
+            }
+        }
+        if (plan.get("settlement") instanceof String path && plan.get("completed") instanceof String field
+                && field.startsWith(path + ".")) {
+            return Map.of("success", true, "outcome", "definitions", "instruction",
+                    "No data queried. Use the bare field label from the settlement inspection for completed. "
+                            + "Keep the relationship in settlement only. Resend the full deadline plan.");
+        }
+        if (missing.isEmpty() && required.isEmpty()) return null;
+        return Map.of("success",true,"outcome","definitions","missing",missing,"relations",required,
+                "instruction","Inspect missing child paths individually. Resend the complete deadline plan, including the exact internal task path in action. If unsupported, ask for clarification.");
+    }
 
     static boolean membershipOnly(String question) {
         return question != null && question.matches("(?is).*(哪些|筛选.{0,40}(?:没有|不存在|未见|存在)|\\bwhich\\b).*")
@@ -37,6 +71,13 @@ final class SetPlanCoverage {
         // A missing edge (including an invisible target) cannot be replaced with
         // a similarly named field on a nearer object.
         if (input.get("inspect") instanceof List<?> inspected) {
+            if (inspected.isEmpty() && result.get("next") instanceof List<?> children) {
+                rootInspected = true;
+                for (var child : children) if (child instanceof String path && question.contains(label(path)))
+                    namedChildren.add(path);
+            }
+            if (inspected.size()==1 && inspected.getFirst() instanceof String path && result.containsKey("fields"))
+                inspectedChildren.add(path);
             for (Object step : inspected) {
                 String name = label(step);
                 if (name.length() >= 2 && question.contains(name)) requestedObjects.add(name);
@@ -45,6 +86,8 @@ final class SetPlanCoverage {
         if (result.get("level") instanceof Number n && n.intValue() > 0
                 && input.get("inspect") instanceof List<?> path && !path.isEmpty()) {
             branches.add(label(path.getFirst()));
+            if (path.size() == 1 && path.getFirst() instanceof String first
+                    && Boolean.TRUE.equals(result.get("terminalTimeline"))) timelines.add(first);
             if (n.intValue() == 1 && path.size() == 1 && path.getFirst() instanceof String step
                     && timelines.contains(step) && result.get("object") instanceof String object
                     && List.of().equals(result.get("next"))) {
@@ -108,6 +151,12 @@ final class SetPlanCoverage {
         for (Object raw : rules) {
             if (!(raw instanceof Map<?, ?> rule)) continue;
             if (rule.get("path") instanceof List<?> path && !path.isEmpty()) {
+                if (path.size() > 1 && path.getFirst() instanceof String first && timelines.contains(first)) {
+                    return Map.of("success", true, "outcome", "definitions", "terminalPath", List.of(first),
+                            "instruction", "No rows queried. Timelines are alternative one-step paths, never a chain. "
+                                    + "Inspect the requested timeline alone. Use its exact single-step path and level 1 "
+                                    + "for its fields, then resend all rules. If the field is absent, ask for clarification.");
+                }
                 var issue = incompletePath(rule, path.size());
                 if (issue != null) return issue;
                 missing.remove(label(path.getFirst()));

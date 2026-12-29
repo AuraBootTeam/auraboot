@@ -29,16 +29,23 @@ class ObservationWorker {
     private final AnalysisActions actions;
     private final UserRoleService roles;
 
-    record Claim(String id, long tenant, long user, long member, Long env, int revision) {}
+    record Claim(String id, long tenant, long user, long member, Long env, int revision, boolean watch) {}
+
+    // Interleave tenants before limiting the batch. Keep each tenant's oldest work first.
+    static final String DUE = """
+            SELECT pid,tenant_id,user_id,member_id,env_id,revision,kind FROM (
+                SELECT pid,tenant_id,user_id,member_id,env_id,revision,kind,due_at,
+                       row_number() OVER (PARTITION BY tenant_id ORDER BY due_at,pid) AS turn
+                FROM ab_agent_analysis_monitor
+                WHERE due_at<=now() AND state IN ('active','queued')
+            ) pending ORDER BY turn,due_at,pid LIMIT 8
+            """;
 
     @Scheduled(fixedDelayString = "${agent.observation.poll-ms:5000}", initialDelay = 10000)
     void poll() {
         var due =
                 db.query(
-                        """
-            SELECT pid,tenant_id,user_id,member_id,env_id,revision FROM ab_agent_analysis_monitor
-            WHERE due_at<=now() AND state IN ('active','queued') ORDER BY due_at,pid LIMIT 8
-            """,
+                        DUE,
                         (r, i) ->
                                 new Claim(
                                         r.getString(1),
@@ -46,10 +53,22 @@ class ObservationWorker {
                                         r.getLong(3),
                                         r.getLong(4),
                                         r.getObject(5, Long.class),
-                                        r.getInt(6)));
+                                        r.getInt(6),
+                                        "watch".equals(r.getString(7))));
         for (var claim : due) {
             try {
-                MetaContext.runWithSnapshot(null, () -> execute(claim));
+                for (int attempt = 1; ; attempt++) {
+                    try {
+                        MetaContext.runWithSnapshot(null, () -> execute(claim));
+                        break;
+                    } catch (RuntimeException failure) {
+                        if (!claim.watch() || !ObservationRetry.aborted(failure)) throw failure;
+                        if (!ObservationRetry.backoff(attempt)) {
+                            log.info("Contended observation deferred: {}", claim.id());
+                            break;
+                        }
+                    }
+                }
             } catch (com.auraboot.framework.meta.exception.NamedQueryRateLimitException limited) {
                 // The row transaction rolled back. Leave the original budget and revision intact.
                 db.update(

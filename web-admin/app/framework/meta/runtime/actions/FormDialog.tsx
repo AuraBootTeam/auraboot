@@ -401,7 +401,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
   }, []);
   useModalFocusTrap(state.open, containerRef, handleCancel, firstInputRef);
   useLayoutEffect(() => {
-    if (!state.open || state.submissionState?.phase !== 'failed') return;
+    if (!state.open || !['failed', 'succeeded'].includes(state.submissionState?.phase ?? '')) return;
     // Reveal a newly settled failure even when a long summary was scrolled past.
     // Field edits keep the same feedback object and do not steal focus again.
     feedbackRef.current?.scrollIntoView({ block: 'start', inline: 'nearest' });
@@ -411,7 +411,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
     const submission = state.submission;
     if (!submission) return;
     let subscribing = true;
-    const unsubscribe = submission.subscribe((result) => {
+    const unsubscribe = submission.subscribe((result, response) => {
       const current = stateRef.current;
       if (
         !current.open ||
@@ -419,6 +419,31 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
         current.requestId !== submission.requestId
       )
         return;
+      if (current.submissionState === result) return;
+      const receipt = current.presentation?.resultFields;
+      if (result.phase === 'succeeded' && current.submissionState?.phase === 'succeeded') return;
+      if (result.phase === 'succeeded' && receipt?.length) {
+        // Retain only the configured display values, never the entire command response.
+        const envelope = response && typeof response === 'object' ? response as Record<string, unknown> : {};
+        const data = envelope.data && typeof envelope.data === 'object'
+          ? envelope.data as Record<string, unknown> : envelope;
+        const items = receipt.flatMap(item => {
+          if (!Object.hasOwn(data, item.field)) return [];
+          const value = previewFieldValue(item, data[item.field], locale, timezone, t);
+          if (value === null) return [];
+          return [{ field: item.field, label: getLocalizedText(item.label, locale, t), value: String(value) }];
+        });
+        const message = items.length
+          ? (locale.startsWith('zh') ? '查询结果' : 'Result')
+          : (locale.startsWith('zh') ? '未返回可显示的结果，请重新核对。' : 'No displayable result was returned.');
+        stateRef.current = {
+          ...current, fields: [], preview: undefined, onSubmit: undefined, onCancel: undefined,
+          submissionState: { ...result, message },
+          presentation: { ...current.presentation, summary: { columns: 1, items } },
+        };
+        setState(stateRef.current);
+        return;
+      }
       if (result.phase === 'succeeded') {
         const closed = { ...current, open: false, onSubmit: undefined, onCancel: undefined };
         stateRef.current = closed;
@@ -437,7 +462,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
     });
     subscribing = false;
     return unsubscribe;
-  }, [state.submission]);
+  }, [state.submission, locale, timezone, t]);
 
   const handleCloseAndRefresh = useCallback(async () => {
     const current = stateRef.current,
@@ -693,7 +718,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
     }
     // The original promise resolves once; only the native executor may acknowledge it.
     current.onSubmit?.(submitted);
-  }, [state.fields, state.onSubmit, formData, dateTimeErrors, previewResult, locale, t]);
+  }, [state.fields, state.fieldOptions, state.onSubmit, formData, dateTimeErrors, previewResult, locale, t]);
 
   const updateField = useCallback(
     (fieldName: string, value: any) => {
@@ -1697,7 +1722,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
               onClick={handleCancel}
               className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 focus:outline-none dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
             >
-              {reviewRequired
+              {reviewRequired || submissionState?.phase === 'succeeded'
                 ? translatedOrFallback(t, 'common.close', locale.startsWith('zh') ? '关闭' : 'Close')
                 : translatedOrFallback(
                     t,
@@ -1725,7 +1750,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                   : 'Close and refresh'}
             </button>
           )}
-          <button
+          {submissionState?.phase !== 'succeeded' && <button
             data-testid="form-dialog-submit"
             onClick={handleSubmit}
             disabled={
@@ -1757,7 +1782,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                     'common.confirm',
                     locale.startsWith('zh') ? '确认' : 'Confirm',
                   )}
-          </button>
+          </button>}
         </div>
       </div>
     </div>,

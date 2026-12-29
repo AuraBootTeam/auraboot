@@ -48,7 +48,7 @@ describe('aura skills update', () => {
       { cwd: cliRoot, encoding: 'utf8' },
     );
     expect(update.status, update.stderr).toBe(0);
-    expect(JSON.parse(update.stdout).installed).toHaveLength(6);
+    expect(JSON.parse(update.stdout).installed).toHaveLength(7);
     expect(existsSync(installed)).toBe(true);
     expect(readFileSync(installed, 'utf8')).toBe(
       readFileSync(join(cliRoot, 'skills/auraboot-data-modeling/SKILL.md'), 'utf8'),

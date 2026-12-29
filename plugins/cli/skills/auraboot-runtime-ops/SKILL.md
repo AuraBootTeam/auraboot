@@ -16,7 +16,7 @@ aura status && aura doctor
 ## Query and analyze
 
 ```bash
-aura query <entity> -f status=OPEN -f amount>1000 -n 50      # JSON, pipeable
+aura query <entity> -f status=OPEN -f 'amount>1000' -n 50      # JSON, pipeable
 aura query <entity> --nq <named_query_code>                  # aggregations / dashboards
 aura query <entity> | aura analyze "summarize by owner"      # stdin -> AI -> stdout
 ```
@@ -42,3 +42,7 @@ aura ops audit list                        # governance / compliance trace
 ```
 
 High-risk agent actions pause for approval — approve or reject them explicitly rather than widening permissions to bypass the gate.
+
+## Resolve an uncertain write
+
+Before retrying an uncertain write, verify tenant and actor, then correlate the trace ID with an authorized log and read back the affected record and downstream effects. Reuse the original request key only when the command supports idempotency and the payload is identical. If the outcome remains ambiguous, stop and report it. Share sanitized IDs and outcomes only, excluding tokens, raw logs and browser storage.

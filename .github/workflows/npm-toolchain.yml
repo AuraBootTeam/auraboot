@@ -1,0 +1,108 @@
+name: npm toolchain
+run-name: ${{ inputs.mode }} @auraboot/${{ inputs.package }}@${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [prepare, stage, verify]
+        default: prepare
+        description: Stage requires a separate npm maintainer approval
+        required: true
+      package:
+        type: choice
+        options: [cli, open-platform-sdk, dsl-types, nav-model, plugin-sdk]
+        description: Select one package
+        required: true
+      version:
+        type: string
+        description: Exact version in the source manifest
+        required: true
+      integrity:
+        type: string
+        description: For verify only, paste the SHA-512 integrity from the reviewed run
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-toolchain-${{ inputs.package }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: github.repository == 'AuraBootTeam/auraboot' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      integrity: ${{ steps.check.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Install CLI build tools
+        if: inputs.mode != 'verify' && inputs.package == 'cli'
+        working-directory: plugins/cli
+        run: npm ci --replace-registry-host=always --registry=https://registry.npmjs.org --ignore-scripts --no-fund --no-audit
+      - name: Install SDK build tools
+        if: inputs.mode != 'verify' && inputs.package != 'cli'
+        run: |
+          npm install --global --ignore-scripts pnpm@9.15.9
+          pnpm --filter '@auraboot/plugin-sdk...' --filter '@auraboot/open-platform-sdk' --filter './web-admin' install --frozen-lockfile --ignore-scripts
+      - id: check
+        env:
+          MODE: ${{ inputs.mode }}
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ inputs.version }}
+          INTEGRITY: ${{ inputs.integrity }}
+        run: |
+          test "$(npm --version)" = 11.21.3
+          node --test scripts/release/toolchain.test.mjs scripts/release/npm-candidate.test.mjs
+          node scripts/release/npm-candidate.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.mode != 'verify'
+        with:
+          name: npm-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/selected/
+          if-no-files-found: error
+          retention-days: 14
+
+  stage:
+    needs: candidate
+    if: github.repository == 'AuraBootTeam/auraboot' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'stage'
+    runs-on: ubuntu-24.04
+    environment: npm-staging
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/review
+      - name: Stage the exact tested archive with OIDC
+        env:
+          EXPECTED: ${{ needs.candidate.outputs.integrity }}
+          ARCHIVE: ${{ runner.temp }}/review/candidate.tgz
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(npm --version)" = 11.21.3
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_URL"
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+          test -z "${NPM_TOKEN:-}${NODE_AUTH_TOKEN:-}"
+          test "sha512-$(openssl dgst -sha512 -binary "$ARCHIVE" | openssl base64 -A)" = "$EXPECTED"
+          tar -xOzf "$ARCHIVE" package/package.json | jq -e '.name == ("@auraboot/" + env.PACKAGE) and .version == env.VERSION'
+          npm stage publish "$ARCHIVE" --ignore-scripts --access=public --tag=latest --registry=https://registry.npmjs.org
+          echo 'Awaiting npm maintainer review and 2FA. Verify the approved bytes in a separate verify run.' >> "$GITHUB_STEP_SUMMARY"

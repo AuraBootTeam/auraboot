@@ -87,7 +87,8 @@ public class AnalysisActions {
         }
         var source = work == null ? sets.forAction(id) : work.source();
         var model = (String) source.plan().get("page");
-        var binding = catalog.resolve(model);
+        if(source.plan().containsKey("deadline") && (work==null||work.parent()==null))throw unavailable();
+        var binding = catalog.resolve(source);
         if (work != null && work.parent() != null) observations.validateBinding(source,binding);
         if (work != null && work.parent() != null && binding.task()) {
             var ownerField = observations.ownerField(model);

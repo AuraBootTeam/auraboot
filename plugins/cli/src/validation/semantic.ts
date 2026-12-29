@@ -1,3 +1,6 @@
+import { validateTableDictionaries } from './dictionary.js';
+import { validateReferences } from './strict.js';
+import { WORKBENCH_BLOCK_TYPE, workbenchIssues } from './workbench.mjs';
 import { readFileSync, existsSync } from 'fs';
 import { resolve } from 'path';
 import type { PluginFiles } from '../utils/plugin-loader.js';
@@ -35,9 +38,29 @@ function ensureEnums(): void {
  * - ExecutionConfig validity
  * - Page DSL structure
  */
-export function validateSemantic(plugin: PluginFiles): ValidationResult {
+export function validateSemantic(plugin: PluginFiles, dependencies?: PluginFiles[]): ValidationResult {
   const result = createResult();
 
+  const pages = plugin.resourceFiles.get('pages') || [];
+  if (pages.length) {
+    try {
+      const catalog = JSON.parse(readFileSync(resolve(SCHEMA_DIR, 'dsl-action-catalog.json'), 'utf8'));
+      for (const issue of workbenchIssues(pages, catalog.surfaces[WORKBENCH_BLOCK_TYPE])) {
+        addMessage(result, {
+          ...issue, path: '/pages' + issue.path, code: 'S-WORKBENCH-ACTION',
+          category: 'semantic', severity: 'error',
+        });
+      }
+    } catch (error) {
+      addMessage(result, {
+        code: 'S-ACTION-CATALOG', category: 'semantic', severity: 'error',
+        message: `Cannot validate workbench actions: ${error}`,
+        agentInstruction: 'Restore the action catalog from the matching CLI release.',
+      });
+    }
+  }
+
+  validateTableDictionaries(plugin, result);
   ensureEnums();
   if (!enumsLoaded) {
     addMessage(result, {
@@ -87,6 +110,14 @@ export function validateSemantic(plugin: PluginFiles): ValidationResult {
           message: `Command '${cmd.code}' does not follow namespace prefix '${ns}:'`,
         });
       }
+    }
+  }
+
+  if (dependencies) {
+    validateReferences(plugin, result, dependencies);
+    for (const dependency of dependencies) {
+      for (const model of dependency.resourceFiles.get('models') ?? []) modelCodes.add(model.code);
+      for (const field of dependency.resourceFiles.get('fields') ?? []) fieldCodes.add(field.code);
     }
   }
 

@@ -5,7 +5,7 @@ import { useLocation, useRevalidator } from 'react-router';
 import { useRootLoaderData } from '~/root-data';
 import { useI18n } from '~/contexts/I18nContext';
 import NavigationLink, { matchesNavigationTarget } from './NavigationLink';
-import SidebarSubmenu, { resolveMenuLabel } from '~/routes/SidebarSubmenu';
+import SidebarSubmenu, { isPathInSubmenu, resolveMenuLabel } from '~/routes/SidebarSubmenu';
 import { XMarkIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
 import { LayoutGrid, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { sidebarSymbol } from './sidebarSymbol';
@@ -69,25 +69,24 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
   const navRef = useRef<HTMLElement>(null);
   const revalidator = useRevalidator();
 
-  const [preferredCollapsed, setCollapsed] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem(COLLAPSED_KEY) === 'true';
-    }
-    return false;
-  });
+  // Keep the first client render identical to the server's expanded markup.
+  const [preferredCollapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    setCollapsed(localStorage.getItem(COLLAPSED_KEY) === 'true');
+  }, []);
 
   const geometry = shell
     ? workspaceSidebarGeometry(shell, viewportWidth, preferredCollapsed)
     : null;
-  const collapsed = geometry?.collapsed ?? preferredCollapsed;
+  const collapsed = geometry?.collapsed ?? (!isOverlay && preferredCollapsed);
   const panelWidth = geometry?.panelWidth ?? (collapsed ? 68 : workspace ? 216 : 256);
   useEffect(() => {
     setSidebarWidth(shell && menus.length === 0 ? 0 : panelWidth);
   }, [panelWidth, shell, menus.length, setSidebarWidth]);
   useEffect(() => {
-    if (shell && isOverlay && sidebarOpen)
+    if (isOverlay && sidebarOpen)
       navRef.current?.querySelector<HTMLElement>('a[href], button')?.focus();
-  }, [shell, isOverlay, sidebarOpen]);
+  }, [isOverlay, sidebarOpen]);
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed((prev) => {
@@ -149,8 +148,8 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
       data-print="hide"
       data-testid="sidebar"
       style={shell ? { width: panelWidth } : undefined}
-      inert={shell && isOverlay && !sidebarOpen ? true : undefined}
-      aria-hidden={shell && isOverlay && !sidebarOpen ? true : undefined}
+      inert={isOverlay && !sidebarOpen ? true : undefined}
+      aria-hidden={isOverlay && !sidebarOpen ? true : undefined}
     >
       {workspace && (
         <>
@@ -199,7 +198,7 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
           </button>
         )}
         {/* Collapse/Expand toggle */}
-        {(!shell || !isOverlay) && (
+        {!isOverlay && (
           <button
             onClick={toggleCollapsed}
             data-testid="sidebar-collapse-toggle"
@@ -569,12 +568,4 @@ function PopoverGroup({
       )}
     </div>
   );
-}
-
-function isPathInSubmenu(items: any[], pathname: string): boolean {
-  for (const item of items) {
-    if (typeof item.path === 'string' && item.path.split('?')[0] === pathname) return true;
-    if (item.submenu && isPathInSubmenu(item.submenu, pathname)) return true;
-  }
-  return false;
 }

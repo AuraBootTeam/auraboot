@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import { readFileSync } from 'node:fs';
 import { ApiClient, EXIT } from '../../client/api-client.js';
+import { recordExecution } from '../diagnostics.js';
 import { WRITE_ROUTES } from '../../client/write-routes.js';
 import { readStdin } from './stdin.js';
 import { resolveOutputOptions } from '../../output/formatter.js';
@@ -28,7 +29,7 @@ interface ExecOptions {
  *   echo '{"sc_name":"X","sc_code":"Y"}' | aura exec sc:create_showcase --stdin
  */
 export async function execCommand(commandCode: string, options: ExecOptions): Promise<void> {
-  const client = new ApiClient(options);
+  const client = new ApiClient({ ...options, interactive: false });
   await client.requireAuth();
   const outputOpts = resolveOutputOptions(options);
 
@@ -73,23 +74,25 @@ async function executeSingle(
   outputOpts: { format: string; agentMode: boolean },
 ): Promise<void> {
   const resp = await client.post(WRITE_ROUTES.executeCommand(commandCode), body);
+  recordExecution(commandCode, resp);
+  if (resp.traceId && outputOpts.format !== 'json') console.error('Trace: ' + resp.traceId);
   if (resp.ok) {
     const resultData = (resp.data as any)?.data ?? {};
     const recordPid = resultData?.recordPid ?? '';
     if (outputOpts.format === 'json') {
-      console.log(JSON.stringify(resp.data, null, outputOpts.agentMode ? 0 : 2));
+      console.log(JSON.stringify({ ...resp.data, traceId: resp.traceId }, null, outputOpts.agentMode ? 0 : 2));
     } else {
       console.log(chalk.green('✓'), `${commandCode} executed`);
       if (recordPid) console.log(`  Record: ${recordPid}`);
     }
   } else {
     if (outputOpts.format === 'json') {
-      console.log(JSON.stringify(resp.data ?? { error: resp.message }));
+      console.log(JSON.stringify({ traceId: resp.traceId, httpStatus: resp.status, error: 'Command rejected. Inspect the command and trace.' }));
     } else {
       console.error(chalk.red('✗'), `${commandCode} failed`);
       console.error(`  Error: ${resp.message}`);
     }
-    process.exit(EXIT.FAILURE);
+    process.exit(resp.status === 403 ? EXIT.FORBIDDEN : resp.status === 401 ? EXIT.AUTH_REQUIRED : EXIT.FAILURE);
   }
 }
 
@@ -105,6 +108,7 @@ async function executeBatch(
 
   for (let i = 0; i < bodies.length; i++) {
     const resp = await client.post(WRITE_ROUTES.executeCommand(commandCode), bodies[i]);
+    recordExecution(commandCode, resp);
     if (resp.ok) {
       successCount++;
       const resultData = (resp.data as any)?.data ?? {};
@@ -112,13 +116,13 @@ async function executeBatch(
       if (outputOpts.format !== 'json') {
         console.log(`  [${i + 1}/${bodies.length}] ${chalk.green('✓')} Executed${recordPid ? ` (${recordPid})` : ''}`);
       }
-      results.push(resp.data);
+      results.push({ ...resp.data, traceId: resp.traceId });
     } else {
       errorCount++;
       if (outputOpts.format !== 'json') {
         console.error(`  [${i + 1}/${bodies.length}] ${chalk.red('✗')} ${resp.message}`);
       }
-      results.push({ error: resp.message, input: bodies[i].payload });
+      results.push({ error: 'Command rejected', httpStatus: resp.status, traceId: resp.traceId });
     }
   }
 

@@ -443,7 +443,19 @@ public class DynamicController {
     }
 
     @SuppressWarnings("unchecked")
+    // Resolve time on the server at query execution, independently of browser clock and zone.
+    static String currentInstantFilter(Map<?, ?> spec) {
+        if (spec.size() != 1 || !Boolean.TRUE.equals(spec.get("$currentInstant"))) {
+            throw new com.auraboot.framework.meta.exception.MetaServiceException(
+                    "$currentInstant requires a single true flag");
+        }
+        return java.time.Instant.now().toString();
+    }
+
     private Object resolveRuntimeFilterValue(Object value, String modelCode) {
+        if (value instanceof Map<?, ?> map && map.containsKey("$currentInstant")) {
+            return currentInstantFilter(map);
+        }
         if (value instanceof Map<?, ?> map && map.containsKey(RECORD_INTERNAL_ID_RESOLVER)) {
             return resolveRecordInternalId(map.get(RECORD_INTERNAL_ID_RESOLVER));
         }

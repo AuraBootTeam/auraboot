@@ -9,6 +9,7 @@ export interface ResolvedPromptSummaryItem {
 }
 export interface ResolvedPromptPresentation {
   waitForResult?: boolean;
+  resultFields?: CommandInputPresentation['resultFields'];
   width?: number;
   showClose?: boolean;
   closeOnBackdrop?: boolean;
@@ -84,6 +85,11 @@ export function snapshotPromptPresentation(
     (presentation.waitForResult !== undefined && typeof presentation.waitForResult !== 'boolean')
   )
     throw new Error('Invalid command input presentation');
+  const fields = presentation.resultFields;
+  if (fields !== undefined && (presentation.waitForResult !== true ||
+      !Array.isArray(fields) || !fields.length ||
+      fields.some(item => !item || !item.label || !/^[A-Za-z][A-Za-z0-9_]*$/.test(item.field))))
+    throw new Error('Invalid command result fields');
   const summary = presentation.summary;
   if (
     summary !== undefined &&
@@ -99,6 +105,7 @@ export function snapshotPromptPresentation(
   return {
     title: resolvedTitle,
     presentation: {
+      ...(fields ? { resultFields: fields } : {}),
       ...(presentation.waitForResult === undefined
         ? {}
         : { waitForResult: presentation.waitForResult }),
