@@ -225,6 +225,8 @@ export interface BlockConfig {
   table?: TableConfig;
   columns?: number | ColumnConfig[];
   rowActions?: ButtonConfig[];
+  /** Nested native blocks for the focused row, independent of checkbox selection. */
+  detailBlocks?: BlockConfig[];
   /** Desktop data field after which row actions appear. Unknown fields keep the trailing position. */
   rowActionsAfter?: string;
   dataSource?: string | DataSourceConfig;
@@ -842,7 +844,8 @@ export interface SelectionConfig {
    * Renders exclusive multiple-selection rows as one decision card per group.
    * The bound value remains an array containing at most one row per group.
    */
-  presentation?: 'table' | 'grouped-radio' | 'navigation';
+  presentation?: 'table' | 'grouped-radio' | 'navigation' | 'select' | 'tabs';
+  descriptionField?: string;
   labelField?: string;
   countField?: string;
   searchPlaceholder?: string | LocalizedText;

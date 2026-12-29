@@ -186,3 +186,16 @@ describe('TableBlockRenderer mobile cards', () => {
     expect(screen.queryByTestId('table-mobile-cards')).not.toBeInTheDocument();
   });
 });
+
+describe('compact single selection', () => {
+  it.each(['select','tabs'])('binds the full row through %s', presentation => {
+    const second = {...row, pid:'pool-item-2', crm_cpi_account_name:'Example Two'};
+    const schema = runtime([row,second]);
+    render(<TableBlockRenderer runtime={schema} block={{...block,
+      title:'Stores', selection:{...block.selection,presentation,labelField:'crm_cpi_account_name'},
+    } as any} />);
+    if (presentation === 'tabs') fireEvent.click(screen.getByRole('button',{name:'Example Two'}));
+    else fireEvent.change(screen.getByRole('combobox'),{target:{value:'pool-item-2'}});
+    expect(schema.getContext().state.selectedPoolItem).toEqual(second);
+  });
+});
