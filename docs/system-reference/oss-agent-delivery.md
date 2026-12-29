@@ -110,7 +110,7 @@ created: 2026-12-28
 
 ### 2026-12-28 · A01–A06 本地验证
 
-复验入口为 [AGENTS.md](../../AGENTS.md) 的 Bash 脚本和 [独立消费测试](../../plugins/cli/scripts/test-consumer.mjs)。本地使用 macOS、Node 25.5.0、npm 11.8.0、CLI 2.0.0 源码构建，未向包仓库发布。CLI 构建使用锁文件。外部消费者在临时项目中以空 HOME 安装 tarball，允许 npm 公共依赖缓存。首次下载发生 ECONNRESET，重试通过。安装需要公开依赖，开发和打包无需平台登录。
+复验入口为 [AGENTS.md](../../AGENTS.md) 的 Bash 脚本和 [独立消费测试](../../plugins/cli/scripts/test-consumer.mjs)。该阶段在 macOS 使用 Node 25.5.0、npm 11.8.0 和 CLI 2.0.0 源码构建，当时尚未发包。后续公开版本与验收范围见[发布专项](oss-toolchain-release.md)。CLI 构建使用锁文件。外部消费者在临时项目中以空 HOME 安装 tarball，允许 npm 公共依赖缓存。首次下载发生 ECONNRESET，重试通过。安装需要公开依赖，开发和打包无需平台登录。
 
 | 证据 | 本地结果 |
 |---|---|

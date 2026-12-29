@@ -13,8 +13,7 @@ created: 2026-12-29
 
 - 2026-12-29 UTC，[@auraboot/cli 2.0.0](https://www.npmjs.com/package/@auraboot/cli/v/2.0.0) 首次人工暂存并经 npm 人工审批，latest 回读为 2.0.0。[候选](https://github.com/AuraBootTeam/auraboot/actions/runs/52422122073)与[公开复验](https://github.com/AuraBootTeam/auraboot/actions/runs/52423755389)基于 b57e79403b19f0dbbe7c0ce2f546c0dfc875cb1f。公开 tarball 与候选 SHA-512 一致，独立安装比对 318 个文件。
 - 公共 CLI 配套同版源码平台通过采购全流程、两租户隔离、存量授权增撤、迁移恢复、浏览器回读和连续两轮定标演练。R06 的双公开制品复验仍待 R04、R05。历史演练结果按当时制品解释。
-- [七个 Skills](../../plugins/cli/skills) 的新增经验本轮仅在源码和在线指南中提供。更新项目内副本只会复制当前安装版本。下一次发包须使用新版本并重新授权。四个 SDK 包不阻塞 Agent + DSL 开发。
-- 下次真实发版前按[维护者清单](agent/maintainers.md)复查包级信任和有效期。首发使用手工暂存，不能据此认定 R10 的 OIDC 暂存已经验证。无需为验证信任单独发版。
+- 当前推荐安装 [@auraboot/cli 2.0.1](https://www.npmjs.com/package/@auraboot/cli/v/2.0.1)，包含更新后的[七个 Skills](../../plugins/cli/skills)。旧项目按[升级指引](agent/README.md#upgrade-from-200)备份、更新和检查本地副本。详见 [R10 集成记录](#r10-集成记录)。四个 SDK 包按接入需求独立发布，均不阻塞 Agent + DSL 开发。
 
 ## 发布任务与顺序
 
@@ -23,7 +22,7 @@ created: 2026-12-29
 | R01 P0 | 冻结 CLI 2.0.0，核对锁文件、MCP 版本、7 个 Skills、Schema、模板、许可与发行说明 | 本地通过 |
 | R02 P0 | CLI 单测、空 HOME 安装确切 tarball、三种客户端目录检查、npm 发布演练、摘要清单 | 本地通过 |
 | R03 P0 | CLI 2.0.0 首包登记、人工审批、匿名回读 | 已完成，2.0.0 已批准并匿名回读 |
-| R10 P0 | 与 R03 同批上线五包统一 OIDC 暂存、人工审批、公开回读 | 五包 prepare 通过，CLI 已配置仅暂存信任，真实 OIDC 暂存待下次授权发布 |
+| R10 P0 | 与 R03 同批上线五包统一 OIDC 暂存、人工审批、公开回读 | CLI 2.0.1 已完成 OIDC 暂存、人工审批、匿名回读与采购复验。四个 SDK 仅完成 prepare |
 | R04 P0 | 固定平台源码，按现有流程构建 Linux amd64 原生包、镜像、源码包及校验文件，核实全量采购依赖 | 已核对基线，待平台构建冻结 |
 | R05 P0 | 候选安装、安全扫描、升级复验、版本兼容表，获授权后发布 RC 与镜像并匿名回读 | 等 R04 |
 | R06 P0 | 公开 CLI 和公开平台同批复验，采购、跨租户、存量授权、回滚、浏览器、交付包重放 | 公开 CLI 配套源码验收通过，双公开制品待 R05 |
@@ -101,8 +100,19 @@ node --test scripts/release/*.test.mjs scripts/ci/release-publishing-policy.test
 
 ## R10 集成记录
 
+- [CLI 2.0.1 变更](https://github.com/AuraBootTeam/auraboot/pull/2945)合入 main 后，[发布工作流](https://github.com/AuraBootTeam/auraboot/actions/runs/52434482671)从 `923db891d2440915283c7f8b0c5369efc215d48e` 构建并通过 OIDC 暂存。npm 记录发布方为 GitHub Actions（trusted automation），目标标签为 latest。2026-12-29 02:39:35 UTC 创建暂存记录，维护者人工审批后于 02:47:30 UTC 公开。
+- 本地候选、Actions 制品、npm 暂存与[公开下载](https://registry.npmjs.org/@auraboot/cli/-/cli-2.0.1.tgz)逐字节一致，共 318 个文件，273324 字节。完整性值为 `sha512-dM7GyHY2jPE/oUK93NXZzGIF7aritIdpcIBb/N2EyU4Khn0v0ibcssgNRfvxN1pkZ0mLwnpm4gyGtc73nkvP1w==`。
+- 从公开 2.0.0 升级到本地候选后，Codex、Claude、Cursor 三种布局各七份 Skill 副本均识别为过期，更新后三组逐文件比对通过。候选包通过双租户采购、存量角色授权增撤、迁移恢复与交付重放。公开 2.0.0 升级到公开 2.0.1 也通过同一组副本检查。
+- 匿名回读 latest 为 2.0.1，[GitHub 独立复验](https://github.com/AuraBootTeam/auraboot/actions/runs/52436573833)通过。复验时 main 已推进到 9ea837b83，工作流、验证脚本和 CLI 与发包提交一致。Node 24.24.0、npm 11.21.3 在空 HOME、空缓存、无用户配置的新项目按准确版本安装，锁文件摘要与候选一致。三个客户端共 21 份 Skill 均通过检查。[离线示例](agent/development.md)生成 tickets-1.0.0.json。
+- 公开包配套同一提交的源码平台，在保留的两个隔离测试租户中用新命名空间复验。七个角色完成采购、分批收货 6+4、退货 1，库存 9、实付 18000 分、余额 0。每个租户浏览器回读 10 个页面、13 行数据，跨租户均返回 404。存量授权增撤、失效计划拒绝、迁移恢复和交付重放通过。
+- 两轮定标套件每轮验证 35 次读取、138 次权限拒绝、19 次状态迁移、2 组并发和 1 次回滚。每轮创建 19 条，直接清理 17 条、级联清理 2 条，剩余 0 条。旧套件写入 0 条，故意错报合计后五个模型记录清单保持一致。该结果不覆盖 R06 所需的公开平台制品。
+
+### 后续版本验收
+
+- 本次发现 npm 版本索引可见后，公开 tarball 短暂返回 404。此时先在同一 registry 重试只读下载，比对审核过的 SHA-512，再从空缓存安装。若摘要不一致立即停止。
+
 - GitHub 已创建 npm-staging 环境，回读仅允许 branch 类型的 main。五个短名都在 Node 24.24.0、npm 11.21.3 下完成本地 prepare 和暂存 dry-run。npm 的模拟输出也会出现 staged 字样，不可据此声称远端存在候选。
-- 工作流与候选测试覆盖手动触发、最小权限、固定 Action、包名与版本、缺包、重发、依赖、错误摘要和错误 latest。真正闭环还要保留 GitHub OIDC 暂存成功、npm 维护者批准、匿名回读三份证据。
+- 工作流与候选测试覆盖手动触发、最小权限、固定 Action、包名与版本、缺包、重发、依赖、错误摘要和错误 latest。逐包保留 OIDC 暂存、npm 维护者审批和匿名回读三份证据。暂存仍为 staged 时先核对审批结果。公开版本、latest 和摘要三者一致后再安装及切换指南，禁止因回读延迟重复暂存。
 
 ## 首轮验证记录
 
@@ -110,4 +120,4 @@ node --test scripts/release/*.test.mjs scripts/ci/release-publishing-policy.test
 - Open Platform SDK 0.2.0 类型检查和 4 项单测通过。首次独立消费因测试响应缺少 ETag 正确失败。补上固定 ETag 后，外部 TypeScript 项目验证了资源与版本值。三个插件相关包以 pnpm 9.15.9 打包，npm 离线安装，示例编译、加载、卸载和升级通过。npm 上的 Open Platform SDK 0.1.0 仍为旧基线。
 - 本批非公开检查包括发布策略、镜像契约、保留策略、公开回读反例等 17 项，另有引导和采购环境准入测试 18 项。CLI 许可、NOTICE 和历史许可直接取自仓库，SDK 保留独立 LICENSE。包内漂移检查包含许可和通知文件。
 - 平台候选需先进入[既有 Linux 原生包流程](../../scripts/ci/verify-oss-native-candidate.sh)，同时保留[镜像发布审批](../../.github/workflows/build-image.yml)。本批未生成平台制品。上轮源码采购结果不计作 R06。外部消费通过 AURA_CLI_PROJECT 和 AURA_CLI_VERSION 锁定项目，指定目录无包、软链接或版本不一致时停止。
-- 公开发布前通过显式 registry 确认身份，避免机器默认镜像造成误判。401 表示当前身份不可用，404 仅表示匿名查询未取得包，不能证明有权限创建包。CLI 授权限于本批 @auraboot/cli@2.0.0 的 latest。未包含 SDK、平台、镜像、官网或生产部署。
+- 公开发布前通过显式 registry 确认身份，避免机器默认镜像造成误判。401 表示当前身份不可用，404 仅表示匿名查询未取得包，不能证明有权限创建包。首发授权仅覆盖 @auraboot/cli@2.0.0 的 latest。2.0.1 单独授权 OIDC 暂存并保留人工审批。未包含 SDK、平台、镜像、官网或生产部署。
