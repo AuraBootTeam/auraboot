@@ -2,8 +2,9 @@
 
 All notable changes to `@auraboot/cli`. Format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 2.0.1 — Agent workflow guidance
 
+- Back up local edits, then run `aura skills update --client codex --root .` and `aura skills check --client codex --root .` from your workspace after upgrading. Substitute claude or cursor as needed.
 - Add an npm quickstart and expand all seven Skills with relation, approval, access, recovery and readback checks.
 
 ## 2.0.0 — Agent development and delivery
