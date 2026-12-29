@@ -415,6 +415,18 @@ export const SmartBarChart: React.FC<SmartBarChartProps> = ({
         adapterOption.grid.right = 72;
       }
     }
+    if (Array.isArray(adapterOption.series) && !stacked) {
+      for (const bar of adapterOption.series) {
+        if (bar.type !== 'bar') continue;
+        bar.barMaxWidth = 24;
+        bar.itemStyle = { borderRadius: 4, ...bar.itemStyle };
+        if (bar.label) bar.label = { fontSize: 12, fontWeight: 600, distance: 8, ...bar.label };
+      }
+      const axis = orientation === 'horizontal' ? adapterOption.xAxis : adapterOption.yAxis;
+      if (axis && !Array.isArray(axis) && axis.type === 'value') {
+        axis.splitLine = { lineStyle: { type: 'dashed', opacity: 0.55 } };
+      }
+    }
     const ticksOption = withWholeNumberTicks(adapterOption);
     return chartOptions ? { ...ticksOption, ...chartOptions } : ticksOption;
   }, [data, title, orientation, stacked, showLabel, metricLabels, chartOptions]);

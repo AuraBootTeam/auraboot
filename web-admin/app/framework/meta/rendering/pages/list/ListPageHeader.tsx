@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import { Download } from 'lucide-react';
+import { Download, TableProperties } from 'lucide-react';
 import { useI18n } from '~/contexts/I18nContext';
 import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import type { ToolbarActionConfig, SavedView, ViewType } from '~/framework/smart/types/savedView';
@@ -17,6 +17,7 @@ import { deriveTestId } from '~/framework/meta/rendering/utils/deriveTestId';
 
 export interface ListPageHeaderProps {
   workspace?: boolean;
+  resultCount?: number;
   description?: string;
   /** Page title (already localized) */
   title: string;
@@ -62,6 +63,7 @@ export interface ListPageHeaderProps {
 export const ListPageHeader: React.FC<ListPageHeaderProps> = ({
   title,
   workspace = false,
+  resultCount,
   description,
   modelCode,
   savedViews,
@@ -97,15 +99,21 @@ export const ListPageHeader: React.FC<ListPageHeaderProps> = ({
   const { t: contextT } = useI18n();
   const t = providedT ?? contextT;
   return (
-    <div className="mb-6 bg-transparent pt-1">
+    <div data-list-heading={workspace ? undefined : "standard"} className="mb-6 bg-transparent pt-1">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <div>
-            <h2 className={`text-text min-w-0 text-2xl font-semibold tracking-tight break-words`}>
-              {title}
+            <h2 className={`text-text flex min-w-0 items-center gap-3 text-2xl font-semibold tracking-tight break-words`}>
+              {!workspace && <span className="bg-accent-weak text-accent hidden size-10 shrink-0 items-center justify-center rounded-xl sm:flex"><TableProperties className="size-5" aria-hidden /></span>}
+              <span className="min-w-0 wrap-anywhere">{title}</span>
             </h2>
             {description && <p className="text-text-2 mt-2 text-xs">{description}</p>}
           </div>
+          {resultCount != null && Number.isFinite(resultCount) && resultCount >= 0 && (
+            <span className="bg-accent-weak text-accent rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums">
+              {resultCount}
+            </span>
+          )}
           {!hideSavedViews && (
             <ViewSelector
               views={savedViews}

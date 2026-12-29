@@ -144,6 +144,8 @@
         "method": "get"
       },
       "skipFieldMeta": true,
+      "showShare": false,
+      "headerTitleField": "decisionName",
       "showEdit": false
     },
     "blocks": [
@@ -160,6 +162,7 @@
             "blocks": [
               {
                 "id": "decision_definition_overview",
+                "extension": { "displayVariant": "object" },
                 "blockType": "detail-section",
                 "title": {
                   "zh-CN": "定义概览",

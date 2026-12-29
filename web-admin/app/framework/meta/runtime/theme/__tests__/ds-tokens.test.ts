@@ -60,17 +60,17 @@ describe('dsTokens — canonical design-system values', () => {
     expect(dsTokens.radius.pill).toBe('9999px');
   });
 
-  it('control heights: sm 28 / md 32 / lg 40 / field 34 (standard §2)', () => {
+  it('control heights: sm 28 / md 32 / lg 40 / field 36 (standard §2)', () => {
     expect(dsTokens.control.sm).toBe('28px');
     expect(dsTokens.control.md).toBe('32px');
     expect(dsTokens.control.lg).toBe('40px');
-    expect(dsTokens.control.field).toBe('34px');
+    expect(dsTokens.control.field).toBe('36px');
   });
 
   it('type scale: size + weight per standard §1 / mockup', () => {
-    expect(dsTokens.textScale.title).toEqual({ size: '20px', weight: '660' });
+    expect(dsTokens.textScale.title).toEqual({ size: '22px', weight: '660' });
     expect(dsTokens.textScale.section).toEqual({ size: '15px', weight: '620' });
-    expect(dsTokens.textScale.body).toEqual({ size: '13.5px', weight: '400' });
+    expect(dsTokens.textScale.body).toEqual({ size: '14px', weight: '400' });
     expect(dsTokens.textScale.aux).toEqual({ size: '12.5px', weight: '400' });
     expect(dsTokens.textScale.eyebrow).toEqual({ size: '11.5px', weight: '600' });
   });

@@ -157,7 +157,9 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(
       return null;
     }
 
-    const display = dateType === 'date' ? dateDisplay(field.value || '', format) : '';
+    const display = dateType === 'date'
+      ? field.value ? dateDisplay(field.value, format ?? 'yyyy-MM-dd') : placeholderText || format || 'YYYY-MM-DD'
+      : '';
     const inputElement = (
       <FieldControl
         inline={inline}
@@ -236,7 +238,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(
         />
         {display && (
           <span aria-hidden="true" data-testid={`date-display-${name}`}
-            className="pointer-events-none absolute inset-y-0 left-3 flex items-center tabular-nums peer-focus:hidden">
+            className={clsx('pointer-events-none absolute inset-y-0 left-3 right-10 flex items-center truncate text-sm tabular-nums peer-focus:hidden', !field.value && 'text-text-3')}>
             {display}
           </span>
         )}

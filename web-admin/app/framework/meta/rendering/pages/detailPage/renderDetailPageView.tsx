@@ -1,4 +1,6 @@
+import { RelatedPreview } from '../RelatedPreview';
 import { createPortal } from 'react-dom';
+import { RecordMark } from '~/framework/meta/runtime/renderers/RecordMark';
 import { DetailActionButtons } from './DetailActionButtons';
 import type { DetailPresentation } from '../detail/DetailPresentationContext';
 import { WorkspaceTabCount } from '../detail/WorkspaceTabCount';
@@ -401,11 +403,12 @@ export function renderDetailPageView({
           className={
             presentation
               ? 'print-hide border-border mb-4 border-b pb-4'
-              : compactWorkspaceDetail ? 'print-hide pb-3.5 sm:pb-6' : 'print-hide pb-6'
+              : !workspace && headerTitleValue ? 'print-hide record-banner' : compactWorkspaceDetail ? 'print-hide pb-3.5 sm:pb-6' : 'print-hide pb-6'
           }
           data-print="hide"
         >
           <div className={headerLayout.container}>
+
             <div className="flex min-w-0 items-start gap-3">
               {schema.extension?.showBack !== false &&
                 (presentation ? (
@@ -448,8 +451,14 @@ export function renderDetailPageView({
                     {backIcon}
                   </Link>
                 ))}
+              {!workspace && !presentation && Boolean(headerTitleValue) && (
+                <RecordMark title={headerTitle} large />
+              )}
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-3">
+                  {!presentation && Boolean(headerTitleValue) && !headerSubtitle && (
+                    <p className="text-text-2 w-full text-xs font-medium">{getLocalizedText(schema.title, locale, t)}</p>
+                  )}
                   {!presentation && (
                     <h2 className="text-text text-2xl leading-tight font-semibold tracking-tight break-words">
                       {headerTitle}
@@ -814,7 +823,7 @@ export function renderDetailPageView({
             <div className={
               compactWorkspaceDetail
                 ? 'min-w-0 space-y-3 sm:space-y-4 sm:p-5'
-                : presentation || standardDetail ? 'min-w-0 space-y-4' : 'space-y-4 p-5'
+                : standardDetail ? 'record-detail-flow min-w-0 space-y-4' : presentation ? 'min-w-0 space-y-4' : 'space-y-4 p-5'
             }>
               {workspace && schema.extension?.detailBodyOrder === 'schema' ? (
                 <>
@@ -852,6 +861,9 @@ export function renderDetailPageView({
                       ))}
                   {effectiveDirectFormBlocks.map((block: BlockConfig, blockIndex: number) => (
                     <DetailBlockRenderer
+                      displayedTitleField={!workspace && !presentation && effectiveDirectFormBlocks.length === 1 &&
+                        typeof headerTitleValue === 'string' && headerTitleValue.trim() &&
+                        headerTitleValue === recordData?.[headerTitleField] ? headerTitleField : undefined}
                       key={block.id || `block-${blockIndex}`}
                       block={block}
                       recordData={recordData}
@@ -870,6 +882,12 @@ export function renderDetailPageView({
                       dataSourceManager={dataSourceManager}
                     />
                   ))}
+                  {standardDetail && recordPid && schema.extension?.headerTitleField &&
+                    effectiveDirectFormBlocks.length === 1 && !directSubTableBlocks.length &&
+                    !directMiscBlocks.length && !effectiveDirectFormBlocks[0].title && (
+                    <RelatedPreview key={recordPid} model={schema.modelCode || tableName} pid={recordPid}
+                      locale={locale} token={token || undefined} />
+                  )}
                   {directSubTableBlocks.map((block: BlockConfig, blockIndex: number) => (
                     <DetailBlockRenderer
                       key={block.id || `sub-${blockIndex}`}

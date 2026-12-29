@@ -298,3 +298,16 @@ describe('inline filter alignment', () => {
     expect(screen.getByTestId('list-toolbar')).toHaveClass('items-end');
   });
 });
+
+it('keeps presets available outside the mobile disclosure', () => {
+  renderToolbar();
+  const trigger = screen.getByTestId('mobile-list-tools');
+  const group = document.getElementById(trigger.getAttribute('aria-controls')!);
+  expect(group?.contains(screen.getByTestId('sort-popover-trigger'))).toBe(true);
+  expect(group?.contains(screen.getByTestId('quick-filters'))).toBe(false);
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(trigger);
+  expect(group?.dataset.toolsOpen).toBe('true');
+  fireEvent.click(trigger);
+  expect(group?.dataset.toolsOpen).toBe('false');
+});

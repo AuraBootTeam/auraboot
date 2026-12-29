@@ -44,6 +44,7 @@ vi.mock('~/framework/smart/hooks/useKanbanData', () => ({
       {
         id: 'todo',
         title: 'Todo',
+        aggregations: { sum_amount: 36000, count_amount: 1 },
         count: 1,
         cards: [{ id: 'card-1', title: 'Demo Card', status: 'todo' }],
       },
@@ -122,4 +123,16 @@ describe('SmartKanban sensor swap based on __AURA_E2E_MODE__', () => {
     expect(screen.getByTestId('kanban-card')).toHaveTextContent('Demo Card');
     expect(screen.getByTestId('kanban-column-header')).toHaveAttribute('data-column-id', 'todo');
   });
+});
+
+it('uses the card currency for money totals without formatting the count as money', () => {
+  const { container } = render(
+    <SmartKanban {...baseProps} showAggregations dataSource={{
+      ...baseProps.dataSource,
+      cardFields: [{ field: 'amount', type: 'currency', currencyCode: 'USD', label: 'Amount' }],
+    }} />,
+  );
+  const formatted = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(36000);
+  expect(container.textContent).toContain(formatted);
+  expect(container.textContent).toContain('count_amount: 1');
 });

@@ -207,7 +207,17 @@ export const SmartPieChart: React.FC<SmartPieChartProps> = ({
     // Calculate rose type value
     const roseTypeValue = roseType === true ? 'radius' : roseType || undefined;
 
+    const centerTotal = ring && !roseType && innerRadius === '50%' &&
+      dataSource.type === 'aggregate' && dataSource.metrics?.length === 1 &&
+      dataSource.metrics[0].aggregation === 'sum' &&
+      data.rows.every(row => row[metricKey] != null && Number.isFinite(Number(row[metricKey])) && Number(row[metricKey]) >= 0)
+      ? pieData.reduce((sum, item) => sum + item.value, 0) : undefined;
+    const totalLabel = centerTotal?.toLocaleString('en-US', {maximumFractionDigits: 6});
     const baseOptions: EChartsOption = {
+      ...(totalLabel && totalLabel.length <= 10 ? {graphic: {
+        type: 'text' as const, left:'center', top:'middle', silent:true,
+        style:{text:'Σ  ' + totalLabel, fill:'#617395',fontSize: totalLabel.length > 7 ? 14 : 17,fontWeight:600}
+      }} : {}),
       title: title
         ? {
             text: title,
@@ -227,7 +237,9 @@ export const SmartPieChart: React.FC<SmartPieChartProps> = ({
         type: pieData.length <= 6 ? 'plain' : 'scroll',
         left: 'center',
         width: '90%',
-        itemWidth: 12,
+        icon: 'circle',
+        itemHeight: 9,
+        itemWidth: 9,
         itemGap: 10,
         textStyle: { fontSize: 11 },
         tooltip: { show: true },
@@ -240,6 +252,7 @@ export const SmartPieChart: React.FC<SmartPieChartProps> = ({
           center: ['50%', '50%'],
           roseType: roseTypeValue,
           data: pieData,
+          ...(ring && !roseType && pieData.length <= 12 ? {padAngle: 1.5, itemStyle: {borderRadius: 5}} : {}),
           label: {
             show: showLabel,
             position: labelPosition,
@@ -265,6 +278,7 @@ export const SmartPieChart: React.FC<SmartPieChartProps> = ({
     return chartOptions ? { ...baseOptions, ...chartOptions } : baseOptions;
   }, [
     data,
+    dataSource,
     title,
     ring,
     innerRadius,

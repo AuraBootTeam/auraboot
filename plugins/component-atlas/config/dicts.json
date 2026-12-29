@@ -1,0 +1,43 @@
+[
+  {
+    "code": "atq_delivery_stage",
+    "name": "Delivery stage",
+    "name:zh-CN": "交付事项阶段",
+    "dictType": "static",
+    "items": [
+      {
+        "value": "待开始",
+        "label": "To do",
+        "label:zh-CN": "待开始",
+        "label:en": "To do",
+        "sortNo": 10,
+        "status": "enabled",
+        "extension": {
+          "color": "gray"
+        }
+      },
+      {
+        "value": "进行中",
+        "label": "In progress",
+        "label:zh-CN": "进行中",
+        "label:en": "In progress",
+        "sortNo": 20,
+        "status": "enabled",
+        "extension": {
+          "color": "blue"
+        }
+      },
+      {
+        "value": "已完成",
+        "label": "Completed",
+        "label:zh-CN": "已完成",
+        "label:en": "Completed",
+        "sortNo": 30,
+        "status": "enabled",
+        "extension": {
+          "color": "green"
+        }
+      }
+    ]
+  }
+]

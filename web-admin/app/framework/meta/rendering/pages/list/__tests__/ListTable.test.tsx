@@ -712,3 +712,35 @@ describe.each([50, 100])('wide table body window (%i columns)', (count) => {
     }
   });
 });
+
+it('keeps selection and a table escape hatch for automatic narrow cards', () => {
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+  try {
+    const onSelectRow = vi.fn();
+    const onSelectAll = vi.fn();
+    const { container } = renderListTable({ mobileLayout: 'auto', enableSelection: true, onSelectRow, onSelectAll });
+    fireEvent.click(screen.getByLabelText('Select page'));
+    expect(onSelectAll).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByTestId('row-checkbox-0'));
+    expect(onSelectRow).toHaveBeenCalledWith('row-1', true);
+    fireEvent.click(screen.getByText('Show table'));
+    expect(container.querySelector('.record-select')).toBeNull();
+    fireEvent.click(screen.getByText('Show cards'));
+    expect(container.querySelector('.record-select')).toBeTruthy();
+  } finally {
+    width.mockRestore();
+  }
+});
+
+it('compacts long multi-column lists without changing explicit density or workspaces', () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ pid: String(i + 1) }));
+  const wide = Array.from({ length: 6 }, (_, i) => ({ field: 'f' + i, label: 'Field ' + i }));
+  for (const [options, compact] of [
+    [{}, true], [{ rowHeight: 'medium' }, false], [{ workspace: true }, false],
+    [{ data: rows.slice(0, 4) }, false], [{ columns }, false],
+  ] as const) {
+    const view = renderListTable({ data: rows, columns: wide, ...options });
+    expect(!!view.container.querySelector('table[data-density="compact"]')).toBe(compact);
+    view.unmount();
+  }
+});

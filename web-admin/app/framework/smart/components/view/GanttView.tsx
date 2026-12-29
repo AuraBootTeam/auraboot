@@ -71,27 +71,44 @@ interface GanttIssueRecord {
 /**
  * GanttView - Bridges SavedView ViewConfig to gantt-task-react
  */
-const ChineseTaskHeader: NonNullable<React.ComponentProps<typeof Gantt>['TaskListHeader']> = ({
-  headerHeight,
-  rowWidth,
-  fontFamily,
-  fontSize,
-}) => (
-  <div
-    className="flex items-center border-b border-border"
-    style={{ height: headerHeight, fontFamily, fontSize }}
-  >
-    {['任务名称', '开始日期', '完成日期'].map((label) => (
-      <div
-        key={label}
-        className="border-r border-border px-2 font-medium"
-        style={{ width: rowWidth }}
-      >
-        {label}
-      </div>
-    ))}
-  </div>
-);
+// Reserve most of the frozen list for the record name. Keep row heights
+// identical to the SVG timeline so long labels cannot shift later rows.
+const taskGrid = 'grid grid-cols-[minmax(0,1fr)_105px_105px] items-center border-b border-border';
+const TaskHeader: NonNullable<React.ComponentProps<typeof Gantt>['TaskListHeader']> = ({
+  headerHeight, rowWidth, fontFamily, fontSize,
+}) => {
+  const { locale } = useI18n();
+  const labels = locale.startsWith('zh') ? ['任务名称', '开始日期', '完成日期'] : ['Task', 'Start', 'End'];
+  return (
+    <div className={cn(taskGrid, 'bg-subtle font-medium text-text-2')}
+      style={{ height: headerHeight, width: `calc(3 * ${rowWidth})`, fontFamily, fontSize }}>
+      {labels.map(label => <span className="px-3" key={label}>{label}</span>)}
+    </div>
+  );
+};
+
+const TaskRows: NonNullable<React.ComponentProps<typeof Gantt>['TaskListTable']> = ({
+  tasks, rowWidth, rowHeight, fontFamily, fontSize, selectedTaskId, setSelectedTask, locale,
+}) => {
+  const date = useMemo(() => new Intl.DateTimeFormat(locale, {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  }), [locale]);
+  return (
+    <div style={{ width: `calc(3 * ${rowWidth})`, fontFamily, fontSize }}>
+      {tasks.map(task => (
+        <button key={task.id} type="button" title={task.name} onClick={() => setSelectedTask(task.id)}
+          aria-pressed={selectedTaskId === task.id}
+          className={cn(taskGrid, 'w-full text-left hover:bg-subtle', selectedTaskId === task.id && 'bg-accent-weak text-accent')}
+          style={{ height: rowHeight }}>
+          <span className="line-clamp-2 px-3 text-[13px] leading-4 font-medium">{task.name}</span>
+          {[task.start, task.end].map((value, i) => (
+            <span className="whitespace-nowrap px-2 text-xs tabular-nums text-text-2" key={i}>{date.format(value)}</span>
+          ))}
+        </button>
+      ))}
+    </div>
+  );
+};
 
 export const GanttView: React.FC<GanttViewProps> = ({
   viewConfig,
@@ -402,7 +419,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
   }, [tasks, loading]);
 
   const columnWidth = useMemo(() => {
-    if (viewMode !== 'Month' || !tasks.length || !frameWidth) return viewMode === 'Week' ? 250 : viewMode === 'Month' ? 300 : 65;
+    if (viewMode !== 'Month' || !tasks.length || !frameWidth) return viewMode === 'Week' ? 92 : viewMode === 'Month' ? 300 : 65;
     const month = (date: Date) => date.getFullYear() * 12 + date.getMonth();
     const first = Math.min(...tasks.map(task => month(task.start)));
     const last = Math.max(...tasks.map(task => month(task.end)));
@@ -454,7 +471,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
       />
 
       {/* Toolbar */}
-      <div className="flex items-center flex-wrap justify-between gap-3 border-b border-border px-4 py-3">
+      <div className="flex items-center flex-wrap justify-between gap-3 border-b border-border bg-subtle px-4 py-3 tabular-nums">
         <div className="flex flex-wrap items-center gap-3" data-testid="gantt-view-status">
           {period && <span className="text-sm font-semibold text-text">{period}</span>}
           <span className="text-sm font-medium text-text-2">
@@ -502,7 +519,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
       )}
 
       {/* Gantt Chart */}
-      <div className="overflow-x-auto bg-white text-gray-900" ref={frame}>
+      <div className="record-gantt overflow-x-auto bg-white text-gray-900" ref={frame}>
         {tasks.length > 0 ? (
           <Gantt
             tasks={tasks}
@@ -514,12 +531,18 @@ export const GanttView: React.FC<GanttViewProps> = ({
             preStepsCount={viewMode === 'Month' ? 0 : 1}
             columnWidth={columnWidth}
             listCellWidth="155px"
-            rowHeight={50}
-            barCornerRadius={4}
-            barFill={65}
+            ganttHeight={tasks.length > 12 ? 12 * 44 : 0}
+            rowHeight={44}
+            barCornerRadius={6}
+            barFill={55}
+            barBackgroundColor="#5274cc"
+            barProgressColor="#2c4fa7"
+            barBackgroundSelectedColor="#4765b3"
+            barProgressSelectedColor="#193477"
             fontSize="13px"
             todayColor="rgba(59, 130, 246, 0.06)"
-            TaskListHeader={zh ? ChineseTaskHeader : undefined}
+            TaskListHeader={TaskHeader}
+            TaskListTable={TaskRows}
             locale={locale}
           />
         ) : !loading ? (

@@ -178,7 +178,7 @@ export const DraggableColumnHeader = React.memo(function DraggableColumnHeader({
 
         {/* Label + sort indicator — click to toggle sort */}
         <span
-          className={`flex min-w-0 flex-1 cursor-pointer items-center gap-1 ${sortable ? 'hover:text-text-2' : ''}`}
+          className={`flex min-w-0 flex-1 cursor-pointer items-center gap-1 ${column.align === 'right' ? 'justify-end' : column.align === 'center' ? 'justify-center' : ''} ${sortable ? 'hover:text-text-2' : ''}`}
           onClick={handleSortClick}
           data-testid={`table-header-sort-${column.field}`}
         >

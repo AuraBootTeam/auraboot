@@ -122,7 +122,7 @@ export function DataPathTable({
   return (
     <div className="sub-table-section">
       {title && (
-        <h3 className="text-text-2 mb-5 text-sm font-semibold tracking-wider uppercase">
+        <h3 className="record-heading">
           {getLocalizedText(title, locale, t)}
         </h3>
       )}

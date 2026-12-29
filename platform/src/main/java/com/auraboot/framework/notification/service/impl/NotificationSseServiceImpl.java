@@ -28,6 +28,7 @@ public class NotificationSseServiceImpl implements NotificationSseService {
     private static final class Connection extends SseEmitter {
         final Audience audience;
         private Integer lastCount;
+        private volatile boolean evicted;
 
         synchronized void sendCount(int count, boolean initial) throws IOException {
             if (lastCount != null && (initial || lastCount == count)) return;
@@ -78,14 +79,17 @@ public class NotificationSseServiceImpl implements NotificationSseService {
 
         var audience = new Audience(MetaContext.getCurrentTenantId(), userId);
         var emitter = new Connection(audience);
-        var evicted = new java.util.ArrayList<SseEmitter>();
+        var evicted = new java.util.ArrayList<Connection>();
         userEmitters.compute(audience, (key, current) -> {
             var list = current == null ? new CopyOnWriteArrayList<Connection>() : current;
             while (list.size() >= MAX_CONNECTIONS_PER_USER) evicted.add(list.remove(0));
             list.add(emitter);
             return list;
         });
-        evicted.forEach(SseEmitter::complete);
+        evicted.forEach(old -> {
+            old.evicted = true;
+            old.complete();
+        });
         log.debug("SSE connection established for user {}, total connections: {}",
                 userId, getActiveConnectionCount(userId));
 
@@ -134,6 +138,11 @@ public class NotificationSseServiceImpl implements NotificationSseService {
         } else {
             action.run();
         }
+    }
+
+    @Override
+    public boolean wasEvicted(SseEmitter emitter) {
+        return emitter instanceof Connection connection && connection.evicted;
     }
 
     @Override
