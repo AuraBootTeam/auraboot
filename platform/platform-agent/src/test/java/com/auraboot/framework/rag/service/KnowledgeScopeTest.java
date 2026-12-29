@@ -119,4 +119,13 @@ class KnowledgeScopeTest {
         assertThat(scope.filter(List.of(expected, row("贴片机 SMT-30 负压不足 首查接头"),
                 row("贴片机 SMT-03-A 负压不足 首查开关")))).containsExactly(expected);
     }
+
+    @Test
+    void subjectOverlapDoesNotSupplyAnAbsentAttribute() {
+        var request = new KnowledgeScope("CN48 的机床制造商？");
+        assertThat(request.sourceExcerpt(List.of(row("机床 CN48 每两周保养一次")))).isNull();
+        var lookup = new KnowledgeScope("CN48 对应哪个夹具");
+        assertThat(lookup.sourceExcerpt(List.of(row("工装表｜部件｜夹具｜直径；CN48｜G68｜3毫米"))))
+                .contains("G68");
+    }
 }

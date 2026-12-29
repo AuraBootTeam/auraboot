@@ -205,6 +205,15 @@ public final class KnowledgeScope {
     // An identifier alone does not prove that the requested attribute is present.
     private boolean attributeMatch(String text) {
         if (codes.isEmpty() || !KnowledgeFactGuard.sensitive(text)) return false;
+        // A shared subject noun is not an attribute. For non-quantitative lookups only
+        // a complete table column can justify this shortcut. Otherwise leave the
+        // question to concept matching and the guarded response path.
+        if (!KnowledgeFactGuard.sensitive(question)) {
+            if (!codes(text).containsAll(codes)) return false;
+            return text.lines().flatMap(line -> java.util.Arrays.stream(line.split("[|｜；;\\t]")))
+                    .map(String::strip).filter(cell -> cell.length() >= 2 && cell.length() <= 32)
+                    .anyMatch(cell -> codes(cell).isEmpty() && question.contains(cell));
+        }
         Matcher identifiers = TOKEN.matcher(question);
         int end = 0;
         while (identifiers.find()) {

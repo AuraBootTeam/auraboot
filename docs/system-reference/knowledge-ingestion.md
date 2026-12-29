@@ -50,3 +50,23 @@ The lexical search leg appends bounded manufacturing terms to the existing query
 For a supported single-batch customer question, the service looks for an explicit work order and performs at most one extra parameterized keyword search in the same authorized knowledge base. The active index release, tenant and deletion filters still apply. A direct shipment excerpt requires an unambiguous pair in the same release. This is a bounded document lookup, not a live shipment ledger. Validate the source text before using the result. Multiple lots, split shipments, informal references and conflicting records require further investigation.
 
 Evaluate each [fixture suite](../../platform/platform-app/src/test/resources/rag-eval/manufacturing/README.md) separately. Preserve both the served answer and the model-only control. Report the retrieval path, required sources, refusal behavior, and manual review of material facts.
+
+## Industry vocabulary and guarded answers
+
+The default dictionary is in [manufacturing-terms.txt](../../platform/platform-agent/src/main/resources/aurabot/manufacturing-terms.txt). The first term names the concept. Remaining entries are literal aliases. Use deployment configuration to override a group, add a new one or disable a default with an empty list. Restart the application to load changes. These settings apply to every KB in the deployment. Do not store customer information or answer values here.
+
+```yaml
+aurabot:
+  synonyms:
+    industry:
+      "[来料验收]": ["收料检查", "到料验收"]
+      "[抽验]": ["抽查"]
+```
+
+Use Spring's quoted bracket syntax for non-ASCII map keys. Limits are 256 configured entries, 16 aliases per entry and 2–40 characters per term. An expression is not executed as a regular expression. Choose distinct, unambiguous concepts. Avoid aliases that change modality, polarity, measurement units or scope. Re-evaluate unrelated queries and near matches after an edit. Query-side changes do not require rebuilding stored vectors.
+
+Phrase matching prefers the longest literal span. The current question contributes at most eight groups and forty distinct expansion terms. The keyword branch keeps its base coverage check. Multiple matched concepts or a complete identifier plus a matched concept can also support a candidate. Reranking uses concept coverage plus lexical overlap when concepts are present. Embeddings still use the original query.
+
+For explicitly bound knowledge sessions without tools or a form skill, short, supported passages may be quoted directly. If the question requests a different recognized unit the passage includes a warning. In generated responses the runtime holds visible text and reasoning deltas until completion. The user sees the checked output and the same text is returned to the caller. This increases time to first visible text. The guard treats recognized measurements and polarity-sensitive statements conservatively. They require a complete matching raw source or the response is declined. This can reject accurate paraphrases, conversions and answers from compiled pages alone. Other free text is not exhaustively verified. Tool-enabled turns still use their existing execution path.
+
+The checks are lexical. They do not certify the source, resolve every exception, or convert units. Never infer operational permission from a retrieved passage alone. Validate representative production data independently before use.
