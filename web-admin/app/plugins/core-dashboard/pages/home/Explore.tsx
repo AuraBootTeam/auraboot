@@ -2,6 +2,7 @@ import { numeric } from '~/plugins/core-designer/components/report-designer/cont
 import { DrillPath } from '~/plugins/core-designer/components/report-designer/contract/DrillPath';
 import { uid } from '~/plugins/core-designer/components/report-designer/contract/grid/commands';
 import './analysis-studio.css';
+import '~/plugins/core-designer/components/report-designer/contract/businessReader.css';
 import { MAX_TOP } from './analysisOrder';
 import { DraftShelf, Reconcile, PersonalDraft, type Item, type Mode } from './ReportDrafts';
 import { RecordActions } from './AnalysisActions';
@@ -117,6 +118,7 @@ export default function Explore({
       {p ? (
         <Workspace
           quick={quick || fast}
+          simple={quick && !model}
           initial={p}
           editing={editing}
           drafting={drafts}
@@ -205,6 +207,7 @@ export default function Explore({
               quick={quick}
               manage={manage}
               open={(next, fast) => {
+                choose(false);
                 mode(fast);
                 open(next);
               }}
@@ -241,16 +244,17 @@ type Props = {
   drafting: boolean;
   editing?: Item;
   quick: boolean;
+  simple: boolean;
   initial: Plan;
   close: () => void;
   save: (v: Plan) => Promise<void>;
   exists: (title: string) => boolean;
 };
-function Workspace({ quick, drafting, editing, initial, close, save, exists }: Props) {
+function Workspace({ simple, quick, drafting, editing, initial, close, save, exists }: Props) {
   const l = useLabel(),
     { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
-  const [compact, simplify] = useState(false);
+  const [compact, simplify] = useState(simple);
   const [mode, review] = useState<Mode>();
   const [inspected, inspect] = useState('');
 
@@ -263,6 +267,17 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
     [error, warn] = useState(''),
     [link, to] = useState('');
   const parent = parents.at(-1)?.plan;
+  const easy = quick && compact;
+  const simpleFields =
+    easy &&
+    !parent &&
+    p.rows.length === 1 &&
+    !p.columns.length &&
+    p.measures.length === 1 &&
+    p.measures[0].kind === 'aggregate' &&
+    p.measures[0].op === 'sum' &&
+    !p.buckets?.length &&
+    !p.levels?.length;
   const nextLevel = p.levels?.[0];
   const drillLabel = nextLevel
     ? l('下钻至', 'Drill into') +
@@ -401,7 +416,11 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
   const source = p.ds.source,
     recommend = recommendation(p);
   return (
-    <fieldset className="analysis-work @container min-w-0 space-y-4" disabled={busy}>
+    <fieldset
+      data-quick-mode={easy || undefined}
+      className="analysis-work @container min-w-0 space-y-4"
+      disabled={busy}
+    >
       <div className="analysis-head flex flex-wrap items-center gap-3">
         <button className={btn} onClick={close}>
           {l('返回方案', 'Back to plans')}
@@ -438,7 +457,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
         </div>
       </div>
       {source.kind === 'shared' && (
-        <>
+        <div className="question-host">
           {manage && (
             <UpgradeBinding
               key={source.code + source.version}
@@ -462,9 +481,9 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
               show(answer);
             }}
           />
-        </>
+        </div>
       )}
-      {quick && (
+      {quick && !easy && (
         <div className="analysis-guide rounded-lg bg-blue-50 p-3">
           <strong>{l('2 · 拖拽字段', '2 · Arrange fields')}</strong>
           <p>
@@ -490,7 +509,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
         <button className={btn} aria-pressed={compact} onClick={() => simplify(!compact)}>
           {compact ? l('专业设置', 'Advanced settings') : l('轻量分析', 'Compact analysis')}
         </button>
-        {compact && (
+        {compact && !easy && (
           <>
             <span>
               {l('保留已有筛选与分组', 'Existing filters and groups retained')} ·{' '}
@@ -540,7 +559,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
           </>
         )}
       </div>
-      {result && (
+      {result && !easy && (
         <div className="flex flex-wrap gap-2 text-sm" data-testid="pivot-shortcuts">
           {p.ds.fields
             .filter((f) => !numeric(f) && !dimensions(p).includes(f.id))
@@ -572,6 +591,79 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             <Segments p={p} change={change} />
           </>
         )}
+        {easy && (
+          <aside className="simple-fields">
+            <strong>{l('报表设置', 'Report settings')}</strong>
+            <p>
+              {l('业务数据', 'Business data')} · {p.title}
+            </p>
+            {simpleFields && p.measures[0].kind === 'aggregate' ? (
+              <>
+                <label>
+                  {l('查看指标', 'Measure')}
+                  <select
+                    aria-label={l('查看指标', 'Measure')}
+                    value={p.measures[0].field}
+                    onChange={(e) => {
+                      const field = p.ds.fields.find((f) => f.id === e.target.value);
+                      if (field)
+                        execute({ ...p, measures: [fieldMeasure(p.ds, field, p.measures[0].id)] });
+                    }}
+                  >
+                    {p.ds.fields
+                      .filter(
+                        (f) =>
+                          (numeric(f) && !p.rows.includes(f.id)) ||
+                          p.measures.some((m) => m.kind === 'aggregate' && m.field === f.id),
+                      )
+                      .map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.label}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  {l('如何分组', 'Group by')}
+                  <select
+                    aria-label={l('如何分组', 'Group by')}
+                    value={p.rows[0]}
+                    onChange={(e) => execute({ ...p, rows: [e.target.value] })}
+                  >
+                    {p.ds.fields
+                      .filter((f) => !numeric(f) || p.rows.includes(f.id))
+                      .map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.label}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </>
+            ) : (
+              <p>
+                {dimensions(p).length
+                  ? l(
+                      '切换专业设置可修改多维分组和指标。',
+                      'Use advanced settings to edit this plan.',
+                    )
+                  : l(
+                      '先选择右侧的报表建议，或打开专业设置。',
+                      'Choose a suggested report or open advanced settings.',
+                    )}
+              </p>
+            )}
+            {p.ds.filters.length > 0 && (
+              <p>
+                {l('已应用筛选', 'Applied filters')} · {p.ds.filters.length}
+              </p>
+            )}
+            {p.top > 0 && <p>Top {p.top}</p>}
+            <button className={btn} onClick={() => simplify(false)}>
+              {l('编辑筛选与排序', 'Edit filters and sorting')}
+            </button>
+          </aside>
+        )}
         <section className="analysis-output">
           <div className="analysis-run flex flex-wrap items-center gap-2 border-t pt-4">
             <button
@@ -581,47 +673,51 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             >
               {l('运行分析', 'Run analysis')}
             </button>
-            <select
-              className={input}
-              value={p.rank ?? p.measures[0]?.id ?? ''}
-              aria-label={l('排序指标', 'Rank by')}
-              onChange={(e) => set({ ...p, rank: e.target.value })}
-            >
-              {p.measures.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-            <select
-              className={input}
-              aria-label={l('排序', 'Sort')}
-              value={p.sort}
-              onChange={(e) => set({ ...p, sort: e.target.value as Plan['sort'] })}
-            >
-              <option value="source">
-                {p.top ? l('默认降序', 'Default descending') : l('原序', 'Source')}
-              </option>
-              <option value="desc">{l('降序', 'Descending')}</option>
-              <option value="asc">{l('升序', 'Ascending')}</option>
-            </select>
-            <label className="text-sm">
-              Top N{' '}
-              <input
-                className={input + ' w-20'}
-                type="number"
-                min={0}
-                max={MAX_TOP}
-                value={p.top || ''}
-                placeholder={l('全部', 'All')}
-                onChange={(e) =>
-                  set({
-                    ...p,
-                    top: Math.min(MAX_TOP, Math.max(0, Math.floor(Number(e.target.value)))),
-                  })
-                }
-              />
-            </label>
+            {!easy && (
+              <>
+                <select
+                  className={input}
+                  value={p.rank ?? p.measures[0]?.id ?? ''}
+                  aria-label={l('排序指标', 'Rank by')}
+                  onChange={(e) => set({ ...p, rank: e.target.value })}
+                >
+                  {p.measures.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className={input}
+                  aria-label={l('排序', 'Sort')}
+                  value={p.sort}
+                  onChange={(e) => set({ ...p, sort: e.target.value as Plan['sort'] })}
+                >
+                  <option value="source">
+                    {p.top ? l('默认降序', 'Default descending') : l('原序', 'Source')}
+                  </option>
+                  <option value="desc">{l('降序', 'Descending')}</option>
+                  <option value="asc">{l('升序', 'Ascending')}</option>
+                </select>
+                <label className="text-sm">
+                  Top N{' '}
+                  <input
+                    className={input + ' w-20'}
+                    type="number"
+                    min={0}
+                    max={MAX_TOP}
+                    value={p.top || ''}
+                    placeholder={l('全部', 'All')}
+                    onChange={(e) =>
+                      set({
+                        ...p,
+                        top: Math.min(MAX_TOP, Math.max(0, Math.floor(Number(e.target.value)))),
+                      })
+                    }
+                  />
+                </label>
+              </>
+            )}
             {(['table', 'bar', 'line'] as const).map((k) => (
               <button
                 key={k}
@@ -695,7 +791,20 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
           {quick && drafting && <PersonalDraft initial={editing} ready={!!result} p={p} />}
           {result && (
             <>
-              {quick && (
+              {easy && p.measures[0] && (
+                <div className="quick-answer" data-testid="quick-answer">
+                  <span>
+                    {p.measures[0].label} · {l('筛选后合计', 'Filtered total')}
+                  </span>
+                  <strong>
+                    {result.totals[p.measures[0].id]?.toLocaleString(undefined, {
+                      style: p.measures[0].format.kind === 'percent' ? 'percent' : 'decimal',
+                      maximumFractionDigits: p.measures[0].format.scale,
+                    }) ?? '—'}
+                  </strong>
+                </div>
+              )}
+              {quick && !easy && (
                 <div className="flex flex-wrap gap-3">
                   <strong>{l('3 · 核对分组与合计', '3 · Verify groups and totals')}</strong>
                   <span>
@@ -705,6 +814,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
               )}
 
               <Results
+                shares={!!simpleFields}
                 exclude={
                   dimensions(p).length === 1 && !p.buckets?.length && !p.remainder
                     ? (g) => {

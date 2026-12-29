@@ -1,3 +1,4 @@
+import { ReaderRail } from './contract/ReaderRail';
 import { SharedScene, SceneActions, type Scene } from './contract/SharedScene';
 import { locked, matchesInput } from './contract/panel/bindings';
 import { Continuity, ReadingTools, visibleConditions, type Condition } from './contract/Continuity';
@@ -150,6 +151,14 @@ function ReaderContent({
   );
   const requiresAxis = !!selection && !axis;
   const params = r.panel ? ctx.state.values : plain;
+  const periodValue = params[axis];
+  const originalPeriod =
+    !!selection &&
+    typeof periodValue === 'object' &&
+    periodValue &&
+    !Array.isArray(periodValue) &&
+    periodValue.start === selection.start &&
+    periodValue.end === selection.end;
   const [folded, fold] = useState(false);
   const [chartScope, publish] = useState<Condition[]>([]);
   const [gridScope, grid] = useState<Condition[]>([]);
@@ -180,177 +189,197 @@ function ReaderContent({
   return (
     <Continuity.Provider value={reading ? { conditions, publish, grid } : null}>
       <PanelContext.Provider value={r.panel ? ctx : null}>
-        <main
-          data-reader={reading ? (r.panel?.dashboard ? 'dashboard' : 'report') : undefined}
-          data-from-center={(reading && !!state?.fromCenter) || undefined}
-          className={
-            route
-              ? 'h-full min-w-0 overflow-auto bg-slate-50 p-2 text-slate-800'
-              : 'flex-1 overflow-auto bg-slate-50 p-2 text-slate-800 max-md:fixed max-md:inset-0 max-md:z-50 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] max-md:break-words md:px-6 md:py-8 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11'
-          }
-        >
-          <div className="mx-auto max-w-screen-xl space-y-5 max-md:space-y-2">
-            {reading ? (
-              <header className="reader-head">
-                <div className="reader-back">
-                  <ArrowLeft size={15} aria-hidden />
-                  <ReaderBack />
-                </div>
-                <div className="reader-title">
-                  <SymbolIcon aria-hidden size={22} />
-                  <h1>
-                    {r.title} <small>· v{r.revision}</small>
-                  </h1>
-                </div>
-                <SourceStatus value={r} />
-                <ReaderReview key={axis} />
-                <SceneActions
-                  values={Object.fromEntries(
-                    writable
-                      .filter(
-                        (p) =>
-                          !locked(p, params) &&
-                          (!p.visibleWhen || matchesInput(p.visibleWhen, params)) &&
-                          !ctx.state.hidden[p.id] &&
-                          !ctx.state.disabled[p.id] &&
-                          Object.hasOwn(displayed, p.id),
-                      )
-                      .map((p) => [p.id, displayed[p.id]]),
-                  )}
-                />
-                <ReadingTools
-                  labels={labels}
-                  folded={hide}
-                  canFold={canFold}
-                  fold={() => fold(!hide)}
-                />
-              </header>
-            ) : (
-              <>
-                {!route && <ReaderBack />}
-                <h1 className="text-2xl font-semibold">
-                  {r.title} · v{r.revision}
-                </h1>
-                <SourceStatus value={r} />
-              </>
-            )}
-            <div hidden={hide} className={reading ? 'reader-filters' : 'contents'}>
-              {selection && (
-                <div className="flex flex-wrap gap-2 text-sm">
-                  {targets.length > 1 && (
-                    <label>
-                      {t('业务日期字段', 'Business date field')}
-                      <select
-                        value={axis}
-                        onChange={(e) => {
-                          const id = e.target.value;
-                          chooseAxis(id);
-                          const next = { ...plain };
-                          delete next[axis];
-                          if (id) next[id] = { start: selection.start, end: selection.end };
-                          setParams(next);
-                        }}
-                      >
-                        <option value="">{t('请选择', 'Select')}</option>
-                        {targets.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {t('目录期间', 'Catalog period')} · {selection.name} {selection.start} –{' '}
-                  {selection.end} · {selection.zone}
-                </div>
-              )}
-              {r.panel ? (
-                <PanelFields ctx={ctx} scope={r.pid + '.' + r.revision} />
+        <div className={!route && !r.fill ? 'business-reader-frame' : 'contents'}>
+          {!route && !r.fill && <ReaderRail />}
+          <main
+            data-business-reader={(!route && !r.fill) || undefined}
+            data-reader={
+              r.analysis && !route
+                ? 'analysis'
+                : reading
+                  ? r.panel?.dashboard
+                    ? 'dashboard'
+                    : 'report'
+                  : undefined
+            }
+            data-from-center={(reading && !!state?.fromCenter) || undefined}
+            className={
+              route
+                ? 'h-full min-w-0 overflow-auto bg-slate-50 p-2 text-slate-800'
+                : 'flex-1 overflow-auto bg-slate-50 p-2 text-slate-800 max-md:fixed max-md:inset-0 max-md:z-50 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] max-md:break-words md:px-6 md:py-8 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11'
+            }
+          >
+            <div className="mx-auto max-w-screen-xl space-y-5 max-md:space-y-2">
+              {reading || (r.analysis && !route) ? (
+                <header className="reader-head">
+                  <div className="reader-back">
+                    <ArrowLeft size={15} aria-hidden />
+                    <ReaderBack />
+                    <SourceStatus value={r} />
+                  </div>
+                  <div className="reader-title">
+                    <SymbolIcon aria-hidden size={22} />
+                    <h1>
+                      {r.title} <small>· v{r.revision}</small>
+                    </h1>
+                  </div>
+                  {reading && <ReaderReview key={axis} />}
+                  <SceneActions
+                    values={Object.fromEntries(
+                      writable
+                        .filter(
+                          (p) =>
+                            !locked(p, params) &&
+                            (!p.visibleWhen || matchesInput(p.visibleWhen, params)) &&
+                            !ctx.state.hidden[p.id] &&
+                            !ctx.state.disabled[p.id] &&
+                            Object.hasOwn(displayed, p.id),
+                        )
+                        .map((p) => [p.id, displayed[p.id]]),
+                    )}
+                  />
+                  <ReadingTools
+                    labels={labels}
+                    folded={hide}
+                    canFold={canFold}
+                    fold={() => fold(!hide)}
+                  />
+                </header>
               ) : (
-                <ParameterFields
-                  available={r.parameters.filter((p) => p.input === 'user')}
-                  params={plain}
-                  setParams={setParams}
-                />
+                <>
+                  {!route && <ReaderBack />}
+                  <h1 className="text-2xl font-semibold">
+                    {r.title} · v{r.revision}
+                  </h1>
+                  <SourceStatus value={r} />
+                </>
               )}
-              {!route &&
-                !r.panel &&
-                !r.fill &&
-                !r.analysis &&
-                writable.length > 0 &&
-                !requiresAxis && (
-                  <PersonalQueries
-                    scope={[r.pid, r.revision, r.generation].join('.')}
-                    ctx={{
-                      ...ctx,
-                      invalid: readerQuery(r.parameters, plain) !== 'ready',
-                      parameters: writable,
-                      state: { ...ctx.state, values: displayed },
-                      restore: (values) => {
-                        const next: Params = {};
-                        for (const p of writable) {
-                          const v = values[p.id];
-                          if (v !== undefined && !Array.isArray(v)) next[p.id] = v;
-                        }
-                        setParams(next);
-                      },
-                    }}
+              <div hidden={hide} className={reading ? 'reader-filters' : 'contents'}>
+                {selection && (
+                  <div className="flex flex-wrap gap-2 text-sm">
+                    {targets.length > 1 && (
+                      <label>
+                        {t('业务日期字段', 'Business date field')}
+                        <select
+                          value={axis}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            chooseAxis(id);
+                            const next = { ...plain };
+                            delete next[axis];
+                            if (id) next[id] = { start: selection.start, end: selection.end };
+                            setParams(next);
+                          }}
+                        >
+                          <option value="">{t('请选择', 'Select')}</option>
+                          {targets.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {originalPeriod || requiresAxis ? (
+                      <>
+                        {t('目录期间', 'Catalog period')} · {selection.name} · {selection.zone}
+                      </>
+                    ) : (
+                      t(
+                        '已修改目录期间，请以当前日期为准。',
+                        'Catalog period changed. Check the current dates.',
+                      )
+                    )}
+                  </div>
+                )}
+                {r.panel ? (
+                  <PanelFields ctx={ctx} scope={r.pid + '.' + r.revision} />
+                ) : (
+                  <ParameterFields
+                    available={r.parameters.filter((p) => p.input === 'user')}
+                    params={plain}
+                    setParams={setParams}
                   />
                 )}
-              {!route && !r.panel && Object.keys(plain).length > 0 && (
-                <button
-                  className="text-sm text-blue-700 hover:underline"
-                  onClick={() => setParams({})}
-                >
-                  {t('恢复默认条件', 'Reset filters')}
-                </button>
+                {!route &&
+                  !r.panel &&
+                  !r.fill &&
+                  !r.analysis &&
+                  writable.length > 0 &&
+                  !requiresAxis && (
+                    <PersonalQueries
+                      scope={[r.pid, r.revision, r.generation].join('.')}
+                      ctx={{
+                        ...ctx,
+                        invalid: readerQuery(r.parameters, plain) !== 'ready',
+                        parameters: writable,
+                        state: { ...ctx.state, values: displayed },
+                        restore: (values) => {
+                          const next: Params = {};
+                          for (const p of writable) {
+                            const v = values[p.id];
+                            if (v !== undefined && !Array.isArray(v)) next[p.id] = v;
+                          }
+                          setParams(next);
+                        },
+                      }}
+                    />
+                  )}
+                {!route && !r.panel && Object.keys(plain).length > 0 && (
+                  <button
+                    className="text-sm text-blue-700 hover:underline"
+                    onClick={() => setParams({})}
+                  >
+                    {t('恢复默认条件', 'Reset filters')}
+                  </button>
+                )}
+              </div>
+              {r.fill && r.place.entry && (
+                <EntryPanel
+                  target={r}
+                  key={r.pid + r.generation}
+                  taskSearch={!route && typeof window !== 'undefined' ? location.search : undefined}
+                />
               )}
+              {r.analysis && (
+                <PublishedPage
+                  publication={r.generation}
+                  pid={r.pid}
+                  values={route ?? defaults}
+                  fresh={false}
+                />
+              )}
+              <RuntimePanel
+                embedded={!!route}
+                conditions={labels.join(' / ')}
+                key={axis}
+                reader={
+                  !route && !r.fill && !r.analysis
+                    ? requiresAxis
+                      ? 'missing'
+                      : readerQuery(r.parameters, params, r.panel ? ctx.invalid : undefined)
+                    : undefined
+                }
+                permissions={r.place}
+                jobs={
+                  !!route ||
+                  (typeof window !== 'undefined' &&
+                    new URLSearchParams(location.search).get('jobs') === '1')
+                }
+                input={{
+                  pid: r.pid,
+                  revision: r.revision,
+                  publication: r.generation,
+                  parameters: { ...submitValues(params, r.panel), ...route },
+                  options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
+                }}
+                render={(plan: Plan, triggers) => (
+                  <Sheet triggers={triggers} plan={plan} page={plan.pages[0]} />
+                )}
+              />
             </div>
-            {r.fill && r.place.entry && (
-              <EntryPanel
-                target={r}
-                key={r.pid + r.generation}
-                taskSearch={!route && typeof window !== 'undefined' ? location.search : undefined}
-              />
-            )}
-            {r.analysis && (
-              <PublishedPage
-                publication={r.generation}
-                pid={r.pid}
-                values={route ?? defaults}
-                fresh={false}
-              />
-            )}
-            <RuntimePanel
-              embedded={!!route}
-              conditions={labels.join(' / ')}
-              key={axis}
-              reader={
-                !route && !r.fill && !r.analysis
-                  ? requiresAxis
-                    ? 'missing'
-                    : readerQuery(r.parameters, params, r.panel ? ctx.invalid : undefined)
-                  : undefined
-              }
-              permissions={r.place}
-              jobs={
-                !!route ||
-                (typeof window !== 'undefined' &&
-                  new URLSearchParams(location.search).get('jobs') === '1')
-              }
-              input={{
-                pid: r.pid,
-                revision: r.revision,
-                publication: r.generation,
-                parameters: { ...submitValues(params, r.panel), ...route },
-                options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
-              }}
-              render={(plan: Plan, triggers) => (
-                <Sheet triggers={triggers} plan={plan} page={plan.pages[0]} />
-              )}
-            />
-          </div>
-        </main>
+          </main>
+        </div>
       </PanelContext.Provider>
     </Continuity.Provider>
   );

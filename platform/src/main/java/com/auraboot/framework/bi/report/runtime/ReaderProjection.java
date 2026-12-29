@@ -14,7 +14,7 @@ public record ReaderProjection(
         List<String> labels, List<DisplayMetric> metrics,
         Map<String, BigDecimal> totals, List<DisplayGroup> groups) {
 
-    public record DisplayMetric(String label, String kind, int scale) {}
+    public record DisplayMetric(String label, String kind, int scale, boolean additive) {}
 
     public record DisplayGroup(List<Object> key, Map<String, BigDecimal> values) {}
 
@@ -46,7 +46,10 @@ public record ReaderProjection(
             var def = named(doc.path("measures"), ref.asText());
             ids.add(ref.asText());
             metrics.add(new DisplayMetric(def.path("label").asText(), def.at("/format/kind").asText(),
-                    def.at("/format/scale").asInt(2)));
+                    def.at("/format/scale").asInt(2),
+                    "countRows".equals(def.path("kind").asText())
+                            || ("aggregate".equals(def.path("kind").asText())
+                                    && Set.of("sum", "count").contains(def.path("op").asText()))));
         }
         var rows = facts.groups(dataset.path("id").asText(), axes);
         return new ReaderProjection(settings.path("view").asText(), settings.path("sort").asText(),

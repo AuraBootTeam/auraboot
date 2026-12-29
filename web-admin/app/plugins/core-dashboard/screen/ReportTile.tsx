@@ -1,3 +1,4 @@
+import { RankReview } from './RankReview';
 import { awaitSeal } from '~/plugins/core-designer/components/report-designer/contract/awaitSeal';
 import { skill } from '../pages/home/questionPlan';
 import { useRef, useCallback, useEffect, useState } from 'react';
@@ -20,7 +21,7 @@ type Projection = Result &
     rank: number;
     split: number;
     labels: string[];
-    metrics: { label: string; kind: string; scale: number }[];
+    metrics: { label: string; kind: string; scale: number; additive?: boolean }[];
   };
 function Analysis({ data, run }: { data: Projection; run: string }) {
   const [verified, refresh] = useState<Projection>();
@@ -40,6 +41,7 @@ function Analysis({ data, run }: { data: Projection; run: string }) {
   }
   const t = useLabel();
   const [view, set] = useState(data.view);
+  const [all, toggle] = useState(false);
   if (failed)
     return (
       <p role="alert">
@@ -96,7 +98,19 @@ function Analysis({ data, run }: { data: Projection; run: string }) {
           {t('同一运行 · 只读', 'Same run · Read only')}
         </span>
       )}
-      <Results key={view} p={p} data={data} />
+      <RankReview
+        p={p}
+        data={data}
+        additive={!!data.metrics[data.rank]?.additive}
+        all={all}
+        toggle={() => toggle(!all)}
+      />
+      <Results
+        shares={!!data.metrics[data.rank]?.additive}
+        key={view + String(all)}
+        p={all ? { ...p, top: 0 } : p}
+        data={data}
+      />
     </section>
   );
 }

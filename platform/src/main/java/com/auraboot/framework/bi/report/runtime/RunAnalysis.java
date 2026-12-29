@@ -132,10 +132,21 @@ public class RunAnalysis {
 
     private record Scope(String code, JsonNode doc, Command cmd) {}
 
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public GridAnalysis.Result exportDetails(UUID id, GridAnalysis.Query query) {
+        var scope = resolve(id, true);
+        return engine.analyze(
+                scope.code(), scope.doc(), scope.cmd().parameters(), query, true);
+    }
+
     private Scope resolve(UUID id) {
+        return resolve(id, false);
+    }
+
+    private Scope resolve(UUID id, boolean export) {
         var view = ledger.status(id);
         require(view.runId().equals(id) && "SUCCEEDED".equals(view.state()), 409, "NOT_SEALED");
-        var cmd = ledger.access(view, view.subscriptionId() != null).input();
+        var cmd = ledger.access(view, export || view.subscriptionId() != null).input();
         var entity = storage.findByPid(cmd.pid());
         require(
                 entity != null

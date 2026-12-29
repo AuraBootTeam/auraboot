@@ -1,3 +1,4 @@
+import { ShareBar } from '~/plugins/core-designer/components/report-designer/contract/ShareBar';
 import type { FilterConfig } from '~/framework/smart/types/chart';
 import type { LinkageConfig } from '../../types';
 import { useEffect, useState } from 'react';
@@ -54,6 +55,7 @@ export function Results({
   onKeep,
   onDrill,
   linkMode,
+  shares,
 }: {
   p: DisplayPlan | Plan;
   data: Result;
@@ -61,6 +63,7 @@ export function Results({
   onKeep?: (g: Group) => void;
   onDrill?: (g: Group, measure?: string) => void;
   linkMode?: boolean;
+  shares?: boolean;
 }) {
   const l = useLabel();
   const { hasPermission } = useAuth();
@@ -71,6 +74,14 @@ export function Results({
     ids.map((id) => p.ds.fields.find((f) => f.id === id)?.label).join(' / ');
   const text = (key: Group['key']) => key.map((k) => k ?? l('空值', 'Null')).join(' / ');
   const { rows, cols, cells } = pivot(groups, p.rows.length || p.columns.length);
+  const metric = p.rank ?? p.measures[0]?.id;
+  const compare =
+    shares &&
+    !!metric &&
+    p.rows.length === 1 &&
+    !p.columns.length &&
+    Number(data.totals[metric]) > 0 &&
+    data.groups.every((g) => g.values[metric] != null && g.values[metric]! >= 0);
   const visible = cols.slice(column, column + 12);
   const chart = p.view !== 'table',
     limit = chart ? 20 : 40,
@@ -164,6 +175,14 @@ export function Results({
                     {text(key)}
                   </th>
                 ))}
+                {compare && (
+                  <th rowSpan={2} className="px-3">
+                    {p.measures.length > 1
+                      ? p.measures.find((m) => m.id === metric)?.label + ' · '
+                      : ''}
+                    {l('占全部合计', 'Share of total')}
+                  </th>
+                )}
               </tr>
               <tr>
                 <th className="p-2 text-left text-xs">
@@ -229,6 +248,14 @@ export function Results({
                       </td>
                     ));
                   })}
+                  {compare && (
+                    <td className="px-3">
+                      <ShareBar
+                        value={cells.get(r)?.get(visible[0][0])?.values[metric]}
+                        total={data.totals[metric]}
+                      />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

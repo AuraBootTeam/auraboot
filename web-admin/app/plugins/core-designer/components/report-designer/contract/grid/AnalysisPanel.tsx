@@ -1,3 +1,5 @@
+import { ShareBar } from '../ShareBar';
+import { ScopedExport } from './ScopedExport';
 import { SceneContext } from '../SharedScene';
 import { useConditions } from '../Continuity';
 import { DrillPath, Documents } from '../DrillPath';
@@ -311,13 +313,45 @@ function PaperViewport({ children, widthMm }: { children: ReactNode; widthMm?: n
     return () => observer.disconnect();
   }, [widthMm]);
   const ratio = widthMm && width > 2 ? Math.min(1, ((width - 2) * 25.4) / (widthMm * 96)) : 1;
-  const zoom = widthMm ? (fit ? ratio : 1) : 0.7;
+  const [scale, setScale] = useState(1);
+  const zoom = widthMm ? (fit ? ratio : scale) : 0.7;
   return (
     <>
-      {widthMm && ratio < 1 && (
+      {widthMm && (
         <div className="flex items-center justify-end gap-2 text-xs text-slate-600">
+          <button
+            type="button"
+            className={button}
+            disabled={zoom <= 0.25}
+            aria-label={t('缩小', 'Zoom out')}
+            onClick={() => {
+              setFit(false);
+              setScale(Math.max(0.25, zoom - 0.1));
+            }}
+          >
+            −
+          </button>
           <span>{Math.round(zoom * 100)}%</span>
-          <button type="button" className={button} onClick={() => setFit(!fit)}>
+          <button
+            type="button"
+            className={button}
+            disabled={zoom >= 2}
+            aria-label={t('放大', 'Zoom in')}
+            onClick={() => {
+              setFit(false);
+              setScale(Math.min(2, zoom + 0.1));
+            }}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className={button}
+            onClick={() => {
+              setScale(1);
+              setFit(!fit);
+            }}
+          >
             {fit ? t('原始大小', 'Actual size') : t('适应宽度', 'Fit width')}
           </button>
         </div>
@@ -332,6 +366,7 @@ function PaperViewport({ children, widthMm }: { children: ReactNode; widthMm?: n
 }
 
 export function LiveAnalysis<Plan>({
+  exportable = false,
   widthMm,
   id,
   plan,
@@ -340,6 +375,7 @@ export function LiveAnalysis<Plan>({
   id: string;
   plan: Plan;
   widthMm?: number;
+  exportable?: boolean;
   render: (plan: Plan, inspect?: Inspect[]) => ReactNode;
 }) {
   const t = useLabel();
@@ -486,6 +522,7 @@ export function LiveAnalysis<Plan>({
       : [],
   );
   const drill = (next: Path, details = false) => load({ ...query, path: next, details, page: 0 });
+  const compare = data && Number(data.total) > 0 && data.groups.every((g) => Number(g.total) >= 0);
   const tree = data ? visible(data.groups, path.length, expanded) : [];
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-3">
@@ -651,6 +688,26 @@ export function LiveAnalysis<Plan>({
                   </div>
                 )}
               </div>
+              <div className="biz-range" data-testid="analysis-scope">
+                <span>
+                  {t('实时范围', 'Live selection')} ·{' '}
+                  {path.map(display).join(' / ') || t('全部分组', 'All groups')}{' '}
+                  {(query.minimum || query.maximum) &&
+                    (query.minimum || '—') + ' ~ ' + (query.maximum || '—')}
+                </span>
+                {!!data.ancestors?.length && (
+                  <strong>{[...data.ancestors, data.total].join(' → ')}</strong>
+                )}
+                <small>
+                  {t(
+                    '仅影响下方明细，报表图表与原版输出保持各自范围。',
+                    'Only details below change. Report charts and sealed files keep their own scope.',
+                  )}
+                </small>
+                {exportable && data.columns.length > 0 && (
+                  <ScopedExport key={JSON.stringify(query)} id={id} query={query} data={data} />
+                )}
+              </div>
               <div className="flex flex-wrap items-center gap-4">
                 <strong data-testid="analysis-total" className="text-lg text-teal-800">
                   {metric ?? t('记录数', 'Count')} · {data.total}
@@ -678,6 +735,7 @@ export function LiveAnalysis<Plan>({
                         <th className="p-2">{data.labels.slice(path.length).join(' › ')}</th>
                         <th>{t('记录数', 'Count')}</th>
                         <th>{metric}</th>
+                        {compare && <th>{t('占当前范围', 'Share of selection')}</th>}
                         <th>{t('操作', 'Actions')}</th>
                       </tr>
                     </thead>
@@ -726,6 +784,11 @@ export function LiveAnalysis<Plan>({
                             </td>
                             <td>{g.count}</td>
                             <td className="tabular-nums">{metric && g.total}</td>
+                            {compare && (
+                              <td>
+                                <ShareBar value={g.total} total={data.total} />
+                              </td>
+                            )}
                             <td>
                               {data.columns.length > 0 && (
                                 <button className={button} onClick={() => drill(g.path, true)}>
@@ -784,6 +847,14 @@ export function LiveAnalysis<Plan>({
                 </div>
               )}
             </section>
+          )}
+          {data && (
+            <p className="border-t pt-3 text-sm font-medium text-slate-600">
+              {t(
+                '封存原表 · 不随上方钻取和明细筛选变化',
+                'Sealed report · unaffected by drill and detail filters',
+              )}
+            </p>
           )}
           <PaperViewport widthMm={widthMm}>{render(plan, inspect)}</PaperViewport>
         </>

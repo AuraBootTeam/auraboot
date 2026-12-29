@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { id, post, save } from './report-dataset-support';
 import { seedSales, salesDocument } from './report-drill-sales';
@@ -143,6 +144,19 @@ test('UX20 restore a shared CellGrid amount interval using freshly authorized da
   await host.getByLabel(/最大值|Maximum/).fill('130');
   await action(/应用范围|Apply range/).click();
   await expect(total).toContainText('125');
+  for (const whole of [false, true]) {
+    await action(/导出分析明细|Export analysis details/).click();
+    const dialog = page.getByRole('dialog');
+    if (whole) await dialog.getByRole('radio').last().check();
+    const pending = page.waitForEvent('download', { timeout: 12000 });
+    await dialog.getByRole('button', { name: /下载 CSV|Download CSV/ }).click();
+    const csv = await readFile(await (await pending).path(), 'utf8');
+    expect(csv.split('\r\n')).toHaveLength(whole ? 4 : 2);
+    expect(csv).toContain('125');
+    expect(csv).not.toContain('深圳店');
+    if (whole) expect(csv).toContain('175');
+    await expect(total).toContainText('125');
+  }
   await action(/保存与分享现场|Save or share view/).click();
   await action(/复制现场链接|Copy view link/).click();
   const url = await page.getByRole('dialog').getByRole('textbox').inputValue();
