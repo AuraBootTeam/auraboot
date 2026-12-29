@@ -239,7 +239,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             }
           }}
           className={cn(
-            'flex cursor-pointer items-center gap-2 px-3 py-3 transition-colors duration-100',
+            'flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors duration-100',
             'border-b border-border hover:bg-subtle',
             isSelected && 'border-l-2 border-l-blue-500 bg-blue-50',
           )}
@@ -340,7 +340,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
   return (
     <div
-      className={cn('rounded-card border border-border bg-panel', className)}
+      className={cn('rounded-card-lg border border-border bg-panel shadow-card', className)}
       data-testid="tree-view-container"
     >
       {/* Toolbar */}

@@ -30,6 +30,17 @@ function readPages(file: string): PageSchemaDTO[] {
 }
 
 describe('canonicalizePageSchemaDto', () => {
+  it('preserves flat field declarations inside designer columns', () => {
+    const fields = [{ field: 'amount', component: 'number', required: true }];
+    const schema = canonicalizePageSchemaDto({
+      pageKey: 'order_entry', kind: 'form', modelCode: 'order',
+      blocks: [{ id: 'grid', blockType: 'columns', blocks: [
+        { id: 'line', blockType: 'form-section', fields },
+      ] }],
+    } as PageSchemaDTO);
+    expect(schema.blocks?.[0].blocks?.[0].fields).toEqual(fields);
+  });
+
   it('keeps workflow product pages outside the OSS platform plugin', () => {
     const pages = readPages(resolve(process.cwd(), '../plugins/platform-admin/config/pages.json'));
     const keys = new Set(pages.map((page) => page.pageKey));

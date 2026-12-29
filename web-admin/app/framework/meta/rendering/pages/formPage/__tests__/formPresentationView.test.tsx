@@ -55,6 +55,18 @@ function args(embedded: boolean): Parameters<typeof renderFormPageView>[0] {
   } as unknown as Parameters<typeof renderFormPageView>[0];
 }
 describe('form presentation host boundaries', () => {
+  it('keeps authored twelfths alongside legacy half and full widths', () => {
+    const input = args(false);
+    input.schema.blocks[0].fields = [
+      { field: 'start', span: 3 }, { field: 'cost', span: 9 },
+      { field: 'legacy', span: 1 }, { field: 'narrow', colSpan: 2 },
+    ];
+    render(renderFormPageView({ ...input, renderSmartField: () => <input /> }));
+    for (const [field, span] of Object.entries({ start: 3, cost: 9, legacy: 6, narrow: 2 })) {
+      expect(screen.getByTestId('form-field-' + field).style.getPropertyValue('--field-span'))
+        .toBe(String(span));
+    }
+  });
   it('keeps the legacy full-page heading, guidance and fixed action bar', () => {
     render(renderFormPageView(args(false)));
     expect(screen.getByRole('heading', { name: 'Customer' })).toBeVisible();

@@ -68,8 +68,9 @@ test('customer delivery from menu through milestone completion @smoke', async ({
     await expect(page.getByTestId('tab-acceptance')).toContainText('1');
     await expect(page.getByTestId('tab-completed')).toContainText('2');
     await expect(page.getByTestId('workspace-breadcrumb')).toContainText('项目管理');
-    const sidebarBounds = await page.getByTestId('sidebar').boundingBox();
-    expect(sidebarBounds?.width).toBe(216);
+    // The workspace shell transitions from the global width after navigation.
+    const sidebar = page.getByTestId('sidebar');
+    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(216);
     await shot('P01');
     const downloadEvent = page.waitForEvent('download');
     await page.getByTestId('workspace-export').click();
@@ -228,7 +229,7 @@ test('customer delivery from menu through milestone completion @smoke', async ({
     const notes = await noteDownload;
     await notes.saveAs(path.join(evidence, 'downloaded-notes.txt'));
     expect(await fs.readFile(path.join(evidence, 'downloaded-notes.txt'), 'utf8')).toBe('Delivery review notes: scope agreed.');
-    await expect(page.getByTestId('object-section-overview')).toContainText('客户合同模板的版本需确认。');
+    await expect(page.getByTestId('object-section-delivery-priorities')).toContainText('客户合同模板的版本需确认。');
     await shot('P18');
     await page.getByTestId('toolbar-btn-edit').click();
     await page.getByTestId('form-section-supplement').locator('summary').click();
@@ -244,12 +245,12 @@ test('customer delivery from menu through milestone completion @smoke', async ({
     expect((await edited.json()).data.phaseReached).toBe('completed');
     await newRow.getByRole('button', { name: '查看', exact: true }).click();
     await expect(page.getByTestId('object-section-overview')).toContainText('客户已确认交付范围，附件保存并可下载。');
-    await expect(page.getByTestId('object-section-overview')).toContainText('合同模板已确认，暂无阻塞。');
-    await expect(page.getByTestId('object-section-overview')).toContainText('林晓安排下周一用户培训。');
+    await expect(page.getByTestId('object-section-delivery-priorities')).toContainText('合同模板已确认，暂无阻塞。');
+    await expect(page.getByTestId('object-section-delivery-priorities')).toContainText('林晓安排下周一用户培训。');
     await page.reload();
     await expect(page.getByTestId('object-section-overview')).toContainText('客户已确认交付范围，附件保存并可下载。');
-    await expect(page.getByTestId('object-section-overview')).toContainText('合同模板已确认，暂无阻塞。');
-    await expect(page.getByTestId('object-section-overview')).toContainText('林晓安排下周一用户培训。');
+    await expect(page.getByTestId('object-section-delivery-priorities')).toContainText('合同模板已确认，暂无阻塞。');
+    await expect(page.getByTestId('object-section-delivery-priorities')).toContainText('林晓安排下周一用户培训。');
     await shot('P19');
     await fs.writeFile(path.join(evidence, 'completed-command.json'), JSON.stringify({ request: payload, response: body }, null, 2));
   } finally {
@@ -343,13 +344,23 @@ test('first login exposes the quotation, eight personal views and linked dashboa
   await menu('交付报价单');
   await expect(main).toContainText('华辰制造 · 供应链协同平台交付报价');
   await capture('quotes');
-  const accessible = page.waitForResponse(response => {
-    const url = new URL(response.url());
-    return url.pathname === '/api/views/accessible' && url.searchParams.get('modelCode') === 'atq_line'
-      && response.ok();
-  });
+  // The page bootstrap now includes the view inventory, so no second request is required.
+  const initial = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/dynamic/atq_line_list/page-initial',
+  );
   await menu('交付事项 · 多视图');
-  const savedViews: Array<{ pid: string; name: string }> = (await (await accessible).json()).data;
+  const response = await initial;
+  expect(response.status()).toBe(200);
+  const payload = await response.json();
+  expect(String(payload.code)).toBe('0');
+  const savedViews: Array<{ pid: string; name: string; modelCode: string; pageKey: string }> =
+    payload.data.settings.views.accessible;
+  expect(savedViews).toHaveLength(8);
+  expect(new Set(savedViews.map(view => view.pid)).size).toBe(8);
+  for (const view of savedViews) {
+    expect(view.modelCode).toBe('atq_line');
+    expect(view.pageKey).toBe('atq_line_list');
+  }
   await expect(page).toHaveURL(url => url.pathname === '/p/atq_line');
   await expect(page.getByTestId('view-selector-trigger')).toContainText('交付清单');
   const views = [
@@ -491,5 +502,18 @@ test('first login exposes the quotation, eight personal views and linked dashboa
   await expect(main).toContainText('交付验收 · 审批分级');
   await expect(main).toContainText('交付验收 · 处理时限');
   await capture('decisions');
+  const failedProbes: number[] = [];
+  page.on('response', response => {
+    if (response.url().includes('/record-share/manage-capability') && !response.ok()) {
+      failedProbes.push(response.status());
+    }
+  });
+  for (const [key, label] of [['route', '审批分级'], ['deadline', '处理时限']]) {
+    await page.goto('/p/decisionops_definitions/view/tpm_acceptance_' + key);
+    await expect(main).toContainText('交付验收 · ' + label);
+    await expect(main.getByTestId('dda-version-actions')).toBeVisible();
+    await capture('decision-' + key);
+  }
+  expect(failedProbes).toEqual([]);
   await fs.writeFile(path.join(evidence!, 'delivery-routing.json'), JSON.stringify(traces, null, 2));
 });

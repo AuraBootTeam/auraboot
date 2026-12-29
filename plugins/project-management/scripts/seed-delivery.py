@@ -169,11 +169,10 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
               dataSource={'type':'static'}, shortcuts=shortcuts)))
  queue = json.loads((resources/'examples/team-queue.json').read_text())
  template['widgets'].extend(queue)
- for widget in template['widgets']:
-  if widget['id'] != 'delivery-actions': widget['y'] += 4
+ tour_y = max(widget['y'] + widget['h'] for widget in template['widgets'])
  routes = json.loads((resources/'examples/platform-tour.json').read_text())
- template['widgets'].insert(1, dict(id='platform-tour', type='smart-shortcuts',
-  componentType='smart-shortcuts', props={}, x=0, y=2, w=12, h=4,
+ template['widgets'].append(dict(id='platform-tour', type='smart-shortcuts',
+  componentType='smart-shortcuts', props={}, x=0, y=tour_y, w=12, h=4,
   config=dict(title={'zh-CN':'探索平台', 'en-US':'Explore the platform'},
               dataSource={'type':'static'}, shortcuts=routes)))
  applied=req('/api/dashboards/'+home['pid'],'PUT',{

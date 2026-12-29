@@ -6916,6 +6916,32 @@
         },
         "type": "object"
       },
+      "ApiResponseGridAnalysisResult": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GridAnalysisResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseHandoffContextView": {
         "properties": {
           "code": {
@@ -29172,6 +29198,9 @@
       },
       "DisplayMetric": {
         "properties": {
+          "additive": {
+            "type": "boolean"
+          },
           "kind": {
             "type": "string"
           },
@@ -34599,6 +34628,12 @@
       },
       "GridAnalysisResult": {
         "properties": {
+          "ancestors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "columns": {
             "items": {
               "type": "string"
@@ -119447,6 +119482,47 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseRunAnalysisOutput"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-runs/{id}/analysis/export": {
+      "post": {
+        "operationId": "exportDetails",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseGridAnalysisResult"
                 }
               }
             },

@@ -16,15 +16,50 @@ final class SetPlanCoverage {
     private final Set<String> inspectedChildren = new LinkedHashSet<>();
     private final Set<String> namedChildren = new LinkedHashSet<>();
     private boolean rootInspected;
+    private Map<?,?> childFields = Map.of();
+    private Map<?,?> rootFields = Map.of();
+
+    // An explicit authorized "relationship.field" is equivalent to the two separate arguments.
+    // Never infer a relationship from a bare field or overwrite a conflicting path.
+    Map<?,?> normalizeDeadline(Map<?,?> plan) {
+        if (plan.containsKey("settlement") || !(plan.get("completed") instanceof String field)
+                || rootFields.containsKey(field)) return plan;
+        var matches = inspectedChildren.stream()
+                .filter(path -> field.startsWith(path + ".") && childFields.get(path) instanceof Map<?,?> columns
+                        && columns.containsKey(field.substring(path.length() + 1))).toList();
+        if (matches.size() != 1) return plan;
+        String path = matches.getFirst();
+        var result = new java.util.LinkedHashMap<Object,Object>(plan);
+        result.put("settlement",path);
+        result.put("completed",field.substring(path.length() + 1));
+        return result;
+    }
+
+    static int horizon(String question) {
+        if (question == null || !question.matches("(?s).*(缺料|短缺|供应风险|缺货|断供|库存风险|供货风险|交付风险|供应保障|产能不足).*")) return 0;
+        var match = java.util.regex.Pattern.compile("(?:未来|接下来|今后)\\s*([0-9]{1,3}|两|一|三|四|七|十四)\\s*个?(天|周)").matcher(question);
+        if (!match.find()) return 0;
+        int count = switch (match.group(1)) {
+            case "一" -> 1;
+            case "两" -> 2;
+            case "三" -> 3;
+            case "四" -> 4;
+            case "七" -> 7;
+            case "十四" -> 14;
+            default -> Integer.parseInt(match.group(1));
+        };
+        int days = count * ("周".equals(match.group(2)) ? 7 : 1);
+        return days <= 90 && !match.find() ? days : 0;
+    }
 
     static boolean deadlineRequest(String question) {
-        return question != null && question.matches("(?s).*(持续关注|持续监控|持续跟踪).*")
-                && question.matches("(?s).*(逾期|到期|超期).*");
+        return question != null && question.matches("(?s).*(持续关注|持续监控|持续跟踪|盯住|帮我盯|持续留意).*")
+                && question.matches("(?s).*(逾期|到期|超期|没还|未还|没收回|未结清|未履约).*");
     }
 
     Map<String,Object> deadlineCorrection(Map<?,?> plan,String question) {
         if (!deadlineRequest(question) || !rootInspected)
-            return Map.of("success",true,"outcome","definitions","instruction","Inspect the current root first with inspect:[].");
+            return Map.of("success",true,"outcome","definitions","instruction","Send overview:true alone before proposing a deadline.");
         var missing = new LinkedHashSet<>(List.of("due","quantity","completed","state","active","action"));
         if (plan.containsKey("extension") || question.matches("(?s).*(延期|续期|续借).*"))
             missing.addAll(List.of("extension","decision","approved","revised"));
@@ -45,7 +80,7 @@ final class SetPlanCoverage {
         }
         if (missing.isEmpty() && required.isEmpty()) return null;
         return Map.of("success",true,"outcome","definitions","missing",missing,"relations",required,
-                "instruction","Inspect missing child paths individually. Resend the complete deadline plan, including the exact internal task path in action. If unsupported, ask for clarification.");
+                "instruction","Use the overview. For additive details, set settlement to the exact child path and completed to the numeric field label on that child. Resend the full deadline including action, or ask if ambiguous.");
     }
 
     static boolean membershipOnly(String question) {
@@ -73,6 +108,12 @@ final class SetPlanCoverage {
         if (input.get("inspect") instanceof List<?> inspected) {
             if (inspected.isEmpty() && result.get("next") instanceof List<?> children) {
                 rootInspected = true;
+                if (result.get("children") instanceof Map<?,?> definitions) {
+                    childFields = definitions;
+                    if (result.get("fields") instanceof Map<?,?> fields) rootFields = fields;
+                    for (Object child : children)
+                        if (child instanceof String key && definitions.get(key) instanceof Map<?,?>) inspectedChildren.add(key);
+                }
                 for (var child : children) if (child instanceof String path && question.contains(label(path)))
                     namedChildren.add(path);
             }
@@ -85,7 +126,10 @@ final class SetPlanCoverage {
         }
         if (result.get("level") instanceof Number n && n.intValue() > 0
                 && input.get("inspect") instanceof List<?> path && !path.isEmpty()) {
-            branches.add(label(path.getFirst()));
+            // Inspecting a terminal object name after its timeline must not require
+            // a second, unrelated rule. Keep the explicit caption mandatory.
+            if (!timelineObjects.containsValue(path.getFirst()) || !timelines.contains(path.getFirst()))
+                branches.add(label(path.getFirst()));
             if (path.size() == 1 && path.getFirst() instanceof String first
                     && Boolean.TRUE.equals(result.get("terminalTimeline"))) timelines.add(first);
             if (n.intValue() == 1 && path.size() == 1 && path.getFirst() instanceof String step
@@ -178,6 +222,11 @@ final class SetPlanCoverage {
                     }
                 }
             }
+        }
+        if (!objects.isEmpty() && timelines.containsAll(objects)) {
+            return Map.of("success", true, "outcome", "definitions", "missingObjects", List.copyOf(objects),
+                    "instruction", "No rows queried. Use the requested exact timeline caption in missingObjects "
+                            + "as a one-step path, not its target object label. Retain all filters and other rules.");
         }
         if (!objects.isEmpty()) return Map.of("success", true, "outcome", "definitions",
                 "missingObjects", List.copyOf(objects), "instruction",

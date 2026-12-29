@@ -248,7 +248,7 @@ function Projection({
         )}
       </div>
       <button
-        className="rounded-md bg-blue-700 px-4 py-2 text-white disabled:opacity-40"
+        className="report-action"
         disabled={
           (!!filter && !value) ||
           !keys.length ||

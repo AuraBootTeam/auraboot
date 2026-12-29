@@ -257,5 +257,5 @@ function RuntimeActionOverlay({
 function shouldValidateFormBeforeAction(block: DslBlockV3): boolean {
   if (block.props?.validateForm === false) return false;
   const actionType = block.actionType || 'command';
-  return actionType === 'submit' || actionType === 'create' || actionType === 'command' || actionType === 'workflow';
+  return actionType === 'save' || actionType === 'submit' || actionType === 'create' || actionType === 'command' || actionType === 'workflow';
 }

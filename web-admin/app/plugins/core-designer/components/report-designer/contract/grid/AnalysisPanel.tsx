@@ -1,5 +1,10 @@
+import { ShareBar } from '../ShareBar';
+import { ScopedExport } from './ScopedExport';
+import { SceneContext } from '../SharedScene';
+import { useConditions } from '../Continuity';
+import { DrillPath, Documents } from '../DrillPath';
 import { PanelContext } from '../panel/Panel';
-import { useCallback, useState, useEffect, useRef, type ReactNode } from 'react';
+import { useContext, useCallback, useState, useEffect, useRef, type ReactNode } from 'react';
 import type { CellGridReport, GridAnalysis, Parameter } from '../report';
 import type { Edit } from './commands';
 import { Coordinates } from './coordinates';
@@ -83,7 +88,8 @@ export function AnalysisSetup({
       className="border-b bg-white px-3 py-2 text-sm"
     >
       <summary className="cursor-pointer font-medium">
-        {t('交互分析', 'Interactive analysis')} {spec && ' · ' + spec.levels.map(field).join(' › ')}
+        {t('交互分析', 'Interactive analysis')} · {t('钻取设置', 'Drill settings')}{' '}
+        {spec && ' · ' + spec.levels.map(field).join(' › ')}
       </summary>
       {open && (
         <div className="mt-3 space-y-3 rounded-lg border bg-slate-50 p-3">
@@ -307,13 +313,45 @@ function PaperViewport({ children, widthMm }: { children: ReactNode; widthMm?: n
     return () => observer.disconnect();
   }, [widthMm]);
   const ratio = widthMm && width > 2 ? Math.min(1, ((width - 2) * 25.4) / (widthMm * 96)) : 1;
-  const zoom = widthMm ? (fit ? ratio : 1) : 0.7;
+  const [scale, setScale] = useState(1);
+  const zoom = widthMm ? (fit ? ratio : scale) : 0.7;
   return (
     <>
-      {widthMm && ratio < 1 && (
+      {widthMm && (
         <div className="flex items-center justify-end gap-2 text-xs text-slate-600">
+          <button
+            type="button"
+            className={button}
+            disabled={zoom <= 0.25}
+            aria-label={t('缩小', 'Zoom out')}
+            onClick={() => {
+              setFit(false);
+              setScale(Math.max(0.25, zoom - 0.1));
+            }}
+          >
+            −
+          </button>
           <span>{Math.round(zoom * 100)}%</span>
-          <button type="button" className={button} onClick={() => setFit(!fit)}>
+          <button
+            type="button"
+            className={button}
+            disabled={zoom >= 2}
+            aria-label={t('放大', 'Zoom in')}
+            onClick={() => {
+              setFit(false);
+              setScale(Math.min(2, zoom + 0.1));
+            }}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className={button}
+            onClick={() => {
+              setScale(1);
+              setFit(!fit);
+            }}
+          >
             {fit ? t('原始大小', 'Actual size') : t('适应宽度', 'Fit width')}
           </button>
         </div>
@@ -328,6 +366,7 @@ function PaperViewport({ children, widthMm }: { children: ReactNode; widthMm?: n
 }
 
 export function LiveAnalysis<Plan>({
+  exportable = false,
   widthMm,
   id,
   plan,
@@ -336,10 +375,15 @@ export function LiveAnalysis<Plan>({
   id: string;
   plan: Plan;
   widthMm?: number;
+  exportable?: boolean;
   render: (plan: Plan, inspect?: Inspect[]) => ReactNode;
 }) {
   const t = useLabel();
   const [response, show] = useState<Output>({ tabs: [] });
+  const scene = useContext(SceneContext),
+    live = scene?.live;
+  const snapshot = useRef(scene);
+  const pending = useRef(snapshot.current?.pending.grid);
   const [query, set] = useState(initial(-1));
   const [busy, working] = useState(false),
     [error, warn] = useState(false);
@@ -348,7 +392,32 @@ export function LiveAnalysis<Plan>({
   const serial = useRef(0);
   useSealedAccess(linked?.job.runId);
   const { tabs, data, target, metric } = response;
+  useEffect(() => {
+    if (!live || !data || error || busy) return;
+    live.grid = query;
+    return () => {
+      delete live.grid;
+    };
+  }, [live, data, query, error, busy]);
   const { path } = query;
+  useConditions(
+    data && !busy && !error
+      ? [
+          ...path.map((value, i) => ({ id: '', label: data.labels[i], value })),
+          ...(query.minimum || query.maximum
+            ? [
+                {
+                  id: '',
+                  label: t('金额区间', 'Amount range'),
+                  value: { start: query.minimum, end: query.maximum },
+                  amount: true,
+                },
+              ]
+            : []),
+        ]
+      : [],
+    'grid',
+  );
   const display = (key: string | null) =>
     key === null ? t('空值', 'Null') : key || t('空文本', 'Empty text');
   const load = useCallback(
@@ -363,17 +432,28 @@ export function LiveAnalysis<Plan>({
           body: JSON.stringify(q),
         });
         if (n !== serial.current) return;
+        if (
+          pending.current === q &&
+          (!res.data ||
+            !res.tabs.some((tab) => tab.index === q.sheet) ||
+            !q.path.every((v, i) => res.data?.options[i]?.includes(v)))
+        )
+          throw Error('UNAVAILABLE');
         set(q);
         show(res);
         expand(new Set());
       } catch {
         if (n === serial.current) {
+          if (pending.current === q) snapshot.current?.reject();
           warn(true);
           show({ tabs: [] });
           set(initial(-1));
         }
       } finally {
-        if (n === serial.current) working(false);
+        if (n === serial.current) {
+          pending.current = undefined;
+          working(false);
+        }
       }
     },
     [id],
@@ -385,7 +465,10 @@ export function LiveAnalysis<Plan>({
     // A StrictMode probe unmounts before this microtask. Only start the live read.
     const current = serial.current;
     queueMicrotask(() => {
-      if (current === serial.current) void load(initial(-1));
+      if (current === serial.current) {
+        if (snapshot.current) delete snapshot.current.pending.grid;
+        void load(pending.current ?? initial(-1));
+      }
     });
     return () => {
       invalidate();
@@ -439,6 +522,7 @@ export function LiveAnalysis<Plan>({
       : [],
   );
   const drill = (next: Path, details = false) => load({ ...query, path: next, details, page: 0 });
+  const compare = data && Number(data.total) > 0 && data.groups.every((g) => Number(g.total) >= 0);
   const tree = data ? visible(data.groups, path.length, expanded) : [];
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-3">
@@ -463,7 +547,7 @@ export function LiveAnalysis<Plan>({
               aria-pressed={query.sheet === tab.index}
               onClick={() => load(initial(tab.index))}
             >
-              {t('实时分析', 'Live analysis')} · {tab.label}
+              {t('实时分析', 'Live analysis')} · {tab.label} · {t('钻取', 'Drill')}
             </button>
           ))}
           <span className="text-xs text-slate-600">
@@ -509,22 +593,31 @@ export function LiveAnalysis<Plan>({
                 <button className={button} onClick={() => load(initial(query.sheet))}>
                   {t('重置分析', 'Reset analysis')}
                 </button>
-                <button className={button} onClick={() => drill([])}>
-                  {t('全部分组', 'All groups')}
-                </button>
-                {path.map((v, i) => (
-                  <button
-                    className="rounded bg-blue-50 px-2 py-1 text-blue-800"
-                    key={i}
-                    onClick={() => drill(path.slice(0, i + 1))}
-                  >
-                    › {display(v)}
-                  </button>
-                ))}
-                {path.length > 0 && (
-                  <button className={button} onClick={() => drill(path.slice(0, -1))}>
-                    {t('上钻', 'Drill up')}
-                  </button>
+                <DrillPath
+                  disabled={busy}
+                  steps={path.map(display)}
+                  root={t('全部分组', 'All groups')}
+                  current={
+                    data.labels[path.length]
+                      ? t('下钻至', 'Drill into') + ' ' + data.labels[path.length]
+                      : t('末级明细', 'Details')
+                  }
+                  onGo={(i) => drill(path.slice(0, i))}
+                />
+                {data.columns.length > 0 && (
+                  <Documents
+                    key={JSON.stringify(query)}
+                    scope={{
+                      run: id,
+                      sheet: query.sheet,
+                      path,
+                      minimum: query.minimum,
+                      maximum: query.maximum,
+                    }}
+                    title={
+                      tabs.find((tab) => tab.index === query.sheet)?.label ?? t('明细', 'Details')
+                    }
+                  />
                 )}
                 <button className={button + ' ml-auto'} onClick={() => load(initial(-1))}>
                   {t('关闭分析', 'Close analysis')}
@@ -595,6 +688,26 @@ export function LiveAnalysis<Plan>({
                   </div>
                 )}
               </div>
+              <div className="biz-range" data-testid="analysis-scope">
+                <span>
+                  {t('实时范围', 'Live selection')} ·{' '}
+                  {path.map(display).join(' / ') || t('全部分组', 'All groups')}{' '}
+                  {(query.minimum || query.maximum) &&
+                    (query.minimum || '—') + ' ~ ' + (query.maximum || '—')}
+                </span>
+                {!!data.ancestors?.length && (
+                  <strong>{[...data.ancestors, data.total].join(' → ')}</strong>
+                )}
+                <small>
+                  {t(
+                    '仅影响下方明细，报表图表与原版输出保持各自范围。',
+                    'Only details below change. Report charts and sealed files keep their own scope.',
+                  )}
+                </small>
+                {exportable && data.columns.length > 0 && (
+                  <ScopedExport key={JSON.stringify(query)} id={id} query={query} data={data} />
+                )}
+              </div>
               <div className="flex flex-wrap items-center gap-4">
                 <strong data-testid="analysis-total" className="text-lg text-teal-800">
                   {metric ?? t('记录数', 'Count')} · {data.total}
@@ -608,10 +721,7 @@ export function LiveAnalysis<Plan>({
                   </button>
                 )}
                 {target && (
-                  <button
-                    className="rounded bg-blue-700 px-3 py-1.5 text-white"
-                    onClick={() => jump(target)}
-                  >
+                  <button className="report-action" onClick={() => jump(target)}>
                     {t('打开报表', 'Open report')} · {target.title} ↗
                   </button>
                 )}
@@ -625,6 +735,7 @@ export function LiveAnalysis<Plan>({
                         <th className="p-2">{data.labels.slice(path.length).join(' › ')}</th>
                         <th>{t('记录数', 'Count')}</th>
                         <th>{metric}</th>
+                        {compare && <th>{t('占当前范围', 'Share of selection')}</th>}
                         <th>{t('操作', 'Actions')}</th>
                       </tr>
                     </thead>
@@ -657,14 +768,27 @@ export function LiveAnalysis<Plan>({
                                 </button>
                               )}
                               <button
-                                className="font-medium text-blue-700 hover:underline"
-                                onClick={() => drill(g.path, query.details)}
+                                className="drill-value font-medium text-blue-700 hover:underline"
+                                title={t('钻取该分组', 'Drill into this group')}
+                                onClick={() =>
+                                  drill(
+                                    g.path,
+                                    query.details ||
+                                      (g.path.length === data.labels.length &&
+                                        data.columns.length > 0),
+                                  )
+                                }
                               >
                                 {label}
                               </button>
                             </td>
                             <td>{g.count}</td>
                             <td className="tabular-nums">{metric && g.total}</td>
+                            {compare && (
+                              <td>
+                                <ShareBar value={g.total} total={data.total} />
+                              </td>
+                            )}
                             <td>
                               {data.columns.length > 0 && (
                                 <button className={button} onClick={() => drill(g.path, true)}>
@@ -723,6 +847,14 @@ export function LiveAnalysis<Plan>({
                 </div>
               )}
             </section>
+          )}
+          {data && (
+            <p className="border-t pt-3 text-sm font-medium text-slate-600">
+              {t(
+                '封存原表 · 不随上方钻取和明细筛选变化',
+                'Sealed report · unaffected by drill and detail filters',
+              )}
+            </p>
           )}
           <PaperViewport widthMm={widthMm}>{render(plan, inspect)}</PaperViewport>
         </>

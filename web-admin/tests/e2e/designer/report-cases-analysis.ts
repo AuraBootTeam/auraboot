@@ -364,8 +364,35 @@ export const checkR4AnalysisCenterOpensResourcesFavoritesOperations: Scenario = 
   await page.goto('/home');
   await page.getByTestId('open-analysis-center').click();
   const center = page.getByTestId('analysis-center');
+  const primary = center.getByTestId('workspace-action');
+  await expect(primary).toBeVisible();
+  const contrast = await primary.evaluate((el) => {
+    const luminance = (rgb: string) => {
+      const [r, g, b] = (rgb.match(/[0-9.]+/g) ?? []).map(Number).map((v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return r * 0.2126 + g * 0.7152 + b * 0.0722;
+    };
+    const { color, backgroundColor } = getComputedStyle(el);
+    if (!backgroundColor.startsWith('rgb(')) return 0;
+    const a = luminance(color);
+    const b = luminance(backgroundColor);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
   const asset = center.getByTestId('asset-report-' + cmd.pid);
   await center.getByRole('searchbox').fill(code);
+  await expect(asset).toBeVisible();
+  const period = center.getByRole('button', { name: /期间与认证|Period and certification/ });
+  await expect(period).toHaveAttribute('aria-expanded', 'false');
+  await period.click();
+  await center.getByLabel(/业务月份|Business month/).fill('2024-02');
+  const recover = center.getByRole('button', { name: /忽略期间重搜|Search without period/ });
+  await expect(recover).toBeVisible();
+  await expect(asset).toHaveCount(0);
+  await recover.click();
+  await expect(center.getByRole('searchbox')).toHaveValue(code);
   await expect(asset).toBeVisible();
   await asset.getByRole('button').click();
   await expect(asset.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
@@ -621,6 +648,15 @@ export const checkR5ModelPivotReconcilesD04RankedTuples: Scenario = async (
   await page.waitForURL('**/dashboards/view/*');
   await expect(command(page, /刷新分析|Refresh analysis/)).toBeVisible({ timeout: 15000 });
   await expect(result).toContainText('Mean 30', { timeout: 20000 });
+  await result.locator('[data-mark] rect').first().click();
+  const trail = page.getByTestId('drill-path');
+  await expect(trail).toContainText(/上钻|Drill up/);
+  await expect(page.getByTestId('record-actions').getByRole('link').first()).toHaveAttribute(
+    'href',
+    /^\/p\/e2et_order\/view\//,
+  );
+  await trail.getByRole('button', { name: /上钻|Drill up/ }).click();
+  await expect(result).toContainText('Mean 30');
   await expect(result.locator('svg')).toBeVisible();
   await page.screenshot({ path: info.outputPath('dashboard.png'), fullPage: true });
   await post(request, '/api/dynamic/e2et_order/create', {
@@ -739,6 +775,10 @@ export const checkR5SharedDatasetPinsTheRevisionAnd: Scenario = async ({
     await tab.getByTestId('center-all').click();
     const hub = tab.getByTestId('analysis-center');
     await expect(hub.getByTestId('workspace-role')).toHaveText(/分析工作区|Analyst workspace/);
+    const watch = hub.getByTestId('home-pulse');
+    await watch.getByRole('combobox').selectOption(code);
+    await expect(watch.getByTestId('metric-pulse')).toBeVisible();
+    await tab.screenshot({ path: test.info().outputPath('watch.png') });
     // The outgoing exploration also has a field search while the route changes.
     const assets = hub.getByRole('searchbox', {
       name: /搜索报表、看板|Search reports, dashboards/,
@@ -795,6 +835,9 @@ export const checkR5SharedDatasetPinsTheRevisionAnd: Scenario = async ({
     await command(tab, /运行分析|Run analysis/).click();
     await expect(tab.getByTestId('explore-result')).toHaveCount(0);
     await expect(tab.getByText(/操作失败|Check fields/)).toBeVisible();
+    await tab.getByTestId('center-all').click();
+    await expect(watch.getByRole('alert')).toBeVisible();
+    await expect(watch.getByTestId('metric-pulse')).toHaveCount(0);
   } finally {
     await analyst.context.close();
     await denied.context.close();

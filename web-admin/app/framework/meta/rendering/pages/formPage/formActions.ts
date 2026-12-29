@@ -156,6 +156,13 @@ export function isPureCrudFormAuthoringDenied(
   return !hasPermission(`model.${schema.modelCode}.${editing ? 'update' : 'create'}`);
 }
 
+// Custom designer pages use their page key in the route, but the default list
+// route belongs to the bound model. Explicit navigation settings take priority.
+function formListPath(schema: any, tableName: string): string {
+  const model = schema?.extension?.designerRootId && schema.modelCode;
+  return `/p/${model || tableName}`;
+}
+
 /**
  * Resolve the redirect target after a successful form submit.
  *
@@ -172,7 +179,7 @@ export function resolveAfterSubmitRedirect(
 ): string {
   const template = (schema?.extension as any)?.afterSubmitRedirect;
   if (typeof template !== 'string' || !template) {
-    return `/p/${tableName}`;
+    return formListPath(schema, tableName);
   }
   // Build placeholder bag: response payload fields + the original recordPid.
   const bag: Record<string, any> = {
@@ -215,7 +222,7 @@ export function resolveFormBackLink(schema: any, tableName: string): string | nu
     const resolved = resolvePageTargetPath(trimmed);
     if (resolved) return resolved;
   }
-  return `/p/${tableName}`;
+  return formListPath(schema, tableName);
 }
 
 /**
@@ -411,7 +418,7 @@ export function resolveAuthoredButton(button: Record<string, any>) {
     return { ...button, action: { type, to: path + query + (hash ? '#' + hash : '') } };
   }
   if (type === 'workflow') return { ...button, action: {
-    type, workflowKey: button.workflowKey, businessKeyField: button.businessKey, variables: button.payload,
+    type, workflowKey: button.workflowKey, businessKeyField: button.businessKey, variables: button.payload, feedback: button.feedback,
   } };
   if (type === 'command') return { ...button, action: { type, command: button.command } };
   if (type === 'create' || type === 'submit') return { ...button, action: type };

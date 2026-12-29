@@ -137,12 +137,14 @@ export function ReadingMode({
     return () => mq.removeEventListener?.('change', change);
   }, []);
   const page = plan.pages[0];
-  const lines = page.lines.filter((l) => l.boxes.some((b) => b.ink?.text?.trim()));
+  const lines = page.lines.flatMap((line, index) =>
+    line.boxes.some((b) => b.ink?.text?.trim()) ? [{ line, index }] : [],
+  );
   const detail = (manual ?? narrow) && lines.length > 0;
   return (
     <>
       {lines.length > 0 && (
-        <div className="mb-3 flex gap-2">
+        <div className="reader-mode mb-3 flex gap-2">
           <button
             type="button"
             className={buttonClass + (detail ? ' bg-blue-100 ring-1 ring-blue-500' : '')}
@@ -163,21 +165,21 @@ export function ReadingMode({
       )}
       {detail ? (
         <div data-testid="readable-detail" className="min-w-0 space-y-2 text-base leading-6">
-          <p className="text-sm text-slate-600 max-md:sr-only">
+          <p className="text-sm text-slate-600">
             {t(
-              '按本页行序展示，图表、交互与完整排版请切换到纸面。',
-              'In page order. Switch to paper for charts, interactions and full layout.',
+              '表格下钻请切换到「纸面排版」，选择已配置的实时分析入口。',
+              'For table drill, switch to Paper layout and choose a configured live analysis.',
             )}
           </p>
-          {lines.map((line, i) => (
+          {lines.map(({ line, index }) => (
             <div
-              key={i}
+              key={index}
               className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-white px-3 py-2 shadow-sm"
             >
               {line.boxes.map((b, k) =>
                 b.ink?.text?.trim() ? (
                   <span
-                    data-physical={address({ r: page.lines.indexOf(line), c: b.x })}
+                    data-physical={address({ r: index, c: b.x })}
                     className="block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap tabular-nums last:font-semibold max-md:text-[15px]"
                     key={k}
                   >

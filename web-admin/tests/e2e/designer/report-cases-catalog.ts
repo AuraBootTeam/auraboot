@@ -213,6 +213,10 @@ export const checkD01D02ModeFromCatalogToResults =
     await expect.poll(fits).toBe(true);
     await reader.getByRole('button', { name: /原始大小|Actual size/ }).click();
     await expect.poll(fits).toBe(false);
+    await reader.getByRole('button', { name: /^放大$|^Zoom in$/ }).click();
+    await expect(reader.getByTestId('sealed-preview')).toContainText('110%');
+    await reader.getByRole('button', { name: /^缩小$|^Zoom out$/ }).click();
+    await expect(reader.getByTestId('sealed-preview')).toContainText('100%');
     await reader.getByRole('button', { name: /适应宽度|Fit width/ }).click();
     await expect.poll(fits).toBe(true);
     await viewport.screenshot({ path: info.outputPath('paper-fit.png') });
@@ -397,6 +401,11 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   const card = directory.getByRole('article').filter({ hasText: code });
   await page.goto(url);
   await directory.getByRole('searchbox').fill(document.title, { timeout: 35000 });
+  const fields = card.getByRole('button', { name: /查看字段|View fields/ });
+  await fields.click();
+  await expect(card.locator('.analysis-columns li').first()).toBeVisible();
+  await fields.click();
+  await expect(card.locator('.analysis-columns')).toHaveCount(0);
   await expect(card).toContainText(/未认证|Uncertified/);
   const trustStatus = card.getByTestId('catalog-trust');
   await expect(trustStatus).toContainText(/未核实数据截至时间|coverage is unverified/);
@@ -440,9 +449,51 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
     await denied.context.close();
   }
   await card.getByRole('button', { name: /用此数据制表|Build report/ }).click();
+  const suggestion = page.locator(
+    `[data-testid="analysis-suggestion"][data-axis="${area}"][data-metric="${amount}"]`,
+  );
+  await expect(suggestion).toContainText(/区域.*金额/);
+  await suggestion.click();
+  const grouped = page.getByTestId('explore-result');
+  await expect(grouped).toContainText('573');
+  await command(page, /轻量分析|Compact analysis/).click();
+  await expect(page.getByTestId('field-' + area)).toHaveCount(0);
+  await expect(page.getByTestId('quick-answer')).toContainText('573');
+  await expect(page.getByLabel(/如何分组|Group by/)).toHaveValue(area);
+  await expect(grouped).toContainText('573');
+  await page.screenshot({ path: info.outputPath('compact.png') });
+  await command(page, /专业设置|Advanced settings/).click();
+  const viewport = page.viewportSize();
+  if (viewport) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect
+      .poll(async () => {
+        const result = await grouped.boundingBox();
+        const fields = await page.getByTestId('field-' + area).boundingBox();
+        return !!result && !!fields && result.y < fields.y;
+      })
+      .toBeTruthy();
+    await page.setViewportSize(viewport);
+  }
+  const pivot = page.getByTestId('pivot-shortcuts');
+  await pivot.getByRole('button', { name: /批次/ }).click();
+  await expect(page.getByTestId('axis-columns')).toContainText('批次');
+  await pivot.getByRole('button', { name: /转置结果|Transpose/ }).click();
+  await expect(page.getByTestId('axis-columns')).toContainText('区域');
+  await expect(grouped).toContainText('573');
+  await command(page, /返回方案|Back to plans/).click();
+  await directory.getByRole('searchbox').fill(code);
+  await card.getByRole('button', { name: /用此数据制表|Build report/ }).click();
   const { ask, run } = anomalyQuestion(page, code);
   await ask('按区域金额合计');
   expect((await run('sum')).totals.answer).toBe(573);
+  await expect(page.getByTestId('metric-pulse')).toContainText('573');
+  await page.getByTestId('shared-input').fill('为什么异常？');
+  await page.getByTestId('shared-input').press('Enter');
+  await expect(page.getByTestId('guided-question')).toContainText('Central');
+  await expect(page.getByTestId('guided-question')).toContainText(/中位数|Median/);
+  await page.getByTestId('metric-pulse').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('answer.png') });
   const evidence = page.getByTestId('answer-evidence');
   const end_trace = await beginSegment(page, 'trace');
   await evidence.locator('summary').click();

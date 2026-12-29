@@ -25,7 +25,6 @@ dependencies {
     testImplementation "com.baomidou:mybatis-plus-jsqlparser"
     testImplementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml'
     testImplementation 'com.fasterxml.jackson.core:jackson-core'
-    testImplementation 'io.jsonwebtoken:jjwt-api'
     testImplementation 'io.sentry:sentry-spring-boot-4-starter'
     testImplementation "com.esotericsoftware:reflectasm:${reflectasmVersion}:shaded"
     testImplementation 'org.postgresql:postgresql:42.7.13'

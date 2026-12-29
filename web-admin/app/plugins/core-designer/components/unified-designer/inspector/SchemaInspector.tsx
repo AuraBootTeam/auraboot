@@ -1,4 +1,8 @@
-import { Search } from 'lucide-react';
+import { FieldConfigEditor } from './FieldConfigEditor';
+import { amountColumns } from '../utils/amountColumns';
+import { hasRequiredRule } from '../utils/fieldRequirement';
+import { glyphs, StudioContext } from '../workbench/FormStudio';
+import { Braces, Search, SlidersHorizontal } from 'lucide-react';
 import { ReportBindings } from './ReportBindings';
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '~/contexts/I18nContext';
@@ -199,6 +203,7 @@ function propertyGroup(key: string) {
       'props.aiLocked',
       'props.permissionCode',
       'props.visibleWhen',
+      'props.disabledWhen',
       'props.validationRules',
     ].includes(key)
   )
@@ -232,7 +237,7 @@ export function SchemaInspector({
 }: SchemaInspectorProps) {
   const { locale, t } = useI18n();
   const fields = getInspectorFields(block).filter(field =>
-    !formPage || !block || appliesToForm(block, field.key),
+    formPage && block ? appliesToForm(block, field.key) : field.key !== 'props.lineAmount',
   ).filter(
     (field) =>
       editablePropertyPaths === undefined ||
@@ -250,13 +255,19 @@ export function SchemaInspector({
   const remoteOptions = useRemoteOptions(
     fields.filter((field) => REMOTE_SELECT_TYPES.has(field.type)).map((field) => field.type),
   );
+  const studio = React.useContext(StudioContext);
+  const [category, setCategory] = useState<'content' | 'style' | 'rules'>('content');
   const [activeTab, setActiveTab] = useState<'basic' | 'advanced'>('basic');
 
   const [query, setQuery] = useState('');
   useEffect(() => {
     setQuery('');
+    setCategory('content');
     setActiveTab('basic');
   }, [block?.id]);
+
+  const scroller=React.useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(scroller.current)scroller.current.scrollTop=0},[category,activeTab,query]);
 
   if (!block) {
     return (
@@ -267,36 +278,63 @@ export function SchemaInspector({
   }
 
   const copy = DESIGNER_I18N.unified;
-  const grouped = ['field', 'form', 'form-section'].includes(block.blockType);
+  const grouped = Boolean(studio) || ['field', 'form', 'form-section'].includes(block.blockType);
   const groups = grouped
-    ? (['propertyDisplay', 'propertyLayout', 'propertyData', 'propertyRules'] as const)
+    ? (['propertyDisplay', 'propertyData', 'propertyLayout', 'propertyRules'] as const)
     : ([null] as const);
   const needle = fields.length > 5 ? query.trim().toLowerCase() : '';
   const matches = (field: (typeof fields)[number]) =>
     [field.key, String(field.label), resolveInspectorLabel(String(field.label), locale)].some(
       (text) => text.toLowerCase().includes(needle),
     );
+  const zh = locale.startsWith('zh');
+  const Glyph = glyphs[String(block.props?.component)] ?? SlidersHorizontal;
+  const categories = [
+    ['content', zh ? '内容' : 'Content', ['propertyDisplay','propertyData']],
+    ['style', zh ? '样式' : 'Style', ['propertyLayout']],
+    ['rules', zh ? '规则' : 'Rules', ['propertyRules']],
+  ] as const;
+  const available = categories.filter(([, , sections]) => fields.some(field =>
+    sections.some(section => section === propertyGroup(field.key))));
+  const chosen = available.find(([id]) => id === category) ?? available[0];
   const heading = getBlockLabel(block, locale, t, modelFields);
+  const component = fields.find((field) => field.key === 'props.component')
+    ?.options?.find((option) => option.value === block.props?.component);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-slate-200 px-4 py-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
+          {studio && <span className="studio-inspector-icon"><Glyph size={19}/></span>}
+          <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold text-slate-900" title={heading}>
               {heading}
             </div>
             <div
               className="mt-0.5 truncate font-mono text-xs text-slate-500"
               title={block.id}
-              data-testid="inspector-selected-id"
             >
-              {block.id}
+              {component && (
+                <span className="mr-2 rounded bg-blue-50 px-1.5 py-0.5 font-sans text-blue-700">
+                  {resolveInspectorLabel(String(component.label), locale)}
+                </span>
+              )}
+              <span className={studio ? 'sr-only' : undefined} data-testid="inspector-selected-id">{block.id}</span>
             </div>
           </div>
           {actions}
+          {studio && advancedFields.length > 0 && <button type="button" data-testid="inspector-tab-advanced"
+            className="studio-json" title={resolveDesignerText(copy.advancedJson,locale)}
+            aria-label={resolveDesignerText(copy.advancedJson,locale)} aria-pressed={activeTab==='advanced'}
+            onClick={()=>setActiveTab(activeTab==='basic'?'advanced':'basic')}><Braces size={17}/></button>}
         </div>
-        <div className="mt-3 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-xs">
+        {studio ? <div className="studio-categories">
+          {available.map(([id, label]) => <button key={id} type="button"
+            data-testid={'inspector-tab-'+(id==='content'?'basic':id)}
+            aria-pressed={activeTab==='basic' && chosen?.[0]===id}
+            onClick={()=>{setActiveTab('basic');setCategory(id);setQuery('')}}>{label}</button>)}
+          {activeTab==='advanced' && <strong>JSON</strong>}
+        </div> : <div className="mt-3 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-xs">
           <button
             type="button"
             data-testid="inspector-tab-basic"
@@ -324,7 +362,7 @@ export function SchemaInspector({
           >
             {resolveDesignerText(DESIGNER_I18N.unified.advancedJson, locale)}
           </button>
-        </div>
+        </div>}
 
         {activeTab === 'basic' && fields.length > 5 && (
           <label className="mt-3 flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
@@ -341,7 +379,7 @@ export function SchemaInspector({
         )}
       </div>
       <div key={block.id} className="flex min-h-0 flex-1 flex-col">
-        <div hidden={activeTab !== 'basic'} className="overflow-auto overscroll-contain">
+        <div ref={scroller} hidden={activeTab !== 'basic'} className="overflow-auto overscroll-contain">
           {needle && !fields.some(matches) && (
             <div role="status" className="p-5 text-center text-sm text-slate-500">
               {resolveDesignerText(copy.propertyEmpty, locale)}
@@ -354,7 +392,7 @@ export function SchemaInspector({
               </button>
             </div>
           )}
-          {block.blockType === 'report-embed' &&
+          {(!studio || chosen?.[0]==='content') && block.blockType === 'report-embed' &&
           (!editablePropertyPaths ||
             editablePropertyPaths.some((path) => propertyPathAllowed('props', path))) ? (
             <ReportBindings
@@ -374,7 +412,8 @@ export function SchemaInspector({
             return (
               <section
                 key={group ?? 'all'}
-                hidden={!members.some(matches)}
+                data-group={group}
+                hidden={!members.some(matches) || Boolean(studio && !needle && !chosen?.[2].some(section => section === group))}
                 className="space-y-3 border-b border-slate-200 p-4"
               >
                 {group && (
@@ -387,7 +426,7 @@ export function SchemaInspector({
                   </h3>
                 )}
                 {members.map((field) => (
-                  <div key={field.key} hidden={!matches(field)}>
+                  <div key={field.key} data-setting={field.key} hidden={!matches(field)}>
                     {field.editor ? (
                       <PropertyFieldRenderer
                         key={field.key}
@@ -402,6 +441,7 @@ export function SchemaInspector({
                       />
                     ) : (
                       <InspectorField
+                        formPage={formPage}
                         key={field.key}
                         block={block}
                         path={field.key}
@@ -418,7 +458,7 @@ export function SchemaInspector({
                         validation={{
                           required: field.required,
                           min: field.min,
-                          max: field.max,
+                          max: formPage && field.key === 'layout.span' ? 12 : field.max,
                           pattern: field.pattern,
                         }}
                         locale={locale}
@@ -634,6 +674,7 @@ function validateInspectorValue(
 }
 
 function InspectorField({
+  formPage,
   block,
   path,
   label,
@@ -647,6 +688,7 @@ function InspectorField({
   locale,
   onChange,
 }: {
+  formPage?: boolean;
   block: DslBlockV3;
   path: string;
   label: string;
@@ -660,6 +702,7 @@ function InspectorField({
   locale: string;
   onChange: (path: string, value: unknown) => void;
 }) {
+  const controlId = React.useId();
   const value =
     block.blockType === 'form-section' &&
     path === 'layout.columns' &&
@@ -710,13 +753,22 @@ function InspectorField({
     const inherited = path === 'props.required' && block.blockType === 'field'
       ? modelFields.find((field) => field.code === block.field)?.required
       : undefined;
-    const checkedValue = Boolean(value ?? inherited ?? defaultValue);
+    const ruleRequired = path === 'props.required' && block.blockType === 'field' && hasRequiredRule(block);
+    const checkedValue = ruleRequired || Boolean(value ?? inherited ?? defaultValue);
 
     return (
       <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md bg-slate-50 px-3 py-2 text-sm hover:bg-blue-50">
-        <span className="font-medium text-slate-700">{label}</span>
+        <span className="font-medium text-slate-700">
+          {label}
+          {ruleRequired && (
+            <span className="block text-xs font-normal text-slate-500">
+              {locale.startsWith('zh') ? '由校验规则设置' : 'Set by validation rules'}
+            </span>
+          )}
+        </span>
         <input
           data-testid={id}
+          disabled={ruleRequired}
           type="checkbox"
           checked={checkedValue}
           onChange={(event) => onChange(path, event.target.checked)}
@@ -860,8 +912,32 @@ function InspectorField({
     );
   }
 
+  if (path==='props.lineAmount') {
+    const numeric=amountColumns(block,locale).filter(c=>c.numeric);
+    const mapping=(value??{}) as Record<string,string>;
+    const zh=locale.startsWith('zh');
+    return <div className="space-y-2">
+      <strong>{zh?'明细金额计算':'Line totals'}</strong>
+      {(['quantity','price'] as const).map(key=><label key={key} className="block">
+        {key==='quantity'?(zh?'数量字段':'Quantity'):(zh?'单价字段':'Unit price')}
+        <select data-testid={id+'-'+key} className="mt-1 w-full border bg-white p-2"
+          value={mapping[key]??''} onChange={e=>{
+            const next={...mapping,[key]:e.target.value};
+            onChange(path,next.quantity||next.price?next:undefined)
+          }}>
+          <option value="">{zh?'未设置':'Not set'}</option>
+          {numeric.map(c=><option key={c.key} value={c.key} disabled={mapping[key==='quantity'?'price':'quantity']===c.key}>{c.label}</option>)}
+        </select>
+      </label>)}
+      <p className="text-xs text-slate-500">{zh?'选择两个数值字段，按行计算数量 × 单价，保留两位小数后汇总。':'Select two numbers. Each product is rounded to cents before summing.'}</p>
+    </div>
+  }
   if (type === 'json') {
-    return (
+    const driver = (value as {field?:string}|undefined)?.field;
+    return (<>
+      {formPage && <FieldConfigEditor component={String(block.props?.component ?? "")} path={path} value={value} locale={locale}
+        fields={createModelFieldOptions(modelFields,typeof driver==='string'?driver:'',locale).filter(f=>f.value!==block.field||driver===f.value)}
+        onChange={next=>onChange(path,next)} />}
       <details
         className="rounded-md border border-slate-200 bg-white p-3"
         data-testid={`inspector-json-section-${path}`}
@@ -902,18 +978,56 @@ function InspectorField({
             </div>
           ) : null}
         </div>
-      </details>
+      </details></>
     );
   }
 
   const InputControl = type === 'textarea' ? 'textarea' : 'input';
   return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-slate-600">
+    <div className="block">
+      <label htmlFor={controlId} className="mb-1 block text-xs font-medium text-slate-600">
         {label}
         {validation?.required ? <span className="ml-1 text-red-500">*</span> : null}
-      </span>
+      </label>
+      {formPage && path === 'layout.span' && type === 'number' && (
+        <span className="studio-widths">
+          {[3, 4, 6, 9, 12].map((n) => (
+            <button
+              type="button"
+              key={n}
+              data-testid={`studio-width-${n}`}
+              aria-pressed={value === n}
+              onClick={() => onChange(path, n)}
+            >
+              <span aria-hidden="true">
+                <i style={{ flex: n }} />
+                {n < 12 && <i style={{ flex: 12 - n }} />}
+              </span>
+              {Math.round((n * 100) / 12)}%
+            </button>
+          ))}
+          {block.blockType === 'field' && (
+            <button
+              type="button"
+              data-testid="studio-width-auto"
+              aria-pressed={value == null}
+              title={locale.startsWith('zh') ? '跟随分组列数' : 'Inherit section columns'}
+              onClick={() => onChange(path, undefined)}
+            >
+              {locale.startsWith('zh') ? '自动' : 'Auto'}
+            </button>
+          )}
+        </span>
+      )}
       <InputControl
+        id={controlId}
+        placeholder={
+          formPage && path === 'layout.span' && block.blockType === 'field'
+            ? locale.startsWith('zh')
+              ? '跟随分组列数'
+              : 'Inherit section columns'
+            : undefined
+        }
         data-testid={id}
         type={type === 'number' ? 'number' : 'text'}
         min={validation?.min}
@@ -949,7 +1063,7 @@ function InspectorField({
           {validationError}
         </div>
       ) : null}
-    </label>
+    </div>
   );
 }
 

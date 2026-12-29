@@ -20,7 +20,7 @@ type Review = Proposal & {
   elapsed: number;
   turns: string[];
 };
-const primary = 'rounded-md bg-blue-700 px-4 py-2 text-white hover:bg-blue-800 disabled:opacity-50';
+const primary = 'report-action';
 export function Dialogue({ doc, code, disabled, apply }: Props) {
   const t = useLabel();
   const [input, set] = useState(''),

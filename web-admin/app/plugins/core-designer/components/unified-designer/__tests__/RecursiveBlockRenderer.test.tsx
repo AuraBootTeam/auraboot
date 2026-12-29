@@ -1305,7 +1305,7 @@ describe('RecursiveBlockRenderer', () => {
       />,
     );
 
-    const picker = screen.getByTestId('runtime-picker-field_owner');
+    const picker = screen.getByTestId('controlled-input-owner');
     const richText = screen.getByTestId('controlled-input-description');
 
     expect(picker).toHaveTextContent('Alice');
@@ -2417,6 +2417,28 @@ describe('RecursiveBlockRenderer', () => {
       'data-condition-disabled',
       'true',
     );
+  });
+
+  it('checks required rules before previewing a legacy save button', () => {
+    render(
+      <RecursiveBlockRenderer schema={{
+        schemaVersion: 3,
+        kind: 'form',
+        id: 'save_validation',
+        blocks: [{
+          id: 'root',
+          blockType: 'form',
+          blocks: [
+            { id: 'title', blockType: 'field', field: 'title', props: {
+              validationRules: [{ type: 'required', message: 'Enter a title' }],
+            } },
+            { id: 'save', blockType: 'action', actionType: 'save', props: { label: 'Save' } },
+          ],
+        }],
+      }} />,
+    );
+    fireEvent.click(screen.getByTestId('runtime-action-save'));
+    expect(screen.getByTestId('runtime-field-error-title')).toHaveTextContent('Enter a title');
   });
 
   it('validates form field rules before executing form actions', async () => {

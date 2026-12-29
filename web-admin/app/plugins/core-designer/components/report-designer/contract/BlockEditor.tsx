@@ -1,8 +1,19 @@
+import {
+  Type,
+  PanelsTopLeft,
+  ChartColumn,
+  Table,
+  TableProperties,
+  Grid2X2,
+  Barcode,
+  Stamp,
+  BetweenHorizontalStart,
+} from 'lucide-react';
 import { blockSources } from './outputPolicy';
 import { EntryDesigner } from './grid/EntryDesigner';
 import { HeaderDesigner, HeaderPreview } from './ProductionTools';
 import { datasetCaption } from './datasetCaption';
-import { StudioTools } from './Studio';
+import { Studio, StudioTools } from './Studio';
 import { StudioPreview, useTrialParameters } from './StudioPreview';
 import type { Journal } from './history';
 import { HistoryMenu } from './HistoryMenu';
@@ -11,7 +22,7 @@ import { PanelDesigner } from './panel/PanelDesigner';
 import { PanelContext, PanelFields } from './panel/Panel';
 import { submitValues } from './panel/engine';
 import { DataModel } from './DataModel';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { buttonClass as btn, inputClass as input, useLabel } from './grid/GridSetup';
 import { RuntimePanel } from './grid/RuntimePanel';
 import { Sheet, type Plan } from './grid/PaperPanel';
@@ -21,6 +32,17 @@ import { uid } from './grid/commands';
 import type { Block, BlockReport, Measure } from './report';
 
 type Kind = Block['kind'];
+const icons = {
+  richText: Type,
+  cards: PanelsTopLeft,
+  chart: ChartColumn,
+  table: Table,
+  groupedTable: TableProperties,
+  crossTab: Grid2X2,
+  barcode: Barcode,
+  watermark: Stamp,
+  pageBreak: BetweenHorizontalStart,
+};
 export function BlockEditor({
   doc,
   journal,
@@ -31,6 +53,7 @@ export function BlockEditor({
   stored?: { pid: string; revision: number };
 }) {
   const t = useLabel();
+  const studio = useContext(Studio);
   const names: Record<Kind, string> = {
     richText: t('文本', 'Text'),
     cards: t('指标卡', 'Cards'),
@@ -50,9 +73,11 @@ export function BlockEditor({
       {s.label}
     </option>
   ));
+  const [insertion, indicate] = useState<number>();
   const [selected, select] = useState(list[0]?.id);
   const { past, future } = journal.log;
   const { ctx, plain, setParams, params } = useTrialParameters(doc, stored);
+  const [inline, writeInline] = useState<string>();
   const block = list.find((b) => b.id === selected) ?? list[0];
   const index = list.indexOf(block);
   function change(next: BlockReport) {
@@ -69,6 +94,9 @@ export function BlockEditor({
     next.splice(at, 0, b);
     select(b.id);
     commit(next);
+    requestAnimationFrame(() =>
+      document.getElementById('block-source-' + b.id)?.scrollIntoView?.({ block: 'nearest' }),
+    );
   }
   function update(b: Block) {
     commit(list.map((x) => (x.id === block.id ? b : x)));
@@ -90,7 +118,12 @@ export function BlockEditor({
       if (next.kind === 'table') place({ ...next, columns: [column], totals: [] }, at + 1);
     }
   }
+  function insertionIndex(event: React.DragEvent, index: number) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return event.clientY > rect.top + rect.height / 2 ? index + 1 : index;
+  }
   function drop(event: React.DragEvent, at: number) {
+    indicate(undefined);
     event.preventDefault();
     event.stopPropagation();
     const field = event.dataTransfer.getData('application/x-block-field');
@@ -99,12 +132,30 @@ export function BlockEditor({
     const from = list.findIndex(
       (b) => b.id === event.dataTransfer.getData('application/x-block-id'),
     );
-    if (from >= 0) place(list[from], from < at ? at - 1 : at);
-    else if (
+    if (from >= 0) {
+      const next = from < at ? at - 1 : at;
+      if (next !== from) place(list[from], next);
+    } else if (
       Object.hasOwn(names, kind) &&
       !(kind === 'watermark' && list.some((x) => x.kind === kind))
     )
       place(makeBlock(doc, kind), at);
+  }
+  function canvasStyle(b: Block) {
+    const s = b.kind !== 'pageBreak' && doc.styles.find((s) => s.id === b.style);
+    if (!s) return;
+    const edge = '1px solid currentColor';
+    return {
+      backgroundColor: s.fill,
+      color: s.color,
+      fontSize: s.fontPt ? s.fontPt + 'pt' : undefined,
+      fontWeight: s.bold ? 700 : 400,
+      textAlign: s.align,
+      whiteSpace: s.wrap ? ('pre-wrap' as const) : undefined,
+      border: s.border === 'all' ? edge : undefined,
+      borderBottom: s.border === 'bottom' ? edge : undefined,
+      borderTop: s.border === 'top' ? edge : undefined,
+    };
   }
   function summary(b: Block) {
     if (b.kind === 'richText') return b.runs.map((r) => r.text).join('');
@@ -113,7 +164,7 @@ export function BlockEditor({
     if (b.kind === 'pageBreak') return '· · ·';
     const fields = doc.datasets.find((d) => d.id === b.dataset)?.fields ?? [];
     const field = (id: string) => fields.find((f) => f.id === id)?.label;
-    if (b.kind === 'table') return b.columns.map((c) => c.label).join('    │    ');
+    if (b.kind === 'table') return t('请绑定字段', 'Bind columns');
     const metrics = (b.kind === 'chart' ? b.series.map((s) => s.measure) : b.measures).map(
       (id) => doc.measures.find((m) => m.id === id)?.label,
     );
@@ -141,7 +192,30 @@ export function BlockEditor({
         >
           {block && (
             <>
-              <button className={btn} disabled={!index} onClick={() => place(block, index - 1)}>
+              {block.kind !== 'pageBreak' && (
+                <label>
+                  {t('区块样式', 'Block style')}{' '}
+                  <select
+                    className={input}
+                    value={block.style ?? ''}
+                    onChange={(e) => update({ ...block, style: e.target.value || undefined })}
+                  >
+                    <option value="">{t('默认', 'Default')}</option>
+                    {doc.styles.map((s, i) => (
+                      <option key={s.id} value={s.id}>
+                        {t('样式', 'Style')} {i + 1} · {s.fontPt ?? 11} pt {s.bold ? 'B' : ''}{' '}
+                        {s.fill}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button
+                aria-label={t('向上移动', 'Move up')}
+                className={btn}
+                disabled={!index}
+                onClick={() => place(block, index - 1)}
+              >
                 {t('上移区块', 'Move block up')}
               </button>
               <button
@@ -250,100 +324,235 @@ export function BlockEditor({
               <option value="portrait">{t('纵向', 'Portrait')}</option>
               <option value="landscape">{t('横向', 'Landscape')}</option>
             </select>
-            <button
-              className={btn}
-              data-report-command="undo"
-              disabled={!past.length}
-              onClick={() => move(-1)}
-            >
-              {t('撤销', 'Undo')}
-            </button>
-            <button
-              className={btn}
-              data-report-command="redo"
-              disabled={!future.length}
-              onClick={() => move(1)}
-            >
-              {t('重做', 'Redo')}
-            </button>
+            {!studio && (
+              <>
+                {' '}
+                <button
+                  className={btn}
+                  data-report-command="undo"
+                  disabled={!past.length}
+                  onClick={() => move(-1)}
+                >
+                  {t('撤销', 'Undo')}
+                </button>
+                <button
+                  className={btn}
+                  data-report-command="redo"
+                  disabled={!future.length}
+                  onClick={() => move(1)}
+                >
+                  {t('重做', 'Redo')}
+                </button>
+              </>
+            )}{' '}
             <HistoryMenu log={journal.log} move={move} />
           </div>
-          <div className="grid lg:grid-cols-[140px_minmax(0,1fr)_280px]">
+          <div className="design-stage block-stage grid lg:grid-cols-[140px_minmax(0,1fr)_280px]">
             <div data-testid="block-library" className="flex flex-wrap gap-2 p-3 lg:flex-col">
-              {(Object.keys(names) as Kind[]).map((k) => (
+              <h3>{t('组件库', 'Components')}</h3>
+              {(Object.keys(names) as Kind[]).map((k) => {
+                const Icon = icons[k];
+                return (
+                  <button
+                    key={k}
+                    className={btn}
+                    data-testid={'add-' + k}
+                    disabled={k === 'watermark' && list.some((b) => b.kind === k)}
+                    draggable
+                    onDragStart={(e) => e.dataTransfer.setData('application/x-block-kind', k)}
+                    onClick={() => place(makeBlock(doc, k), list.length)}
+                  >
+                    <Icon size={18} aria-hidden />
+                    {names[k]}
+                  </button>
+                );
+              })}
+              <h3>
+                {t('页面大纲', 'Page outline')} · {list.length}
+              </h3>
+              {list.map((item, i) => (
                 <button
-                  key={k}
-                  className={btn}
-                  data-testid={'add-' + k}
-                  disabled={k === 'watermark' && list.some((b) => b.kind === k)}
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData('application/x-block-kind', k)}
-                  onClick={() => place(makeBlock(doc, k), list.length)}
+                  key={item.id}
+                  className="design-outline"
+                  aria-current={item === block}
+                  onClick={() => {
+                    select(item.id);
+                    document.getElementById('block-source-' + item.id)?.focus();
+                  }}
                 >
-                  {names[k]}
+                  <span>{String(i + 1).padStart(2, '0')}</span>
+                  {('title' in item && item.title) || names[item.kind]}
                 </button>
               ))}
             </div>
             <div
-              className="max-h-[650px] space-y-3 overflow-auto bg-slate-100 p-5"
-              onDragOver={(e) => e.preventDefault()}
+              className="design-paper max-h-[650px] space-y-3 overflow-auto bg-slate-100 p-5"
+              onDragEnd={() => indicate(undefined)}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) indicate(undefined);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                indicate(list.length);
+              }}
               onDrop={(e) => drop(e, list.length)}
             >
-              {list.map((b, i) => (
-                <button
-                  key={b.id}
-                  id={'block-source-' + b.id}
-                  data-testid={'canvas-' + b.kind}
-                  aria-pressed={b === block}
-                  className={
-                    'block w-full cursor-grab rounded-lg border bg-white p-4 text-left shadow-sm ' +
-                    (b === block ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200')
-                  }
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData('application/x-block-id', b.id)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => drop(e, i)}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                    const at =
-                      e.key === 'ArrowDown'
-                        ? i + 1
-                        : e.key === 'ArrowUp'
-                          ? i - 1
-                          : e.key === 'Home'
-                            ? 0
-                            : e.key === 'End'
-                              ? list.length - 1
-                              : undefined;
-                    if (at === undefined) return;
-                    e.preventDefault();
-                    if (!list[at] || at === i) return;
-                    const target = e.altKey ? b : list[at];
-                    if (e.altKey) place(b, at);
-                    else select(target.id);
-                    requestAnimationFrame(() =>
-                      document.getElementById('block-source-' + target.id)?.focus(),
-                    );
-                  }}
-                  onClick={() => select(b.id)}
-                >
-                  <span className="text-xs font-medium text-blue-700">
-                    {String(i + 1).padStart(2, '0')}　{names[b.kind]}　{'title' in b && b.title}
-                  </span>
-                  <span className="mt-2 block font-medium break-words whitespace-pre-wrap">
-                    {b.kind === 'table' &&
-                    b.columns.some((c) => c.headings?.length || c.widthMm) ? (
-                      <HeaderPreview columns={b.columns} />
-                    ) : (
-                      summary(b)
+              {list.map((b, i) =>
+                b.kind !== 'pageBreak' && inline === b.id && b === block ? (
+                  <section
+                    className="space-y-2 rounded-lg border border-blue-500 p-3"
+                    key={b.id}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' || (e.key === 'Enter' && e.ctrlKey)) {
+                        e.stopPropagation();
+                        writeInline(undefined);
+                        requestAnimationFrame(() =>
+                          document.getElementById('block-source-' + b.id)?.focus(),
+                        );
+                      }
+                    }}
+                  >
+                    <input
+                      className={input + ' w-full'}
+                      ref={(el) => {
+                        if (el && !el.dataset.ready) {
+                          el.dataset.ready = 'yes';
+                          el.focus();
+                        }
+                      }}
+                      aria-label={t('画布标题', 'Canvas title')}
+                      placeholder={names[b.kind]}
+                      value={b.title ?? ''}
+                      onChange={(e) => update({ ...b, title: e.target.value || undefined })}
+                    />
+                    {b.kind === 'richText' &&
+                      b.runs.map((r, j) => (
+                        <textarea
+                          key={j}
+                          className={input + ' w-full'}
+                          aria-label={t('画布正文', 'Canvas text') + ' ' + (j + 1)}
+                          value={r.text}
+                          onChange={(e) =>
+                            update({
+                              ...b,
+                              runs: b.runs.map((run, k) =>
+                                k === j ? { ...run, text: e.target.value } : run,
+                              ),
+                            })
+                          }
+                        />
+                      ))}
+                    <button className={btn} onClick={() => writeInline(undefined)}>
+                      {t('完成编辑', 'Done editing')}
+                    </button>
+                  </section>
+                ) : (
+                  <button
+                    key={b.id}
+                    id={'block-source-' + b.id}
+                    data-testid={'canvas-' + b.kind}
+                    aria-pressed={b === block}
+                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                    title={
+                      b.kind === 'pageBreak'
+                        ? t('Alt + ↑ / ↓ 移动区块', 'Alt + ↑ / ↓ to move block')
+                        : t(
+                            '双击或 F2 编辑 · Alt + ↑ / ↓ 移动区块',
+                            'Double click or F2 to edit · Alt + ↑ / ↓ to move block',
+                          )
+                    }
+                    className={
+                      'block w-full cursor-grab rounded-lg border bg-white p-4 text-left shadow-sm ' +
+                      (b === block ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200')
+                    }
+                    draggable
+                    onDragStart={(e) => e.dataTransfer.setData('application/x-block-id', b.id)}
+                    data-insert={
+                      insertion === i
+                        ? 'before'
+                        : insertion === list.length && i === list.length - 1
+                          ? 'after'
+                          : undefined
+                    }
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      indicate(
+                        e.dataTransfer.types.includes('application/x-block-field')
+                          ? undefined
+                          : insertionIndex(e, i),
+                      );
+                    }}
+                    onDrop={(e) =>
+                      drop(
+                        e,
+                        e.dataTransfer.types.includes('application/x-block-field')
+                          ? i
+                          : insertionIndex(e, i),
+                      )
+                    }
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                      const at =
+                        e.key === 'ArrowDown'
+                          ? i + 1
+                          : e.key === 'ArrowUp'
+                            ? i - 1
+                            : e.key === 'Home'
+                              ? 0
+                              : e.key === 'End'
+                                ? list.length - 1
+                                : undefined;
+                      if (at === undefined) return;
+                      e.preventDefault();
+                      if (!list[at] || at === i) return;
+                      const target = e.altKey ? b : list[at];
+                      if (e.altKey) place(b, at);
+                      else select(target.id);
+                      requestAnimationFrame(() =>
+                        document.getElementById('block-source-' + target.id)?.focus(),
+                      );
+                    }}
+                    onDoubleClick={() => {
+                      if (b.kind !== 'pageBreak') writeInline(b.id);
+                    }}
+                    onKeyDownCapture={(e) => {
+                      if (e.key === 'F2' && b.kind !== 'pageBreak') {
+                        e.preventDefault();
+                        select(b.id);
+                        writeInline(b.id);
+                      }
+                    }}
+                    onClick={() => select(b.id)}
+                  >
+                    <span className="text-xs font-medium text-blue-700">
+                      {String(i + 1).padStart(2, '0')}　{names[b.kind]}　{'title' in b && b.title}
+                    </span>
+                    {b.kind !== 'pageBreak' && b.breakBefore && (
+                      <span className="block border-t border-dashed text-xs">
+                        {t('从新页开始', 'New page')}
+                      </span>
                     )}
-                  </span>
-                </button>
-              ))}
+                    {b.kind !== 'pageBreak' && b.keepTogether && (
+                      <small>{t('尽量同页', 'Keep together')}</small>
+                    )}
+                    <span
+                      style={canvasStyle(b)}
+                      className="mt-2 block font-medium break-words whitespace-pre-wrap"
+                    >
+                      {b.kind === 'table' && b.columns.length > 0 ? (
+                        <HeaderPreview columns={b.columns} />
+                      ) : (
+                        summary(b)
+                      )}
+                    </span>
+                  </button>
+                ),
+              )}
               <p className="py-4 text-center text-xs text-slate-500">
                 {t(
-                  '拖到区块上方插入，或点击左侧组件追加',
-                  'Drop before a block or click a component to append',
+                  '拖放插入，点击组件追加，Alt + ↑ / ↓ 调整顺序',
+                  'Drop to insert, click to append, Alt + ↑ / ↓ to reorder',
                 )}
               </p>
             </div>
@@ -356,11 +565,17 @@ export function BlockEditor({
                   {t('区块', 'Block')} {index + 1} · {names[block.kind]}
                 </h3>
                 <div className="flex gap-1">
-                  <button className={btn} disabled={!index} onClick={() => place(block, index - 1)}>
+                  <button
+                    aria-label={t('向上移动', 'Move up')}
+                    className={btn}
+                    disabled={!index}
+                    onClick={() => place(block, index - 1)}
+                  >
                     ↑
                   </button>
                   <button
                     className={btn}
+                    aria-label={t('向下移动', 'Move down')}
                     disabled={index === list.length - 1}
                     onClick={() => place(block, index + 1)}
                   >
@@ -506,6 +721,7 @@ function Inspector({
       {ds && (
         <select
           className={input + ' w-full'}
+          title={datasetCaption(ds, doc.datasets.indexOf(ds), t)}
           aria-label={t('绑定数据集', 'Dataset')}
           value={ds.id}
           onChange={(e) => {
@@ -706,8 +922,16 @@ function Inspector({
                     value={m.op}
                     onChange={(e) => metric({ ...m, op: e.target.value as typeof m.op })}
                   >
-                    {['sum', 'avg', 'min', 'max', 'count'].map((op) => (
-                      <option key={op}>{op}</option>
+                    {Object.entries({
+                      sum: t('求和', 'Sum'),
+                      avg: t('平均', 'Average'),
+                      min: t('最小', 'Minimum'),
+                      max: t('最大', 'Maximum'),
+                      count: t('计数', 'Count'),
+                    }).map(([op, label]) => (
+                      <option key={op} value={op}>
+                        {label}
+                      </option>
                     ))}
                   </select>
                 )}
@@ -749,8 +973,14 @@ function Inspector({
                           })
                         }
                       >
-                        {['bar', 'line', 'area'].map((mark) => (
-                          <option key={mark}>{mark}</option>
+                        {Object.entries({
+                          bar: t('柱形', 'Bar'),
+                          line: t('折线', 'Line'),
+                          area: t('面积', 'Area'),
+                        }).map(([mark, label]) => (
+                          <option key={mark} value={mark}>
+                            {label}
+                          </option>
                         ))}
                       </select>
                     )}

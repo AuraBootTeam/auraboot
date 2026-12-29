@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 8f9005a4b7e134270837dafdf89586c6ce24a4a548d775563f043ea32697a428
+ * Contract SHA-256: eda9857667226e70f15154ce5a4311b49cbf869ff3b1766c59ec9335bb07d032
  */
 export interface paths {
     "/api/activities": {
@@ -22800,6 +22800,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-runs/{id}/analysis/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["exportDetails"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-runs/{id}/charts": {
         parameters: {
             query?: never;
@@ -28352,6 +28368,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["GovernanceStatsResponse"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseGridAnalysisResult: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["GridAnalysisResult"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -35669,6 +35693,7 @@ export interface components {
             };
         };
         DisplayMetric: {
+            additive?: boolean;
             kind?: string;
             label?: string;
             /** Format: int32 */
@@ -37611,6 +37636,7 @@ export interface components {
             total?: string;
         };
         GridAnalysisResult: {
+            ancestors?: string[];
             columns?: string[];
             /** Format: int64 */
             count?: number;
@@ -85666,6 +85692,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseRunAnalysisOutput"];
+                };
+            };
+        };
+    };
+    exportDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Query"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGridAnalysisResult"];
                 };
             };
         };

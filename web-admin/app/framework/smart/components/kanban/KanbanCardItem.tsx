@@ -143,7 +143,7 @@ export function KanbanCardItem({
       {...attributes}
       {...listeners}
       className={cn(
-        'relative min-w-0 cursor-grab rounded-xl border border-border border-l-4 bg-panel p-4 shadow-sm',
+        'relative min-w-0 cursor-grab rounded-xl border border-border border-l-2 bg-panel p-3.5 shadow-sm',
         'transition-shadow hover:shadow-md',
         terminal === 'won' && 'border-l-green-500',
         terminal === 'lost' && 'border-l-gray-400',
@@ -189,7 +189,7 @@ export function KanbanCardItem({
 
       {/* Custom fields */}
       {cardFields && cardFields.length > 0 && (
-        <div className="mt-3 grid gap-2 border-t border-border pt-3">
+        <div className="mt-2.5 grid gap-1.5 border-t border-border pt-2.5">
           {cardFields.map((field) => {
             const value = resolveKanbanCardFieldValue(card, field);
             const label = field.label ? getLocalizedText(field.label as any, locale, t) : '';

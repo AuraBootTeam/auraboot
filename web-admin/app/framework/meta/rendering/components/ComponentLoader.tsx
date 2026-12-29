@@ -135,7 +135,7 @@ function PendingControl({ componentName, props = {}, fallback }: ComponentLoader
   if (!Component) {
     return (
       fallback || (
-        <div className="flex items-center justify-center p-4">
+        <div data-control-loading="" className="flex items-center justify-center p-4">
           <span className="loading loading-spinner loading-sm"></span>
           <span className="text-text-2 ml-2 text-sm">Loading {componentName}...</span>
         </div>

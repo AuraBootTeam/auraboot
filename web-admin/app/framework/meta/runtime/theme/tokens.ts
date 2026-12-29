@@ -192,13 +192,13 @@ export const dsTokens = {
     sm: '28px',
     md: '32px',
     lg: '40px',
-    field: '34px', // form-field default (slightly taller for tap comfort)
+    field: '36px', // form-field default (slightly taller for tap comfort)
   },
   // Type scale: page title / section / body / aux / eyebrow.
   textScale: {
-    title: { size: '20px', weight: '660' },
+    title: { size: '22px', weight: '660' },
     section: { size: '15px', weight: '620' },
-    body: { size: '13.5px', weight: '400' },
+    body: { size: '14px', weight: '400' },
     aux: { size: '12.5px', weight: '400' },
     eyebrow: { size: '11.5px', weight: '600' },
   },

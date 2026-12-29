@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { useSmartField, type ValidationRule } from './useSmartComponent';
+import { useDataSource, useSmartField, type ValidationRule } from './useSmartComponent';
 
 it('validates local input once and still validates restored values and blur', () => {
   const constraint = vi.fn(() => 3);
@@ -31,4 +31,16 @@ it('evaluates custom rules with current linked values without mutating the share
   });
   act(() => result.current.setValue('linked'));
   expect(result.current.isValid).toBe(true);
+});
+
+it('reads static options directly even for a fresh empty array on every render', () => {
+  let renders = 0;
+  const { result, rerender } = renderHook(() => {
+    if (++renders > 5) throw new Error('unstable static options');
+    const choices = renders === 1 ? [] : [{ label: 'Alpha', value: 'a' }];
+    return useDataSource({ staticOptions: choices });
+  });
+  expect(result.current.options).toEqual([]);
+  rerender();
+  expect(result.current.options).toEqual([{ label: 'Alpha', value: 'a' }]);
 });

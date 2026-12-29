@@ -8,6 +8,24 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SetPlanCoverageTest {
+    @Test void dateRangeMustComeFromTheUser() {
+        assertEquals(14, SetPlanCoverage.horizon("未来两周会不会缺料？"));
+        assertEquals(14, SetPlanCoverage.horizon("接下来 14 天有哪些订单有交付风险？"));
+        assertEquals(0, SetPlanCoverage.horizon("接下来 95 天库存风险"));
+        assertEquals(0, SetPlanCoverage.horizon("未来一周和未来两周缺货"));
+        assertEquals(0, SetPlanCoverage.horizon("未来两周订单销售额"));
+        assertEquals(0, SetPlanCoverage.horizon(null));
+    }
+
+    @Test void overviewProvidesVerifiedChildrenWithoutExposingARead() {
+        var turn = new SetPlanCoverage();
+        String question = "帮我盯住当前列表，哪些已经逾期了？";
+        turn.observe(Map.of("inspect", List.of()), Map.of("outcome", "definitions", "next", List.of("催款任务"),
+                "children", Map.of("催款任务", Map.of("标题", "string"))), question);
+        assertNull(turn.deadlineCorrection(Map.of("due", "期限", "quantity", "应收", "completed", "实收",
+                "active", "待结清", "state", "单据状态", "action", "催款任务"), question));
+    }
+
     @Test void missingObligationActionMustBeCorrectedBeforeEvaluation() {
         var turn = new SetPlanCoverage();
         var question = "持续关注逾期，关联提醒任务";
@@ -24,6 +42,20 @@ class SetPlanCoverageTest {
         assertNull(turn.deadlineCorrection(input,question));
         assertNotNull(turn.deadlineCorrection(input,question+"，包含延期判断"));
         assertNotNull(turn.deadlineCorrection(input,question+"，按金额降序"));
+    }
+
+    @Test void resolvesOnlyExplicitVisibleChildFields() {
+        var turn = new SetPlanCoverage();
+        var key = "签收（订单）";
+        var input = Map.of("completed", key + ".数量");
+        assertSame(input, turn.normalizeDeadline(input));
+        turn.observe(Map.of("inspect", List.of()), Map.of("outcome", "definitions", "next", List.of(key),
+                "children", Map.of(key, Map.of("数量", "integer"))), "帮我盯住逾期");
+        assertEquals(Map.of("settlement", key, "completed", "数量"), turn.normalizeDeadline(input));
+        var unknown = Map.of("completed", key + ".隐藏量");
+        assertSame(unknown, turn.normalizeDeadline(unknown));
+        var conflict = Map.of("completed", key + ".数量", "settlement", "其他");
+        assertSame(conflict, turn.normalizeDeadline(conflict));
     }
 
     @Test void qualifiedAmountMustNotBeGuessed() {

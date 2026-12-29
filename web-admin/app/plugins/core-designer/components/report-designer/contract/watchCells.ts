@@ -1,3 +1,11 @@
+import Decimal from 'decimal.js';
+export function testWatch(rule?: string, raw?: string, limit?: string) {
+  if (!raw || !decimal.test(raw)) return;
+  if (rule === 'PRESENT') return true;
+  if (!limit || !decimal.test(limit)) return;
+  if (rule === 'GT') return new Decimal(raw).gt(limit);
+  if (rule === 'LT') return new Decimal(raw).lt(limit);
+}
 import type { Box } from './grid/PaperSheet';
 
 const decimal = /^-?[0-9]{1,64}(?:\.[0-9]{1,32})?$/;

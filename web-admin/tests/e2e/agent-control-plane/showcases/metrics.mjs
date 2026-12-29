@@ -1,3 +1,4 @@
+import { projection } from './projection.mjs';
 import { deadlineVariants } from './deadline-variants.mjs';
 import { scaleBenchmark } from './scale.mjs';
 import { operations } from './actions.mjs';
@@ -427,6 +428,13 @@ export function metrics({
       capture,
       config,
     }),
+    supply: () => projection({ tenant, output, insert, login, list, ask, read }),
+    publishSupply: () =>
+      publishBlind(
+        'flow_' + crypto.randomUUID().slice(0, 6),
+        '供应保障应用。物料 item 有物料名称 subject、当前可用库存 available 整数、安全库存 reserve 整数、计量单位 unit 文本。生产订单 demand 有订单编号 ticket、需求物料 item_id 引用 item、计划领料日 due 日期、待领数量 qty 正整数、领料单位 uom 文本、订单状态 stage（静态字典，待执行 open、已取消 void）。在途采购 inbound 有采购编号 receipt、采购物料 product_id 引用 item、预计到货日 eta 日期、未到数量 pending 正整数、采购单位 measure 文本、采购状态 state（静态字典，在途 live、已取消 void）。',
+        ['item', 'demand', 'inbound'],
+      ),
     publishDeadline: () =>
       publishBlind(
         'obs_' + crypto.randomUUID().slice(0, 6),

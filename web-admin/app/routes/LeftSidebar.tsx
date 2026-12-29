@@ -7,8 +7,8 @@ import { useI18n } from '~/contexts/I18nContext';
 import NavigationLink, { matchesNavigationTarget } from './NavigationLink';
 import SidebarSubmenu, { isPathInSubmenu, resolveMenuLabel } from '~/routes/SidebarSubmenu';
 import { XMarkIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { resolveIcon } from '~/utils/icon-resolver';
+import { LayoutGrid, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { sidebarSymbol } from './sidebarSymbol';
 import { useDirection } from '~/hooks/useDirection';
 import { COMMUNITY_BRANDING } from '~/config/branding';
 import { useTenantTheme } from '~/contexts/TenantThemeContext';
@@ -41,6 +41,29 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
   const tenantName = rootData?.user?.tenantName;
   const { agent } = useApplicationCapabilities();
   const menus = filterAgentMenus(rootData?.menus ?? [], agent === 'installed');
+  // Promote sibling CRUD routes in the same namespace without losing the full menu.
+  const namespace = location.pathname.match(/^\/p\/([a-zA-Z0-9]+_)[\w-]+(?:\/|$)/)?.[1];
+  const siblings =
+    namespace && !workspace
+      ? menus.filter(
+          (m) =>
+            !m.submenu?.length &&
+            m.path?.startsWith('/p/' + namespace) &&
+            !m.path.slice(3).includes('/'),
+        )
+      : [];
+  const activeGroup =
+    !workspace &&
+    location.pathname.startsWith('/dashboards/view/') &&
+    menus.find((m) => m.submenu?.length && isPathInSubmenu(m.submenu, location.pathname));
+  const [expandedFor, setExpandedFor] = useState<string>();
+  const related =
+    siblings.length >= 2 &&
+    siblings.some(
+      (m) => location.pathname === m.path || location.pathname.startsWith(m.path + '/'),
+    );
+  const scope = related ? namespace : activeGroup ? 'group:' + activeGroup.name : undefined;
+  const focused = !!scope;
   const { t, locale } = useI18n();
   const { isRTL } = useDirection();
   const navRef = useRef<HTMLElement>(null);
@@ -120,6 +143,7 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
   return (
     <div
       id="app-sidebar"
+      data-navigation={collapsed ? 'rail' : 'expanded'}
       className={`${sidebarClasses} print-hide`}
       data-print="hide"
       data-testid="sidebar"
@@ -193,7 +217,31 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
         ref={navRef}
         className={`min-h-0 flex-1 ${collapsed ? 'px-2' : workspace ? 'px-3.5' : 'px-4'} scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-transparent space-y-1 overflow-y-auto py-1 pb-2 hover:scrollbar-thumb-gray-400 dark:scrollbar-thumb-gray-600 dark:hover:scrollbar-thumb-gray-500`}
       >
-        {menus.map((menu: any, index: number) => (
+        {!collapsed && focused && (
+          <button
+            type="button"
+            className="nav-scope"
+            data-testid="nav-scope"
+            aria-expanded={expandedFor === scope}
+            onClick={() => setExpandedFor(expandedFor === scope ? undefined : scope)}
+          >
+            <LayoutGrid size={17} />
+            {expandedFor === scope
+              ? locale.startsWith('zh')
+                ? '返回相关页面'
+                : 'Related pages'
+              : locale.startsWith('zh')
+                ? '全部导航'
+                : 'All navigation'}
+            <ChevronRightIcon className="ms-auto size-4" />
+          </button>
+        )}
+        {(focused && !collapsed && expandedFor !== scope
+          ? activeGroup
+            ? [activeGroup]
+            : siblings
+          : menus
+        ).map((menu: any, index: number) => (
           <div key={menu.id || index}>
             {collapsed ? (
               <CollapsedMenuItem
@@ -227,7 +275,7 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
                 onClick={() => setSidebarOpen(false)}
               >
                 <span className="me-3 flex-shrink-0">
-                  {resolveIcon(menu.icon, resolveMenuLabel(t, menu), 18)}
+                  {sidebarSymbol(menu.icon, resolveMenuLabel(t, menu), 18)}
                 </span>
                 <span className="truncate">{resolveMenuLabel(t, menu)}</span>
                 {location.pathname === menu.path && (
@@ -315,7 +363,7 @@ function CollapsedMenuItem({
     setOpen(false);
   }, [location.pathname]);
 
-  const iconEl = resolveIcon(menu.icon, menuName, 20);
+  const iconEl = sidebarSymbol(menu.icon, menuName, 20);
 
   const iconBtn = (
     <div
@@ -451,7 +499,7 @@ function PopoverSubmenu({
             to={item.path}
             opening={item.opening}
             onClick={onNavigate}
-            className={`mx-1 flex items-center rounded-md px-3 py-1.5 text-sm transition-colors ${
+            className={`mx-1 flex items-center rounded-lg px-3 py-2 text-sm transition-colors ${
               isActive
                 ? tokenized
                   ? 'bg-accent-weak text-accent font-medium'
@@ -462,7 +510,7 @@ function PopoverSubmenu({
             } `}
           >
             <span className="me-2 flex h-4 w-4 flex-shrink-0 items-center justify-center">
-              {resolveIcon(item.icon, itemName, 14)}
+              {sidebarSymbol(item.icon, itemName, 14)}
             </span>
             <span className="truncate">{itemName}</span>
             {isActive && (
@@ -499,10 +547,10 @@ function PopoverGroup({
     <div>
       <button
         onClick={() => setExpanded(!expanded)}
-        className={`mx-1 flex w-full items-center rounded-md px-3 py-1.5 text-sm transition-colors ${tokenized ? 'text-text-3 hover:bg-hover hover:text-text' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200'}`}
+        className={`mx-1 flex w-full items-center rounded-lg px-3 py-2 text-sm transition-colors ${tokenized ? 'text-text-3 hover:bg-hover hover:text-text' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200'}`}
       >
         <span className="me-2 flex h-4 w-4 flex-shrink-0 items-center justify-center">
-          {resolveIcon(item.icon, itemName, 14)}
+          {sidebarSymbol(item.icon, itemName, 14)}
         </span>
         <span className="flex-1 truncate text-left">{itemName}</span>
         <ChevronRightIcon

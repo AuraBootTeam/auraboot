@@ -135,6 +135,17 @@ public class ReportRuntimeController {
                 .body(ApiResponse.success(analysis.query(id, query)));
     }
 
+    @PostMapping("/api/report-runs/{id}/analysis/export")
+    @RequirePermission(REPORT_EXPORT_EXECUTE)
+    public ResponseEntity<ApiResponse<com.auraboot.framework.bi.report.dataset.GridAnalysis.Result>>
+            exportDetails(
+                    @PathVariable UUID id,
+                    @RequestBody com.auraboot.framework.bi.report.dataset.GridAnalysis.Query query) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.exportDetails(id, query)));
+    }
+
     @GetMapping("/api/report-runs/{id}/lineage")
     @RequirePermission(REPORT_DEFINITION_VIEW)
     public ResponseEntity<ApiResponse<ResultLineage.LineageGraph>> runLineage(@PathVariable UUID id) {

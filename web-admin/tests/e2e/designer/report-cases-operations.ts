@@ -1013,7 +1013,10 @@ sys.stdout.buffer.write(out.getvalue())`,
     await ready.click();
     const sheets = workbook(readFileSync(await (await download).path()));
     expect(sheets[0]).toContain(gross);
-    await expect(ready).toHaveCSS('background-color', /rgb\((29, 78, 216|30, 64, 175)\)/);
+    await page.mouse.move(0, 0);
+    await expect(ready).toHaveCSS('background-color', 'rgb(85, 69, 206)');
+    await ready.hover();
+    await expect(ready).toHaveCSS('background-color', 'rgb(67, 50, 182)');
     await expect(ready).toHaveCSS('color', 'rgb(255, 255, 255)');
     await page.getByRole('link', { name: /返回分析中心|Back to analysis center/ }).click();
     await expect(anchor).toHaveValue(day);

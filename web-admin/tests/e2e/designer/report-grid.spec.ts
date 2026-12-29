@@ -55,6 +55,30 @@ async function modelGrid(
   await page.getByLabel(/等于|Equals/).fill(code);
   await action(page, /开始设计|Start designing/).click();
 }
+test('UX16 navigate a formula reference and return to its source', async ({ page }, info) => {
+  await modelGrid(page, 'grid' + randomUUID().replaceAll('-', '').slice(0, 12));
+  const editor = page.getByTestId('grid-editor');
+  const bar = editor.getByLabel(/公式栏|Formula bar/);
+  for (const [ref, text] of [
+    ['A1', '125'],
+    ['B1', '=A1+2'],
+  ]) {
+    await slot(page, ref).click();
+    await bar.fill(text);
+    await bar.press('Enter');
+  }
+  const address = editor.getByLabel(/定位单元格或区域|Go to cell or range/);
+  await address.fill('A1:B1');
+  await address.press('Enter');
+  await slot(page, 'B1').click();
+  const menu = editor.locator('summary').filter({ hasText: /追踪引用|References/ });
+  await menu.click();
+  await editor.screenshot({ path: info.outputPath('formula.png') });
+  await editor.getByRole('button', { name: /^(公式|Formula) · A1$/ }).click();
+  await expect(bar).toHaveValue('125');
+  await editor.getByRole('button', { name: /回到来源|Go back/ }).click();
+  await expect(bar).toHaveValue('=A1+2');
+});
 test('C01 blank model grid, merge history, drag, parent, formula, save and real calculation', async ({
   page,
   request,
@@ -4303,7 +4327,15 @@ for (const block of [false, true]) {
     request,
   }) => {
     const code = await seedModel(request);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await modelGrid(page, code, false, block);
+    const first = block ? page.locator('button[id^="block-source-"]').first() : slot(page, 'A1');
+    await expect(first).toBeInViewport({ ratio: 1 });
+    if (!block) await expect(slot(page, 'A10')).toBeInViewport({ ratio: 1 });
+    await first.click();
+    await expect(first).toHaveAttribute(block ? 'aria-pressed' : 'aria-selected', 'true');
+    await expect(page.getByTestId('report-properties').locator('h3')).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath(block ? 'UX04.png' : 'UX05.png') });
     const model = page.getByTestId('data-model');
     await model.locator('summary').first().click();
     const source = model.locator('[data-dataset-selector]');
@@ -4354,8 +4386,8 @@ for (const block of [false, true]) {
         'true',
       );
     }
-    await tools.getByRole('button', { name: /回退一步|Step back/ }).click();
-    await tools.getByRole('button', { name: /前进一步|Step forward/ }).click();
+    await tools.getByRole('button', { name: /^撤销$|^Undo$/ }).click();
+    await tools.getByRole('button', { name: /^重做$|^Redo$/ }).click();
     await press('Alt+F3');
     await expect(page.getByTestId('report-properties').locator(':focus')).toHaveCount(1);
     const before = await selected.innerText();
@@ -5213,18 +5245,18 @@ for (const block of [true, false]) {
     await page.screenshot({ path: info.outputPath('runtime.png') });
     await preview.getByRole('button', { name: /返回设计|Back to design/ }).click();
     const tools = page.getByTestId('studio-tools');
-    await tools.getByRole('button', { name: /回退一步|Step back/ }).click();
+    await tools.getByRole('button', { name: /^撤销$|^Undo$/ }).click();
     await expect(heading).toHaveText('区域销售核算');
     if (!block) await expect(slot(page, 'B2')).toBeEmpty();
-    await tools.getByRole('button', { name: /前进一步|Step forward/ }).click();
+    await tools.getByRole('button', { name: /^重做$|^Redo$/ }).click();
     await expect(heading).toHaveText('发布前核对');
     expect(writes).toBe(0);
     await input.fill(block ? '删除区块3' : 'C2 =B2*3');
     await submit.click();
     await expect(diff).toBeVisible();
-    await tools.getByRole('button', { name: /回退一步|Step back/ }).click();
+    await tools.getByRole('button', { name: /^撤销$|^Undo$/ }).click();
     await expect(diff).toHaveCount(0);
-    await tools.getByRole('button', { name: /前进一步|Step forward/ }).click();
+    await tools.getByRole('button', { name: /^重做$|^Redo$/ }).click();
     await expect(diff).toHaveCount(0);
     await input.fill('每页20行');
     await submit.click();
@@ -5521,7 +5553,9 @@ async function verifyRelease(
       .getByRole('button', { name: new RegExp('(导出 |Export )' + format.toUpperCase()) })
       .click();
     const job = (await (await queued).json()).data.jobId;
-    const button = runtime.getByTestId('reader-download').filter({ hasText: new RegExp(format, 'i') });
+    const button = runtime
+      .getByTestId('reader-download')
+      .filter({ hasText: new RegExp(format, 'i') });
     await expect(button).toBeVisible({ timeout: 45000 });
     const artifact = page.waitForResponse((r) =>
       r.url().endsWith('/api/report-artifacts/' + job + '/content'),
@@ -5979,13 +6013,11 @@ for (const orientation of ['portrait', 'landscape']) {
         for (let i = 0; i <= 100; i += 10) ctx.fillRect(50 + i - 0.125, 54, 0.25, 4);
         return canvas.toDataURL().split(',')[1];
       }, orientation === 'portrait');
-      await form
-        .locator('input[type=file]')
-        .setInputFiles({
-          name: 'marks.png',
-          mimeType: 'image/png',
-          buffer: Buffer.from(image, 'base64'),
-        });
+      await form.locator('input[type=file]').setInputFiles({
+        name: 'marks.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(image, 'base64'),
+      });
       await form.getByLabel(/PDF 印底图|Include background/).check();
       await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
       await expect(panel.getByTestId('paper-sheet')).toContainText('A4 ' + orientation);

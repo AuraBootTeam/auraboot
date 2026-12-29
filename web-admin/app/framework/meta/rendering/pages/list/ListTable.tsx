@@ -9,6 +9,7 @@
  * - tbody with loading state, empty state, grouped rows, and data rows
  * - Inline editing support, conditional format styles, row selection
  */
+import { defaultColumn, fieldPresentation } from '../fieldPresentation';
 import React, { useMemo, useCallback, useRef, useState, useEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -76,7 +77,7 @@ function isAutoFillColumn(column: ColumnConfig): boolean {
 }
 
 export interface ListTableProps {
-  mobileLayout?: 'cards';
+  mobileLayout?: 'cards' | 'auto';
   workspace?: boolean;
   columns: ColumnConfig[];
   data: Record<string, any>[];
@@ -133,7 +134,12 @@ export interface ListTableProps {
 }
 
 function readOnlyContent(column: ColumnConfig, value: unknown, content: React.ReactNode) {
-  const title = typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+  // Do not expose a reference PID or a raw dictionary key behind a resolved label.
+  const plain = !column.dictCode && !column.presentation &&
+    !/^(reference|lookup|user|relation|tag)$/i.test(String((column as { renderType?: string }).renderType || column.valueType || ''));
+  const title = plain && (typeof value === 'number' ||
+    (typeof value === 'string' && !/^(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}-[0-9a-f-]{27,})$/i.test(value)))
+    ? String(value) : undefined;
   return (
     <div
       className={`max-w-full min-w-0 ${column.ellipsis === false ? 'break-words whitespace-normal' : 'truncate'}`}
@@ -193,6 +199,7 @@ const BodyCell = React.memo(function BodyCell({
   return (
     <td
       style={slot.style}
+      data-cell-role={column.presentation?.kind === 'object' ? 'identity' : fieldPresentation(column)}
       data-testid={`table-cell-${index}-${column.field}`}
       className={slot.className}
     >
@@ -261,9 +268,10 @@ export const ListTable = React.memo(function ListTable({
   rowExpansion,
 }: ListTableProps) {
   const effectiveRowHeight = normalizeRowHeight(rowHeight);
+  const dense = !workspace && !rowHeight && columns.length >= 6 && data.length >= 10;
   const rowHeightCfg = workspace
     ? { ...ROW_HEIGHT_CONFIG[effectiveRowHeight], px: 64, pyClass: 'py-3' }
-    : ROW_HEIGHT_CONFIG[effectiveRowHeight];
+    : dense ? { px: 38, pyClass: 'py-1' } : ROW_HEIGHT_CONFIG[effectiveRowHeight];
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const [expandedDetails, setExpandedDetails] = useState<Set<string>>(new Set());
@@ -294,7 +302,7 @@ export const ListTable = React.memo(function ListTable({
   // leaves a "left-pinned" field stranded in the middle until horizontal scroll.
   const { orderedDataColumns, actionColumn } = useMemo(() => {
     const actionCol = columns.find((c) => c.isActionColumn);
-    const dataCols = columns.filter((c) => !c.isActionColumn);
+    const dataCols = columns.filter((c) => !c.isActionColumn).map(defaultColumn);
 
     // Apply column order if provided
     if (columnOrder.length > 0) {
@@ -352,7 +360,7 @@ export const ListTable = React.memo(function ListTable({
     );
     if (!workspace && containerWidth > 0 && containerWidth < baseTableWidth) {
       return fitDefaultColumnWidths(
-        orderedDataColumns,
+        orderedDataColumns.map(column => ({ ...column, label: resolveColumnLabel(column) })),
         baseWidths,
         columnWidths,
         containerWidth - (enableSelection ? SELECTION_COLUMN_WIDTH : 0) - actionColumnWidth,
@@ -387,10 +395,11 @@ export const ListTable = React.memo(function ListTable({
     enableSelection,
     getColumnWidth,
     orderedDataColumns,
+    resolveColumnLabel,
     workspace,
   ]);
 
-  const compactSpacing = orderedDataColumns.some(
+  const compactSpacing = (!workspace && orderedDataColumns.length >= 6) || orderedDataColumns.some(
     (column) => renderedColumnWidths[column.field] < getColumnWidth(column),
   );
 
@@ -549,16 +558,21 @@ export const ListTable = React.memo(function ListTable({
   // Virtual scrolling threshold — only virtualize when we have many rows.
   // Tree mode opts out (rows aren't a flat uniform list — same as grouping).
   const VIRTUAL_THRESHOLD = 50;
-  const cards =
-    mobileLayout === 'cards' &&
+  const [preferTable, setPreferTable] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const automatic = mobileLayout === 'auto' && baseTableWidth > containerWidth;
+  const narrowRecords =
+    (automatic || mobileLayout === 'cards') &&
     containerWidth > 0 &&
     containerWidth <= 640 &&
     !treeMode &&
     !groupedData &&
     !rowExpansion &&
     !renderSummaryRow &&
-    !enableSelection &&
+    (automatic || !enableSelection) &&
     !orderedDataColumns.some((column) => column.editable && onInlineSave);
+  const cards = narrowRecords && !printing && !(automatic && preferTable);
+  const zh = locale.startsWith('zh');
   const enableVirtualization =
     !cards &&
     !loading &&
@@ -617,7 +631,6 @@ export const ListTable = React.memo(function ListTable({
     containerWidth > 0 &&
     renderedTableWidth > containerWidth;
   const [scrollLeft, setScrollLeft] = useState(0);
-  const [printing, setPrinting] = useState(false);
   React.useLayoutEffect(() => {
     const element = scrollContainerRef.current;
     if (!element || !windowColumns) return;
@@ -825,9 +838,27 @@ export const ListTable = React.memo(function ListTable({
       style={enableVirtualization ? { maxHeight: `calc(100vh - ${viewportOffset}px)` } : undefined}
       data-testid={deriveTestId('list', modelCode, 'table')}
     >
+      {automatic && narrowRecords && (
+        <div className="record-switch print-hide">
+          {cards && enableSelection && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={allSelected}
+                ref={node => { if (node) node.indeterminate = someSelected; }}
+                onChange={() => onSelectAll(!allSelected)} className="size-4 accent-accent" />
+              {zh ? '全选本页' : 'Select page'}
+            </label>
+          )}
+          <button type="button" className="ms-auto rounded-control border border-border px-3 py-2 text-accent"
+            onClick={() => { if (scrollContainerRef.current) scrollContainerRef.current.scrollLeft = 0; setPreferTable(cards); }}>
+            {cards ? (zh ? '查看表格' : 'Show table') : (zh ? '查看卡片' : 'Show cards')}
+          </button>
+        </div>
+      )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={sortableIds} strategy={horizontalListSortingStrategy}>
           <table
+            data-default-rows={!workspace && !rowHeight && !cards ? true : undefined}
+            data-density={dense && !cards ? 'compact' : undefined}
             className={cards ? 'block w-full' : 'divide-border min-w-full table-fixed divide-y'}
             style={
               cards
@@ -1251,7 +1282,7 @@ export const ListTable = React.memo(function ListTable({
                         data-mobile-card={cards || undefined}
                         className={
                           cards
-                            ? 'border-border bg-panel rounded-card grid min-w-0 gap-2 border p-3'
+                            ? cn('record-mobile-card', selectedIds.has(rowId) && 'is-selected')
                             : getRowClassName(rowId)
                         }
                         style={cards ? cfInline : { height: `${rowHeightCfg.px}px`, ...cfInline }}
@@ -1261,12 +1292,13 @@ export const ListTable = React.memo(function ListTable({
                       >
                         {enableSelection && (
                           <td
-                            className={`px-3 ${rowHeightCfg.pyClass} border-border bg-panel group-hover:bg-hover print-hide sticky left-0 z-20 w-10 border-r`}
+                            className={cards ? 'record-select' : `px-3 ${rowHeightCfg.pyClass} border-border bg-panel group-hover:bg-hover print-hide sticky left-0 z-20 w-10 border-r`}
                             data-print="hide"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <input
                               type="checkbox"
+                              aria-label={zh ? `选择第 ${index + 1} 行` : `Select row ${index + 1}`}
                               checked={selectedIds.has(rowId)}
                               onChange={() => onSelectRow(rowId, !selectedIds.has(rowId))}
                               className="border-border-strong text-accent focus-visible:shadow-focus h-4 w-4 rounded focus:outline-none"
@@ -1277,17 +1309,17 @@ export const ListTable = React.memo(function ListTable({
 
                         {/* Data cells — ordered */}
                         {cards ? (
-                          orderedDataColumns.map((column) => {
+                          orderedDataColumns.map((column, position) => {
                             return (
                               <td
                                 key={column.field}
                                 data-testid={`table-cell-${index}-${column.field}`}
-                                className="grid min-w-0 grid-cols-[32%_1fr] gap-2 text-sm"
+                                className={position === 0 ? 'record-primary' : 'record-attribute'}
                               >
-                                <span className="text-text-3 wrap-anywhere">
+                                <span className="text-text-2 wrap-anywhere">
                                   {resolveColumnLabel(column)}
                                 </span>
-                                <div className="text-text-1 min-w-0 wrap-anywhere whitespace-normal">
+                                <div className="text-text min-w-0 wrap-anywhere whitespace-normal">
                                   {renderCellContent(record, column, index)}
                                 </div>
                               </td>

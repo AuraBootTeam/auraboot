@@ -31,10 +31,12 @@ function createContributedComponent(
 export function LazyContributedComponent({
   contributionId,
   fallback = null,
+  unavailable = fallback,
   ...props
 }: {
   contributionId: string
   fallback?: React.ReactNode
+  unavailable?: React.ReactNode
   [key: string]: unknown
 }) {
   const registry = useContributionRegistry()
@@ -56,6 +58,7 @@ export function LazyContributedComponent({
     return () => { active = false }
   }, [registration])
 
+  if (!registration) return <>{unavailable}</>
   return Component ? <Component {...props} /> : <>{fallback}</>
 }
 

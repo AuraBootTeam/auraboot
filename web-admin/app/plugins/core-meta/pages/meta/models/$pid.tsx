@@ -79,11 +79,14 @@ type TabType = 'overview' | 'fields' | 'pages' | 'versions' | 'runtime' | 'advan
 
 type StandardPageKind = 'list' | 'detail' | 'form';
 
-function formatDateLabel(value?: string): string {
+function formatDateLabel(value: string | undefined, locale: string, local: boolean, dateOnly = false): string {
   if (!value) return '-';
   const timestamp = Date.parse(value);
   if (Number.isNaN(timestamp)) return '-';
-  return new Date(timestamp).toLocaleString();
+  // The server does not know the browser time zone. Preserve the source date until mounted.
+  if (!local) return dateOnly ? value.slice(0, 10) : value;
+  const date = new Date(timestamp);
+  return dateOnly ? date.toLocaleDateString(locale) : date.toLocaleString(locale);
 }
 
 function getPageStatus(page: RelatedPage | null | undefined, text: ModelDetailTextFn): string {
@@ -186,6 +189,8 @@ export const loader = async ({ params, request }: LoaderFunctionArgs) => {
  */
 export default function ModelDetailPage() {
   const { locale, text } = useModelDetailText();
+  const [localDates, setLocalDates] = useState(false);
+  useEffect(() => setLocalDates(true), []);
   const smartText = useSmartText();
   const statusLabels: Record<string, LocalizedText> = {
     published: { 'zh-CN': '已发布', en: 'Published' },
@@ -224,7 +229,8 @@ export default function ModelDetailPage() {
   };
 
   // 当前激活的Tab
-  const [activeTab, setActiveTab] = useState<TabType>(getInitialTab());
+  // Fragments are client-only. The existing hash effect restores the requested tab after hydration.
+  const [activeTab, setActiveTab] = useState<TabType>('overview');
 
   // 数据状态
   const [fields, setFields] = useState<ModelFieldBinding[]>(initialFields);
@@ -1021,7 +1027,7 @@ export default function ModelDetailPage() {
               <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
                 <div className="text-xs uppercase tracking-wide text-gray-500">{text('statLastUpdated')}</div>
                 <div className="mt-1 text-sm font-medium text-gray-900">
-                  {new Date(model.updatedAt).toLocaleDateString()}
+                  {formatDateLabel(model.updatedAt, locale, localDates, true)}
                 </div>
               </div>
             </div>
@@ -1248,7 +1254,7 @@ export default function ModelDetailPage() {
                     </div>
                     <div>
                       <label className="mb-1 block text-sm font-medium text-gray-700">{text('labelUpdatedAt')}</label>
-                      <div className="text-sm text-gray-900">{new Date(model.updatedAt).toLocaleString()}</div>
+                      <div className="text-sm text-gray-900">{formatDateLabel(model.updatedAt, locale, localDates)}</div>
                     </div>
                     <div>
                       <label className="mb-1 block text-sm font-medium text-gray-700">{text('labelUpdatedBy')}</label>
@@ -1393,7 +1399,7 @@ export default function ModelDetailPage() {
                             {version.versionNote || text('noVersionNote')}
                           </p>
                           <p className="mt-1 text-xs text-gray-400">
-                            {new Date(version.createdAt).toLocaleString()} · {version.createdBy}
+                            {formatDateLabel(version.createdAt, locale, localDates)} · {version.createdBy}
                           </p>
                         </div>
                         <div className="flex gap-2">
@@ -1508,7 +1514,7 @@ export default function ModelDetailPage() {
                                 {getPageStatus(page, text)}
                               </span>
                               <span className="text-xs text-gray-500">
-                                {text('updatedAtIndex', { date: formatDateLabel(typeof page.updatedAt === 'string' ? page.updatedAt : undefined) })}
+                                {text('updatedAtIndex', { date: formatDateLabel(typeof page.updatedAt === 'string' ? page.updatedAt : undefined, locale, localDates) })}
                               </span>
                             </div>
                           </>
@@ -1577,7 +1583,7 @@ export default function ModelDetailPage() {
                               {getPageStatus(page, text)}
                             </span>
                             <span className="text-gray-500">
-                              {text('updatedAtIndex', { date: formatDateLabel(typeof page.updatedAt === 'string' ? page.updatedAt : undefined) })}
+                              {text('updatedAtIndex', { date: formatDateLabel(typeof page.updatedAt === 'string' ? page.updatedAt : undefined, locale, localDates) })}
                             </span>
                           </div>
                         </div>
@@ -1719,7 +1725,7 @@ export default function ModelDetailPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-sm font-medium text-gray-700">{text('labelCreatedAt')}</label>
-                    <div className="text-sm text-gray-900">{new Date(model.createdAt).toLocaleString()}</div>
+                    <div className="text-sm text-gray-900">{formatDateLabel(model.createdAt, locale, localDates)}</div>
                   </div>
                   <div>
                     <label className="mb-1 block text-sm font-medium text-gray-700">{text('labelCreatedBy')}</label>

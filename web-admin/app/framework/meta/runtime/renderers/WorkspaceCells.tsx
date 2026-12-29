@@ -1,3 +1,4 @@
+import { RecordMark } from './RecordMark';
 import React from 'react';
 import type { CellRendererContext } from './CellRendererRegistry';
 import { getAvatarColor, getInitials } from '~/ui/smart/picker/avatar-utils';
@@ -34,6 +35,11 @@ export function WorkspaceCell({ value, record, column, locale = 'en' }: CellRend
     const subtitles = (config.subtitleFields || []).map(field => record[`${field}_display`] ?? record[field])
       .filter(item => item != null && !internalIdentity.test(String(item)));
     const description = config.descriptionField ? String(record[config.descriptionField] ?? '') : '';
+    if (value != null && String(value).trim() && !config.subtitleFields && !config.descriptionField) {
+      return <div className="record-identity" title={String(value)}>
+        <RecordMark title={String(value)} /><span className="truncate">{String(value)}</span>
+      </div>;
+    }
     const previewLength = config.descriptionPreviewLength ?? 100;
     return <div className="min-w-0 font-normal"><div className="text-text truncate text-[13px] leading-5 font-semibold" title={String(value ?? '')}>{String(value ?? '')}</div>
       {subtitles.length > 0 && <div className="text-text-3 mt-1 truncate text-[11px] leading-4" title={subtitles.join(' · ')}>{subtitles.join(' · ')}</div>}

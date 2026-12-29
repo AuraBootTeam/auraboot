@@ -117,7 +117,60 @@
                   }
                 },
                 "businessView": true
-              }
+              },
+              "title": {
+                "zh-CN": "验收范围与交付条件",
+                "en": "Scope and handover criteria"
+              },
+              "fields": [
+                {
+                  "field": "tpm_ac_scope",
+                  "label": {
+                    "zh-CN": "验收范围与完成标准",
+                    "en": "Acceptance criteria"
+                  },
+                  "colSpan": 12,
+                  "dataType": "text"
+                },
+                {
+                  "field": "tpm_ac_risk",
+                  "label": {
+                    "zh-CN": "风险等级",
+                    "en": "Risk"
+                  },
+                  "colSpan": 4,
+                  "dataType": "enum",
+                  "dictCode": "tpm_acceptance_risk"
+                },
+                {
+                  "field": "tpm_ac_open_issues",
+                  "label": {
+                    "zh-CN": "未解决问题",
+                    "en": "Open issues"
+                  },
+                  "colSpan": 4,
+                  "dataType": "integer"
+                },
+                {
+                  "field": "tpm_ac_materials_complete",
+                  "label": {
+                    "zh-CN": "材料齐备",
+                    "en": "Materials complete"
+                  },
+                  "colSpan": 4,
+                  "dataType": "boolean"
+                },
+                {
+                  "field": "tpm_ac_files",
+                  "label": {
+                    "zh-CN": "交付材料",
+                    "en": "Deliverables"
+                  },
+                  "colSpan": 12,
+                  "dataType": "file",
+                  "visibleWhen": "!!form.tpm_ac_files"
+                }
+              ]
             },
             {
               "id": "outcome",

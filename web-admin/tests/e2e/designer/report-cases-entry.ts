@@ -316,6 +316,10 @@ export const checkFE02AuthorAnEntryGridAndPaste: Scenario = async ({ page, reque
   await entry.getByRole('button', { name: /提交填报|Submit entry/ }).click();
   await expect(entry.getByLabel('订单总额 2')).toHaveValue('-5');
   await expect(entry.getByRole('alert')).toContainText(/2.*订单总额/);
+  await expect(entry.getByLabel('订单总额 2')).toHaveAttribute('aria-invalid', 'true');
+  await entry.getByRole('button', { name: /返回错误位置|Return to error/ }).click();
+  await expect(entry.getByLabel('订单总额 2')).toBeFocused();
+  await entry.screenshot({ path: test.info().outputPath('correction.png') });
   await entry.getByLabel('订单总额 2').fill('200');
   const XLSX = await import('xlsx'),
     book = XLSX.utils.book_new();

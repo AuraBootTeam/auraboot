@@ -5,7 +5,7 @@
  * Below:  <FilterChipBar .../>
  */
 import React, { useCallback } from 'react';
-import { PlusIcon } from '@heroicons/react/24/outline';
+import { PlusIcon, UserIcon, CalendarDaysIcon, ClockIcon } from '@heroicons/react/24/outline';
 import { RowHeightSelector } from '~/framework/smart/components/view/RowHeightSelector';
 import { FilterChipBar } from '~/framework/smart/components/view/FilterChipBar';
 import type { SortConfig, ViewFilterConfig, RowHeight } from '~/framework/smart/types/savedView';
@@ -13,6 +13,12 @@ import { SortPopover, type SortableColumn } from './SortPopover';
 import { useI18n } from '~/contexts/I18nContext';
 import type { QuickFilterPresetKey } from './quickFilterPresets';
 import type { QuickFilterChip } from './quickFilterChips';
+
+const presetIcons = new Map([
+  ['my_records', UserIcon],
+  ['created_today', CalendarDaysIcon],
+  ['modified_this_week', ClockIcon],
+]);
 
 type QuickFilterKey = QuickFilterPresetKey;
 
@@ -119,7 +125,13 @@ export function ListToolbar({
   hideRowHeight,
   hideFilterChips,
 }: ListToolbarProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const [toolsOpen, setToolsOpen] = React.useState(false);
+  const toolsId = React.useId();
+  const collapsible = !workspace && !inlineFilters && Boolean(
+    !hideSort || !hideColumnSettings || onAnalysisOpen || !hideFilterChips ||
+    !hideRowHeight || (hasFilterBlock && onFilterFormToggle),
+  );
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === 'Enter') onSearch();
@@ -147,9 +159,10 @@ export function ListToolbar({
         className={`print-hide border-border bg-panel flex flex-wrap ${inlineFilters ? 'items-end' : 'items-center'} gap-2 border-b px-4 py-3 sm:px-6 ${workspace ? '[&>div:first-child]:sm:mr-auto' : ''}`}
         data-print="hide"
         data-testid="list-toolbar"
+        data-list-tools={workspace ? 'workspace' : 'standard'}
       >
         {/* Search input */}
-        {!hideSearch && <div className="relative min-w-0 flex-1 basis-full sm:flex-none sm:basis-auto" style={workspace ? { marginInlineEnd: 'auto' } : undefined}>
+        {!hideSearch && <div data-compact-search={collapsible || undefined} className="relative min-w-0 flex-1 basis-full sm:flex-none sm:basis-auto" style={workspace ? { marginInlineEnd: 'auto' } : undefined}>
           <input
             type="text"
             ref={bindSearchInput}
@@ -157,7 +170,8 @@ export function ListToolbar({
             onChange={(e) => onKeywordChange(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={searchPlaceholder || t('common.search', undefined, 'Search') + '...'}
-            className="rounded-control border-border bg-subtle text-text-2 focus:bg-panel focus-visible:shadow-focus h-9 w-full border pr-3 pl-9 text-sm placeholder-gray-400 focus:outline-none sm:w-[280px]"
+            className="rounded-control border-border bg-subtle text-text-2 focus:bg-panel focus-visible:shadow-focus h-9 w-full border pr-3 pl-9 text-sm placeholder-gray-400 focus:outline-none sm:w-[clamp(10rem,14vw,17.5rem)]"
+            aria-label={searchPlaceholder || t('common.search', undefined, 'Search')}
             data-testid="list-search-input"
           />
           <svg
@@ -177,12 +191,26 @@ export function ListToolbar({
 
         {inlineFilters}
 
+        {collapsible && (
+          <button
+            type="button"
+            className="rounded-control border-border text-text-2 h-9 border px-3 text-sm sm:hidden"
+            data-testid="mobile-list-tools"
+            aria-controls={toolsId}
+            aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen(open => !open)}
+          >
+            {locale.startsWith('zh') ? (toolsOpen ? '收起' : '工具') : (toolsOpen ? 'Less' : 'Tools')}
+          </button>
+        )}
+        <div data-secondary-tools={collapsible || undefined} id={toolsId} className="contents" data-tools-open={collapsible ? toolsOpen : undefined}>
         {/* Separator */}
         {!hideSearch && showInlineControls && !workspace && <div className="bg-border mx-1 hidden h-6 w-px sm:block" />}
 
         {/* Sort popover trigger */}
         {!hideSort && (
           <SortPopover
+            locale={locale}
             activeSorts={activeSorts}
             onSortsChange={onSortsChange}
             sortableColumns={sortableColumns}
@@ -194,7 +222,8 @@ export function ListToolbar({
                   ? 'bg-accent-weak text-accent border-accent/30 hover:bg-accent-weak'
                   : 'border-border text-text-2 hover:bg-hover hover:text-text-2'
               }`}
-              data-testid="sort-popover-trigger"
+              data-list-action="sort-popover-trigger"
+            data-testid="sort-popover-trigger"
             style={workspace ? { order: 3 } : undefined}
             >
               <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -223,6 +252,8 @@ export function ListToolbar({
             disabled={columnSettingsLoading}
             aria-busy={columnSettingsLoading}
             className="rounded-control border-border text-text-2 hover:bg-hover hover:text-text-2 flex h-9 items-center gap-1.5 border px-3 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-50"
+            title={t('common.fields', undefined, 'Fields')}
+            data-list-action="column-settings-btn"
             data-testid="column-settings-btn"
             style={workspace ? { order: 4 } : undefined}
           >
@@ -240,7 +271,7 @@ export function ListToolbar({
                 d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
               />
             </svg>
-            {t('common.fields', undefined, 'Fields')}
+            <span className="tool-description">{t('common.fields', undefined, 'Fields')}</span>
           </button>
         )}
 
@@ -249,6 +280,8 @@ export function ListToolbar({
             type="button"
             onClick={onAnalysisOpen}
             className="rounded-control border-border text-text-2 hover:bg-hover hover:text-text-2 flex h-9 items-center gap-1.5 border px-3 text-sm font-medium transition-colors"
+            title={t('common.view_analysis', undefined, 'Analyze')}
+            data-list-action="view-analysis-open"
             data-testid="view-analysis-open"
           >
             <svg
@@ -265,7 +298,7 @@ export function ListToolbar({
                 d="M4 19V9m6 10V5m6 14v-7m4 7H2"
               />
             </svg>
-            {t('common.view_analysis', undefined, 'Analyze')}
+            <span className="tool-description">{t('common.view_analysis', undefined, 'Analyze')}</span>
           </button>
         )}
 
@@ -279,6 +312,8 @@ export function ListToolbar({
                 ? 'bg-accent-weak text-accent border-accent/30 hover:bg-accent-weak'
                 : 'border-border text-text-2 hover:bg-hover hover:text-text-2'
             }`}
+            aria-expanded={filterFormVisible}
+            data-list-action="filters-toggle"
             data-testid="filters-toggle"
           >
             <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -313,6 +348,7 @@ export function ListToolbar({
             type="button"
             onClick={(e) => onAddFilter(e)}
             className="rounded-control border-border text-text-2 hover:bg-hover hover:text-text-2 flex h-9 items-center gap-1.5 border px-3 text-sm font-medium transition-colors"
+            data-list-action="add-filter-btn"
             data-testid="add-filter-btn"
             style={workspace ? { order: 2 } : undefined}
           >
@@ -328,14 +364,16 @@ export function ListToolbar({
           </button>
         )}
 
+        </div>
         {/* Spacer */}
         {!workspace && <div className="hidden flex-1 sm:block" />}
 
         {/* Quick filter chips */}
         {!hideQuickFilters && (
           <div
-            className="flex max-w-full basis-full gap-1.5 overflow-x-auto sm:basis-auto"
+            className="flex min-w-0 max-w-full basis-full flex-wrap items-center gap-1 py-1 sm:flex-nowrap overflow-x-auto sm:basis-auto"
             data-testid="quick-filters"
+            data-presets=""
           >
             {chips.map((chip) => {
               const active =
@@ -346,6 +384,9 @@ export function ListToolbar({
                 chip.kind === 'view'
                   ? `quick-filter-view-${chip.viewPid}`
                   : `quick-filter-${chip.key}`;
+              const PresetIcon = chip.kind === 'filter-preset'
+                ? presetIcons.get(chip.key)
+                : undefined;
               const reactKey = chip.kind === 'view' ? `view-${chip.viewPid}` : `preset-${chip.key}`;
               return (
                 <button
@@ -356,13 +397,13 @@ export function ListToolbar({
                   data-chip-kind={chip.kind}
                   data-preset-active={active ? 'true' : 'false'}
                   aria-pressed={active}
-                  className={`rounded-pill inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium transition-colors ${
+                  className={`rounded-control inline-flex shrink-0 whitespace-nowrap h-8 items-center gap-1.5 px-2 text-xs font-medium transition-colors ${
                     active
                       ? 'bg-accent-weak text-accent ring-accent/30 ring-1'
-                      : 'bg-subtle text-text-2 hover:bg-hover'
+                      : 'text-text-2 hover:bg-hover hover:text-text'
                   }`}
                 >
-                  {chip.icon && <span aria-hidden>{chip.icon}</span>}
+                  {PresetIcon ? <PresetIcon className="h-4 w-4" aria-hidden /> : chip.icon && <span aria-hidden>{chip.icon}</span>}
                   <span>{chip.label}</span>
                 </button>
               );
@@ -383,7 +424,11 @@ export function ListToolbar({
         )}
 
         {/* Row height */}
-        {!hideRowHeight && <RowHeightSelector value={rowHeight} onChange={onRowHeightChange} />}
+        {!hideRowHeight && (
+          <div className="contents" data-tools-open={collapsible ? toolsOpen : undefined}>
+            <RowHeightSelector value={rowHeight} onChange={onRowHeightChange} />
+          </div>
+        )}
       </div>
 
       {/* Filter Chip Bar */}

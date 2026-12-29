@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, History, Redo2, Undo2, Upload } from 'lucide-react';
+import { Ellipsis, Eye, PanelsTopLeft, Download, History, Maximize2, Minimize2, Redo2, Undo2, Upload } from 'lucide-react';
 import { useI18n } from '~/contexts/I18nContext';
 import { DESIGNER_I18N, resolveDesignerText } from '~/shared/designer';
 import {
@@ -20,8 +20,11 @@ export type DesignerSaveStatus =
 export type DesignerPublishStatus = 'draft' | 'publishing' | 'published' | 'unpublishing' | 'error';
 
 interface WorkbenchToolbarProps {
+  templatePicker?: React.ReactNode;
   pageDisplayName?: string;
   document: PageSchemaV3;
+  focusMode?: boolean;
+  onToggleFocus?: () => void;
   mode: WorkbenchMode;
   isDirty: boolean;
   saveStatus: DesignerSaveStatus;
@@ -103,7 +106,10 @@ export function WorkbenchToolbar({
   onOpenVersions,
   readOnly = false,
   contextualRestricted = false,
+  focusMode,
+  onToggleFocus,
   previewOnly = false,
+  templatePicker,
 }: WorkbenchToolbarProps) {
   const { locale } = useI18n();
   const saveDisabled = readOnly || !isDirty || saveStatus === 'saving' || saveStatus === 'invalid';
@@ -128,16 +134,10 @@ export function WorkbenchToolbar({
     setShowLeaveWarning(true);
   };
 
-  return (
-    <div className="border-b border-slate-200 bg-white">
-      <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2">
-        <div className="min-w-[150px] flex-1">
-          <div className="text-sm font-semibold text-slate-900">
-            {resolveTitle(document.title || pageDisplayName, locale)}
-          </div>
-          <div className="font-mono text-xs text-slate-400">{document.id}</div>
-        </div>
-        <div className="flex max-w-full flex-wrap items-center gap-2 whitespace-nowrap [&>*]:shrink-0" data-testid="designer-toolbar-actions">
+  const studio = document.kind === 'form';
+  const menuId = React.useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const kindControls = <>
         {onSwitchKind ? (
           <label
             className="flex items-center gap-1.5 text-xs font-medium text-slate-500"
@@ -184,119 +184,8 @@ export function WorkbenchToolbar({
             </select>
           </label>
         ) : null}
-        {returnHref ? (
-          <a
-            href={returnHref}
-            data-testid="designer-return-link"
-            onClick={handleReturnClick}
-            className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            {resolveDesignerText(DESIGNER_I18N.unified.pages, locale)}
-          </a>
-        ) : null}
-        {aiCopilotEnabled && !readOnly ? (
-          <button
-            type="button"
-            data-testid="designer-ai-copilot"
-            onClick={onOpenAiCopilot}
-            className="rounded-md border border-purple-200 bg-gradient-to-r from-purple-50 to-indigo-50 px-3 py-1.5 text-sm font-medium text-purple-700 hover:from-purple-100 hover:to-indigo-100"
-          >
-            ✨{' '}
-            {aiCopilotGoverned
-              ? resolveDesignerText(DESIGNER_I18N.unified.aiProposal.toolbar, locale)
-              : 'AI'}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          data-testid="designer-mode-preview"
-          onClick={() => onModeChange('preview')}
-          className={`rounded-md border border-slate-200 px-3 py-1.5 text-sm ${
-            mode === 'preview'
-              ? 'bg-blue-50 font-medium text-blue-700'
-              : 'text-slate-600 hover:bg-slate-50'
-          }`}
-        >
-          {resolveDesignerText(DESIGNER_I18N.unified.preview, locale)}
-        </button>
-        <div className="grid grid-cols-2 rounded-md border border-slate-200 bg-white">
-          <button
-            type="button"
-            data-testid="designer-undo"
-            aria-label={resolveDesignerText(DESIGNER_I18N.unified.undo, locale)}
-            title={resolveDesignerText(DESIGNER_I18N.unified.undo, locale)}
-            disabled={readOnly || !canUndo}
-            onClick={onUndo}
-            className={`inline-flex h-8 w-8 items-center justify-center border-r border-slate-200 ${
-              !readOnly && canUndo
-                ? 'text-slate-600 hover:bg-slate-50'
-                : 'cursor-not-allowed text-slate-300'
-            }`}
-          >
-            <Undo2 className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            data-testid="designer-redo"
-            aria-label={resolveDesignerText(DESIGNER_I18N.unified.redo, locale)}
-            title={resolveDesignerText(DESIGNER_I18N.unified.redo, locale)}
-            disabled={readOnly || !canRedo}
-            onClick={onRedo}
-            className={`inline-flex h-8 w-8 items-center justify-center ${
-              !readOnly && canRedo
-                ? 'text-slate-600 hover:bg-slate-50'
-                : 'cursor-not-allowed text-slate-300'
-            }`}
-          >
-            <Redo2 className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-        <div className="ml-2 grid grid-cols-2 rounded-md border border-slate-200 bg-slate-100 p-0.5">
-          <button
-            type="button"
-            data-testid="designer-mode-edit"
-            disabled={previewOnly}
-            onClick={() => onModeChange('edit')}
-            className={`rounded px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-40 ${
-              mode === 'edit' ? 'bg-white font-medium text-blue-700 shadow-sm' : 'text-slate-500'
-            }`}
-          >
-            {resolveDesignerText(DESIGNER_I18N.unified.edit, locale)}
-          </button>
-          <button
-            type="button"
-            data-testid="designer-mode-layout"
-            disabled={previewOnly}
-            onClick={() => onModeChange('layout')}
-            className={`rounded px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-40 ${
-              mode === 'layout' ? 'bg-white font-medium text-blue-700 shadow-sm' : 'text-slate-500'
-            }`}
-          >
-            {resolveDesignerText(DESIGNER_I18N.unified.layout, locale)}
-          </button>
-        </div>
-        <span
-          className={`ml-2 rounded-md px-2 py-1 text-xs font-medium ${getStatusClassName(saveStatus)}`}
-          data-testid="designer-dirty-state"
-        >
-          {getStatusLabel(saveStatus, validationErrorCount, locale)}
-        </span>
-        {readOnly ? (
-          <span
-            className="rounded-md bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700"
-            data-testid="designer-contextual-read-only"
-          >
-            现场上下文只读
-          </span>
-        ) : null}
-        {contextualRestricted && !readOnly ? (
-          <span
-            className="rounded-md bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700"
-            data-testid="designer-contextual-restricted"
-          >
-            同一 ChangeSet · 受治理编辑
-          </span>
-        ) : null}
+  </>;
+  const extrasControls = <>
         {/* Export / import — pure client-side JSON round-trip, no backend. */}
         {onExport || onImportFile ? (
           <>
@@ -357,6 +246,166 @@ export function WorkbenchToolbar({
             <History className="h-4 w-4" aria-hidden="true" />
           </button>
         ) : null}
+  </>;
+  const previewControls = <>
+        <button
+          type="button"
+          data-testid="designer-mode-preview"
+          onClick={() => onModeChange('preview')}
+          className={`rounded-md border border-slate-200 px-3 py-1.5 text-sm ${
+            mode === 'preview'
+              ? 'bg-blue-50 font-medium text-blue-700'
+              : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          {studio && <Eye size={16}/>}
+          {resolveDesignerText(DESIGNER_I18N.unified.preview, locale)}
+        </button>
+  </>;
+  const statusControls = <>
+        <span
+          className={`ml-2 rounded-md px-2 py-1 text-xs font-medium ${getStatusClassName(saveStatus)}`}
+          data-testid="designer-dirty-state"
+        >
+          {getStatusLabel(saveStatus, validationErrorCount, locale)}
+        </span>
+  </>;
+
+  return (
+    <div className="border-b border-slate-200 bg-white" data-form-toolbar={studio || undefined}>
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2">
+        {focusMode !== undefined && (
+          <button type="button" data-testid="studio-focus" aria-pressed={focusMode}
+            title={locale.startsWith('zh') ? '专注模式' : 'Focus mode'} onClick={onToggleFocus}
+            className="rounded-md p-2 text-slate-500 hover:bg-slate-100">
+            {focusMode ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
+          </button>
+        )}
+        <div className="min-w-[150px] flex-1">
+          <div className="text-sm font-semibold text-slate-900">
+            {resolveTitle(document.title || pageDisplayName, locale)}
+          </div>
+          <div className={studio ? 'sr-only' : 'font-mono text-xs text-slate-400'}>{document.id}</div>
+        </div>
+        {studio && statusControls}
+        <div className="flex max-w-full flex-wrap items-center gap-2 whitespace-nowrap [&>*]:shrink-0" data-testid="designer-toolbar-actions">
+        {!studio && kindControls}
+        {returnHref ? (
+          <a
+            href={returnHref}
+            data-testid="designer-return-link"
+            onClick={handleReturnClick}
+            className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          >
+            {resolveDesignerText(DESIGNER_I18N.unified.pages, locale)}
+          </a>
+        ) : null}
+        {aiCopilotEnabled && !readOnly ? (
+          <button
+            type="button"
+            data-testid="designer-ai-copilot"
+            onClick={onOpenAiCopilot}
+            className="rounded-md border border-purple-200 bg-gradient-to-r from-purple-50 to-indigo-50 px-3 py-1.5 text-sm font-medium text-purple-700 hover:from-purple-100 hover:to-indigo-100"
+          >
+            ✨{' '}
+            {aiCopilotGoverned
+              ? resolveDesignerText(DESIGNER_I18N.unified.aiProposal.toolbar, locale)
+              : 'AI'}
+          </button>
+        ) : null}
+        {!studio && previewControls}
+        <div className="grid grid-cols-2 rounded-md border border-slate-200 bg-white">
+          <button
+            type="button"
+            data-testid="designer-undo"
+            aria-label={resolveDesignerText(DESIGNER_I18N.unified.undo, locale)}
+            title={resolveDesignerText(DESIGNER_I18N.unified.undo, locale)}
+            disabled={readOnly || !canUndo}
+            onClick={onUndo}
+            className={`inline-flex h-8 w-8 items-center justify-center border-r border-slate-200 ${
+              !readOnly && canUndo
+                ? 'text-slate-600 hover:bg-slate-50'
+                : 'cursor-not-allowed text-slate-300'
+            }`}
+          >
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-testid="designer-redo"
+            aria-label={resolveDesignerText(DESIGNER_I18N.unified.redo, locale)}
+            title={resolveDesignerText(DESIGNER_I18N.unified.redo, locale)}
+            disabled={readOnly || !canRedo}
+            onClick={onRedo}
+            className={`inline-flex h-8 w-8 items-center justify-center ${
+              !readOnly && canRedo
+                ? 'text-slate-600 hover:bg-slate-50'
+                : 'cursor-not-allowed text-slate-300'
+            }`}
+          >
+            <Redo2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+        <div data-studio-modes={studio ? mode : undefined} className="ml-2 grid grid-cols-2 rounded-md border border-slate-200 bg-slate-100 p-0.5">
+          <button
+            type="button"
+            data-testid="designer-mode-edit"
+            disabled={previewOnly}
+            onClick={() => onModeChange('edit')}
+            className={`rounded px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-40 ${
+              mode === 'edit' ? 'bg-white font-medium text-blue-700 shadow-sm' : 'text-slate-500'
+            }`}
+          >
+            {studio && <PanelsTopLeft size={16}/>}
+            {studio ? (locale.startsWith('zh') ? '设计' : 'Design') : resolveDesignerText(DESIGNER_I18N.unified.edit, locale)}
+          </button>
+          <button
+            type="button"
+            data-testid="designer-mode-layout"
+            disabled={previewOnly}
+            onClick={() => onModeChange('layout')}
+            className={`rounded px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-40 ${
+              mode === 'layout' ? 'bg-white font-medium text-blue-700 shadow-sm' : 'text-slate-500'
+            }`}
+          >
+            {resolveDesignerText(DESIGNER_I18N.unified.layout, locale)}
+          </button>
+          {studio && previewControls}
+        </div>
+        {studio && (onSwitchKind || templatePicker || onExport || onImportFile || onOpenVersions) && <>
+          <button type="button" data-testid="studio-more" popoverTarget={menuId}
+            aria-label={locale.startsWith('zh')?'更多操作':'More actions'}
+            onClick={event=>{
+              const rect=event.currentTarget.getBoundingClientRect();
+              if (menuRef.current) {
+                menuRef.current.style.top=rect.bottom+8+'px';
+                menuRef.current.style.left=Math.max(8,rect.right-260)+'px';
+              }
+            }}><Ellipsis size={18}/></button>
+          <div id={menuId} popover="auto" className="studio-overflow" ref={menuRef}
+            onChange={()=>menuRef.current?.hidePopover?.()}
+            onClick={e=>{if((e.target as Element).closest('button'))menuRef.current?.hidePopover?.()}}>
+            {kindControls}{templatePicker}{extrasControls}
+          </div>
+        </>}
+        {!studio && statusControls}
+        {readOnly ? (
+          <span
+            className="rounded-md bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700"
+            data-testid="designer-contextual-read-only"
+          >
+            现场上下文只读
+          </span>
+        ) : null}
+        {contextualRestricted && !readOnly ? (
+          <span
+            className="rounded-md bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700"
+            data-testid="designer-contextual-restricted"
+          >
+            同一 ChangeSet · 受治理编辑
+          </span>
+        ) : null}
+        {!studio && extrasControls}
         {/* Publish — only for a saved, clean page (POST /api/pages/{pid}/publish). */}
         {onPublish ? (
           <button

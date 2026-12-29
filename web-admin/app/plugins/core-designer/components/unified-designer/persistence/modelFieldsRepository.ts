@@ -15,6 +15,7 @@ interface BackendModelFieldRecord {
   dictCode?: string;
   required?: boolean;
   refTarget?: unknown;
+  feature?: FieldFeature;
   extension?: {
     displayName?: string;
     refTarget?: unknown;
@@ -40,6 +41,7 @@ interface BackendResolvedFieldRecord {
   dictCode?: string;
   required?: boolean;
   refTarget?: unknown;
+  feature?: FieldFeature;
   virtual?: boolean;
   sourceType?: string;
   semanticType?: string;
@@ -180,7 +182,7 @@ function mapBackendField(
   const refTarget = normalizeFieldRefTarget(
     field.refTarget ?? field.extension?.refTarget ?? field.extension?.reference,
   );
-  const extensionProps = extractExtensionProps(field.extension);
+  const extensionProps = extractExtensionProps(field.extension, field.feature);
   return {
     modelCode,
     code,
@@ -214,7 +216,7 @@ function mapResolvedField(
     Boolean(field.computeExpression?.trim()) ||
     field.sourceType === 'computed_only' ||
     field.sourceType === 'computed';
-  const extensionProps = extractExtensionProps(field.extension);
+  const extensionProps = extractExtensionProps(field.extension, field.feature);
   return {
     modelCode,
     code,
@@ -240,9 +242,16 @@ function mapResolvedField(
  * WYSIWYG preview, dropping keys that are surfaced as first-class fields
  * (renderComponent/displayName) or resolved separately (refTarget/reference).
  */
+type FieldFeature = { validation?: { maxLength?: number } };
+
 function extractExtensionProps(
   extension: Record<string, unknown> | undefined,
+  feature?: FieldFeature,
 ): Record<string, unknown> | undefined {
+  const maxLength = feature?.validation?.maxLength;
+  if (typeof maxLength === 'number' && Number.isFinite(maxLength) && maxLength > 0) {
+    extension = { maxLength, ...extension };
+  }
   if (!extension || typeof extension !== 'object') return undefined;
   const { renderComponent, displayName, refTarget, reference, ...rest } = extension as Record<
     string,

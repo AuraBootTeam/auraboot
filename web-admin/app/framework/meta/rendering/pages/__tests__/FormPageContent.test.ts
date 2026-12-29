@@ -422,6 +422,12 @@ describe('resolveAsyncCommandDispatch', () => {
 });
 
 describe('resolveAfterSubmitRedirect', () => {
+  it('returns standalone designer forms to the bound model list', () => {
+    const schema = { modelCode: 'customer', extension: { designerRootId: 'root' } };
+    expect(resolveAfterSubmitRedirect(schema, 'intake', {}, null)).toBe('/p/customer');
+    expect(resolveFormBackLink(schema, 'intake')).toBe('/p/customer');
+  });
+
   it('uses async task final result data for task workbench redirects', () => {
     expect(
       resolveAfterSubmitRedirect(

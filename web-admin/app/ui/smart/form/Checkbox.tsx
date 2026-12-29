@@ -26,6 +26,8 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
       visible,
       onChange,
       onBlur,
+      validationRules,
+      expressions,
       ...props
     },
     ref,
@@ -42,7 +44,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
       required,
       disabled,
       context,
-      expressions: props.expressions,
+      expressions,
       visible,
     });
 
@@ -58,7 +60,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
       value: initialValue,
       onChange,
       onBlur,
-      validationRules: props.validationRules || [],
+      validationRules: validationRules || [],
       required: requiredValue,
       context,
     });

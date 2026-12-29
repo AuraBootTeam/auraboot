@@ -43,11 +43,11 @@
   --shadow-toast: 0 6px 20px -4px rgba(16,18,23,.22);
   --shadow-focus: 0 0 0 3px #EFF4FF;
 
-  --text-title: 20px;
+  --text-title: 22px;
   --text-title--font-weight: 660;
   --text-section: 15px;
   --text-section--font-weight: 620;
-  --text-body: 13.5px;
+  --text-body: 14px;
   --text-body--font-weight: 400;
   --text-aux: 12.5px;
   --text-aux--font-weight: 400;
@@ -60,7 +60,7 @@
   --ds-control-sm: 28px;
   --ds-control-md: 32px;
   --ds-control-lg: 40px;
-  --ds-control-field: 34px;
+  --ds-control-field: 36px;
   --ds-space-1: 4px;
   --ds-space-2: 8px;
   --ds-space-3: 12px;

@@ -1229,23 +1229,38 @@ test('I10 I12 I13 I14 formula trial, conditional receipts and version notes', as
   const reader = page.getByTestId('reader-query');
   await reader.getByRole('button', { name: /^查询$|^Run query$/ }).click({ timeout: 30000 });
   const discussion = page.getByTestId('report-discussion');
-  await discussion.locator('summary').click({ timeout: 20000 });
+  await reader
+    .getByRole('button', { name: /查看与添加批注|Review or add notes/ })
+    .click({ timeout: 20000 });
   await expect(discussion).toContainText('Confirm gross amount');
   await discussion.getByLabel(/批注内容|Note text/).fill('Reviewed');
   await discussion.getByRole('button', { name: /发布到本版|Post to version/ }).click();
   await expect(discussion.locator('li')).toHaveCount(2);
-  await reader.getByRole('button', { name: /^订阅$|Subscribe to report/ }).click();
+  await page.getByRole('button', { name: /收藏报表|Favorite report/ }).click();
+  await page.getByRole('button', { name: /取消收藏|Unfavorite/ }).click();
+  await reader.getByRole('button', { name: /异常提醒|Metric alert/ }).click();
   const policy = page.getByTestId('subscription-policy');
-  await policy.locator('summary').click();
+  await expect(policy.getByLabel(/投递条件|Deliver when/)).toBeFocused();
   await policy.getByLabel(/投递条件|Deliver when/).selectOption('GT');
   await policy.getByLabel(/从当前页选择指标|Choose a metric/).selectOption('title');
   await expect(policy.getByLabel(/唯一数值格 ID|Unique numeric cell ID/)).toHaveValue('title');
+  const summary = page.getByTestId('schedule-summary');
+  await expect(summary).toContainText(/08:00.*PDF/);
+  await page
+    .locator('[data-subscribe]')
+    .getByLabel(/订阅时间|Schedule time/)
+    .fill('09:15');
+  await expect(summary).toContainText('09:15');
+  await page
+    .locator('[data-subscribe]')
+    .screenshot({ path: test.info().outputPath('subscription.png') });
   const subscribe = page
     .locator('[data-subscribe]')
     .getByRole('button', { name: /创建订阅|^Subscribe$/ });
   await policy.getByLabel(/阈值|Threshold/).fill('1,000');
   await expect(subscribe).toBeDisabled();
   await policy.getByLabel(/阈值|Threshold/).fill('700');
+  await expect(policy.getByTestId('watch-preview')).toContainText(/725.*(满足条件|Matches)/);
   await expect(subscribe).toBeEnabled();
   const recurring = await create(schedules, {
     input,

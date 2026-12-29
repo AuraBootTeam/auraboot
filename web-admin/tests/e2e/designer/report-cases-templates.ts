@@ -990,6 +990,11 @@ export const checkPO04TaskCenterLimitsHistoryToAuthorized: Scenario = async ({
     await expect(hub.getByRole('link')).toHaveCount(1);
     await expect(hub).toContainText('PDF');
     await expect(hub.getByRole('link')).toHaveText(tag + 'North');
+    await hub
+      .locator('.task-switch')
+      .getByRole('button', { name: /^订阅$|^Schedules$/ })
+      .click();
+    await expect(kind).toHaveValue('subscriptions');
     await kind.selectOption('subscriptions');
     await expect(hub.getByRole('link')).toHaveText(tag + 'West');
     await expect(hub).toContainText('XLSX');

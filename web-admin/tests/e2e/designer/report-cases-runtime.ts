@@ -109,6 +109,10 @@ export const checkRT01RT02RT03RT04SealedRunFrozen: Scenario = async ({ page, req
     .getByRole('combobox', { name: /页内合计|Page subtotal/ })
     .selectOption({ label: 'M6' });
   await paper.locator('summary').click();
+  await expect(panel.getByTestId('schedule-preview')).toContainText(/\d{4}-\d\d-\d\d/);
+  await panel
+    .getByTestId('schedule-preview')
+    .screenshot({ path: test.info().outputPath('calendar.png') });
   await button(/创建订阅|Subscribe/).click();
   const schedule = panel.getByTestId('subscription').first();
   await schedule.getByRole('button', { name: /暂停订阅|Pause subscription/ }).click();
@@ -491,6 +495,9 @@ export const checkR09PublishRunAsReaderRollBack: Scenario = async ({ page, reque
     expect((await client.get(download)).ok()).toBeTruthy();
     await page.reload();
     await panel.locator(':scope > summary').click({ timeout: 45000 });
+    await panel.getByRole('button', { name: /对比发布信息|Compare releases/ }).click();
+    await expect(panel.getByTestId('release-comparison')).toContainText(/v1.*v2/);
+    await panel.screenshot({ path: test.info().outputPath('comparison.png') });
     await panel.getByRole('button', { name: /恢复发布|Restore release/ }).click();
     await expect(panel).toContainText('#3');
     await panel.screenshot({ path: test.info().outputPath('rollback.png') });
@@ -500,6 +507,7 @@ export const checkR09PublishRunAsReaderRollBack: Scenario = async ({ page, reque
       (await (await request.get(api)).json()).data.map((r: { revision: number }) => r.revision),
     ).toEqual([1, 2, 1]);
     await panel.getByRole('button', { name: /撤回发布|Withdraw release/ }).click();
+    await expect(panel.getByTestId('release-receipt')).toContainText(/无法收回|cannot be recalled/);
     await expect(panel).toContainText('#4');
     expect(await catalog()).toEqual([]);
     expect((await client.get(download)).status()).toBe(403);
@@ -546,7 +554,12 @@ export const checkB01BlankBlockModelDragReorderUndo: Scenario = async ({ page, r
   const editor = page.getByTestId('block-editor');
   await editor.getByTestId('add-cards').dragTo(editor.getByTestId('canvas-table'));
   await editor.getByTestId('add-groupedTable').click();
-  await editor.getByLabel(/区块标题|Block title/).fill('区域小计');
+  await editor.getByTestId('canvas-groupedTable').dblclick();
+  const title = editor.getByLabel(/画布标题|Canvas title/);
+  await title.fill('区域小计');
+  await editor.screenshot({ path: test.info().outputPath('inline.png') });
+  await title.press('Escape');
+  await expect(editor.getByLabel(/区块标题|Block title/)).toHaveValue('区域小计');
   await editor.getByTestId('canvas-groupedTable').dragTo(editor.getByTestId('canvas-table'));
   await action(page, /撤销|Undo/).click();
   await expect(editor.locator('[data-testid^=canvas-]').last()).toHaveAttribute(

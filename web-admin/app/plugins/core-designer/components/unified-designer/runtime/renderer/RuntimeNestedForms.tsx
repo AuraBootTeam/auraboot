@@ -1,3 +1,5 @@
+import {RepeaterAmounts} from '~/shared/designer/RepeaterAmounts';
+import {amountView} from '../../utils/amountColumns';
 import type { DslBlockV3 } from '../../types';
 import { DESIGNER_I18N } from '~/shared/designer';
 import React from 'react';
@@ -20,6 +22,7 @@ import { getBlockLabel, getSpanGridStyle } from './runtimePresentation';
 export function RuntimeRepeater({ block }: RuntimeBlockProps) {
   const formContext = React.useContext(RuntimeFormValueContext);
   const locale = React.useContext(RuntimeLocaleContext);
+  const zh = locale.startsWith('zh');
   const isVisible = isRuntimeBlockVisible(block, formContext?.values);
 
   const repeaterKey = block.field || block.id;
@@ -64,6 +67,12 @@ export function RuntimeRepeater({ block }: RuntimeBlockProps) {
   );
 
   if (!isVisible) return null;
+  const view=amountView(block,locale);
+  if (view) return <div style={getSpanGridStyle(block)}>
+    <RepeaterAmounts {...view} id={block.id} title={getBlockLabel(block,locale)} locale={locale}
+      rows={rows} onChange={next=>{setRows(next);formContext?.setValue(repeaterKey,next)}}
+      errorFor={(row,j)=>formContext?.errors[getRuntimeNestedFieldErrorKey(repeaterKey,row,view.columns[j].key)]}/>
+  </div>;
 
   return (
     <section
@@ -74,7 +83,7 @@ export function RuntimeRepeater({ block }: RuntimeBlockProps) {
       <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-slate-900">{getBlockLabel(block, locale)}</div>
-          <div className="text-xs text-slate-500">{rows.length} row(s)</div>
+          <div className="text-xs text-slate-500">{rows.length} {zh ? '行' : rows.length === 1 ? 'row' : 'rows'}</div>
         </div>
         <button
           type="button"
@@ -82,7 +91,7 @@ export function RuntimeRepeater({ block }: RuntimeBlockProps) {
           data-testid={`runtime-repeater-add-${block.id}`}
           onClick={() => updateRows((currentRows) => [...currentRows, {}])}
         >
-          Add row
+          {zh ? '添加明细' : 'Add row'}
         </button>
       </div>
       <div className="mt-3 space-y-3">
@@ -94,7 +103,7 @@ export function RuntimeRepeater({ block }: RuntimeBlockProps) {
           >
             <div className="mb-2 flex items-center justify-between gap-3">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                Row {rowIndex + 1}
+                {zh ? `第 ${rowIndex + 1} 行` : `Row ${rowIndex + 1}`}
               </span>
               <button
                 type="button"
@@ -104,7 +113,7 @@ export function RuntimeRepeater({ block }: RuntimeBlockProps) {
                   updateRows((currentRows) => currentRows.filter((_, index) => index !== rowIndex))
                 }
               >
-                Remove
+                {zh ? '删除' : 'Remove'}
               </button>
             </div>
             <div className="grid grid-cols-12 gap-3">
@@ -135,7 +144,7 @@ export function RuntimeRepeater({ block }: RuntimeBlockProps) {
             className="rounded-md border border-dashed border-slate-200 px-3 py-4 text-sm text-slate-400"
             data-testid={`runtime-repeater-empty-${block.id}`}
           >
-            No rows
+            {zh ? '暂无明细' : 'No rows'}
           </div>
         )}
       </div>
@@ -259,6 +268,7 @@ function RuntimeRepeaterField({
 export function RuntimeSubform({ block }: RuntimeBlockProps) {
   const formContext = React.useContext(RuntimeFormValueContext);
   const locale = React.useContext(RuntimeLocaleContext);
+  const zh = locale.startsWith('zh');
   const isVisible = isRuntimeBlockVisible(block, formContext?.values);
 
   const subformKey = block.field || block.id;
@@ -316,7 +326,7 @@ export function RuntimeSubform({ block }: RuntimeBlockProps) {
       <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-slate-900">{getBlockLabel(block, locale)}</div>
-          <div className="text-xs text-slate-500">{rows.length} row editor(s)</div>
+          <div className="text-xs text-slate-500">{rows.length} {zh ? '行' : rows.length === 1 ? 'row' : 'rows'}</div>
         </div>
         <button
           type="button"
@@ -324,7 +334,7 @@ export function RuntimeSubform({ block }: RuntimeBlockProps) {
           data-testid={`runtime-subform-add-${block.id}`}
           onClick={() => updateRows((currentRows) => [...currentRows, {}])}
         >
-          Add row
+          {zh ? '添加明细' : 'Add row'}
         </button>
       </div>
       <div className="mt-3 space-y-3">
@@ -336,7 +346,7 @@ export function RuntimeSubform({ block }: RuntimeBlockProps) {
           >
             <div className="mb-2 flex items-center justify-between gap-3">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                Row {rowIndex + 1}
+                {zh ? `第 ${rowIndex + 1} 行` : `Row ${rowIndex + 1}`}
               </span>
               <button
                 type="button"
@@ -346,7 +356,7 @@ export function RuntimeSubform({ block }: RuntimeBlockProps) {
                   updateRows((currentRows) => currentRows.filter((_, index) => index !== rowIndex))
                 }
               >
-                Remove
+                {zh ? '删除' : 'Remove'}
               </button>
             </div>
             <div className="space-y-3">
@@ -369,7 +379,7 @@ export function RuntimeSubform({ block }: RuntimeBlockProps) {
             className="rounded-md border border-dashed border-slate-200 px-3 py-4 text-sm text-slate-400"
             data-testid={`runtime-subform-empty-${block.id}`}
           >
-            No rows
+            {zh ? '暂无明细' : 'No rows'}
           </div>
         )}
       </div>

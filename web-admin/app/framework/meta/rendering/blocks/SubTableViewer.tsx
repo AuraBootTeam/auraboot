@@ -221,7 +221,10 @@ export const SubTableViewer: React.FC<SubTableViewerProps> = ({
     token,
     reloadRows,
   });
+  const [preferTable, setPreferTable] = React.useState(false);
   return renderSubTableView({
+    preferTable,
+    onToggleTable: () => setPreferTable(value => !value),
     loading,
     columnMetaLoading,
     t,

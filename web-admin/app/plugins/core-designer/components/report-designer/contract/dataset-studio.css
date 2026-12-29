@@ -1,0 +1,109 @@
+@media (min-width: 1024px) {
+  :not([data-workspace-shell])
+    > div
+    > #app-sidebar:not([aria-hidden]):has(~ [data-print='content'] [data-testid='dataset-studio']) {
+    display: none;
+  }
+}
+[data-testid='dataset-studio'] {
+  background: var(--report-canvas);
+  color: var(--report-ink);
+  min-height: 0;
+  padding: 0;
+  scroll-padding-top: 108px;
+  & > fieldset {
+    min-width: 0;
+    max-width: none;
+  }
+  & > fieldset > header,
+  .dataset-path {
+    background: white;
+    position: sticky;
+    z-index: 25;
+    top: 0;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--report-line);
+    margin: 0;
+  }
+  & .dataset-path {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    top: 57px;
+    overflow: auto;
+    padding-block: 6px;
+    white-space: nowrap;
+  }
+  & .dataset-path button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    color: var(--report-muted);
+  }
+  & .dataset-path button:disabled {
+    opacity: 0.5;
+  }
+  & .dataset-path button:enabled:hover {
+    background: var(--report-selected);
+  }
+  & .dataset-path span {
+    color: var(--report-accent);
+    background: var(--report-selected);
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 6px;
+  }
+  & .dataset-path strong {
+    margin-left: auto;
+  }
+  & > fieldset > .grid {
+    padding: 12px;
+    gap: 12px;
+  }
+  & > fieldset > .grid > aside {
+    max-height: calc(100dvh - 200px);
+    overflow: auto;
+  }
+  & [data-testid='model-canvas'] > div:first-child {
+    background: var(--report-selected);
+    color: var(--report-hover);
+  }
+  & :is(button, select, input) {
+    font-size: 13px;
+    border-radius: var(--report-control);
+  }
+  & [data-testid^='stage-'][aria-pressed='true'],
+  & button:focus-visible {
+    outline: 2px solid var(--report-focus);
+  }
+  & .stage-delta {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+    background: var(--report-selected);
+    color: var(--report-hover);
+    padding: 10px;
+    border-radius: 8px;
+  }
+  & [data-testid='stage-preview'] tr:nth-child(even) {
+    background: var(--report-canvas);
+  }
+  @media (min-width: 1150px) {
+    & > fieldset > .grid {
+      grid-template-columns: 190px minmax(0, 1fr) 195px;
+    }
+    & > fieldset > .grid > aside {
+      position: sticky;
+      top: 116px;
+    }
+  }
+  @media (max-width: 950px) {
+    & > fieldset > header,
+    .dataset-path {
+      position: static;
+    }
+  }
+}

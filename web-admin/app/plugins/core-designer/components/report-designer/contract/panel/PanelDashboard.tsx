@@ -42,8 +42,12 @@ export default function BoundDashboard({
           : t('正在加载仪表盘…', 'Loading dashboard…')}
       </p>
     );
+  const filter =
+    dash.widgets.length === 1 && dash.widgets[0].type === 'smart-filter-bar'
+      ? dash.widgets[0]
+      : undefined;
   return (
-    <div data-testid="linked-dashboard">
+    <div data-testid="linked-dashboard" className={filter ? 'reader-linked-filter' : undefined}>
       <h4 className="font-medium">{dash.title}</h4>
       <ScreenLaunch
         board={dash}
@@ -56,6 +60,7 @@ export default function BoundDashboard({
         }}
       />
       <DashboardViewer
+        surface={filter ? (render) => render(filter) : undefined}
         hideWidgetActions
         dashboardPid={binding.pid}
         widgets={dash.widgets}

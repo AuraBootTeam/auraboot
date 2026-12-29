@@ -13,6 +13,7 @@ vi.mock('~/contexts/I18nContext', () => ({
 }));
 
 vi.mock('~/utils/icon-resolver', () => ({
+  hasIcon: () => false,
   resolveIcon: (_icon: string | null, label: string) => <span>{label.charAt(0)}</span>,
 }));
 

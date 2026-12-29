@@ -101,6 +101,23 @@ public class RunAnalysis {
         return engine.charts(scope.code(), scope.doc(), scope.cmd().parameters());
     }
 
+    // Do not pin the inbox writer snapshot before its advisory lock.
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public List<Map<String, Object>> documents(JsonNode ref, int page,
+            com.auraboot.framework.bi.report.dataset.DatasetReader reader,
+            java.util.function.Consumer<JsonNode> checkProjection) {
+        UUID id;
+        try {
+            id = UUID.fromString(ref.path("run").asText());
+        } catch (IllegalArgumentException badId) {
+            throw new Problem(422, "DRILL_INPUT");
+        }
+        var scope = resolve(id);
+        return com.auraboot.framework.bi.report.dataset.DrillRecords.page(
+                scope.doc(), scope.cmd().parameters(), ref, page, reader, checkProjection);
+    }
+
     JsonNode traceDataset(JsonNode ref) {
         require(security.mayInspectDefinition(), 403, "TRACE_INSTANCE");
         UUID id;
@@ -115,10 +132,21 @@ public class RunAnalysis {
 
     private record Scope(String code, JsonNode doc, Command cmd) {}
 
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public GridAnalysis.Result exportDetails(UUID id, GridAnalysis.Query query) {
+        var scope = resolve(id, true);
+        return engine.analyze(
+                scope.code(), scope.doc(), scope.cmd().parameters(), query, true);
+    }
+
     private Scope resolve(UUID id) {
+        return resolve(id, false);
+    }
+
+    private Scope resolve(UUID id, boolean export) {
         var view = ledger.status(id);
         require(view.runId().equals(id) && "SUCCEEDED".equals(view.state()), 409, "NOT_SEALED");
-        var cmd = ledger.access(view, view.subscriptionId() != null).input();
+        var cmd = ledger.access(view, export || view.subscriptionId() != null).input();
         var entity = storage.findByPid(cmd.pid());
         require(
                 entity != null

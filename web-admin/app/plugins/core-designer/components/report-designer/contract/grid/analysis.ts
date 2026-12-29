@@ -26,6 +26,7 @@ export type Output = {
     groups: Group[];
     count: number;
     total: string;
+    ancestors?: string[];
     columns: string[];
     rows: Path[];
     page: number;

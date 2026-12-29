@@ -753,6 +753,55 @@ await page.getByTestId('bulk-edit-value').fill(editedName);
     await expect(page.locator('body')).not.toContainText('Unknown block type');
   });
 
+  test('form studio keeps an inserted control through binding, save, preview and publication', async ({ page }) => {
+    const pageKey = uniqueId('studio_binding').replace(/-/g, '_');
+    const created = await page.request.post('/api/pages', { data: {
+      ...buildPageBase('form', pageKey, pageKey),
+      blocks: [{ blockType: 'form-section', id: 'section', fields: [
+        { id: 'original', field: 'name', component: 'input', span: 6 },
+      ] }],
+    } });
+    const body = await created.json();
+    expect(body.code).toBe('0');
+    const pid = body.data.pid;
+    const id = (key: string) => page.getByTestId(key);
+    await page.goto('/unified-designer?pageId=' + pid, { waitUntil: 'domcontentloaded' });
+    await id('outline-item-original').click();
+    await id('studio-width-12').click();
+    await expect(id('canvas-block-original')).toHaveAttribute('data-layout-span', '12');
+    await id('designer-undo').click();
+    await expect(id('canvas-block-original')).toHaveAttribute('data-layout-span', '6');
+    await id('studio-insert-after').click();
+    const search = page.locator('[popover]').getByRole('searchbox');
+    await search.fill('moneyinput');
+    await search.press('Enter');
+    await id('inspector-field-field').selectOption('description');
+    await expect(id('inspector-field-props.component')).toHaveValue('moneyinput');
+    await id('inspector-field-props.label').fill('Contract amount');
+    const persist = async (action: 'save' | 'publish') => {
+      const publishing = action === 'publish';
+      const [response] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/api/pages/' + pid + (publishing ? '/publish' : '')
+          && r.request().method() === (publishing ? 'POST' : 'PUT')),
+        id('designer-' + action).click(),
+      ]);
+      expect((await response.json()).code).toBe('0');
+    };
+    await persist('save');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await id('designer-mode-preview').click();
+    await expect(page.locator('[data-testid^="runtime-field-"]').filter({ hasText: 'Contract amount' })).toBeVisible();
+    await id('designer-mode-edit').click();
+    await persist('publish');
+    await page.goto('/p/c/' + pageKey, { waitUntil: 'domcontentloaded' });
+    const amount = id('form-field-description');
+    await expect(amount).toContainText('Contract amount');
+    const input = amount.locator('input:visible').first();
+    await input.fill('123.45');
+    await input.blur();
+    await expect(input).toHaveValue(/123[.]45/);
+  });
+
   test('form inspector switches only applicable settings and retains imported metadata', async ({ page }) => {
     const pageKey = uniqueId('inspector_scope').replace(/-/g, '_');
     const pid = await publishPage(page, {

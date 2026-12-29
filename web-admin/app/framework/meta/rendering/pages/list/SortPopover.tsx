@@ -24,11 +24,12 @@ export interface SortPopoverProps {
   onSortsChange: (sorts: SortConfig[]) => void;
   sortableColumns: SortableColumn[];
   children: React.ReactNode;
+  locale?: string;
 }
 
 type DirectionLabels = { asc: string; desc: string };
 
-export function getDirectionLabels(valueType?: string): DirectionLabels {
+export function getDirectionLabels(valueType?: string, zh = false): DirectionLabels {
   switch (valueType) {
     case 'number':
     case 'currency':
@@ -39,7 +40,7 @@ export function getDirectionLabels(valueType?: string): DirectionLabels {
     case 'date':
     case 'datetime':
     case 'time':
-      return { asc: 'Old-New', desc: 'New-Old' };
+      return zh ? { asc: '从早到晚', desc: '从晚到早' } : { asc: 'Old-New', desc: 'New-Old' };
     default:
       return { asc: 'A-Z', desc: 'Z-A' };
   }
@@ -50,7 +51,9 @@ export function SortPopover({
   onSortsChange,
   sortableColumns,
   children,
+  locale,
 }: SortPopoverProps) {
+  const zh = locale?.startsWith('zh');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const dragOverIdx = useRef<number | null>(null);
 
@@ -144,14 +147,14 @@ export function SortPopover({
         >
           {/* Header */}
           <div className="border-border flex items-center justify-between border-b px-3 py-2">
-            <span className="text-text-2 text-sm font-medium">Sort</span>
+            <span className="text-text-2 text-sm font-medium">{zh ? '排序' : 'Sort'}</span>
             {activeSorts.length > 0 && (
               <button
                 type="button"
                 onClick={handleClearAll}
                 className="text-text-3 hover:text-status-red text-xs"
               >
-                Clear all
+                {zh ? '清空排序' : 'Clear all'}
               </button>
             )}
           </div>
@@ -159,11 +162,11 @@ export function SortPopover({
           {/* Sort rules */}
           <div className="max-h-60 overflow-y-auto p-2">
             {activeSorts.length === 0 && (
-              <div className="text-text-3 py-3 text-center text-xs">No sort rules</div>
+              <div className="text-text-3 py-3 text-center text-xs">{zh ? '暂无排序规则' : 'No sort rules'}</div>
             )}
             {activeSorts.map((sort, idx) => {
               const colMeta = sortableColumns.find((c) => c.field === sort.fieldCode);
-              const labels = getDirectionLabels(colMeta?.valueType);
+              const labels = getDirectionLabels(colMeta?.valueType, zh);
               return (
                 <div
                   key={`${sort.fieldCode}-${idx}`}
@@ -210,7 +213,7 @@ export function SortPopover({
                     type="button"
                     onClick={() => handleRemoveRule(idx)}
                     className="text-text-3 hover:bg-status-red-bg hover:text-status-red shrink-0 rounded p-0.5"
-                    aria-label="Remove sort rule"
+                    aria-label={zh ? '移除排序规则' : 'Remove sort rule'}
                   >
                     <svg
                       className="h-3.5 w-3.5"
@@ -247,7 +250,7 @@ export function SortPopover({
                     d="M12 4v16m8-8H4"
                   />
                 </svg>
-                Add sort rule
+                {zh ? '添加排序规则' : 'Add sort rule'}
               </button>
             </div>
           )}
