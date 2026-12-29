@@ -463,11 +463,7 @@ function Workspace({
             }}
           />
           {manage && (
-            <button
-              className="rounded-lg bg-blue-700 px-4 py-2 text-sm text-white"
-              disabled={!library}
-              onClick={() => edit({})}
-            >
+            <button className="report-action" disabled={!library} onClick={() => edit({})}>
               {t('新建或导入报表模板', 'Create or Import report template')}
             </button>
           )}

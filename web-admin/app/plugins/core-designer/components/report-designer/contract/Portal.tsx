@@ -113,11 +113,7 @@ export function usePortal<T extends Item>(items?: T[]) {
         <button
           key={id}
           aria-pressed={mode === id}
-          className={
-            mode === id
-              ? 'rounded bg-blue-700 px-3 py-2 text-white'
-              : 'rounded px-3 py-2 hover:bg-slate-100'
-          }
+          className={mode === id ? 'report-action' : 'rounded px-3 py-2 hover:bg-slate-100'}
           onClick={() => select(id)}
         >
           {title}

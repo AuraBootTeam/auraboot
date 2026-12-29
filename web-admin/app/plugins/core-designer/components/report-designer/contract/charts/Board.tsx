@@ -201,11 +201,7 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
         </button>
         {deeper && (
           <button
-            className={
-              drill
-                ? 'inline-flex items-center gap-1 rounded bg-blue-700 px-3 py-1.5 text-white'
-                : button
-            }
+            className={drill ? 'report-action' : button}
             aria-pressed={drill}
             onClick={() => mode(!drill)}
           >

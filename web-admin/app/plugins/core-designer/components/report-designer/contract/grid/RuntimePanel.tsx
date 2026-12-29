@@ -468,7 +468,7 @@ function RuntimeContent({
           <div className="flex flex-wrap items-center gap-3">
             <button
               disabled={blocked || busy}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-700 px-5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+              className="report-action"
               onClick={() => void execute()}
             >
               <RefreshCw size={16} />
@@ -525,7 +525,7 @@ function RuntimeContent({
           <fieldset disabled={busy} className="mt-3 min-w-0 space-y-4">
             <div className="flex flex-wrap items-center gap-3">
               <button
-                className="flex items-center gap-1 rounded bg-blue-700 px-3 py-2 text-white"
+                className="report-action"
                 disabled={ctx?.invalid || blocked}
                 onClick={() => execute(false, embedded && !result)}
               >

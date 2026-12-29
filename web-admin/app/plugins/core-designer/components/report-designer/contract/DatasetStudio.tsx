@@ -51,8 +51,7 @@ function bridgeDiagnostic(code: string | undefined, t: ReturnType<typeof useLabe
       );
   }
 }
-const primary =
-  'rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-40';
+const primary = 'report-action';
 type Kind = 'model' | 'queries' | 'semantic';
 export function DatasetStudio({ initialCode }: { initialCode?: string } = {}) {
   const t = useLabel();

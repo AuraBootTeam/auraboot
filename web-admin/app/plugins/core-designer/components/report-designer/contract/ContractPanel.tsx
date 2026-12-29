@@ -46,7 +46,7 @@ export type Preview = {
   diagnostic?: { code: string; pointer: string };
 };
 const api = '/api/report-definitions';
-const primary = 'rounded-md bg-blue-700 px-4 py-2 text-white disabled:opacity-40';
+const primary = 'report-action';
 const secondary = 'rounded-md border bg-white px-4 py-2 disabled:opacity-50';
 
 export function ContractPanel({

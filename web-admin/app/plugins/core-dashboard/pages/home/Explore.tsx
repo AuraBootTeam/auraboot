@@ -142,7 +142,11 @@ export default function Explore({
           )}
           <div className="flex flex-wrap items-center gap-3">
             {!catalog && (
-              <button className={btn} aria-expanded={directory} onClick={() => toggle(!directory)}>
+              <button
+                className={quick && !directory ? 'report-action' : btn}
+                aria-expanded={directory}
+                onClick={() => toggle(!directory)}
+              >
                 {l('浏览业务目录', 'Browse business data')}
               </button>
             )}
@@ -456,7 +460,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         <button
           disabled={!dimensions(p).length || !p.measures.length || !p.title.trim()}
-          className="rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          className="report-action"
           onClick={() => execute(p)}
         >
           {l('运行分析', 'Run analysis')}
@@ -702,7 +706,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
                 >
                   {l('另建草稿', 'Create another draft')}
                 </button>
-                <Link className="rounded bg-blue-700 px-4 py-2 text-white" to={draft + '#publish'}>
+                <Link className="report-action" to={draft + '#publish'}>
                   {l('草稿已保存 · 选择分享对象', 'Draft saved · Choose readers')}
                 </Link>
               </>
