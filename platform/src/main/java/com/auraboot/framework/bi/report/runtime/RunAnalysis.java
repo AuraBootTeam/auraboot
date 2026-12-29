@@ -101,6 +101,23 @@ public class RunAnalysis {
         return engine.charts(scope.code(), scope.doc(), scope.cmd().parameters());
     }
 
+    // Do not pin the inbox writer snapshot before its advisory lock.
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public List<Map<String, Object>> documents(JsonNode ref, int page,
+            com.auraboot.framework.bi.report.dataset.DatasetReader reader,
+            java.util.function.Consumer<JsonNode> checkProjection) {
+        UUID id;
+        try {
+            id = UUID.fromString(ref.path("run").asText());
+        } catch (IllegalArgumentException badId) {
+            throw new Problem(422, "DRILL_INPUT");
+        }
+        var scope = resolve(id);
+        return com.auraboot.framework.bi.report.dataset.DrillRecords.page(
+                scope.doc(), scope.cmd().parameters(), ref, page, reader, checkProjection);
+    }
+
     JsonNode traceDataset(JsonNode ref) {
         require(security.mayInspectDefinition(), 403, "TRACE_INSTANCE");
         UUID id;

@@ -58,7 +58,7 @@ public final class GridAnalysis {
         }
     }
 
-    private static BigDecimal limit(String value) {
+    static BigDecimal limit(String value) {
         if (value == null || value.isBlank()) return null;
         check(value.matches("-?[0-9]{1,38}([.][0-9]{1,18})?"), "ANALYSIS_RANGE");
         return new BigDecimal(value);

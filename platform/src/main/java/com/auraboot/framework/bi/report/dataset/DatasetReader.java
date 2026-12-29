@@ -98,6 +98,13 @@ public class DatasetReader {
         return rows;
     }
 
+    List<Map<String, Object>> documentRows(JsonNode ds, Map<String, Object> params,
+            Map<Map<String, Object>, String> identities, int budget) {
+        var rows = new ArrayList<Map<String, Object>>();
+        read(ds, List.of(), params, null, null, null, budget, rows::add, identities);
+        return rows;
+    }
+
     // Keep non-additive SharedRow parts intact when replaying a contribution.
     public static BigDecimal traceMeasure(List<Map<String, Object>> rows, String field, String op) {
         var measure =

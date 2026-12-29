@@ -648,6 +648,15 @@ export const checkR5ModelPivotReconcilesD04RankedTuples: Scenario = async (
   await page.waitForURL('**/dashboards/view/*');
   await expect(command(page, /刷新分析|Refresh analysis/)).toBeVisible({ timeout: 15000 });
   await expect(result).toContainText('Mean 30', { timeout: 20000 });
+  await result.locator('[data-mark] rect').first().click();
+  const trail = page.getByTestId('drill-path');
+  await expect(trail).toContainText(/上钻|Drill up/);
+  await expect(page.getByTestId('record-actions').getByRole('link').first()).toHaveAttribute(
+    'href',
+    /^\/p\/e2et_order\/view\//,
+  );
+  await trail.getByRole('button', { name: /上钻|Drill up/ }).click();
+  await expect(result).toContainText('Mean 30');
   await expect(result.locator('svg')).toBeVisible();
   await page.screenshot({ path: info.outputPath('dashboard.png'), fullPage: true });
   await post(request, '/api/dynamic/e2et_order/create', {

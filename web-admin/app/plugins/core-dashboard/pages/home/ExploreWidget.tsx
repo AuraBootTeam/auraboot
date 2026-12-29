@@ -3,6 +3,8 @@ import type { LinkageConfig } from '../../types';
 import { useEffect, useState } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import { ResultLineage } from '~/plugins/core-designer/components/report-designer/contract/ResultLineage';
+import { DrillPath } from '~/plugins/core-designer/components/report-designer/contract/DrillPath';
+import { RecordActions } from './AnalysisActions';
 import { Plot } from '~/plugins/core-designer/components/report-designer/contract/charts/Plot';
 import {
   buttonClass as button,
@@ -10,6 +12,7 @@ import {
 } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
 import {
+  drill,
   ranked,
   execution,
   pivot,
@@ -186,7 +189,14 @@ export function Results({
                           '—'
                         ) : onDrill && !g.key.includes(null) ? (
                           <button
-                            className="py-2 text-blue-700 hover:underline"
+                            className={
+                              linkMode ? 'py-2 text-blue-700 hover:underline' : 'drill-value py-2'
+                            }
+                            title={
+                              linkMode
+                                ? l('联动筛选', 'Filter related charts')
+                                : l('下钻查看', 'Drill into group')
+                            }
                             onClick={() => pick(g, m.id)}
                           >
                             {value(g.values, i)}
@@ -241,7 +251,26 @@ function Live({ source, linkage, linkageFilters, onLinkageEmit }: { source: unkn
   const l = useLabel();
   const { hasPermission } = useAuth();
   const exploreOnly = !hasPermission('report.definition.manage');
-  const signature = JSON.stringify([source, linkageFilters]);
+  const [history, remember] = useState<{ plan: Plan; name: string }[]>([]);
+  const [drilling, enable] = useState(false);
+  const [error, fail] = useState(false);
+  const current = history.at(-1)?.plan;
+  const signature = JSON.stringify([current ?? source, linkageFilters]);
+  const linked = !!(
+    onLinkageEmit &&
+    linkage?.emitField &&
+    result &&
+    dimensions(result.p).includes(linkage.emitField)
+  );
+  const terminal =
+    !!current &&
+    !(history.length === 1 ? plan(source) : history[history.length - 2].plan).levels?.length;
+  function navigate(next: typeof history) {
+    fail(false);
+    set(undefined);
+    remember(next);
+    enable(false);
+  }
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -314,25 +343,75 @@ function Live({ source, linkage, linkageFilters, onLinkageEmit }: { source: unkn
       >
         {l('刷新分析', 'Refresh analysis')}
       </button>
-      {result ? (
-        <Results
-          linkMode
-          key={revision}
-          {...result}
-          onDrill={
-            onLinkageEmit && linkage?.emitField && dimensions(result.p).includes(linkage.emitField)
-              ? (g) => {
-                  const field = linkage.emitField!;
-                  const value = String(g.key[dimensions(result.p).indexOf(field)]);
-                  onLinkageEmit(
-                    linkageFilters?.some((f) => f.field === field && f.value === value)
-                      ? []
-                      : [{ field, operator: 'eq', value }],
-                  );
-                }
-              : undefined
+      {linked && !terminal && (
+        <button className={button} aria-pressed={drilling} onClick={() => enable(!drilling)}>
+          {drilling ? l('取消下钻', 'Cancel drill') : l('下钻', 'Drill down')}
+        </button>
+      )}
+      {(result || history.length > 0) && (
+        <DrillPath
+          root={l('返回汇总', 'Back to summary')}
+          steps={history.map((h) => h.name)}
+          current={
+            terminal
+              ? l('明细', 'Details')
+              : linked && !drilling
+                ? l('联动筛选', 'Linked filters')
+                : l('点击数值下钻', 'Select a value to drill')
           }
+          onGo={(i) => navigate(history.slice(0, i))}
         />
+      )}
+      {error && (
+        <p role="alert">
+          {l('请先取消合并其他，再选择可下钻的分组。', 'Disable Other and select a group.')}
+        </p>
+      )}
+      {result ? (
+        <>
+          <Results
+            linkMode={linked && !drilling}
+            key={revision}
+            {...result}
+            onDrill={
+              !drilling &&
+              onLinkageEmit &&
+              linkage?.emitField &&
+              dimensions(result.p).includes(linkage.emitField)
+                ? (g) => {
+                    const field = linkage.emitField!;
+                    const value = String(g.key[dimensions(result.p).indexOf(field)]);
+                    onLinkageEmit(
+                      linkageFilters?.some((f) => f.field === field && f.value === value)
+                        ? []
+                        : [{ field, operator: 'eq', value }],
+                    );
+                  }
+                : terminal
+                  ? undefined
+                  : (g) => {
+                      try {
+                        navigate([
+                          ...history,
+                          { name: g.key.join(' / '), plan: drill(result.p, g) },
+                        ]);
+                      } catch {
+                        fail(true);
+                      }
+                    }
+            }
+          />
+          {terminal && (linkageFilters?.length || result.p.buckets?.some((rule) => !rule.label)) ? (
+            <p role="status">
+              {l(
+                '仅展示当前筛选的明细。请在自助分析中用字段筛选核对原单。',
+                'Filtered details only. Use field filters in Explore to verify source documents.',
+              )}
+            </p>
+          ) : (
+            terminal && <RecordActions dataset={result.p.ds} manage={!exploreOnly} />
+          )}
+        </>
       ) : result === null ? (
         l('请检查数据版本和权限', 'Check dataset version and access')
       ) : (

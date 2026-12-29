@@ -1,3 +1,4 @@
+import { DrillPath, Documents } from '../DrillPath';
 import { PanelContext } from '../panel/Panel';
 import { useCallback, useState, useEffect, useRef, type ReactNode } from 'react';
 import type { CellGridReport, GridAnalysis, Parameter } from '../report';
@@ -83,7 +84,8 @@ export function AnalysisSetup({
       className="border-b bg-white px-3 py-2 text-sm"
     >
       <summary className="cursor-pointer font-medium">
-        {t('交互分析', 'Interactive analysis')} {spec && ' · ' + spec.levels.map(field).join(' › ')}
+        {t('交互分析', 'Interactive analysis')} · {t('钻取设置', 'Drill settings')}{' '}
+        {spec && ' · ' + spec.levels.map(field).join(' › ')}
       </summary>
       {open && (
         <div className="mt-3 space-y-3 rounded-lg border bg-slate-50 p-3">
@@ -463,7 +465,7 @@ export function LiveAnalysis<Plan>({
               aria-pressed={query.sheet === tab.index}
               onClick={() => load(initial(tab.index))}
             >
-              {t('实时分析', 'Live analysis')} · {tab.label}
+              {t('实时分析', 'Live analysis')} · {tab.label} · {t('钻取', 'Drill')}
             </button>
           ))}
           <span className="text-xs text-slate-600">
@@ -509,22 +511,31 @@ export function LiveAnalysis<Plan>({
                 <button className={button} onClick={() => load(initial(query.sheet))}>
                   {t('重置分析', 'Reset analysis')}
                 </button>
-                <button className={button} onClick={() => drill([])}>
-                  {t('全部分组', 'All groups')}
-                </button>
-                {path.map((v, i) => (
-                  <button
-                    className="rounded bg-blue-50 px-2 py-1 text-blue-800"
-                    key={i}
-                    onClick={() => drill(path.slice(0, i + 1))}
-                  >
-                    › {display(v)}
-                  </button>
-                ))}
-                {path.length > 0 && (
-                  <button className={button} onClick={() => drill(path.slice(0, -1))}>
-                    {t('上钻', 'Drill up')}
-                  </button>
+                <DrillPath
+                  disabled={busy}
+                  steps={path.map(display)}
+                  root={t('全部分组', 'All groups')}
+                  current={
+                    data.labels[path.length]
+                      ? t('下钻至', 'Drill into') + ' ' + data.labels[path.length]
+                      : t('末级明细', 'Details')
+                  }
+                  onGo={(i) => drill(path.slice(0, i))}
+                />
+                {data.columns.length > 0 && (
+                  <Documents
+                    key={JSON.stringify(query)}
+                    scope={{
+                      run: id,
+                      sheet: query.sheet,
+                      path,
+                      minimum: query.minimum,
+                      maximum: query.maximum,
+                    }}
+                    title={
+                      tabs.find((tab) => tab.index === query.sheet)?.label ?? t('明细', 'Details')
+                    }
+                  />
                 )}
                 <button className={button + ' ml-auto'} onClick={() => load(initial(-1))}>
                   {t('关闭分析', 'Close analysis')}
@@ -654,8 +665,16 @@ export function LiveAnalysis<Plan>({
                                 </button>
                               )}
                               <button
-                                className="font-medium text-blue-700 hover:underline"
-                                onClick={() => drill(g.path, query.details)}
+                                className="drill-value font-medium text-blue-700 hover:underline"
+                                title={t('钻取该分组', 'Drill into this group')}
+                                onClick={() =>
+                                  drill(
+                                    g.path,
+                                    query.details ||
+                                      (g.path.length === data.labels.length &&
+                                        data.columns.length > 0),
+                                  )
+                                }
                               >
                                 {label}
                               </button>
