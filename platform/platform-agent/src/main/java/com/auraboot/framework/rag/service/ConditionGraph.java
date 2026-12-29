@@ -9,7 +9,7 @@ final class ConditionGraph<T> {
     private final Map<Node,Map<String,List<T>>> edges=new LinkedHashMap<>();
     private static final Pattern AT=Pattern.compile("^(.+?)[（(] *@ *([^()（）]{1,50})[）)]$");
     private static final Pattern QUERY=Pattern.compile("在([^，,。？?]{1,50}?)(?:条件下|工况下|下|时)(?:的)?");
-    private static final Pattern SIMPLE=Pattern.compile("[+−-]?[0-9]+(?:[.][0-9]+)?[a-zA-ZμµΩ℃%]{1,10}|[\\p{IsHan}]{2,12}");
+    private static final Pattern SIMPLE=Pattern.compile("[+−-]?[0-9]+(?:[.][0-9]+)?[a-zA-ZμµΩ℃%]{1,10}[\\p{IsHan}]{0,8}|[\\p{IsHan}]{2,12}");
 
     static String condition(String value) {
         var m=AT.matcher(value);

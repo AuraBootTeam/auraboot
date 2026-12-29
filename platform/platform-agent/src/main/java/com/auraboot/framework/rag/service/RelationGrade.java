@@ -25,7 +25,7 @@ public final class RelationGrade {
     static boolean valid(String expected) { return !parse(expected).isEmpty(); }
 
     private static String norm(String s) {
-        return s.replaceAll("\\s+","").replaceAll("(?<=[0-9℃°a-zA-Z%])[—–](?=[+−0-9-])","~").replace('−','-').replace('～','~').replace('＜','<')
+        return s.replaceAll("[\\s\\p{Zs}]+","").replaceAll("(?<=[0-9℃°a-zA-Z%])[—–](?=[+−0-9-])","~").replace('−','-').replace('～','~').replace('＜','<')
                 .replace('＞','>').replace("<=","≤").replace(">=","≥").replace("°C","℃");
     }
 

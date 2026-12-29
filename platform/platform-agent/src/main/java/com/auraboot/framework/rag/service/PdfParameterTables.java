@@ -13,6 +13,14 @@ final class PdfParameterTables extends PDFTextStripper {
     private final List<Cell> cells = new ArrayList<>();
     private final List<String> tables = new ArrayList<>();
 
+    private final List<PdfPageAnalysis.Page> pages=new ArrayList<>();
+    private int offset;
+    String analyze(org.apache.pdfbox.pdmodel.PDDocument doc) throws IOException {
+        var buffer=new java.io.StringWriter();
+        writeText(doc,buffer);
+        return PdfPageAnalysis.apply(doc,buffer.toString(),pages,tables);
+    }
+
     PdfParameterTables() throws IOException { super(); }
 
     @Override
@@ -28,8 +36,14 @@ final class PdfParameterTables extends PDFTextStripper {
     @Override
     protected void endPage(PDPage page) throws IOException {
         super.endPage(page);
+        int count=tables.size();
         if (cells.size()<=3000 && tables.size()<500) extract();
         columns.finish(getCurrentPageNo(),tables);
+        if (output instanceof java.io.StringWriter writer) {
+            String layer=writer.getBuffer().substring(offset);
+            pages.add(PdfPageAnalysis.describe(getCurrentPageNo(),offset,layer,tables.size()>count));
+            offset+=layer.length();
+        }
         cells.clear();
     }
 

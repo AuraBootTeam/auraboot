@@ -10,7 +10,7 @@ final class SpecificationTable {
     static final String PREFIX = "# Specification: ";
     static final String APPENDIX = "\n\n\u001eKB-TABLES\u001e\n";
     private static final Pattern MODEL = Pattern.compile(
-            "(?i)(?<![a-z0-9_./-])[a-z]{2,24}(?:[-_][a-z]{1,12}){0,2}[-_ ]?\\d{1,10}[a-z0-9]*(?:[-./_][a-z0-9]+)*(?: +[a-z]\\d+)?(?![a-z0-9_./-])");
+            "(?i)(?<![a-z0-9_./-])(?:(?-i:[A-Z]{2,6}[a-z]{2,10} [A-Z][a-z]{2,9})|[a-z]{2,24}(?:[-_][a-z]{1,12}){0,2}[-_ ]?\\d{1,10}[a-z0-9]*(?:[-./_][a-z0-9]+)*(?: +[a-z]\\d+)?)(?![a-z0-9_./-])");
     private static final Pattern HEADER = Pattern.compile("(?i)指标|项目|参数名称|参数项|参数|规格|属性|关键|关节|名称|parameter|specifications?|item|model|型号");
     private static final Pattern LABEL = Pattern.compile("(?i)产品型号|设备型号|型号|model(?: no[.]?)?");
     private static final Map<String,Pattern> DIMENSIONS = Map.of(
@@ -153,7 +153,7 @@ final class SpecificationTable {
             if (question.matches(".*(?:额定|保护).*") && fields.stream().noneMatch(f->f.contains("额定") || f.contains("保护"))) return missing;
         }
         if (condition.isEmpty() && matches.stream().anyMatch(m->!ConditionGraph.condition(m.value).isEmpty()
-                && m.value.contains("@")) && question.matches(".*[工况冷热温度].*")) return missing;
+                && m.value.contains("@")) && question.matches(".*(?:工况|冷态|热态|在.+|模式).*")) return missing;
         String rest=compact(MODEL.matcher(ParameterAxis.withoutAxes(question)).replaceAll(""));
         if (matches.stream().anyMatch(m->m.location.equals("Text") && m.value.contains(" · "))) {
             String[] parts=matches.getFirst().value.split(" · ",2);

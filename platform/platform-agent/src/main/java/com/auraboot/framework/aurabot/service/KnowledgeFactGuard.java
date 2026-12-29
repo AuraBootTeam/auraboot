@@ -144,12 +144,13 @@ public final class KnowledgeFactGuard {
     private record Scalar(String model,String location,String axis,String field,String value,String condition,String source) {}
     private static final String QUANTITY_VALUE="[≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *[a-zA-ZμµΩ℃%]*";
     private static final Pattern SCALAR=Pattern.compile(
-            "`([A-Za-z][A-Za-z0-9_./-]+) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
+            "`([A-Za-z][A-Za-z0-9_./-]+(?: [A-Za-z0-9_./-]+)?) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
             +"([a-zA-Z\\p{IsHan}]{2,24})[ \\t]+(("+QUANTITY_VALUE+"(?: *[~～—–×*] *"+QUANTITY_VALUE+")?)"
             +"(?:[（(] *@ *([^（）()]{1,36})[）)]| · ([\\p{IsHan}]{2,12}))?)`");
 
     private static String surface(String text) {
-        return text.replace(" ","").replace('～','~').replace('—','~').replace('–','~');
+        return text.replaceAll("[ \\p{Zs}]","").replace("°C","℃").replace('−','-')
+                .replace("<=","≤").replace(">=","≥").replace('～','~').replace('—','~').replace('–','~');
     }
 
     private static List<Scalar> scalars(String question,String direct) {
@@ -157,20 +158,20 @@ public final class KnowledgeFactGuard {
         String[] rows=direct.substring(direct.indexOf('\n')+1).strip().split("\\n");
         if (rows.length>4) return List.of();
         var facts=new java.util.ArrayList<Scalar>();
-        String rest=question.replace(" ","");
+        String rest=surface(question);
         for (String row:rows) {
             var m=SCALAR.matcher(row);
             if (!m.matches() || !question.contains(m.group(1))) return List.of();
             String axis=m.group(3)==null ? "" : m.group(3);
             String condition=m.group(7)!=null ? m.group(7) : m.group(8);
-            condition=condition==null ? "" : condition.replace(" ","");
+            condition=condition==null ? "" : surface(condition);
             if (!condition.isEmpty()) {
                 String phrase="在"+condition+"下";
-                if (!rest.contains(phrase)) return List.of();
+                if (!surface(question).contains(phrase)) return List.of();
                 rest=rest.replace(phrase,"");
             }
             if (!question.contains(axis)) return List.of();
-            rest=rest.replace(m.group(1),"").replace(axis,"");
+            rest=rest.replace(surface(m.group(1)),"").replace(axis,"");
             var fact=new Scalar(m.group(1),m.group(2),axis,m.group(4),surface(m.group(6)),condition,m.group(5).replace(" ",""));
             if (facts.stream().anyMatch(f->f.model.equals(fact.model) && f.axis.equals(axis)
                     && f.field.equals(fact.field))) return List.of();
@@ -208,18 +209,21 @@ public final class KnowledgeFactGuard {
                 f.model.equals(first.model) && f.axis.equals(first.axis));
         String body=surface(answer.strip());
         body=body.replaceFirst("^根据(?:提供的)?(?:资料|信息|原文|检索结果)[，,]","");
+        if (!first.condition.isEmpty() && facts.size()==1)
+            body=body.replaceFirst("^在"+Pattern.quote(first.condition)+"下[，,]","在"+java.util.regex.Matcher.quoteReplacement(first.condition)+"下");
         String[] claims=body.split("[。；;，,\\n]+");
         if (claims.length!=facts.size()) return false;
         for (String claim:claims) {
             Scalar bound=null;
             for (var fact:remaining) {
                 if (unitMismatch(question,fact.value)) return false;
-                String prefix=Pattern.quote(fact.model)+"的?"+Pattern.quote(fact.axis);
+                String prefix=Pattern.quote(surface(fact.model))+"的?"+Pattern.quote(fact.axis);
                 if (shared && remaining.size()<facts.size()) prefix="(?:"+prefix+")?";
-                if (shared && remaining.size()==facts.size()) prefix="(?:"+Pattern.quote(fact.model)+"的?)?"+Pattern.quote(fact.axis)+"的?";
+                if (shared && remaining.size()==facts.size()) prefix="(?:"+Pattern.quote(surface(fact.model))+"的?)?"+Pattern.quote(fact.axis)+"的?";
                 if (facts.size()==1 && fact.axis.isEmpty()) prefix="(?:"+prefix+")?";
                 if (!fact.condition.isEmpty())
-                    prefix=Pattern.quote(fact.model)+"在"+Pattern.quote(fact.condition)+"下的?"+Pattern.quote(fact.axis);
+                    prefix="(?:"+Pattern.quote(surface(fact.model))+"在"+Pattern.quote(fact.condition)+"下的?"
+                            +"|在"+Pattern.quote(fact.condition)+"下"+Pattern.quote(surface(fact.model))+"的?)"+Pattern.quote(fact.axis);
                 if (!claim.matches(prefix+Pattern.quote(fact.field)+"(?:是|为|[:：])"+Pattern.quote(fact.value)+"[.]?")) continue;
                 boolean verified=evidence.stream().anyMatch(source -> source.lines().findFirst().orElse("")
                         .equals("# Specification: "+fact.model+"\t"+fact.location) && source.lines()

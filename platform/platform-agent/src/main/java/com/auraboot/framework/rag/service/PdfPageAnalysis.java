@@ -1,0 +1,130 @@
+package com.auraboot.framework.rag.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import org.slf4j.LoggerFactory;
+import javax.imageio.ImageIO;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.regex.Pattern;
+
+/** One document-local batch, with a fixed page, pixel and time budget. No network provider. */
+final class PdfPageAnalysis {
+    private static final org.slf4j.Logger LOG=LoggerFactory.getLogger(PdfPageAnalysis.class);
+    private static final Semaphore SLOT=new Semaphore(1);
+    private static final ObjectMapper JSON=new ObjectMapper();
+    private static final Pattern TECH=Pattern.compile("续表|参数|规格|型号|技术数据|性能指标|电气特性|(?i:specifications|technical data|model no)");
+    private static final String COMMON="的一是在了有和人这中大为上个国我以要他时用们生到作地于出就分对成可主发年动同工也能下过子说产种面而方后多定行学法所民得进经十之电着力当度全机数正高量应开它合由然前外天日社义事平形相表间样与关各重新线内因本部性理心点实制明如不水小从二现无体起加只最值标设参温压率输入规格产品功件流尺寸厚重型号电池光引组试测安要求质量";
+    enum Quality { NATIVE, EMPTY, BROKEN }
+    record Page(int number,int start,int end,boolean projected,Quality quality,boolean technical) {}
+    record Result(String text,double confidence,int regions,List<List<List<String>>> tables) {}
+    private PdfPageAnalysis() {}
+
+    static Quality quality(String text) {
+        int visible=0,bad=0,han=0,common=0;
+        for (int i=0;i<text.length();i++) {
+            char c=text.charAt(i);
+            if (Character.isWhitespace(c)) continue;
+            visible++;
+            if (c=='\ufffd' || Character.getType(c)==Character.PRIVATE_USE || Character.isISOControl(c)) bad++;
+            if (Character.isIdeographic(c)) {
+                han++;
+                if (COMMON.indexOf(c)>=0) common++;
+            }
+        }
+        if (visible<5) return Quality.EMPTY;
+        if (bad>=3 && bad*25>=visible || han>=60 && common*14<han || text.contains("(cid:") && text.split("[(]cid:",6).length>=5)
+            return Quality.BROKEN;
+        return Quality.NATIVE;
+    }
+
+    static Page describe(int number,int start,String text,boolean projected) {
+        return new Page(number,start,start+text.length(),projected,quality(text),
+                TECH.matcher(text).find() && text.chars().filter(Character::isDigit).limit(8).count()>=8);
+    }
+
+    static String apply(PDDocument doc,String text,List<Page> pages,List<String> tables) {
+        String executable=System.getenv("AURA_RAG_PDF_WORKER");
+        var selected=pages.stream().filter(p->p.quality!=Quality.NATIVE || p.technical && !p.projected)
+                .sorted(Comparator.comparingInt(p->p.quality==Quality.BROKEN?0:p.quality==Quality.EMPTY?1:2)).limit(6).toList();
+        if (selected.isEmpty()) return text;
+        if (executable==null || !executable.startsWith("/") || !Files.isExecutable(Path.of(executable))) {
+            if (selected.stream().anyMatch(p->p.quality==Quality.BROKEN)) LOG.warn("Damaged PDF text detected without local OCR worker");
+            return merge(text,pages,Map.of(),tables);
+        }
+        if (!SLOT.tryAcquire()) {
+            LOG.warn("PDF analysis capacity exhausted, keeping native layer");
+            return text;
+        }
+        Path dir=null;
+        Process process=null;
+        try {
+            dir=Files.createTempDirectory("rag-page-");
+            var renderer=new PDFRenderer(doc);
+            for (var p:selected) {
+                var box=doc.getPage(p.number-1).getCropBox();
+                float extent=Math.max(box.getWidth(),box.getHeight());
+                if (!(extent>0) || !Float.isFinite(extent)) continue;
+                float scale=Math.min(2.5f,1920f/extent);
+                var image=renderer.renderImage(p.number-1,scale);
+                try { ImageIO.write(image,"png",dir.resolve(p.number+".png").toFile()); }
+                finally { image.flush(); }
+            }
+            process=new ProcessBuilder(executable,dir.toString()).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            if (!process.waitFor(100,TimeUnit.SECONDS) || process.exitValue()!=0) {
+                LOG.warn("PDF analysis failed or timed out, keeping native layer");
+                return text;
+            }
+            var accepted=new HashMap<Integer,Result>();
+            for (var p:selected) {
+                Path file=dir.resolve(p.number+".json");
+                if (!Files.isRegularFile(file) || Files.size(file)>512000) continue;
+                Result r=JSON.readValue(file.toFile(),Result.class);
+                if (r.text==null || r.tables==null || r.text.length()>60000 || r.text.contains(SpecificationTable.APPENDIX)
+                        || !(r.confidence>=0.80 && r.confidence<=1) || quality(r.text)!=Quality.NATIVE) continue;
+                accepted.put(p.number,r);
+                LOG.info("PDF page {} quality={} regions={} grids={} confidence={}",p.number,p.quality,r.regions,r.tables.size(),r.confidence);
+            }
+            return merge(text,pages,accepted,tables);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return text;
+        } catch (IOException | RuntimeException error) {
+            LOG.warn("PDF analysis unavailable ({})",error.getClass().getSimpleName());
+            return text;
+        } finally {
+            if (process!=null && process.isAlive()) process.destroyForcibly();
+            if (dir!=null) {
+                try (var files=Files.list(dir)) {
+                    for (Path f:files.toList()) Files.deleteIfExists(f);
+                    Files.deleteIfExists(dir);
+                } catch (IOException error) { LOG.warn("Cannot remove temporary PDF pages"); }
+            }
+            SLOT.release();
+        }
+    }
+
+    static String merge(String text,List<Page> pages,Map<Integer,Result> results,List<String> tables) {
+        StringBuilder body=new StringBuilder();
+        var grids=new GridEvidence();
+        int start=0;
+        for (var p:pages) {
+            String layer=text.substring(p.start,p.end);
+            var r=results.get(p.number);
+            body.append(text,start,p.start);
+            if (r!=null && p.quality!=Quality.NATIVE) {
+                layer=r.text+"\n";
+                tables.removeIf(t->t.lines().findFirst().orElse("").endsWith("\tPDF p."+p.number));
+            }
+            body.append(layer);
+            if (!p.projected && (r!=null || p.technical && p.quality==Quality.NATIVE))
+                grids.page(p.number,layer,r==null?List.of():r.tables,tables);
+            start=p.end;
+        }
+        return body.append(text.substring(start)).toString();
+    }
+}
