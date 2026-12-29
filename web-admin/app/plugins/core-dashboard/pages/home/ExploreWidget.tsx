@@ -50,11 +50,13 @@ export function recommendation(p: Plan) {
 export function Results({
   p,
   data,
+  onKeep,
   onDrill,
   linkMode,
 }: {
   p: DisplayPlan | Plan;
   data: Result;
+  onKeep?: (g: Group) => void;
   onDrill?: (g: Group, measure?: string) => void;
   linkMode?: boolean;
 }) {
@@ -185,6 +187,15 @@ export function Results({
                     const g = cells.get(r)?.get(c);
                     return p.measures.map((m, i) => (
                       <td key={c + m.id} className="px-3">
+                        {g && onKeep && !i && !g.key.includes(null) && (
+                          <button
+                            className="mr-2 rounded border px-1 text-xs"
+                            title={l('只看', 'Keep') + ' ' + text(g.key)}
+                            onClick={() => onKeep(g)}
+                          >
+                            {l('只看', 'Keep')}
+                          </button>
+                        )}
                         {!g ? (
                           '—'
                         ) : onDrill && !g.key.includes(null) ? (

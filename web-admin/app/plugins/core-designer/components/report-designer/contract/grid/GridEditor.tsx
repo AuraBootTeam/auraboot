@@ -235,6 +235,28 @@ export function GridEditor({
       return [];
     }
   }, [value, idx]);
+  const [trail, trace] = useState<string[]>([]);
+  function jump(id: string) {
+    if (editing || !idx.owners.has(id)) return;
+    const owner = idx.owner(id),
+      q = owner.point(id);
+    if (owner !== idx) setPosition(owner.grid.sheet?.position);
+    single(selection(q));
+    setPick(undefined);
+    requestAnimationFrame(() =>
+      table.current?.querySelector<HTMLElement>('[data-slot="' + address(q) + '"]')?.focus(),
+    );
+  }
+  const links = [...new Set(refs)].map((id) => ({ id, label: t('公式', 'Formula') }));
+  if (cell)
+    for (const side of ['left', 'top'] as const) {
+      const parent = cell.scope[side];
+      if (parent.mode === 'explicit')
+        links.push({
+          id: parent.cell,
+          label: side === 'left' ? t('左父格', 'Left parent') : t('上父格', 'Top parent'),
+        });
+    }
   const prefix = editing && value.startsWith('=') ? /[A-Za-z]+$/.exec(value)?.[0] : '';
   function commit() {
     if (!editing) return true;
@@ -664,6 +686,39 @@ export function GridEditor({
         </button>
       </div>
       <div className="design-formula flex items-center gap-2 border-b px-3 py-2">
+        {!editing && (links.length > 0 || trail.length > 0) && (
+          <details className="relative">
+            <summary className="cursor-pointer">
+              {t('追踪引用', 'References')} ({links.length})
+            </summary>
+            <div className="absolute z-30 grid max-h-56 w-52 gap-1 overflow-auto rounded-lg border bg-white p-2 shadow-lg">
+              {trail.length > 0 && (
+                <button
+                  className={buttonClass}
+                  onClick={() => {
+                    jump(trail.at(-1)!);
+                    trace(trail.slice(0, -1));
+                  }}
+                >
+                  {t('回到来源', 'Go back')}
+                </button>
+              )}
+              {links.map(({ id, label }, i) => (
+                <button
+                  className={buttonClass}
+                  key={i}
+                  disabled={!idx.owners.has(id)}
+                  onClick={() => {
+                    if (cell) trace([...trail.slice(-19), cell.id]);
+                    jump(id);
+                  }}
+                >
+                  {label} · {idx.owners.has(id) ? idx.label(id) : t('引用失效', 'Unavailable')}
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
         <span className="w-16 font-mono font-semibold text-blue-700">{address(p)}</span>
         <span className="font-serif text-base text-slate-500 italic">fx</span>
         <input

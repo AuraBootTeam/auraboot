@@ -1,3 +1,4 @@
+import { useConditions } from '../Continuity';
 import { DrillPath, Documents } from '../DrillPath';
 import { PanelContext } from '../panel/Panel';
 import { useCallback, useState, useEffect, useRef, type ReactNode } from 'react';
@@ -351,6 +352,17 @@ export function LiveAnalysis<Plan>({
   useSealedAccess(linked?.job.runId);
   const { tabs, data, target, metric } = response;
   const { path } = query;
+  useConditions(
+    data && !busy && !error
+      ? [
+          ...path.map((value, i) => ({ id: '', label: data.labels[i], value })),
+          ...(query.minimum || query.maximum
+            ? [{ id: '', label: t('金额区间', 'Amount range'), value: null }]
+            : []),
+        ]
+      : [],
+    'grid',
+  );
   const display = (key: string | null) =>
     key === null ? t('空值', 'Null') : key || t('空文本', 'Empty text');
   const load = useCallback(

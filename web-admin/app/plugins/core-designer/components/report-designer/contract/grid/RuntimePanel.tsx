@@ -329,7 +329,8 @@ function RuntimeContent({
       <ChartArea
         glance={dashboard}
         initial={shown.board}
-        scope={input.pid + '.' + shown.job.revision}
+        criteria={shown.criteria}
+        scope={input.pid + '.' + shown.job.revision + '.' + (input.publication ?? 'draft')}
         rotation={rotation}
         key={shown.job.runId}
         id={shown.job.runId}

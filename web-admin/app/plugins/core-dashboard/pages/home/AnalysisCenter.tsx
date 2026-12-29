@@ -1,4 +1,5 @@
 import './analysis-hub.css';
+import { BusinessPulse } from './BusinessPulse';
 import { AnalysisHighlights } from './AnalysisHighlights';
 import {
   ArrowLeft,
@@ -611,13 +612,16 @@ function Catalog({
         !period.anchor &&
         !currentOnly &&
         trail.length === 1 && (
-          <AnalysisHighlights
-            rows={visible}
-            label={l}
-            remember={remember}
-            centerKey={key}
-            period={period}
-          />
+          <>
+            {explore && <BusinessPulse scope={scope} manage={manage} />}
+            <AnalysisHighlights
+              rows={visible}
+              label={l}
+              remember={remember}
+              centerKey={key}
+              period={period}
+            />
+          </>
         )}
       <div className="hub-tools">
         {section === 'all' && (

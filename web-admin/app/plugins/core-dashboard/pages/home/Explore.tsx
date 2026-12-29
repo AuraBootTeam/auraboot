@@ -249,6 +249,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
   const l = useLabel(),
     { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
+  const [compact, simplify] = useState(false);
   const [mode, review] = useState<Mode>();
   const [inspected, inspect] = useState('');
 
@@ -445,6 +446,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             />
           )}
           <SharedQuestion
+            result={result}
             key={source.code + '.' + source.version}
             p={p}
             clear={() => {
@@ -483,9 +485,67 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
           }}
         />
       )}
-      <div className="analysis-layout">
-        <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
-        <Segments p={p} change={change} />
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={btn} aria-pressed={compact} onClick={() => simplify(!compact)}>
+          {compact ? l('专业设置', 'Advanced settings') : l('轻量分析', 'Compact analysis')}
+        </button>
+        {compact && (
+          <>
+            <span>
+              {l('保留已有筛选与分组', 'Existing filters and groups retained')} ·{' '}
+              {p.ds.filters.length}
+            </span>
+            <select
+              className={input}
+              aria-label={l('追加行维度', 'Add row field')}
+              value=""
+              onChange={(e) => change({ rows: [...p.rows, e.target.value] })}
+            >
+              <option disabled value="">
+                {l('追加行维度', 'Add row field')}
+              </option>
+              {p.ds.fields
+                .filter((f) => !dimensions(p).includes(f.id))
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+            </select>
+            <select
+              className={input}
+              aria-label={l('追加指标', 'Add measure')}
+              value=""
+              onChange={(e) => {
+                const f = p.ds.fields.find((f) => f.id === e.target.value);
+                if (f) change({ measures: [...p.measures, fieldMeasure(p.ds, f, uid())] });
+              }}
+            >
+              <option disabled value="">
+                {l('追加指标', 'Add measure')}
+              </option>
+              {p.ds.fields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <span>
+              {dimensions(p)
+                .map((id) => p.ds.fields.find((f) => f.id === id)?.label)
+                .join(' / ')}{' '}
+              → {p.measures.map((m) => m.label).join(' / ')}
+            </span>
+          </>
+        )}
+      </div>
+      <div className={compact ? 'min-w-0' : 'analysis-layout'}>
+        {!compact && (
+          <>
+            <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
+            <Segments p={p} change={change} />
+          </>
+        )}
         <section className="analysis-output">
           <div className="analysis-run flex flex-wrap items-center gap-2 border-t pt-4">
             <button
@@ -619,6 +679,14 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
               )}
 
               <Results
+                onKeep={(g) => {
+                  try {
+                    const { ds, buckets } = drill(p, g);
+                    void execute({ ...p, ds, buckets });
+                  } catch {
+                    warn(l('请选择非空原始分组', 'Choose a nonempty source group'));
+                  }
+                }}
                 key={JSON.stringify([p.rank, p.sort, p.view, p.top])}
                 data={result}
                 p={p}

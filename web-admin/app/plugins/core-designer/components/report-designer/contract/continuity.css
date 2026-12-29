@@ -1,0 +1,224 @@
+.report-surface {
+  color: var(--report-ink, #19243b);
+  background: white;
+  border: 1px solid #e2e7f0;
+  border-radius: 16px;
+  box-shadow: 0 20px 90px #10204035;
+  width: min(490px, 96vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 18px;
+  font: 14px/1.55 var(--font-ui, system-ui);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.report-surface::backdrop {
+  background: #12244150;
+}
+.report-surface > header,
+.reading-tools,
+.ux-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.report-surface > header {
+  justify-content: space-between;
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+.report-surface button:focus-visible,
+.ux-tool:focus-visible,
+.ux-chip:focus-visible {
+  outline: 3px solid #9185fa;
+  outline-offset: 1px;
+}
+.ux-tool,
+.ux-chip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  padding: 7px 11px;
+  min-height: 34px;
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.ux-tool {
+  border: 1px solid #dce2ee;
+  background: #fff;
+  color: #3f4d64;
+}
+.ux-chip,
+.ux-tool:hover,
+.ux-tool[aria-pressed='true'] {
+  background: #efedff;
+  color: #493bc5;
+}
+.ux-tool:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ux-action-list {
+  display: grid;
+  gap: 5px;
+}
+.ux-action-list .ux-tool {
+  justify-content: flex-start;
+  border-color: transparent;
+  padding: 10px;
+}
+[data-reader] .reading-tools {
+  grid-column: 1/-1;
+  justify-content: flex-end;
+}
+[data-reader] .reader-filters[hidden] {
+  display: none !important;
+}
+[data-reader][data-immersive='true'] {
+  position: fixed !important;
+  inset: 0;
+  z-index: 80;
+  overflow: auto;
+  background: var(--report-canvas, #f4f6fa);
+}
+[data-reader][data-immersive] .reader-back {
+  display: none;
+}
+[data-reader][data-immersive] .reading-tools {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+}
+@media print {
+  .reading-tools,
+  .ux-no-print {
+    display: none !important;
+  }
+}
+@media (max-width: 640px) {
+  .ux-tool,
+  .ux-chip {
+    min-height: 42px;
+  }
+  .report-surface {
+    padding: 14px;
+    width: 96vw;
+  }
+}
+.ux-insights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(188px, 100%), 1fr));
+  gap: 12px;
+}
+.ux-insights > div {
+  border: 1px solid #e1e7f0;
+  box-shadow: 0 2px 5px #26395806;
+  border-radius: 13px;
+  background: white;
+  padding: 14px 18px;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ux-insights > div:first-child {
+  background: linear-gradient(115deg, #fff, #f1efff);
+  border-color: #d9d4fc;
+}
+.ux-insights strong {
+  font-size: clamp(20px, 2vw, 29px);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.ux-insights :is(small, span) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #586780;
+  font-size: 13px;
+}
+.ux-insights svg {
+  color: #6150da;
+}
+.ux-insights > div:nth-child(2) svg {
+  color: #007973;
+}
+[data-reader] [data-testid='native-board'][data-presentation] {
+  position: fixed;
+  z-index: 90;
+  inset: 0;
+  overflow: auto;
+  background: #111d34;
+  color: #f7f8ff;
+  padding: clamp(10px, 3vw, 52px);
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+[data-reader] [data-presentation] :is(.ux-insights > div, [data-testid='native-chart']) {
+  background: #1e2c49 !important;
+  color: white;
+  border-color: #344263 !important;
+}
+[data-reader]
+  [data-presentation]
+  :is(
+    .ux-insights :is(small, span),
+    .ux-insights svg,
+    [data-testid='native-chart'] h4,
+    [data-testid='native-chart'] summary,
+    [data-testid='native-chart'] dl
+  ) {
+  color: #d5dcef;
+}
+[data-reader] [data-presentation] [data-testid='native-plot'] {
+  background: white;
+  border-radius: 9px;
+  padding: 6px;
+}
+[data-reader] [data-presentation] button:not(.report-action) {
+  color: #262046;
+  background: #efefff;
+}
+@media (max-width: 640px) {
+  .ux-insights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .ux-insights > div {
+    padding: 9px;
+  }
+  .ux-insights :is(small, span) {
+    font-size: 12px;
+  }
+}
+:is(
+  .ux-tool,
+  .ux-chip,
+  .report-surface button,
+  .report-surface input,
+  .report-surface select
+):focus-visible {
+  outline: 3px solid #7868ec;
+  outline-offset: 2px;
+}
+[data-reader] [data-presentation] > div:first-child > span,
+[data-reader] [data-presentation] .ux-insights svg {
+  color: #c1cef9;
+}
+[data-reader] [data-presentation] [data-testid='native-chart'] select {
+  color: #162440;
+  background: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  .report-surface {
+    color-scheme: light;
+  }
+}

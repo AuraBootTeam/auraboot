@@ -1,3 +1,4 @@
+import { SampleProfile } from './SampleProfile';
 import { stageChanges } from './stageChanges';
 import { FieldTrace, useOperations } from './FieldTracePanel';
 import { Operations } from './Operations';
@@ -345,6 +346,7 @@ export function PreparationPanel({ recipe, result, change, diagnostic, onEditing
                   {t('粒度', 'Grain')}{' '}
                   {output.grain.map((k) => fieldName(k, output.fields)).join(' + ')}
                 </p>
+                <SampleProfile rows={output.sample} fields={output.fields} />
                 <div className="max-h-72 overflow-auto rounded border">
                   <table className="w-full text-left text-xs whitespace-nowrap">
                     <thead className="sticky top-0 bg-slate-100">

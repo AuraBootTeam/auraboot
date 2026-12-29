@@ -452,6 +452,11 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   await suggestion.click();
   const grouped = page.getByTestId('explore-result');
   await expect(grouped).toContainText('573');
+  await command(page, /轻量分析|Compact analysis/).click();
+  await expect(page.getByTestId('field-' + area)).toHaveCount(0);
+  await expect(grouped).toContainText('573');
+  await page.screenshot({ path: info.outputPath('compact.png') });
+  await command(page, /专业设置|Advanced settings/).click();
   const viewport = page.viewportSize();
   if (viewport) {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -470,6 +475,9 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   const { ask, run } = anomalyQuestion(page, code);
   await ask('按区域金额合计');
   expect((await run('sum')).totals.answer).toBe(573);
+  await expect(page.getByTestId('metric-pulse')).toContainText('573');
+  await page.getByTestId('metric-pulse').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('answer.png') });
   const evidence = page.getByTestId('answer-evidence');
   const end_trace = await beginSegment(page, 'trace');
   await evidence.locator('summary').click();

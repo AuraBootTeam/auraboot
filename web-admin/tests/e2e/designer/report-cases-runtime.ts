@@ -109,6 +109,10 @@ export const checkRT01RT02RT03RT04SealedRunFrozen: Scenario = async ({ page, req
     .getByRole('combobox', { name: /页内合计|Page subtotal/ })
     .selectOption({ label: 'M6' });
   await paper.locator('summary').click();
+  await expect(panel.getByTestId('schedule-preview')).toContainText(/\d{4}-\d\d-\d\d/);
+  await panel
+    .getByTestId('schedule-preview')
+    .screenshot({ path: test.info().outputPath('calendar.png') });
   await button(/创建订阅|Subscribe/).click();
   const schedule = panel.getByTestId('subscription').first();
   await schedule.getByRole('button', { name: /暂停订阅|Pause subscription/ }).click();
@@ -550,7 +554,12 @@ export const checkB01BlankBlockModelDragReorderUndo: Scenario = async ({ page, r
   const editor = page.getByTestId('block-editor');
   await editor.getByTestId('add-cards').dragTo(editor.getByTestId('canvas-table'));
   await editor.getByTestId('add-groupedTable').click();
-  await editor.getByLabel(/区块标题|Block title/).fill('区域小计');
+  await editor.getByTestId('canvas-groupedTable').dblclick();
+  const title = editor.getByLabel(/画布标题|Canvas title/);
+  await title.fill('区域小计');
+  await editor.screenshot({ path: test.info().outputPath('inline.png') });
+  await title.press('Escape');
+  await expect(editor.getByLabel(/区块标题|Block title/)).toHaveValue('区域小计');
   await editor.getByTestId('canvas-groupedTable').dragTo(editor.getByTestId('canvas-table'));
   await action(page, /撤销|Undo/).click();
   await expect(editor.locator('[data-testid^=canvas-]').last()).toHaveAttribute(

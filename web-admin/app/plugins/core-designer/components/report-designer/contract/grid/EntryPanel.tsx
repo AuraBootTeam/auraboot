@@ -361,6 +361,34 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
       data-testid="report-entry"
     >
       <div className="flex flex-wrap items-center gap-2">
+        {view && (
+          <ol
+            className="flex w-full flex-wrap gap-2 text-sm"
+            aria-label={t('填报进度', 'Entry progress')}
+          >
+            {[
+              [
+                t('录入与暂存', 'Edit and save'),
+                !item || item.state === 'DRAFT' || item.state === 'REJECTED',
+              ],
+              [t('等待审批', 'Pending approval'), item?.state === 'PENDING'],
+              [t('等待入账', 'Ready to post'), item?.state === 'APPROVED'],
+              [t('已入账', 'Posted'), item?.state === 'POSTED'],
+            ].map(([title, current], i) => (
+              <li
+                key={i}
+                className={
+                  current
+                    ? 'rounded-lg bg-blue-50 px-2 font-semibold text-blue-800'
+                    : 'px-2 text-slate-500'
+                }
+                aria-current={current ? 'step' : undefined}
+              >
+                {i + 1} · {title}
+              </li>
+            ))}
+          </ol>
+        )}
         <strong>{t('数据填报', 'Data entry')}</strong>
         {view && (
           <span className="entry-state" data-dirty={dirty}>
