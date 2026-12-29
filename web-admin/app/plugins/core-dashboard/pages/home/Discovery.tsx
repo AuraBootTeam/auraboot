@@ -10,10 +10,12 @@ export function Discovery({
   query,
   manage,
   remember,
+  empty,
 }: {
   query: string;
   manage: boolean;
   remember: () => void;
+  empty: React.ReactNode;
 }) {
   const t = useLabel();
   const memory = useRef({ query, filter: 'all', trail: [''] });
@@ -45,9 +47,12 @@ export function Discovery({
     ),
   );
   const link = 'block rounded-lg px-3 py-2 text-blue-800 hover:bg-blue-50 break-words';
+  const hideSources = !sources.failed && sources.data?.items.length === 0;
+  const hidePlans = !failed && results?.length === 0;
+  if (hideSources && hidePlans) return <>{empty}</>;
   return (
-    <aside data-testid="discovery" className="grid gap-3 text-sm md:grid-cols-2">
-      <section className="min-w-0 rounded-xl border bg-white p-3">
+    <aside data-testid="discovery" className="hub-discovery grid gap-3 text-sm md:grid-cols-2">
+      <section hidden={hideSources} className="min-w-0 rounded-xl border bg-white p-3">
         <h2 className="mb-1 font-semibold">{t('业务数据', 'Business data')}</h2>
         {sources.failed ? (
           <button className={link} onClick={sources.refresh}>
@@ -55,8 +60,6 @@ export function Discovery({
           </button>
         ) : !sources.data ? (
           t('读取中…', 'Loading…')
-        ) : sources.data.items.length === 0 ? (
-          t('没有匹配的业务数据', 'No matching sources')
         ) : (
           sources.data.items.map((row) => (
             <Link
@@ -76,7 +79,7 @@ export function Discovery({
         )}
         <CatalogPager {...sources.pager} />
       </section>
-      <section className="min-w-0 rounded-xl border bg-white p-3">
+      <section hidden={hidePlans} className="min-w-0 rounded-xl border bg-white p-3">
         <h2 className="mb-1 font-semibold">{t('个人方案与指标', 'My plans and measures')}</h2>
         {failed ? (
           <button className={link} onClick={() => refresh((n) => n + 1)}>
@@ -84,8 +87,6 @@ export function Discovery({
           </button>
         ) : !results ? (
           t('读取中…', 'Loading…')
-        ) : !results.length ? (
-          t('没有匹配的个人方案', 'No matching plans')
         ) : (
           results.map((p) => (
             <Link

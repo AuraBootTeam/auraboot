@@ -255,10 +255,7 @@ export function TrialPanel({
           className="flex flex-wrap items-center gap-2"
           disabled={ctx.invalid || disabled || pending || !doc.layout.cells.length || !code}
         >
-          <button
-            className="flex items-center gap-2 rounded-md bg-blue-700 px-3 py-1.5 text-white disabled:opacity-50"
-            onClick={() => calculate('incremental')}
-          >
+          <button className="report-action" onClick={() => calculate('incremental')}>
             <Calculator size={16} />
             {pending ? t('计算中…', 'Calculating…') : t('增量试算', 'Recalculate')}
           </button>
@@ -329,7 +326,7 @@ export function ParameterFields({
         if (param.kind === 'dateRange') {
           const pair = typeof v === 'object' ? v : { start: '', end: '' };
           return (
-            <div className="flex flex-wrap items-center gap-2" key={param.id}>
+            <div className="report-date-range flex flex-wrap items-center gap-2" key={param.id}>
               {param.label}
               {!param.period && (
                 <QuickDates

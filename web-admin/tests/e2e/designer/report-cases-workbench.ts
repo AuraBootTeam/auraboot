@@ -750,6 +750,7 @@ export const checkF04ChooseTheDateFieldBeforeStarting: Scenario = async ({ page,
   await page.goto('/home?workspace=analysis#all');
   const center = page.getByTestId('analysis-center');
   await center.getByRole('searchbox').fill(code, { timeout: 25000 });
+  await center.getByRole('button', { name: /期间与认证|Period and certification/ }).click();
   await center.getByLabel(/业务月份|Business month/).fill('2024-02');
   await center
     .getByTestId('asset-report-' + pid)

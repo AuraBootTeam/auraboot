@@ -364,8 +364,35 @@ export const checkR4AnalysisCenterOpensResourcesFavoritesOperations: Scenario = 
   await page.goto('/home');
   await page.getByTestId('open-analysis-center').click();
   const center = page.getByTestId('analysis-center');
+  const primary = center.getByTestId('workspace-action');
+  await expect(primary).toBeVisible();
+  const contrast = await primary.evaluate((el) => {
+    const luminance = (rgb: string) => {
+      const [r, g, b] = (rgb.match(/[0-9.]+/g) ?? []).map(Number).map((v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return r * 0.2126 + g * 0.7152 + b * 0.0722;
+    };
+    const { color, backgroundColor } = getComputedStyle(el);
+    if (!backgroundColor.startsWith('rgb(')) return 0;
+    const a = luminance(color);
+    const b = luminance(backgroundColor);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
   const asset = center.getByTestId('asset-report-' + cmd.pid);
   await center.getByRole('searchbox').fill(code);
+  await expect(asset).toBeVisible();
+  const period = center.getByRole('button', { name: /期间与认证|Period and certification/ });
+  await expect(period).toHaveAttribute('aria-expanded', 'false');
+  await period.click();
+  await center.getByLabel(/业务月份|Business month/).fill('2024-02');
+  const recover = center.getByRole('button', { name: /忽略期间重搜|Search without period/ });
+  await expect(recover).toBeVisible();
+  await expect(asset).toHaveCount(0);
+  await recover.click();
+  await expect(center.getByRole('searchbox')).toHaveValue(code);
   await expect(asset).toBeVisible();
   await asset.getByRole('button').click();
   await expect(asset.getByRole('button')).toHaveAttribute('aria-pressed', 'true');

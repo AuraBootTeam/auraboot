@@ -380,7 +380,7 @@ export function RepairDesk({ doc, code, items, disabled, context, apply, locate,
               <button
                 type="button"
                 data-testid="repair-confirm"
-                className="ml-auto rounded-md bg-blue-700 px-4 py-2 font-medium text-white disabled:opacity-40"
+                className="report-action ml-auto"
                 disabled={disabled || result.decision !== 'ok'}
                 onClick={() => apply(result)}
               >
