@@ -67,6 +67,9 @@ test('UX16 navigate a formula reference and return to its source', async ({ page
     await bar.fill(text);
     await bar.press('Enter');
   }
+  const address = editor.getByLabel(/定位单元格或区域|Go to cell or range/);
+  await address.fill('A1:B1');
+  await address.press('Enter');
   await slot(page, 'B1').click();
   const menu = editor.locator('summary').filter({ hasText: /追踪引用|References/ });
   await menu.click();

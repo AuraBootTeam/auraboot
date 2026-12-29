@@ -205,6 +205,7 @@ function Query({
                   ? source
                   : {
                       ...source,
+                      buckets: [...(source.buckets ?? []), ...scoped.buckets],
                       ds: { ...source.ds, filters: [...source.ds.filters, ...scoped.filters] },
                     },
                 axis,
@@ -239,7 +240,7 @@ function Query({
                 }}
               >
                 <option value="">{t('选择对应字段', 'Map field')}</option>
-                {axes.map((f) => (
+                {(conditions[i].amount ? measures : axes).map((f) => (
                   <option value={f.id} key={f.id}>
                     {f.label}
                   </option>

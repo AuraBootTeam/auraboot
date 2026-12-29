@@ -1,5 +1,6 @@
 import { Continuity, Surface, useConditions } from '../Continuity';
-import { Insights, ViewTools, chartConditions, type Links } from './Insights';
+import { MetricReview } from './MetricReview';
+import { readView, ViewTools, chartConditions, type Links } from './Insights';
 
 import { DrillPath, Documents } from '../DrillPath';
 import type { InitialBoard } from '../grid/dashboardPreview';
@@ -7,7 +8,9 @@ import { GeoSummary } from './GeoSummary';
 import { mapView } from './geoAudit';
 import { heatPage } from './heatmap';
 import { layer, layerRows } from './layers';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { SceneContext } from '../SharedScene';
+
+import { createContext, useRef, useContext, useEffect, useState, type ReactNode } from 'react';
 import { request } from '../../services/reportDesignerService';
 import { useBus } from '../panel/Panel';
 import { useLabel, buttonClass } from '../grid/GridSetup';
@@ -577,6 +580,28 @@ export function ChartArea({
     clear((n) => n + 1);
   }
   const board = state.board;
+  const scene = useContext(SceneContext);
+  const live = scene?.live;
+  const pending = useRef(scene?.pending.charts);
+  useEffect(() => {
+    if (!live || !board || !pending.current?.length) return;
+    const restored = readView(
+      JSON.stringify({ scope, selections: pending.current }),
+      scope,
+      board.charts,
+    );
+    pending.current = undefined;
+    if (scene) delete scene.pending.charts;
+    if (restored) set(restored);
+    else scene?.reject();
+  }, [live, board, scope, scene]);
+  useEffect(() => {
+    if (!live || !board) return;
+    live.charts = Object.values(links).filter((s): s is Selection => !!s);
+    return () => {
+      delete live.charts;
+    };
+  }, [links, live, board]);
   const first = board?.charts[0];
   const incoming = bus?.state.region;
   const externalFor = (group: string) =>
@@ -586,7 +611,6 @@ export function ChartArea({
         ? { source: '', keys: [input], prefix: [], group }
         : undefined;
   useConditions(board && !state.error ? chartConditions(board.charts, links) : []);
-  const current = first && (links[first.spec.group] ?? externalFor(first.spec.group));
 
   return (
     <Frozen.Provider value={{ selection: frozen, choose: mark }}>
@@ -674,7 +698,12 @@ export function ChartArea({
                 {t('清除联动', 'Clear links')}
               </button>
             </div>
-            {reader && first && showCards && <Insights chart={first} selection={current} />}
+            {reader && first && showCards && (
+              <MetricReview
+                charts={board.charts}
+                selected={(group) => links[group] ?? externalFor(group)}
+              />
+            )}
             <StageView stage={board.stage} rotation={rotation}>
               {(
                 board.stage?.items.map((f) => board.charts.find((c) => c.spec.id === f.id)!) ??

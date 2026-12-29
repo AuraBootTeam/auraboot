@@ -13,7 +13,7 @@ import { useLabel } from './grid/GridSetup';
 import type { Dataset, Filter } from './report';
 import './continuity.css';
 
-export type Condition = { id: string; label: string; value: Value | null };
+export type Condition = { id: string; label: string; value: Value | null; amount?: boolean };
 export const Continuity = createContext<{
   conditions: Condition[];
   publish: (conditions: Condition[]) => void;
@@ -42,12 +42,18 @@ export function scopeFilters(
   ds: Pick<Dataset, 'fields'>,
   mapping: Record<number, string> = {},
 ) {
+  const buckets: { field: string; members: string[] }[] = [];
   const filters: Filter[] = [],
     missing: number[] = [];
   const ids = conditions.map(({ id }, index) => mapping[index] ?? id);
-  conditions.forEach(({ value }, i) => {
+  conditions.forEach(({ value, amount }, i) => {
     const field = ds.fields.find((f) => f.id === ids[i]);
-    if (!field || value === null || (Array.isArray(value) && value.length !== 1)) {
+    if (
+      !field ||
+      ids.indexOf(ids[i]) !== i ||
+      value === null ||
+      (Array.isArray(value) && (!value.length || value.length > 256))
+    ) {
       missing.push(i);
       return;
     }
@@ -58,7 +64,28 @@ export function scopeFilters(
         value: { kind: 'literal', value: v },
         missing: 'reject',
       });
-    if (typeof value === 'object' && !Array.isArray(value)) {
+    if (Array.isArray(value) && value.length > 1) {
+      if (
+        field.type !== 'string' ||
+        value.some((v) => !v || v.length > 256) ||
+        buckets.some((b) => b.field === field.id)
+      )
+        missing.push(i);
+      else buckets.push({ field: field.id, members: [...new Set(value)] });
+    } else if (typeof value === 'object' && !Array.isArray(value)) {
+      if (amount) {
+        if (
+          !['decimal', 'integer'].includes(field.type) ||
+          ![value.start, value.end].every((v) => !v || /^-?\d+(?:\.\d+)?$/.test(v)) ||
+          (!value.start && !value.end)
+        ) {
+          missing.push(i);
+          return;
+        }
+        if (value.start) add('ge', value.start);
+        if (value.end) add('le', value.end);
+        return;
+      }
       if (field.type === 'date' && value.start && value.end) {
         add('ge', value.start);
         add('le', value.end);
@@ -70,7 +97,7 @@ export function scopeFilters(
       else missing.push(i);
     }
   });
-  return { filters, missing, ids };
+  return { filters, missing, ids, buckets };
 }
 
 export function Surface({

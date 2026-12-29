@@ -116,7 +116,7 @@ export function ExploreFields({ p, change }: Props) {
     measures: l('指标', 'Measures'),
   };
   const full = dimensions(p).length + measures.length >= 10;
-  function put(axis: Axis, id: string) {
+  function put(axis: Axis, id: string, before?: string) {
     const f = ds.fields.find((a) => a.id === id);
     if (!f) return;
     if (axis === 'measures') {
@@ -132,7 +132,9 @@ export function ExploreFields({ p, change }: Props) {
         rows: p.rows.filter((x) => x !== id),
         columns: p.columns.filter((x) => x !== id),
       };
-      next[axis].push(id);
+      const at = before ? next[axis].indexOf(before) : -1;
+      if (before === id) return;
+      next[axis].splice(at < 0 ? next[axis].length : at, 0, id);
       change(next);
     }
   }
@@ -199,6 +201,47 @@ export function ExploreFields({ p, change }: Props) {
       </aside>
       <div className="min-w-0 space-y-3">
         <h3>{l('分组与指标', 'Grouping and measures')}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <label>
+            {l('快速分组', 'Quick group')}{' '}
+            <select
+              className={input}
+              disabled={full && !p.rows.length}
+              value={p.rows[0] ?? ''}
+              onChange={(e) => {
+                const id = e.target.value;
+                change({
+                  rows: [id, ...p.rows.slice(1).filter((k) => k !== id)],
+                  columns: p.columns.filter((k) => k !== id),
+                });
+              }}
+            >
+              <option disabled value="">
+                {l('选择首个行维度', 'Choose first row field')}
+              </option>
+              {ds.fields
+                .filter((f) => !numeric(f) || p.rows.includes(f.id))
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {!dimensions(p).length && (
+            <div className="flex flex-wrap gap-2">
+              {ds.fields
+                .filter((f) => !numeric(f))
+                .sort((a, b) => Number(b.type === 'date') - Number(a.type === 'date'))
+                .slice(0, 3)
+                .map((f) => (
+                  <button key={f.id} className={btn} onClick={() => put('rows', f.id)}>
+                    {l('推荐分组', 'Suggested')} · {f.label}
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
         {(['rows', 'columns', 'measures'] as const).map((a) => (
           <div
             data-testid={'axis-' + a}
@@ -246,6 +289,12 @@ export function ExploreFields({ p, change }: Props) {
                     key={id}
                     draggable
                     onDragStart={(e) => e.dataTransfer.setData('text/plain', id)}
+                    onDrop={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      put(a, e.dataTransfer.getData('text/plain'), id);
+                    }}
+                    title={l('拖到此处插入，点击移除', 'Drop to insert before, click to remove')}
                     onClick={() => change({ [a]: p[a].filter((k) => k !== id) })}
                   >
                     {ds.fields.find((f) => f.id === id)?.label} ×

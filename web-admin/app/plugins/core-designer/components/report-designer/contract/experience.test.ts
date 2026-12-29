@@ -96,3 +96,62 @@ describe('delivery preview', () => {
     expect(calendarPreview(now, 'UTC', '24:01', true, [], [])).toBeUndefined();
   });
 });
+
+import { decodeScene } from './SharedScene';
+import { completion, growth, trend } from './charts/periods';
+import { testWatch } from './watchCells';
+describe('shared report scope', () => {
+  it('rejects locked, undeclared and stale query inputs', () => {
+    const field = {
+      id: 'region',
+      label: 'Region',
+      required: true,
+      kind: 'text' as const,
+      input: 'user' as const,
+    };
+    const view = JSON.stringify({ version: 1, scope: 'v1', params: { region: 'East' } });
+    expect(decodeScene(view, 'v1', [field])?.params.region).toBe('East');
+    expect(decodeScene(view, 'v1', [])).toBeUndefined();
+    expect(decodeScene(view, 'v2', [field])).toBeUndefined();
+    expect(decodeScene(view, 'v1', [{ ...field, readOnly: true }])).toBeUndefined();
+    expect(decodeScene(view, 'v1', [{ ...field, input: 'route' }])).toBeUndefined();
+  });
+  it('preserves multi-select and matrix pairs without accepting a Cartesian expansion', () => {
+    const many = { ...selection, prefix: [], keys: ['East', 'North'] };
+    expect(load([many])?.g).toEqual(many);
+    const matrix = { ...chart, spec: { ...chart.spec, mark: 'heatmap' as const } };
+    const read = (pairs: string[][]) =>
+      readView(JSON.stringify({ scope: 's', selections: [{ ...many, pairs }] }), 's', [matrix]);
+    expect(
+      read([
+        ['East', 'A'],
+        ['North', 'B'],
+      ])?.g?.pairs,
+    ).toHaveLength(2);
+    expect(
+      read([
+        ['East', 'B'],
+        ['North', 'A'],
+      ]),
+    ).toBeUndefined();
+  });
+  it('uses actual calendar peers, ignoring gaps and zero bases', () => {
+    const leaves = ['2025-01', '2025-11', '2025-12', '2026-01'].map((day, i) => ({
+      path: [day],
+      value: String([80, 10, 100, 120][i]),
+      count: 1,
+    }));
+    const data = { ...chart, labels: ['Month'], leaves };
+    expect(trend(data)).toMatchObject({ prior: { rate: '+20.0%' }, year: { rate: '+50.0%' } });
+    expect(trend({ ...data, leaves: leaves.filter((_, i) => i !== 2) })?.prior.rate).toBeNull();
+    expect(growth('1', '0')).toBeNull();
+    expect(completion('1010', '2020')).toBe('50.0%');
+    expect(completion('1010', '-1')).toBeNull();
+  });
+  it('previews thresholds without rounding or inventing previous values', () => {
+    expect(testWatch('GT', '10000000000000000000.01', '10000000000000000000')).toBe(true);
+    expect(testWatch('LT', '42', '42')).toBe(false);
+    expect(testWatch('PRESENT', '0')).toBe(true);
+    expect(testWatch('RISE', '42')).toBeUndefined();
+  });
+});

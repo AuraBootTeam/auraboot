@@ -1,3 +1,4 @@
+import { numeric } from '~/plugins/core-designer/components/report-designer/contract/modeling';
 import { DrillPath } from '~/plugins/core-designer/components/report-designer/contract/DrillPath';
 import { uid } from '~/plugins/core-designer/components/report-designer/contract/grid/commands';
 import './analysis-studio.css';
@@ -539,6 +540,31 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
           </>
         )}
       </div>
+      {result && (
+        <div className="flex flex-wrap gap-2 text-sm" data-testid="pivot-shortcuts">
+          {p.ds.fields
+            .filter((f) => !numeric(f) && !dimensions(p).includes(f.id))
+            .slice(0, 4)
+            .map((f) => (
+              <button
+                className={btn}
+                key={f.id}
+                disabled={dimensions(p).length + p.measures.length >= 10}
+                onClick={() => execute({ ...p, columns: [...p.columns, f.id], view: 'table' })}
+              >
+                {l('按列展开', 'Pivot by')} · {f.label}
+              </button>
+            ))}
+          {p.columns.length > 0 && (
+            <button
+              className={btn}
+              onClick={() => execute({ ...p, rows: p.columns, columns: p.rows, view: 'table' })}
+            >
+              {l('转置结果', 'Transpose')}
+            </button>
+          )}
+        </div>
+      )}
       <div className={compact ? 'min-w-0' : 'analysis-layout'}>
         {!compact && (
           <>
@@ -679,6 +705,29 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
               )}
 
               <Results
+                exclude={
+                  dimensions(p).length === 1 && !p.buckets?.length && !p.remainder
+                    ? (g) => {
+                        const value = g.key[0];
+                        if (value == null) return;
+                        void execute({
+                          ...p,
+                          ds: {
+                            ...p.ds,
+                            filters: [
+                              ...p.ds.filters,
+                              {
+                                field: dimensions(p)[0],
+                                operator: 'ne',
+                                missing: 'reject',
+                                value: { kind: 'literal', value },
+                              },
+                            ],
+                          },
+                        });
+                      }
+                    : undefined
+                }
                 onKeep={(g) => {
                   try {
                     const { ds, buckets } = drill(p, g);

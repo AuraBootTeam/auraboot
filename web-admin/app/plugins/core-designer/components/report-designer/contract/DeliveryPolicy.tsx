@@ -1,5 +1,5 @@
 import type { Plan } from './grid/PaperSheet';
-import { validWatch, watchCells } from './watchCells';
+import { validWatch, watchCells, testWatch } from './watchCells';
 import { useState } from 'react';
 import { request } from '../services/reportDesignerService';
 import { buttonClass, useLabel, inputClass } from './grid/GridSetup';
@@ -26,6 +26,8 @@ export function PolicyEditor({
   const cells = value.rule
     ? watchCells(preview?.pages.flatMap((p) => p.lines.flatMap((l) => l.boxes)) ?? [])
     : [];
+  const sample = cells.find((c) => c.id === value.cell?.trim());
+  const hit = testWatch(value.rule, sample?.raw, value.limit);
   return (
     <details className="basis-full" data-testid="subscription-policy">
       <summary>{t('投递条件、补班与留存', 'Conditions, working days and retention')}</summary>
@@ -60,6 +62,7 @@ export function PolicyEditor({
           {t('投递条件', 'Deliver when')}{' '}
           <select
             className={inputClass}
+            data-alert-rule
             value={value.rule ?? ''}
             onChange={(e) => onChange({ ...value, rule: e.target.value || undefined })}
           >
@@ -102,6 +105,12 @@ export function PolicyEditor({
                 onChange={(e) => onChange({ ...value, cell: e.target.value })}
               />
             </label>
+            {hit !== undefined && (
+              <output data-testid="watch-preview" className="basis-full text-blue-800">
+                {t('当前预览试算', 'Preview only')} · {sample?.raw} ·{' '}
+                {hit ? t('满足条件', 'Matches') : t('未满足条件', 'No match')}
+              </output>
+            )}
             <small className="basis-full">
               {t(
                 '按运行结果的全部页面核对，展开为多个值的单元格不会触发。',

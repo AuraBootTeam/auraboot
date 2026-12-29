@@ -469,6 +469,12 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
       .toBeTruthy();
     await page.setViewportSize(viewport);
   }
+  const pivot = page.getByTestId('pivot-shortcuts');
+  await pivot.getByRole('button', { name: /批次/ }).click();
+  await expect(page.getByTestId('axis-columns')).toContainText('批次');
+  await pivot.getByRole('button', { name: /转置结果|Transpose/ }).click();
+  await expect(page.getByTestId('axis-columns')).toContainText('区域');
+  await expect(grouped).toContainText('573');
   await command(page, /返回方案|Back to plans/).click();
   await directory.getByRole('searchbox').fill(code);
   await card.getByRole('button', { name: /用此数据制表|Build report/ }).click();
@@ -476,6 +482,10 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   await ask('按区域金额合计');
   expect((await run('sum')).totals.answer).toBe(573);
   await expect(page.getByTestId('metric-pulse')).toContainText('573');
+  await page.getByTestId('shared-input').fill('为什么异常？');
+  await page.getByTestId('shared-input').press('Enter');
+  await expect(page.getByTestId('guided-question')).toContainText('Central');
+  await expect(page.getByTestId('guided-question')).toContainText(/中位数|Median/);
   await page.getByTestId('metric-pulse').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('answer.png') });
   const evidence = page.getByTestId('answer-evidence');
