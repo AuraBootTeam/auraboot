@@ -25,7 +25,7 @@ try {
   const archive = process.argv[2] ? resolve(process.argv[2]) : join(root,
     JSON.parse(run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', root], 0, process.cwd()))[0].filename);
   writeFileSync(join(root, 'package.json'), '{"private":true}');
-  run('npm', ['install', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', archive]);
+  run('npm', ['install', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org', archive]);
   const skills = ['data-modeling', 'dsl-gitops', 'permissions', 'runtime-ops', 'testing', 'ui-builder', 'workflow']
     .map(name => 'auraboot-' + name);
   // Exercise the installed binary, including nested commands and help exits.
