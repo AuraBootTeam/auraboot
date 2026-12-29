@@ -37,9 +37,6 @@ dependencyManagement {
         // every MyBatis-Plus query that selects them at runtime.
         dependency 'com.github.jsqlparser:jsqlparser:5.3'
 
-        dependency "io.jsonwebtoken:jjwt-api:${jwtVersion}"
-        dependency "io.jsonwebtoken:jjwt-impl:${jwtVersion}"
-        dependency "io.jsonwebtoken:jjwt-jackson:${jwtVersion}"
 
         dependency "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:${jacksonVersion}"
         dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
@@ -47,7 +44,7 @@ dependencyManagement {
         dependency 'at.yawk.lz4:lz4-java:1.11.4'
         dependency 'org.xerial.snappy:snappy-java:1.1.10.9'
         dependency 'org.bouncycastle:bcprov-jdk18on:1.85'
-        dependency 'org.apache.httpcomponents.client5:httpclient5:5.6.3'
+        dependency 'org.apache.httpcomponents.client5:httpclient5:5.6.5'
         dependency "org.apache.commons:commons-configuration2:${commonsConfigurationVersion}"
         dependency "org.apache.commons:commons-lang3:${commonsLangVersion}"
         dependency "org.apache.commons:commons-text:${commonsTextVersion}"
@@ -61,7 +58,7 @@ dependencyManagement {
             entry 'httpcore5'
             entry 'httpcore5-h2'
         }
-        dependencySet(group: 'org.apache.tomcat.embed', version: '11.0.27') {
+        dependencySet(group: 'org.apache.tomcat.embed', version: '11.0.30') {
             entry 'tomcat-embed-core'
             entry 'tomcat-embed-el'
             entry 'tomcat-embed-websocket'
