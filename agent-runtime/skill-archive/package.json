@@ -1,0 +1,10 @@
+{
+  "name": "@auraboot/skill-archive",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "dependencies": {
+    "archive-reader": "npm:tar@8.2.3"
+  }
+}
