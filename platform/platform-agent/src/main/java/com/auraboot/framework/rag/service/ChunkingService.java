@@ -24,6 +24,10 @@ public class ChunkingService {
      * @return list of text chunks
      */
     public List<ChunkResult> chunk(String text, int chunkSize, int overlap) {
+        return chunk(text,chunkSize,overlap,true);
+    }
+
+    public List<ChunkResult> chunk(String text, int chunkSize, int overlap, boolean markdown) {
         if (text == null || text.isBlank()) return List.of();
         if (chunkSize <= 0) chunkSize = 500;
         if (overlap < 0) overlap = 0;
@@ -40,12 +44,13 @@ public class ChunkingService {
                 throw new IllegalArgumentException("Invalid document scope");
             }
             List<ChunkResult> scoped = new ArrayList<>();
-            for (ChunkResult part : chunk(body, Math.max(64, chunkSize - prefix.length()), overlap)) {
+            for (ChunkResult part : chunk(body, Math.max(64, chunkSize - prefix.length()), overlap, markdown)) {
                 scoped.add(buildChunk(prefix + part.content(), part.index()));
             }
             return scoped;
         }
 
+        if (!markdown) return plain(text,chunkSize,overlap);
         var sections = ManualSections.split(text,chunkSize,overlap,this);
         if (sections.isEmpty()) return plain(text,chunkSize,overlap);
         List<ChunkResult> chunks = new ArrayList<>();

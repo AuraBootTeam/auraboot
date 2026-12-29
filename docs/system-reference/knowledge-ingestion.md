@@ -99,7 +99,7 @@ Managers can append pass or fail decisions with a reason to a delivered row. The
 
 ### Technical manuals and optional semantic ranking
 
-Reindex a new release to apply section-aware chunking. Plain ATX headings are carried into the text below them. Pipe tables with a delimiter row keep a header on every chunk and an individual row may exceed the target size. Fenced code disables this pass. Existing indexed chunks retain their original boundaries. PDF text extraction can lose layout and table labels. Review a sample before activating a release.
+Reindex a new release to apply section-aware chunking. For Markdown files and untyped text, plain ATX headings are carried into the text below them. Pipe tables with a delimiter row keep a header on every chunk and an individual row may exceed the target size. Fenced code disables this pass. File preview and ingestion bypass Markdown structure detection for PDF and other declared non-Markdown formats so that embedded code comments cannot become section titles. Existing indexed chunks retain their original boundaries. PDF text extraction can lose layout and table labels. Review a sample before activating a release.
 
 A manual line with strong query anchors can supply a verbatim excerpt. Numeric operating points and adjacent restrictions matter. Ties, mixed document sections and incomplete evidence can still require manual review. Equivalent spellings of a unit do not authorize changing its scale.
 

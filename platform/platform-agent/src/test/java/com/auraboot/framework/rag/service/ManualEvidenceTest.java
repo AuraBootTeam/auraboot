@@ -21,6 +21,17 @@ class ManualEvidenceTest {
         assertThat(chunks.getLast().content()).isEqualTo("# 设备\n## 安装\n先关闭电源。");
     }
 
+    @Test void literalCommentsInNonMarkdownFilesAreNotSectionTitles() {
+        var pipeline = new KbChunkIngestPipeline(service,null,null,null);
+        String text = "# sample command\n" + "Ordinary paragraph ends here.\n".repeat(8);
+        var pdf = pipeline.split(text,64,0,"PDF");
+        assertThat(pdf).hasSizeGreaterThan(1);
+        assertThat(pdf.stream().filter(c -> c.content().contains("# sample command")).count()).isEqualTo(1);
+        assertThat(pipeline.split(text,64,0,"md")).allMatch(c -> c.content().startsWith("# sample command"));
+        assertThat(pipeline.split("@scope line=test\n"+text,90,0,"txt").getLast().content())
+                .startsWith("@scope line=test").doesNotContain("sample command");
+    }
+
     @Test void avoidsDecimalAndPartialLineBreaks() {
         var chunks = service.chunk("检测台测试结束后确认。\n输出电压为12.65 V。\n检测外壳是否完好。",21,4);
         assertThat(chunks).anyMatch(c -> c.content().contains("12.65 V"));

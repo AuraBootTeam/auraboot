@@ -40,9 +40,15 @@ public class KbChunkIngestPipeline {
     private final KnowledgeLineageService lineageService;
 
     List<ChunkingService.ChunkResult> split(String text, Integer chunkSize, Integer chunkOverlap) {
+        return split(text,chunkSize,chunkOverlap,null);
+    }
+
+    List<ChunkingService.ChunkResult> split(String text, Integer chunkSize, Integer chunkOverlap, String type) {
         int size = chunkSize != null && chunkSize > 0 ? chunkSize : DEFAULT_CHUNK_SIZE;
         int overlap = chunkOverlap != null && chunkOverlap >= 0 ? chunkOverlap : DEFAULT_CHUNK_OVERLAP;
 
+        if (type != null && !type.isBlank() && !type.equalsIgnoreCase("md") && !type.equalsIgnoreCase("markdown"))
+            return chunkingService.chunk(text,size,overlap,false);
         return chunkingService.chunk(text, size, overlap);
     }
 
@@ -63,7 +69,14 @@ public class KbChunkIngestPipeline {
     public IngestOutcome ingestChunks(long tenantId, String kbPid, String docPid, String text,
                                       Integer chunkSize, Integer chunkOverlap, String embeddingProvider,
                                       Function<ChunkingService.ChunkResult, String> metadataFn) {
-        List<ChunkingService.ChunkResult> chunks = split(text, chunkSize, chunkOverlap);
+        return ingestChunks(tenantId,kbPid,docPid,text,chunkSize,chunkOverlap,embeddingProvider,metadataFn,null);
+    }
+
+    @Transactional
+    public IngestOutcome ingestChunks(long tenantId, String kbPid, String docPid, String text,
+                                      Integer chunkSize, Integer chunkOverlap, String embeddingProvider,
+                                      Function<ChunkingService.ChunkResult, String> metadataFn, String type) {
+        List<ChunkingService.ChunkResult> chunks = split(text, chunkSize, chunkOverlap,type);
         KnowledgeLineageService.IngestLineage lineage =
                 lineageService.beginIngest(tenantId, kbPid, docPid);
         if (chunks.isEmpty()) {
