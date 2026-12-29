@@ -1,6 +1,8 @@
 # Working with AuraBoot from this repository
 
-Use this checkout alone. Start with the offline path for plugin work. A running
+For **Agent + DSL applications**, start with [the published CLI and seven bundled Skills](docs/system-reference/agent/README.md). No SDK is required. Use the installed CLI's help and schemas for its version. Follow [development](docs/system-reference/agent/development.md), [business tests](docs/system-reference/agent/testing.md) and [delivery](docs/system-reference/agent/delivery.md). For errors use [troubleshooting](docs/system-reference/agent/troubleshooting.md). Package maintainers have a separate [release checklist](docs/system-reference/agent/maintainers.md).
+
+For source work use this checkout alone. Start with the offline path for plugin work. A running
 instance and credentials are needed only for live discovery, integration and
 acceptance. Run shell examples in Bash from the repository root.
 

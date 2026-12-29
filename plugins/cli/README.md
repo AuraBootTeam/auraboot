@@ -7,6 +7,32 @@ AuraBoot Plugin CLI — scaffold, validate, build, and publish plugins.
 Requires Node.js 20 or newer. This minimum includes the patched HTTP transport dependency.
 
 ```bash
+set -eu
+mkdir tickets-lab
+cd tickets-lab
+npm init -y >/dev/null
+npm install --save-dev --save-exact --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.0
+export PATH="$PWD/node_modules/.bin:$PATH"
+aura --version
+aura skills install --client codex --root .
+aura skills check --client codex --root .
+aura skills find testing
+aura skills show testing --section 'Design checks'
+```
+
+Start in an empty parent directory using Bash and Node 22 LTS or newer.
+Keep the project bin directory on PATH when you enter your plugin. In a new
+shell repeat the PATH export from tickets-lab. Use claude or cursor for other
+clients. For Agent + DSL development the CLI includes the Skills, schemas,
+templates and MCP server. No SDK, source checkout or login is required offline.
+
+Continue with the [offline walkthrough](https://github.com/AuraBootTeam/auraboot/blob/main/docs/system-reference/agent/development.md).
+The guide on main can be newer than your package. Check local help and skills show.
+Back up edits before reinstalling project Skills after a version change.
+
+### Build from source
+
+```bash
 # From the repository root
 cd plugins/cli
 npm ci --ignore-scripts --no-audit --no-fund

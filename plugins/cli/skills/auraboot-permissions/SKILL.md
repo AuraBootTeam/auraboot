@@ -40,3 +40,7 @@ Governance layer flags undeclared permissions referenced by menus, missing grant
 - cross-tenant → expect isolation
 
 When a permission is denied unexpectedly, read the platform permission audit log for the real `permissionCode` rather than guessing at scope/owner.
+
+## Recheck existing members
+
+Compare a fresh install with an upgrade of a role that already has grants. Review grantDrift and both sides of grantUpgrades in `aura plugin plan . --expect-tenant "$AURA_TEST_TENANT"`. Stop for explicit review of additions and removals. Follow auraboot-dsl-gitops for synchronization. Sign in again as the affected member. Prove the newly allowed command succeeds, revoked access fails and another member's records remain outside a self-only scope.
