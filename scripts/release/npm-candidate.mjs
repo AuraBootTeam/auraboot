@@ -64,6 +64,6 @@ async function main() {
   appendFileSync(output, 'integrity=' + item.integrity + '\n');
   appendFileSync(summary, ['### ' + item.name + '@' + version, 'Commit: ' + process.env.GITHUB_SHA,
     'Mode: ' + mode, 'SHA-512: `' + item.integrity + '`',
-    'No version is public until npm approval and successful public verification.'].join('\n\n') + '\n');
+    'This step only prepares a candidate. Approval on npm makes a staged version public. Verify separately.'].join('\n\n') + '\n');
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

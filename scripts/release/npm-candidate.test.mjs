@@ -7,7 +7,7 @@ import { groups } from './toolchain.mjs';
 const workflow = readFileSync('.github/workflows/npm-toolchain.yml', 'utf8');
 const [build, stage] = workflow.split('\n  stage:\n');
 test('dispatch only, safe default, exact package choices and main-only staging', () => {
-  assert.deepEqual(workflow.match(/^  [\w-]+:(?=\n)/gm)?.slice(0, 1), ['  workflow_dispatch:']);
+  assert.deepEqual(workflow.split('\non:\n')[1].split('\npermissions:')[0].match(/^  [\w-]+:/gm), ['  workflow_dispatch:']);
   assert.match(workflow, /options: \[prepare, stage, verify\]\s+default: prepare/);
   assert.ok(workflow.includes('options: [' + Object.values(groups).flat().join(', ') + ']'));
   assert.match(stage, /needs: candidate/);
