@@ -10,15 +10,18 @@ const root = resolve(import.meta.dirname, '..');
 const consumer = mkdtempSync(join(tmpdir(), 'aura-sdk-'));
 const packages = ['dsl-types', 'nav-model', 'plugin-sdk'];
 try {
-  for (const name of packages) {
+  const inputs = process.argv.slice(2);
+  assert.ok(inputs.length === 0 || inputs.length === packages.length);
+  if (!inputs.length) for (const name of packages) {
     execFileSync('pnpm', ['pack', '--pack-destination', consumer], {
       cwd: join(root, 'packages', name), stdio: 'inherit',
     });
   }
-  const archives = readdirSync(consumer).filter(file => file.endsWith('.tgz'));
+  const archives = inputs.length ? inputs.map(file => resolve(file)) :
+    readdirSync(consumer).filter(file => file.endsWith('.tgz')).map(file => join(consumer, file));
   assert.equal(archives.length, packages.length);
   writeFileSync(join(consumer, 'package.json'), '{"type":"module","private":true}');
-  execFileSync('npm', ['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', ...archives.map(a => './' + a)],
+  execFileSync('npm', ['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', ...archives],
     { cwd: consumer, stdio: 'inherit' });
   const docs = readFileSync(join(root, 'packages/plugin-sdk/README.md'), 'utf8');
   const example = docs.match(/```ts\n([\s\S]*?)```/)?.[1];

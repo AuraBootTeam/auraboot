@@ -153,3 +153,9 @@ plugins/cli/schemas/
 .gradle/
 build/
 .aura-tests/
+
+# CLI distribution copies of root notices
+/plugins/cli/LICENSE.txt
+/plugins/cli/NOTICE
+/plugins/cli/LICENSE-SCOPE.md
+/plugins/cli/LICENSE-LEGACY-2.0.txt

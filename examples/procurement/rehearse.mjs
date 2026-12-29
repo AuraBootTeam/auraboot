@@ -1,10 +1,10 @@
+import { cliEntry } from './cli-entry.mjs';
 import { runSuite } from './run-suite.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { build } from './build-full.mjs';
 import { withActors, purchaseCycle, evaluate } from './full-cycle.mjs';
@@ -32,7 +32,7 @@ function cli(mode, dir, ...args) {
   const result = spawnSync(
     process.execPath,
     [
-      fileURLToPath(new URL('../../plugins/cli/dist/index.js', import.meta.url)),
+      cliEntry,
       '--json',
       'plugin',
       mode,

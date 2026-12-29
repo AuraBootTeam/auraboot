@@ -123,3 +123,18 @@ The suite covers two suppliers bidding on four materials. Each award joins the s
 For rollback, the first allocation write is valid and a second has an invalid quantity. The runner requires the side-effect error, the original parent and the same child PID inventory. For a separate test failure the rehearsal expects 11 units instead of the actual 10 and checks all five inventories against their baselines. After upgrade the old suite must reject the rule version with no writes. The browser readback command above verifies the main purchase records after these tests.
 
 Cleanup uses one generated text marker per fixture, stores returned PIDs in memory and verifies them before deletion. A soft-deleted allocation retains its storage row. The separate disposable award parent exercises native nested cascade deletion. Ordinary errors trigger cleanup. If execution is killed, inspect and dispose of the test tenant. Avoid replaying with reused actor credentials on a different deployment.
+
+## Test an external CLI installation
+
+Install the approved CLI archive in an empty project. Set these variables in
+the shell used for the rehearsals above. The example fails on a missing,
+linked or mismatched package. Unset both to resume source development.
+
+```bash
+export AURA_CLI_PROJECT=/absolute/path/to/consumer
+export AURA_CLI_VERSION=2.0.0
+node examples/procurement/check-changes.mjs
+```
+
+The offline check does not verify live compatibility. Use the authorized
+tenant and write controls above for the award suite and browser readback.

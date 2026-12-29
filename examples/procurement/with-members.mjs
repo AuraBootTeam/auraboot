@@ -1,3 +1,4 @@
+import { cliEntry } from './cli-entry.mjs';
 // Opt-in fixture for an isolated development tenant. Never print generated credentials.
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -50,7 +51,7 @@ try {
     process.execPath,
     generated
       ? [
-          'plugins/cli/dist/index.js',
+          cliEntry,
           'test',
           'run',
           'examples/procurement',

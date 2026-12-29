@@ -1,5 +1,5 @@
+import { cliEntry } from './cli-entry.mjs';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,7 @@ export function runSuite(ns, actors, dir, repeats = 1) {
       const result = spawnSync(
         process.execPath,
         [
-          fileURLToPath(new URL('../../plugins/cli/dist/index.js', import.meta.url)),
+          cliEntry,
           '--json',
           'test',
           mode,

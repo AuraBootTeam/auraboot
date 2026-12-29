@@ -2,7 +2,7 @@
 
 All notable changes to `@auraboot/cli`. Format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## 2.0.0 — pending (GAP-300 Layer 1)
+## 2.0.0 — Agent development and delivery
 
 ### Breaking
 - New sample plugins generate model-prefixed field codes and uppercase permission namespaces. Existing files are unchanged. Command scaffolding leaves state transitions to authors who can specify a valid target or rules.
