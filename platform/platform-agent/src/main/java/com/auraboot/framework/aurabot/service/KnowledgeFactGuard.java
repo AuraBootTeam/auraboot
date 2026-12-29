@@ -194,15 +194,44 @@ public final class KnowledgeFactGuard {
         return facts;
     }
 
-    static boolean canCompare(String question,String direct) {
-        return !scalars(question,direct).isEmpty();
+    static final String QUOTE_PREFIX="匹配到以下原文，请核对适用条件。\n\n`";
+
+    // Only compare complete single-record quotations. Never flatten a sheet or a multi-hop chain.
+    private static String proseQuote(String question,String direct) {
+        if (question==null || question.isBlank() || direct==null || direct.length()>540
+                || !direct.startsWith(QUOTE_PREFIX) || !direct.endsWith("`")
+                || direct.length()<=QUOTE_PREFIX.length()+1) return "";
+        String body=direct.substring(QUOTE_PREFIX.length(),direct.length()-1);
+        if (body.isBlank() || body.matches("(?s).*[\\p{Cntrl}`·].*") || body.startsWith("#")
+                || body.startsWith("@") || unitMismatch(question,body)) return "";
+        return body;
+    }
+
+    private static boolean completeQuote(String answer,String body,List<String> evidence) {
+        if (body.isEmpty() || evidence.size()!=1) return false;
+        String source=evidence.getFirst();
+        if (source.startsWith("@scope ") && source.contains("\n")) source=source.substring(source.indexOf('\n')+1);
+        if (!body.equals(source.strip()) || answer.contains("`")) return false;
+        // Equality, not fragment containment. A condition or an additional assertion changes the key.
+        String key=StatementEquivalence.canonical(body);
+        return key.length()>=4 && key.equals(StatementEquivalence.canonical(answer));
+    }
+
+    static boolean canCompare(String question,String direct,List<String> evidence) {
+        if (!scalars(question,direct).isEmpty() || SheetClaim.bind(question,direct,evidence)!=null) return true;
+        String body=proseQuote(question,direct);
+        return evidence!=null && evidence.size()==1 && evidence.getFirst()!=null && completeQuote(body,body,evidence);
     }
 
     /** Preserve order-independent complete claims. Never discard a condition, sign or duplicate a field. */
     public static boolean preferModel(String question,String answer,String direct,List<String> evidence) {
         if (answer==null || answer.length()>500 || evidence==null || evidence.isEmpty()) return false;
         var facts=scalars(question,direct);
-        if (facts.isEmpty() || evidence.size()>8 || evidence.stream().anyMatch(s->s==null || s.length()>16000)) return false;
+        if (evidence.size()>8 || evidence.stream().anyMatch(s->s==null || s.length()>16000)) return false;
+        if (facts.isEmpty()) {
+            var cell=SheetClaim.bind(question,direct,evidence);
+            return cell!=null ? cell.matches(answer) : completeQuote(answer,proseQuote(question,direct),evidence);
+        }
         var remaining=new java.util.ArrayList<>(facts);
         Scalar first=facts.getFirst();
         boolean shared=!first.axis.isEmpty() && facts.stream().allMatch(f->

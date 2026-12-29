@@ -618,7 +618,7 @@ public class AuraBotChatService {
             TurnOutcome streamOutcome;
             String reply = knowledgeOnlyReply(request, (tools != null && !tools.isEmpty()) || formSkill != null,
                     contextAssembly.emptyKnowledge(), contextAssembly.sourceExcerpt());
-            boolean compare=KnowledgeFactGuard.canCompare(request.getMessage(),reply)
+            boolean compare=KnowledgeFactGuard.canCompare(request.getMessage(),reply,contextAssembly.sourceTexts())
                     && !contextAssembly.sourceTexts().isEmpty() && contextAssembly.sourceTexts().size()<=8;
             if (reply != null && !compare) {
                 sink.onTextChunk(reply);
