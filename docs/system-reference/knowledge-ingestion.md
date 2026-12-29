@@ -215,3 +215,11 @@ Use the [P15 fixtures](../../platform/platform-agent/src/test/resources/rag/p15/
 Native parsing detects explicit minimum, maximum and unit columns with centered field labels and aligned variant names. Preserve the operating section in the projected value. The parser requires two ordered numeric bounds and a model group for each projected row. A page number after a borderless matrix can precede an explicit continuation. Repeated operating points in continued groups are rejected. The retrieval service can promote an eligible specification block when subject, field and condition agree before the top-k cut. Numeric verification supports padded decimals, unit names and alternate range connectors within individually bound claims. A changed endpoint or unmatched fact still fails.
 
 See the [P16 frozen evaluation inputs](../../platform/platform-agent/src/test/resources/rag/p16/README.md). Expanded contexts and gold evidence are offline diagnostic arms. The normal retrieval and chat budgets are unchanged.
+
+### P17 quantity tokens and parameter cards
+
+A physical measurement attached to its unit can be part of a search condition. Recognized measurements are excluded from the required identifier list. Explicit identifiers such as a work order followed by a number and unit-like suffix remain eligible for exact filtering. This changes candidate selection only. Quantity agreement still needs verification.
+
+For page-local parameter cards, a unique title can bind measurements and subordinate conditions. Unmarked continuation pages do not inherit the subject. High-confidence visual model matrices require distinct model headers and a consistent column count. Unrecognized or sparse cells do not shift into adjacent columns. The existing native and OCR paths remain available. Reimport documents to refresh existing projections.
+
+The knowledge answer guard can retain a bound scalar expressed in a different SI scale when the conversion is exact and the question does not request a particular unit. The original condition must still be present. See [P17 fixtures](../../platform/platform-agent/src/test/resources/rag/p17/README.md) for the product and supplied-evidence protocols.
