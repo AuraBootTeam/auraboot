@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { DslBlockV3, ModelFieldDefinition } from '../types';
+import { createModelFieldBlock } from '../registry/createBlockTemplate';
 import type { PageTemplate } from './pageTemplateRegistry';
 
 type Slot = [string, string, string, string];
@@ -57,6 +58,8 @@ const field = ([id, zh, en, component]: Slot, code: string, required: boolean): 
 export function businessTemplate(
   scenario: Scenario,
   mapping: Record<string, string>,
+  writable: ModelFieldDefinition[],
+  locale: string,
 ): PageTemplate {
   const { id, name, english, slots } = scenario;
   return {
@@ -80,9 +83,16 @@ export function businessTemplate(
         title: text(name, english),
         props: { columns: 2 },
         layout: { span: 12 },
-        blocks: slots.map((slot, index) =>
-          field(slot, mapping[slot[0]], id !== 'customer' || index < 2),
-        ),
+        blocks: [
+          ...slots.map((slot, index) => {
+            const code = mapping[slot[0]];
+            const required = writable.some((f) => f.code === code && f.required);
+            return field(slot, code, required || id !== 'customer' || index < 2);
+          }),
+          ...writable
+            .filter((f) => f.required && !Object.values(mapping).includes(f.code))
+            .map((f) => createModelFieldBlock(f, 'field', new Set<string>(), locale)),
+        ],
       });
       if (id === 'purchase')
         blocks.push({
@@ -201,6 +211,13 @@ export function TemplateBinding({
           ? '仅列出类型匹配的可编辑字段。缺少字段时请先完善模型。'
           : 'Only compatible editable fields appear. Add missing fields to your model first.'}
       </p>
+      {complete && writable.some((f) => f.required && !Object.values(mapping).includes(f.code)) && (
+        <p className="mt-2 text-xs text-blue-700" data-testid="template-extra-required">
+          {zh
+            ? '将同时添加模型中未绑定的必填字段。'
+            : 'Other required model fields will also be added.'}
+        </p>
+      )}
       <footer className="mt-5 flex justify-end gap-3">
         <button type="button" className="rounded-md border px-4 py-2" onClick={onCancel}>
           {zh ? '取消' : 'Cancel'}
@@ -210,7 +227,7 @@ export function TemplateBinding({
           className="rounded-md bg-blue-600 px-4 py-2 text-white disabled:opacity-40"
           data-testid="apply-business-form"
           disabled={!complete}
-          onClick={() => onApply(businessTemplate(scenario, mapping))}
+          onClick={() => onApply(businessTemplate(scenario, mapping, writable, locale))}
         >
           {zh ? '应用模板' : 'Apply'}
         </button>
