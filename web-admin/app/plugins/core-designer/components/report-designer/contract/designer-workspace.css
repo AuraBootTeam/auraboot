@@ -1,0 +1,402 @@
+@media (min-width: 1024px) {
+  :not([data-workspace-shell])
+    > div
+    > #app-sidebar:not([aria-hidden]):has(~ [data-print='content'] [data-design]) {
+    display: none;
+  }
+}
+[data-design] {
+  --desk-offset: 56px;
+  --desk-height: calc(100dvh - var(--desk-offset));
+  padding: 0;
+  background: var(--report-canvas);
+  color: var(--report-ink);
+  scroll-padding-top: 104px;
+  &[data-focus] {
+    --desk-offset: 0px;
+  }
+  & [data-design-flow] {
+    display: flex;
+    flex-direction: column;
+    max-width: none;
+    > * {
+      margin: 0;
+      min-width: 0;
+    }
+    > header {
+      order: -6;
+      position: sticky;
+      top: 0;
+      z-index: 35;
+      padding: 6px 14px;
+      background: white;
+      border-bottom: 1px solid var(--report-line);
+    }
+    > header > div:first-child {
+      min-width: 0;
+      flex: 1;
+      align-items: center;
+      flex-wrap: nowrap;
+    }
+    > header p {
+      background: var(--report-selected);
+      color: var(--report-accent);
+      padding: 3px 7px;
+      border-radius: 6px;
+      font-weight: 600;
+      order: 0;
+    }
+    > header h1 {
+      font-size: 16px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    > :is(.design-block-host, [data-testid='grid-editor']) {
+      order: -2;
+    }
+    > [role='alert'],
+    > [data-testid='draft-conflict'] {
+      order: -3;
+    }
+  }
+  & [data-testid='studio-tools'] {
+    border: none;
+    box-shadow: none;
+  }
+  & [data-testid='studio-tools'] fieldset {
+    padding: 0;
+    gap: 4px;
+  }
+  & [data-testid='report-workbench'] {
+    order: -5;
+    position: sticky;
+    top: 49px;
+    z-index: 30;
+    padding: 4px 12px;
+    gap: 3px;
+    border-radius: 0;
+    border-width: 0 0 1px;
+    box-shadow: none;
+  }
+  &
+    :is(
+      [data-testid='studio-tools'] fieldset,
+      [data-testid='report-workbench'],
+      .design-actions,
+      .design-formula,
+      [data-testid='workbook']
+    )
+    :is(button, select, summary, input) {
+    font-size: 13px;
+    padding: 4px 8px;
+    min-height: 29px;
+    line-height: 20px;
+    border-radius: 6px;
+  }
+  &
+    :is([data-testid='studio-tools'] fieldset, [data-testid='report-workbench'], .design-actions)
+    > :is(button, select),
+  & [data-testid='report-workbench'] > details > summary {
+    border-color: transparent;
+    background: transparent;
+    color: var(--report-muted);
+  }
+  &
+    :is([data-testid='studio-tools'] fieldset, [data-testid='report-workbench'], .design-actions)
+    > button:is(:hover:enabled, [aria-pressed='true'], [data-studio='canvas']),
+  & [data-testid='report-workbench'] > button:first-child,
+  & [data-testid='report-workbench'] > details > summary:hover {
+    background: var(--report-selected);
+    color: var(--report-accent);
+  }
+  & :is(button, summary, input, select):focus-visible {
+    outline: 2px solid var(--report-focus);
+    outline-offset: 1px;
+  }
+  & [data-testid='draft-status'] {
+    padding-inline: 8px;
+    color: var(--report-success);
+  }
+  & [data-testid='studio-tools'] .report-action {
+    padding: 6px 12px;
+    min-height: 36px;
+  }
+  & :is([data-testid='grid-editor'], [data-testid='block-editor']) {
+    display: flex;
+    flex-direction: column;
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+  & .design-stage {
+    order: -2;
+    grid-template-columns: minmax(0, 1fr) 264px;
+    grid-template-rows: minmax(0, 1fr);
+    border-bottom: 1px solid var(--report-line);
+  }
+  & .block-stage {
+    grid-template-columns: 204px minmax(0, 1fr) 264px;
+    height: max(440px, calc(var(--desk-height) - 94px));
+  }
+  & [data-testid='block-library'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    overflow: auto;
+    border-right: 1px solid var(--report-line);
+  }
+  & [data-testid='block-library'] h3 {
+    grid-column: 1/-1;
+    padding: 8px 0;
+    font-weight: 600;
+  }
+  & [data-testid='block-library'] button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 6px;
+    padding: 9px 2px;
+    border-radius: 8px;
+    color: var(--report-muted);
+    font-size: 13px;
+  }
+  & [data-testid='block-library'] svg {
+    color: var(--report-accent);
+  }
+  & [data-testid='block-library'] .design-outline {
+    grid-column: 1/-1;
+    flex-direction: row;
+    justify-content: start;
+    text-align: left;
+    padding: 6px 9px;
+    overflow-wrap: anywhere;
+  }
+  & .design-outline span {
+    font: 12px monospace;
+  }
+  & [data-testid='block-library'] button:is(:hover:enabled, [aria-current='true']) {
+    background: var(--report-selected);
+    color: var(--report-accent);
+  }
+  & :is(.design-paper, .design-scroll) {
+    max-height: none;
+    background:
+      radial-gradient(#d9dce7 0.8px, transparent 0.9px) 0 0/16px 16px,
+      #f3f4f9;
+  }
+  & .design-paper {
+    padding: clamp(18px, 3vw, 48px);
+    border-right: 1px solid var(--report-line);
+  }
+  & .design-paper > button {
+    display: block;
+    max-width: 900px;
+    margin: 0 auto 16px;
+    padding: 22px;
+    border-radius: 8px;
+    box-shadow: 0 2px 5px #2025490a;
+  }
+  & .design-paper > button[aria-pressed='true'] {
+    border-color: var(--report-accent);
+    box-shadow: 0 0 0 2px #5545ce29;
+  }
+  & .design-paper > button > span:first-child {
+    color: var(--report-accent);
+  }
+  & [data-testid='report-properties'] {
+    min-width: 0;
+    max-height: none;
+    background: white;
+    padding: 0 14px 18px;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+  & [data-testid='report-properties'] h3 {
+    padding: 14px 0;
+    background: white;
+    color: var(--report-ink);
+    font-size: 14px;
+  }
+  & [data-testid='report-properties'] select {
+    padding-right: 24px;
+    text-overflow: ellipsis;
+  }
+  & [data-testid='report-properties'] input[type='checkbox'] {
+    accent-color: var(--report-accent);
+  }
+  & [data-testid='report-properties'] :is(input, select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    border-radius: 6px;
+    border-color: var(--report-line);
+  }
+  & .design-actions {
+    order: -5;
+    padding: 4px 10px;
+    gap: 3px;
+  }
+  & .design-formula {
+    order: -4;
+    padding: 4px 12px;
+  }
+  & .design-formula span {
+    color: var(--report-accent);
+  }
+  & .design-formula input {
+    min-width: 0;
+  }
+  &
+    [data-testid='grid-editor']
+    > :is([role='alert'], #live-formula-hint, [data-testid='lookup-help'], .design-completion) {
+    order: -3;
+  }
+  & .grid-stage {
+    height: max(365px, calc(var(--desk-height) - 270px));
+  }
+  & .grid-stage > fieldset {
+    min-width: 0;
+    overflow: auto;
+    background: white;
+  }
+  & .grid-stage > div {
+    display: flex;
+    flex-direction: column;
+  }
+  & .grid-stage > div > div:first-child {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    flex: none;
+    padding: 6px 12px;
+  }
+  & [data-binding] {
+    white-space: nowrap;
+    background: var(--report-selected);
+    color: var(--report-accent);
+    border: 0;
+    border-radius: 5px;
+  }
+  & .design-scroll {
+    flex: 1;
+  }
+  & .design-scroll table {
+    background: white;
+  }
+  & [data-testid='workbook'] {
+    min-width: 0;
+    order: -1;
+    padding: 5px 10px;
+    background: white;
+  }
+  & [data-testid='workbook'] fieldset {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  & [role='tablist'] {
+    flex: 1 1 210px;
+    border: none;
+  }
+  & [role='tab'][aria-selected='true'] {
+    color: var(--report-accent);
+    background: var(--report-selected);
+    border-color: var(--report-accent);
+  }
+  @media (max-width: 1200px) {
+    & [data-design-flow] > header,
+    & [data-testid='report-workbench'] {
+      position: relative;
+      top: auto;
+    }
+    & .block-stage {
+      grid-template-columns: 160px minmax(0, 1fr) 225px;
+    }
+  }
+  @media (max-width: 800px) {
+    & .design-stage {
+      display: flex;
+      height: auto;
+      flex-direction: column;
+    }
+    & [data-testid='block-library'] {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      flex-wrap: nowrap;
+    }
+    & [data-testid='block-library'] > * {
+      flex: none;
+    }
+    & [data-testid='block-library'] button {
+      padding: 6px 12px;
+    }
+    & .design-scroll {
+      flex: auto;
+      max-height: 55vh;
+    }
+    & .design-paper {
+      max-height: 50vh;
+    }
+    & [data-testid='report-properties'] {
+      max-height: 42vh;
+      overflow: auto;
+    }
+    & .design-dock {
+      width: 100%;
+    }
+    & .design-format [data-testid='sheet-tools'] > div:first-child {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    & .design-format [data-testid='sheet-tools'] > div:first-child > * {
+      flex-shrink: 0;
+    }
+    & .grid-stage > fieldset {
+      order: 2;
+    }
+    & .grid-stage [data-testid='report-properties'] {
+      max-height: 34vh;
+    }
+    & [role='tablist'] {
+      flex-basis: 100%;
+    }
+  }
+}
+[data-design] {
+  & .design-paper > button[data-insert] {
+    position: relative;
+  }
+  & .design-paper > button[data-insert]::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--report-accent);
+    top: -10px;
+  }
+  & .design-paper > button[data-insert='after']::before {
+    top: auto;
+    bottom: -10px;
+  }
+  & .design-format {
+    order: -5;
+    min-width: 0;
+  }
+  & .design-format [data-testid='sheet-tools'] > div:first-child {
+    font-size: 12px;
+    padding: 3px 12px;
+  }
+  & .design-format :is(button, select) {
+    font-size: 12px;
+    min-height: 28px;
+    padding: 3px 6px;
+  }
+  & .design-paper [data-testid='header-preview'] > span {
+    background: var(--report-canvas);
+    font-size: 13px;
+    color: var(--report-ink);
+  }
+}

@@ -27,7 +27,7 @@ import { localTrial, type Snapshot } from './localTrial';
 import { formatDecimal } from '../CalendarPreview';
 import { TrialPanel } from './TrialPanel';
 import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, GripVertical, Redo2, Undo2, X } from 'lucide-react';
+import { Check, Download, GripVertical, X } from 'lucide-react';
 import type { CellGridReport, Cell } from '../report';
 import { GridError, Coordinates, address, columnName, rectangle, type Point } from './coordinates';
 import {
@@ -120,7 +120,7 @@ export function GridEditor({
   const [zoom, setZoom] = useState(100);
   const [draft, setDraft] = useState<string | undefined>(initialInput?.text);
   const [error, setError] = useState<GridError>();
-  const { past, future } = journal.log;
+
   const input = useRef<HTMLInputElement>(null);
   const table = useRef<HTMLTableElement>(null);
   const composing = useRef(false);
@@ -447,20 +447,6 @@ export function GridEditor({
         >
           {anchor ? t('拆分选区', 'Split selection') : t('合并选区', 'Merge selection')}
         </button>
-        <select
-          className={buttonClass}
-          aria-label={t('画布比例', 'Canvas scale')}
-          value={zoom}
-          onChange={(e) => setZoom(Number(e.target.value))}
-        >
-          {Array.from(new Set([50, 75, 85, 100, 125, 150, 200, zoom]))
-            .sort((a, b) => a - b)
-            .map((n) => (
-              <option key={n} value={n}>
-                {n}%
-              </option>
-            ))}
-        </select>
       </StudioTools>
       <BookTabs
         range={range}
@@ -518,25 +504,7 @@ export function GridEditor({
           <DetailBinding key={p.r + ':' + p.c} doc={doc} point={p} run={run} />
         )}
       </fieldset>
-      <div className="flex flex-wrap items-center gap-1.5 border-b p-2">
-        <button
-          className={buttonClass}
-          disabled={!past.length || editing}
-          aria-label={t('撤销', 'Undo')}
-          data-report-command="undo"
-          onClick={() => moveHistory(-1)}
-        >
-          <Undo2 size={17} />
-        </button>
-        <button
-          className={buttonClass}
-          disabled={!future.length || editing}
-          aria-label={t('重做', 'Redo')}
-          data-report-command="redo"
-          onClick={() => moveHistory(1)}
-        >
-          <Redo2 size={17} />
-        </button>
+      <div className="design-actions flex flex-wrap items-center gap-1.5 border-b p-2">
         <HistoryMenu log={journal.log} move={moveHistory} disabled={editing} />
         {(['rows', 'columns'] as const).map((axis) => (
           <select
@@ -680,7 +648,7 @@ export function GridEditor({
           value={zoom}
           onChange={(e) => setZoom(Number(e.target.value))}
         >
-          {[60, 75, 90, 100, 125, 150].map((z) => (
+          {[50, 60, 75, 85, 90, 100, 125, 150, 200].map((z) => (
             <option key={z} value={z}>
               {z}%
             </option>
@@ -695,7 +663,7 @@ export function GridEditor({
           {t('导出模板', 'Export template')}
         </button>
       </div>
-      <div className="flex items-center gap-2 border-b px-3 py-2">
+      <div className="design-formula flex items-center gap-2 border-b px-3 py-2">
         <span className="w-16 font-mono font-semibold text-blue-700">{address(p)}</span>
         <span className="font-serif text-base text-slate-500 italic">fx</span>
         <input
@@ -761,7 +729,7 @@ export function GridEditor({
           {formulaHint}
         </p>
       )}
-      <fieldset disabled={editing}>
+      <fieldset className="design-format" disabled={editing}>
         <SheetTools
           idx={idx}
           doc={doc}
@@ -875,7 +843,7 @@ export function GridEditor({
         </div>
       )}
       {prefix && (
-        <div className="flex gap-2 px-3">
+        <div className="design-completion flex gap-2 px-3">
           {functions
             .filter((f) => f.startsWith(prefix.toUpperCase()))
             .map((f) => (
@@ -896,7 +864,7 @@ export function GridEditor({
           {editing && error.at + 1}
         </div>
       )}
-      <div className="grid grid-cols-[minmax(0,1fr)_13rem] max-md:grid-cols-1">
+      <div className="design-stage grid-stage grid grid-cols-[minmax(0,1fr)_13rem] max-md:grid-cols-1">
         <div className="min-w-0">
           <div className="flex max-h-28 flex-wrap items-center gap-1.5 overflow-auto border-b px-3 py-2">
             <strong className="mr-1 text-xs">{t('数据绑定', 'Bind data')}</strong>
@@ -916,7 +884,7 @@ export function GridEditor({
               </button>
             ))}
           </div>
-          <div className="max-h-[58vh] overflow-auto">
+          <div className="design-scroll max-h-[58vh] overflow-auto">
             <table
               ref={table}
               tabIndex={-1}
@@ -1176,7 +1144,7 @@ export function GridEditor({
                             background: extending
                               ? '#dbeafe'
                               : (style?.fill ??
-                                (marked ? '#eff6ff' : zone ? '#effcf9' : undefined)),
+                                (marked ? 'var(--report-selected)' : zone ? '#effcf9' : undefined)),
                             outline: zone ? '1px dashed #0d9488' : undefined,
                             outlineOffset: -1,
                             color: style?.color,
@@ -1195,7 +1163,7 @@ export function GridEditor({
                                   ? 'inset 0 0 0 3px #0d9488'
                                   : 'inset 0 0 0 3px #7c3aed'
                                 : current
-                                  ? 'inset 0 0 0 2px #2563eb'
+                                  ? 'inset 0 0 0 2px var(--report-accent)'
                                   : ref
                                     ? 'inset 0 0 0 2px #059669'
                                     : marked

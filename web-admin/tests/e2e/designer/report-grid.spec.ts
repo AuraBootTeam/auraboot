@@ -4303,7 +4303,15 @@ for (const block of [false, true]) {
     request,
   }) => {
     const code = await seedModel(request);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await modelGrid(page, code, false, block);
+    const first = block ? page.locator('button[id^="block-source-"]').first() : slot(page, 'A1');
+    await expect(first).toBeInViewport({ ratio: 1 });
+    if (!block) await expect(slot(page, 'A10')).toBeInViewport({ ratio: 1 });
+    await first.click();
+    await expect(first).toHaveAttribute(block ? 'aria-pressed' : 'aria-selected', 'true');
+    await expect(page.getByTestId('report-properties').locator('h3')).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath(block ? 'UX04.png' : 'UX05.png') });
     const model = page.getByTestId('data-model');
     await model.locator('summary').first().click();
     const source = model.locator('[data-dataset-selector]');
@@ -4354,8 +4362,8 @@ for (const block of [false, true]) {
         'true',
       );
     }
-    await tools.getByRole('button', { name: /回退一步|Step back/ }).click();
-    await tools.getByRole('button', { name: /前进一步|Step forward/ }).click();
+    await tools.getByRole('button', { name: /^撤销$|^Undo$/ }).click();
+    await tools.getByRole('button', { name: /^重做$|^Redo$/ }).click();
     await press('Alt+F3');
     await expect(page.getByTestId('report-properties').locator(':focus')).toHaveCount(1);
     const before = await selected.innerText();
@@ -5213,18 +5221,18 @@ for (const block of [true, false]) {
     await page.screenshot({ path: info.outputPath('runtime.png') });
     await preview.getByRole('button', { name: /返回设计|Back to design/ }).click();
     const tools = page.getByTestId('studio-tools');
-    await tools.getByRole('button', { name: /回退一步|Step back/ }).click();
+    await tools.getByRole('button', { name: /^撤销$|^Undo$/ }).click();
     await expect(heading).toHaveText('区域销售核算');
     if (!block) await expect(slot(page, 'B2')).toBeEmpty();
-    await tools.getByRole('button', { name: /前进一步|Step forward/ }).click();
+    await tools.getByRole('button', { name: /^重做$|^Redo$/ }).click();
     await expect(heading).toHaveText('发布前核对');
     expect(writes).toBe(0);
     await input.fill(block ? '删除区块3' : 'C2 =B2*3');
     await submit.click();
     await expect(diff).toBeVisible();
-    await tools.getByRole('button', { name: /回退一步|Step back/ }).click();
+    await tools.getByRole('button', { name: /^撤销$|^Undo$/ }).click();
     await expect(diff).toHaveCount(0);
-    await tools.getByRole('button', { name: /前进一步|Step forward/ }).click();
+    await tools.getByRole('button', { name: /^重做$|^Redo$/ }).click();
     await expect(diff).toHaveCount(0);
     await input.fill('每页20行');
     await submit.click();

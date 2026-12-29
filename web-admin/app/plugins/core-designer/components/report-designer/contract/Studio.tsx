@@ -181,7 +181,8 @@ export function StudioTools({ doc, label, journal, move, bind, children }: Props
           className={btn + ' inline-flex items-center gap-1'}
           onClick={() => move(-1)}
           disabled={!journal.log.past.length}
-          aria-label={t('回退一步', 'Step back')}
+          data-report-command="undo"
+          aria-label={t('撤销', 'Undo')}
           title="Ctrl / ⌘ + Z"
         >
           <Undo2 size={16} />
@@ -191,7 +192,8 @@ export function StudioTools({ doc, label, journal, move, bind, children }: Props
           className={btn + ' inline-flex items-center gap-1'}
           onClick={() => move(1)}
           disabled={!journal.log.future.length}
-          aria-label={t('前进一步', 'Step forward')}
+          data-report-command="redo"
+          aria-label={t('重做', 'Redo')}
           title="Ctrl / ⌘ + Y"
         >
           <Redo2 size={16} />
@@ -222,6 +224,7 @@ export function StudioTools({ doc, label, journal, move, bind, children }: Props
             title="Ctrl / ⌘ + Enter"
           >
             <CheckCheck size={16} />
+            {t('校验', 'Check')}
           </button>
           <button
             className={btn + ' inline-flex items-center gap-1'}
@@ -231,6 +234,7 @@ export function StudioTools({ doc, label, journal, move, bind, children }: Props
             title="Ctrl / ⌘ + S"
           >
             <Save size={16} />
+            {t('保存', 'Save')}
           </button>
           <button
             data-studio="preview"

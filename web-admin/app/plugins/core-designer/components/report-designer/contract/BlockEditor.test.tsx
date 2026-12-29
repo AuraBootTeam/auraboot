@@ -63,3 +63,19 @@ it('keeps group paging rules across duplicate, delete and undo', () => {
   fireEvent.click(screen.getByText('Undo'));
   expect(last()).toEqual(copy);
 });
+it('tracks selection by identity across outline navigation and keyboard moves', () => {
+  openDesigner();
+  fireEvent.click(screen.getByTestId('add-chart'));
+  const chart = screen.getByTestId('canvas-chart');
+  const outline = () => Array.from(document.querySelectorAll('.design-outline'));
+  expect(outline().at(-1)).toHaveAttribute('aria-current', 'true');
+  fireEvent.click(outline()[0]);
+  expect(screen.getByTestId('canvas-richText')).toHaveFocus();
+  expect(chart).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(chart);
+  fireEvent.keyDown(chart, { key: 'ArrowUp', altKey: true });
+  expect(outline()[1]).toHaveAttribute('aria-current', 'true');
+  expect(chart).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByText('Undo'));
+  expect(outline().at(-1)).toHaveAttribute('aria-current', 'true');
+});
