@@ -155,3 +155,45 @@ node web-admin/tests/e2e/agent-control-plane/showcases/live.mjs .local/run.json 
 ### S12 维修持续关注
 
 沿用 S10 已发布的维修应用及独占合成库配置。运行 `AURA_TIMED_REPAIR=1 node web-admin/tests/e2e/agent-control-plane/showcases/live.mjs .local/run.json repairWatch`。不设置变量时使用工作台立即复查。定时模式在离开运行页面后等待一轮真实检查，不改数据库时间或等待预算。业务账号仅需已验证的工单、设备和复检读写边界，复检结果由有权编辑的管理员在表单登记。脚本包含跨成员拒绝、他设备与他故障对照、复检未决、不通过、通过、同类新工单及 SQL 防重核对。对照组为 inspections、watch、changedBatch。
+
+## S17 到期、部分履行与复查
+
+沿用上面的隔离库、模型、成员和登录配置。每次运行都会产生业务记录，请勿指向生产环境。以仓库根目录为工作目录。每轮首行 Evidence 后的路径为该轮输出目录。
+
+```bash
+runner=web-admin/tests/e2e/agent-control-plane/showcases
+node "$runner/live.mjs" .local/run.json publishDeadline
+# 将 ASSET 设为上一步输出目录
+export AURA_DEADLINE_APP="$(cat "$ASSET/app.txt")"
+node "$runner/live.mjs" .local/run.json deadline
+node "$runner/live.mjs" .local/run.json publishBook
+node "$runner/live.mjs" .local/run.json publishHire
+# BOOK 和 HIRE 分别指向两个发布目录
+for dir in "$BOOK" "$HIRE"; do
+  AURA_VARIANT="$dir/variant.json" node "$runner/live.mjs" .local/run.json verifyVariant
+done
+node "$runner/live.mjs" .local/run.json watchLimit
+```
+
+保留每次生成的 spec、发布结果、首次失败及修复后证据。variant.json 供测试造数和 SQL 对照使用。模型只见业务问题和当前成员可读的工具定义。核对新增结构是否需要手设 Agent，分别记录发布、查询、持续委托、写入与解除结果。watchLimit 消耗真实命名查询额度，在专用环境单独执行。
+
+### 两租户与两个工作进程
+
+在多租户隔离库运行两个启用轮询的 Java 实例。两个成员会话分别用本租户配置，设置 fixture 为 deadline-only，先各自发布并验证图书应用。保存 Playwright 登录状态至私有文件。按上面的 AURA_VARIANT 分别运行 deadlineQueue，甲设置 AURA_WATCH_COUNT=9，乙设为 1。只使用未过期、成功核实且互不重复的 plans.json。运行下方命令，配置文件的 tenants 按甲乙顺序，各含字符串 id、登录状态路径 login 和计划文件路径 plans。顶层还需 baseURL、database 和每轮独立的 output 文件路径。
+
+```bash
+node "$runner/deadline-race.mjs" .local/race.json
+```
+
+脚本验证当前租户、列表隔离、拒绝跨租户停止、各条首检版本和命中，再通过原身份停止本轮委托。提交期间 Worker 可能已经开始工作，按 queued 中 revision 为零的数量报告实际积压。乙从创建到完成首检须小于 10 秒。异常退出后检查残留，避免将清理失败混入下一轮。
+
+### 七天实跑
+
+固定 Java 版本并在独占运行目录存放 frozen.jar 和 server.pid。使用 Python 3.11 以上和本机只读查询权限。保留 AURA_DEADLINE_APP，执行 startDeadlineSoak。首轮检查后 180 秒内启动采样，SOAK 指向该次输出目录。
+
+```bash
+node "$runner/live.mjs" .local/run.json startDeadlineSoak
+python3 "$runner/observe-deadline.py" "$SOAK/soak.json" auraboot_1 .local/stack "$SOAK/samples.jsonl"
+```
+
+按本机槽位替换数据库名。采样按分钟追加。检查运行记录、业务余额、写入次数、预算、版本、进程内存和时间连续性。只有同版本覆盖 85 次检查、至少 168 小时且全程一致才输出 PASS。保持数据库和 Java 在线，禁止用后续重跑补齐缺口。登录状态、模型凭据、环境配置和证据全部保存在私有目录。

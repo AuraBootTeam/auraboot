@@ -8,6 +8,38 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SetPlanCoverageTest {
+    @Test void missingObligationActionMustBeCorrectedBeforeEvaluation() {
+        var turn = new SetPlanCoverage();
+        var question = "持续关注逾期，关联提醒任务";
+        String edge = "提醒任务（来源）";
+        turn.observe(Map.of("inspect", List.of()),
+                Map.of("outcome","definitions","next",List.of(edge)), question);
+        var input = new java.util.HashMap<>(Map.of("due","日期","quantity","数量",
+                "completed","完成量","state","状态","active","有效"));
+        assertNotNull(turn.deadlineCorrection(input,question));
+        input.put("action",edge);
+        assertNotNull(turn.deadlineCorrection(input,question));
+        turn.observe(Map.of("inspect",List.of(edge)),
+                Map.of("outcome","definitions","fields",Map.of()),question);
+        assertNull(turn.deadlineCorrection(input,question));
+        assertNotNull(turn.deadlineCorrection(input,question+"，包含延期判断"));
+        assertNotNull(turn.deadlineCorrection(input,question+"，按金额降序"));
+    }
+
+    @Test void qualifiedAmountMustNotBeGuessed() {
+        var turn = new SetPlanCoverage();
+        String question = "持续关注逾期";
+        turn.observe(Map.of("inspect", List.of()), Map.of("outcome", "definitions", "next", List.of()), question);
+        for (var child : List.of("明细", "任务")) {
+            turn.observe(Map.of("inspect", List.of(child)), Map.of("outcome", "definitions", "fields", Map.of()), question);
+        }
+        var plan = new java.util.HashMap<>(Map.of("due", "日期", "state", "状态", "active", "有效",
+                "quantity", "总量", "completed", "明细.数量", "settlement", "明细", "action", "任务"));
+        assertNotNull(turn.deadlineCorrection(plan, question));
+        plan.put("completed", "数量");
+        assertNull(turn.deadlineCorrection(plan, question));
+    }
+
     @Test void terminalTimelineCoversOnlyItsVerifiedObject() {
         var turn = new SetPlanCoverage();
         String question = "哪些客户最近动态没有活动？";
@@ -24,6 +56,24 @@ class SetPlanCoverageTest {
         turn.observe(Map.of("inspect", List.of("最近动态", "活动明细")),
                 Map.of("outcome", "definitions"), "检查活动明细");
         assertNotNull(turn.correction(rules));
+    }
+
+    @Test void timelinesAreAlternativeTerminalPaths() {
+        var turn = new SetPlanCoverage();
+        turn.observe(Map.of("inspect", List.of()),
+                Map.of("outcome", "definitions", "timelines", List.of("动态", "活动")), "动态");
+        var correction = turn.correction(List.of(Map.of("path", List.of("动态", "活动"))));
+        assertEquals(List.of("动态"), correction.get("terminalPath"));
+        assertNull(turn.correction(List.of(Map.of("path", List.of("动态")))));
+    }
+
+    @Test void directTimelineInspectionAlsoIdentifiesTerminalPaths() {
+        var turn = new SetPlanCoverage();
+        turn.observe(Map.of("inspect", List.of("动态")),
+                Map.of("outcome", "definitions", "level", 1, "terminalTimeline", true,
+                        "object", "活动", "next", List.of()), "动态中的活动");
+        assertNotNull(turn.correction(List.of(Map.of("path", List.of("动态", "活动")))));
+        assertNull(turn.correction(List.of(Map.of("path", List.of("动态")))));
     }
 
     @Test void truncatedPathIsAPlanErrorNotEvidenceOfMissingData() {

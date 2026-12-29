@@ -1,3 +1,4 @@
+import { deadlineVariants } from './deadline-variants.mjs';
 import { scaleBenchmark } from './scale.mjs';
 import { operations } from './actions.mjs';
 import { advanced } from './advanced.mjs';
@@ -195,7 +196,7 @@ export function metrics({
       timeout: 180000,
     });
     await admin
-      .getByRole('button', { name: /AI\s*生成/ })
+      .getByRole('button', { name: /AI\s*生成|开始生成/ })
       .first()
       .click();
     const spec = await (await generate).json();
@@ -204,7 +205,7 @@ export function metrics({
     const apply = admin.waitForResponse((r) => r.url().endsWith('/nl-modeling/apply'), {
       timeout: 90000,
     });
-    await admin.getByRole('button', { name: '部署为插件' }).click();
+    await admin.getByRole('button', { name: /部署为插件|应用到系统/ }).click();
     const result = await (await apply).json();
     assert.equal(result.code, '0', result.message);
     await admin
@@ -212,11 +213,14 @@ export function metrics({
       .first()
       .waitFor({ timeout: 20000 });
     await capture(admin, 'blind-published');
-    await grant(
-      admin,
-      'showcase_buyer',
-      models.flatMap((m) => ['read', 'create'].map((op) => 'model.' + prefix + '_' + m + '.' + op)),
-    );
+    if (config.fixture !== 'deadline-only')
+      await grant(
+        admin,
+        'showcase_buyer',
+        models.flatMap((m) =>
+          ['read', 'create'].map((op) => 'model.' + prefix + '_' + m + '.' + op),
+        ),
+      );
     writeFileSync(output + '/app.txt', prefix);
   }
   async function insert(page, prefix, model, values) {
@@ -397,8 +401,38 @@ export function metrics({
   }
   return {
     scale: scaleBenchmark({ config, tenant, output, login, list, ask, read, insert }),
-    ...operations({ waitForRestart, config, tenant, output, login, list, ask, read, capture, post, insert }),
+    ...operations({
+      waitForRestart,
+      config,
+      tenant,
+      output,
+      login,
+      list,
+      ask,
+      read,
+      capture,
+      post,
+      insert,
+    }),
     ...advanced({ config, tenant, output, login, read, capture, list, ask, post, insert, grant }),
+    ...deadlineVariants({
+      publishBlind,
+      insert,
+      ask,
+      list,
+      read,
+      output,
+      tenant,
+      login,
+      capture,
+      config,
+    }),
+    publishDeadline: () =>
+      publishBlind(
+        'obs_' + crypto.randomUUID().slice(0, 6),
+        '资产借用管理应用。四个模型。借用单 ticket 有借用主题 subject、应还日期 deadline 日期、借出数量 issued 正整数、资产价值 worth 整数、单据状态 stage（静态字典，有效 live、作废 void）。归还明细 settlement 有明细名称 line_name、对应借单 document_id 引用 ticket、归还数量 units 正整数。延期审批 extension 有审批名称 request_name、延期借单 origin_id 引用 ticket、延期至 until_date 日期、审批结论 decision（静态字典，已批准 approved、待审 pending、驳回 denied）。催还任务 reminder 有任务标题 task_name、待催借单 target_id 引用 ticket。',
+        ['ticket', 'settlement', 'extension', 'reminder'],
+      ),
     benchmark,
     publishMetric,
     multiReport,

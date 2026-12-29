@@ -32,6 +32,11 @@ public class ObservationService {
     private final RepairObservation repairs;
 
     void validateBinding(AnalysisHistory.Snapshot source, AnalysisActionCatalog.Binding binding) {
+        if (binding.deadline()) {
+            if (!binding.version().equals(source.receipt().get("actionVersion")))
+                throw unavailable();
+            return;
+        }
         var stamp = source.receipt().get("repairStamp");
         if (binding.task()) {
             if (stamp != null) throw unavailable();
@@ -122,22 +127,28 @@ public class ObservationService {
     }
 
     private void start(ObservationChange request) {
-        if (!Set.of(1, 60, 1440).contains(request.minutes())
+        if (!Set.of(1, 60, 120, 1440).contains(request.minutes())
                 || request.checks() < 1
                 || request.checks() > 100) throw unavailable();
         var s = history.forAction(request.id());
+        var conditions =
+                s.plan().containsKey("deadline")
+                        ? List.of(s.plan().get("deadline"))
+                        : s.plan().get("rules");
         if (!"set_result".equals(s.receipt().get("outcome"))
                 || Boolean.TRUE.equals(s.receipt().get("partial"))
-                || !(s.plan().get("rules") instanceof List<?> rules)
+                || !(conditions instanceof List<?> rules)
                 || !(s.plan().get("scope") instanceof Map<?, ?> scope)
                 || !List.of("filters", "selected", "excluded").stream()
                         .allMatch(k -> List.of().equals(scope.get(k)))) throw unavailable();
         var model = (String) s.plan().get("page");
-        var binding = catalog.resolve(model);
+        var binding = catalog.resolve(s);
         var receipt = new LinkedHashMap<>(s.receipt());
-        if (binding.task() == Boolean.TRUE.equals(receipt.get("repairWatch"))
+        if ((!binding.deadline()
+                        && binding.task() == Boolean.TRUE.equals(receipt.get("repairWatch")))
                 || !Boolean.TRUE.equals(receipt.get("monitorable"))) throw unavailable();
-        if (binding.task()) ownerField(model);
+        if (binding.deadline()) receipt.put("actionVersion", binding.version());
+        else if (binding.task()) ownerField(model);
         else receipt.put("repairStamp", repairs.stamp(model, binding));
         var watch =
                 new AnalysisHistory.Snapshot(
@@ -236,6 +247,15 @@ public class ObservationService {
                 && getCurrentUserPid().equals(row.get(field));
     }
 
+    private Map<String, String> visible(String model, Set<String> ids) {
+        var node = records.node(getCurrentTenantId(), model);
+        if (node.title() == null || !node.visible().contains(node.title())) throw unavailable();
+        var labels = new HashMap<String, String>();
+        for (var row : sets.readLinked(model, "pid", ids, 120))
+            labels.put((String) row.get("pid"), RelatedAggregation.title(row.get(node.title())));
+        return labels;
+    }
+
     private Map<String, String> owned(String model, Set<String> ids) {
         var node = records.node(getCurrentTenantId(), model);
         if (node.title() == null
@@ -264,13 +284,43 @@ public class ObservationService {
             var model = (String) source.plan().get("page");
             for (String code : source.versions().keySet()) records.node(getCurrentTenantId(), code);
             var items = new ArrayList<ObservationItem>();
-            var binding = catalog.resolve(model);
+            var binding = catalog.resolve(source);
             validateBinding(source, binding);
             var keys =
                     job.cases().stream()
                             .map(Case::pid)
                             .collect(java.util.stream.Collectors.toSet());
-            if (binding.task()) {
+            if (binding.deadline()) {
+                var fresh = sets.observe(source);
+                var titles = sets.readLinked(model, "pid", keys, 100);
+                var title = records.node(getCurrentTenantId(), model).title();
+                for (var row : titles) {
+                    String pid = (String) row.get("pid");
+                    for (var c : job.cases())
+                        if (pid.equals(c.pid())) {
+                            int i = fresh.ids().indexOf(pid);
+                            String label =
+                                    i < 0
+                                            ? RelatedAggregation.title(row.get(title))
+                                            : (String)
+                                                    ((List<?>) fresh.receipt().get("rows")).get(i);
+                            String status =
+                                    i < 0
+                                            ? (fresh.contacts().contains(pid)
+                                                    ? "fulfilled"
+                                                    : "changed")
+                                            : c.status();
+                            if (i >= 0 && !Set.of("overdue", "arranged").contains(status))
+                                status = "changed";
+                            items.add(new ObservationItem(label, status, c.since(), c.reminders()));
+                        }
+                }
+                items.sort(
+                        Comparator.comparingInt(
+                                item ->
+                                        ((List<?>) fresh.receipt().get("rows"))
+                                                .indexOf(item.label())));
+            } else if (binding.task()) {
                 var labels = owned(model, keys);
                 for (var c : job.cases())
                     if (labels.containsKey(c.pid()))
@@ -333,17 +383,25 @@ public class ObservationService {
         var source = job.source();
         var model = (String) source.plan().get("page");
         var latest = sets.observe(source);
-        var binding = catalog.resolve(model);
+        var binding = catalog.resolve(source);
         validateBinding(source, binding);
         var current =
                 binding.task() ? owned(model, Set.copyOf(latest.ids())) : Map.<String, String>of();
         var evidence =
-                binding.task()
+                binding.task() || binding.deadline()
                         ? Map.<String, RepairObservation.Evidence>of()
                         : repairs.read(model, binding, Set.copyOf(latest.ids()));
         var ids = new ArrayList<String>();
         var labels = new ArrayList<Object>();
         for (var c : job.cases()) {
+            if (binding.deadline()) {
+                int index = latest.ids().indexOf(c.pid());
+                if (index >= 0 && "overdue".equals(c.status())) {
+                    ids.add(c.pid());
+                    labels.add(latest.rows().get(index));
+                }
+                continue;
+            }
             if (!binding.task()) {
                 var row = evidence.get(c.pid());
                 if (row == null
@@ -378,6 +436,7 @@ public class ObservationService {
         return Set.of(
                         "attention",
                         "reminder",
+                        "overdue",
                         "inspection",
                         "recurring",
                         "rejected",
@@ -392,21 +451,55 @@ public class ObservationService {
     }
 
     static Case next(Case old, String pid, String label, boolean task, long now) {
-        boolean ongoing = old != null && open(old.status());
-        long since = ongoing ? old.since() : now;
-        long notified = ongoing ? old.notified() : now;
-        int reminders = ongoing ? old.reminders() : 0;
-        if (now - notified >= 86400) {
-            notified = now;
-            reminders++;
+        return Lifecycle.CONTACT.advance(old, pid, label, task, now);
+    }
+
+    // The event that closes an issue is independent of its pending action.
+    enum Lifecycle {
+        CONTACT("attention", "waiting", "resolved"),
+        BALANCE("overdue", "arranged", "fulfilled");
+        final String initial, waiting, closed;
+
+        Lifecycle(String initial, String waiting, String closed) {
+            this.initial = initial;
+            this.waiting = waiting;
+            this.closed = closed;
         }
-        return new Case(
-                pid,
-                label,
-                since,
-                reminders > 0 ? "reminder" : task ? "waiting" : "attention",
-                reminders,
-                notified);
+
+        boolean ongoing(String state) {
+            return state.equals(initial)
+                    || state.equals(waiting)
+                    || (this == CONTACT && state.equals("reminder"));
+        }
+
+        Case advance(Case old, String pid, String label, boolean task, long now) {
+            boolean ongoing = old != null && ongoing(old.status());
+            long since = ongoing ? old.since() : now;
+            long notified = ongoing ? old.notified() : now;
+            int reminders = ongoing ? old.reminders() : 0;
+            if (now - notified >= 86400) {
+                notified = now;
+                reminders++;
+            }
+            return new Case(
+                    pid,
+                    label,
+                    since,
+                    this == CONTACT && reminders > 0 ? "reminder" : task ? waiting : initial,
+                    reminders,
+                    notified);
+        }
+
+        Case retire(Case old, boolean verified) {
+            if (this == CONTACT && !ongoing(old.status())) return old;
+            return new Case(
+                    old.pid(),
+                    old.label(),
+                    old.since(),
+                    verified ? closed : "changed",
+                    old.reminders(),
+                    old.notified());
+        }
     }
 
     void scan(Job job) {
@@ -415,16 +508,16 @@ public class ObservationService {
             throw unavailable();
         var s = job.source();
         var model = (String) s.plan().get("page");
-        var binding = catalog.resolve(model);
+        var binding = catalog.resolve(s);
         validateBinding(s, binding);
-        var hit = sets.observe(s);
+        var hit = sets.observe(s, job.id(), job.remaining() % 12 == 0);
         var previous = new LinkedHashMap<String, Case>();
         job.cases().forEach(c -> previous.put(c.pid(), c));
         var cases = new ArrayList<Case>();
         long now = Instant.now().getEpochSecond();
         var ids = new HashSet<>(hit.ids());
         ids.addAll(previous.keySet());
-        if (!binding.task()) {
+        if (!binding.deadline() && !binding.task()) {
             cases.addAll(
                     RepairObservation.assess(
                             repairs.read(model, binding, ids),
@@ -432,13 +525,14 @@ public class ObservationService {
                             previous,
                             now));
         } else {
-            var labels = owned(model, ids);
+            var lifecycle = binding.deadline() ? Lifecycle.BALANCE : Lifecycle.CONTACT;
+            var labels = binding.deadline() ? visible(model, ids) : owned(model, ids);
             var current = new LinkedHashSet<>(hit.ids());
             current.retainAll(labels.keySet());
             var pending = catalog.pendingTasks(model, binding, current);
             for (String pid : current) {
                 cases.add(
-                        next(
+                        lifecycle.advance(
                                 previous.remove(pid),
                                 pid,
                                 labels.get(pid),
@@ -446,17 +540,8 @@ public class ObservationService {
                                 now));
             }
             for (var old : previous.values()) {
-                if (!labels.containsKey(old.pid())) continue;
-                cases.add(
-                        !open(old.status())
-                                ? old
-                                : new Case(
-                                        old.pid(),
-                                        old.label(),
-                                        old.since(),
-                                        hit.contacts().contains(old.pid()) ? "resolved" : "changed",
-                                        old.reminders(),
-                                        old.notified()));
+                if (labels.containsKey(old.pid()))
+                    cases.add(lifecycle.retire(old, hit.contacts().contains(old.pid())));
             }
         }
         if (cases.size() > 100) throw unavailable();

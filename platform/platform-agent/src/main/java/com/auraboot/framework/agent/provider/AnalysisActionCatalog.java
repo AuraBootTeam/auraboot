@@ -42,9 +42,21 @@ class AnalysisActionCatalog {
             String parent,
             String category,
             String state) {
+        boolean deadline(){return state==null && prefix==null;}
         boolean task() {
             return prefix != null;
         }
+    }
+
+    Binding resolve(AnalysisHistory.Snapshot source) {
+        String model=(String)source.plan().get("page");
+        if(!(source.plan().get("deadline") instanceof Map<?,?> spec))return resolve(model);
+        var child=new DeadlinePlan(sets,records.node(MetaContext.getCurrentTenantId(),model),spec).action;
+        var target=child.node();
+        var choices=new ArrayList<Binding>();
+        discover(choices,target,Set.of(target.title(),child.reference()),child.reference(),"创建"+target.label(),null,null,null,null);
+        if(choices.size()!=1)throw unavailable();
+        return choices.getFirst();
     }
 
     Binding resolve(String model) {
@@ -193,9 +205,9 @@ class AnalysisActionCatalog {
     }
 
     Set<String> pendingTasks(String model, Binding binding, Set<String> ids) {
-        if (!binding.task()) throw unavailable();
+        if (!binding.task() && !binding.deadline()) throw unavailable();
         return sets.readLinked(binding.model(), binding.reference(), ids, 500).stream()
-                .filter(x -> pendingTask(model, binding, x))
+                .filter(x -> binding.deadline() || pendingTask(model, binding, x))
                 .map(x -> (String) x.get(binding.reference())).collect(java.util.stream.Collectors.toSet());
     }
 
@@ -220,6 +232,7 @@ class AnalysisActionCatalog {
                     pending ? "duplicate" : "ready",
                     pending ? "已有未完成任务" : "待办 · 关联当前记录");
         }
+        if(binding.deadline())return new Candidate(pid,label,version,linked.isEmpty()?"ready":"duplicate",linked.isEmpty()?"核对到期事项":"已有关联任务");
         if (!linked.isEmpty()) return new Candidate(pid, label, version, "duplicate", "已有复检记录");
         if (!"fixed".equals(row.get(binding.state()))
                 || !(row.get(binding.parent()) instanceof String parent)
@@ -263,7 +276,7 @@ class AnalysisActionCatalog {
 
     String create(Binding binding, String model, Candidate source, String requestId) {
         var payload = new LinkedHashMap<String, Object>();
-        payload.put(binding.title(), (binding.task() ? "跟进 · " : "复检 · ") + source.label());
+        payload.put(binding.title(), (binding.deadline() ? "到期跟进 · " : binding.task() ? "跟进 · " : "复检 · ") + source.label());
         payload.put(binding.reference(), source.pid());
         if (binding.task()) {
             String p = binding.prefix();

@@ -9,6 +9,36 @@ afterEach(() => {
 });
 
 describe('Member monitoring controls', () => {
+  it('offers the two-hour deadline cadence and keeps tasks separate from evidence', async () => {
+    const entries = ['overdue', 'arranged', 'fulfilled', 'changed'].map((status) => ({
+      id: status,
+      kind: 'watch',
+      state: 'active',
+      items: [{ label: status, status }],
+    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ code: '0', data: { entries } }),
+      }),
+    );
+    render(
+      <>
+        <WatchSetup id="deadline" conditions="Dates" deadline />
+        <ObservationDesk />
+      </>,
+    );
+    fireEvent.click(screen.getByTestId('watch-open'));
+    const interval = screen.getByTestId('watch-interval') as HTMLSelectElement;
+    fireEvent.change(interval, { target: { value: '120' } });
+    expect(interval.value).toBe('120');
+    const jobs = await screen.findAllByTestId('observation-watch');
+    expect(
+      jobs.map((job: HTMLElement) => !!job.querySelector('[data-testid="watch-review"]')),
+    ).toEqual([true, false, false, false]);
+  });
+
   it('limits repair approval to actionable jobs and shows pending outcomes separately', async () => {
     const entries = ['passed', 'requested', 'rejected', 'uncertain', 'recurring', 'inspection'].map(
       (status) => ({
@@ -27,14 +57,9 @@ describe('Member monitoring controls', () => {
     );
     render(<ObservationDesk />);
     const jobs = await screen.findAllByTestId('observation-watch');
-    expect(jobs.map((job: HTMLElement) => !!job.querySelector('[data-testid="watch-review"]'))).toEqual([
-      false,
-      false,
-      false,
-      false,
-      true,
-      true,
-    ]);
+    expect(
+      jobs.map((job: HTMLElement) => !!job.querySelector('[data-testid="watch-review"]')),
+    ).toEqual([false, false, false, false, true, true]);
   });
 
   it('keeps progress available and explains a query limit without retrying a write', async () => {
