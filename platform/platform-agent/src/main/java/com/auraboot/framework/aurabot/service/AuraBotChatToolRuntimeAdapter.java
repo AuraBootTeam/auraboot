@@ -194,7 +194,8 @@ class AuraBotChatToolRuntimeAdapter {
                             || input.containsKey("follow") != MetricTurn.follow(sourceText)
                             || !MetricTurn.allowed(input, sourceText)
                             || !(input.containsKey("metric") || input.containsKey("report")
-                            || input.containsKey("deadline") || input.containsKey("follow") || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
+                            || (SetPlanCoverage.deadlineRequest(sourceText) && Boolean.TRUE.equals(input.get("overview")))
+                            || input.containsKey("deadline") || input.containsKey("projection") || input.containsKey("follow") || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
                         return unavailableToolResult(call.toolName());
                     }
                     input = new java.util.LinkedHashMap<>(input);
@@ -214,12 +215,27 @@ class AuraBotChatToolRuntimeAdapter {
                         input.clear();
                         input.put("inspect", List.of());
                     }
+                    if (input.get("deadline") instanceof Map<?,?> candidate)
+                        input.put("deadline", coverage.normalizeDeadline(candidate));
                     var correction = input.get("deadline") instanceof Map<?,?> deadline
                             ? coverage.deadlineCorrection(deadline,sourceText)
                             : input.get("aggregate") instanceof Map<?, ?> plan
                             ? coverage.aggregateCorrection(plan, sourceText)
                             : coverage.correction(input.get("rules"));
                     if (correction != null) return correction;
+                    int horizon = SetPlanCoverage.horizon(sourceText);
+                    if (input.get("projection") instanceof Map<?,?> flow) {
+                        if (horizon == 0 || flow.containsKey("days")) return unavailableToolResult(call.toolName());
+                        var bound = new java.util.LinkedHashMap<Object,Object>(flow);
+                        bound.put("days",horizon);
+                        input.put("projection",bound);
+                    }
+                    boolean overview = (horizon>0 || SetPlanCoverage.deadlineRequest(sourceText))
+                            && List.of().equals(input.get("inspect"));
+                    if (overview) {
+                        input.remove("inspect");
+                        input.put("overview",true);
+                    }
                     input.put("page", modelCode);
                     input.put("scope", listScope);
                     if (sessionId != null && (input.containsKey("deadline") || input.containsKey("rules") || input.containsKey("aggregate")
@@ -238,7 +254,8 @@ class AuraBotChatToolRuntimeAdapter {
                         effectiveRunPid(ctx),
                         ctx != null ? ctx.taskPid() : null,
                         effectiveAgentCode(ctx));
-                if ("platform_filter_set".equals(call.toolName())) coverage.observe(input, executed, sourceText);
+                if ("platform_filter_set".equals(call.toolName())) coverage.observe(
+                        Boolean.TRUE.equals(input.get("overview")) ? Map.of("inspect",List.of()) : input, executed, sourceText);
                 if ("platform_related_records".equals(call.toolName())
                         && "visible_records".equals(executed.get("outcome"))) {
                     coverage.relatedRead();
