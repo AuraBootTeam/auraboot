@@ -1,5 +1,5 @@
 import { useMediaQuery } from '~/framework/meta/rendering/components/ResponsiveBlockLayout';
-import { resolveStatusTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
+import { resolveDictionaryTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { getByDataPath } from './detailRecordRequests';
 
@@ -47,7 +47,7 @@ export function DataPathTable({
       // §3 / §1.3: dict-coded status renders as 色点 + 文字, not a filled pill.
       return (
         <StatusDot
-          tone={resolveStatusTone(match?.extension?.color)}
+          tone={resolveDictionaryTone(col.dictCode, match?.value, match?.extension?.color)}
           label={match?.label ?? String(raw)}
         />
       );

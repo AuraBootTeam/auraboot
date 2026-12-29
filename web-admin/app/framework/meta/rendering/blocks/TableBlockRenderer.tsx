@@ -26,7 +26,7 @@ import { cellRendererRegistry } from '~/framework/meta/runtime/renderers/CellRen
 import { sanitizeHtml } from '~/framework/meta/utils/sanitizeHtml';
 import { useTreeData } from '~/framework/meta/hooks/useTreeData';
 import { useActionHandler } from '~/framework/meta/hooks/useActionHandler';
-import { resolveStatusTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
+import { resolveDictionaryTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
 import { useAuth } from '~/contexts/AuthContext';
 import {
   executeSimpleWorkbenchAction,
@@ -908,14 +908,12 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
       if (dictItems) {
         const item = dictItems.find((i) => String(i.value) === String(value));
         if (item && typeof item.label === 'string' && item.label.trim()) {
-          const tone = resolveStatusTone(
-            typeof item.extension?.color === 'string' ? item.extension.color : undefined,
-          );
+          const tone = resolveDictionaryTone(column.dictCode, item.value, item.extension?.color);
           if (column.renderType === 'status-pill') {
             return renderStatusPill(tone, item.label);
           }
           // §3 / §1.3: dict-coded status renders as 色点 + 文字 (semantic dot + label),
-          // not a filled pill. Color from extension.color → canonical tone.
+          // not a filled pill. Explicit dictionary colors take precedence.
           return <StatusDot tone={tone} label={item.label} />;
         }
       }

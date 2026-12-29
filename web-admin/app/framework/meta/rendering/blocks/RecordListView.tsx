@@ -22,7 +22,7 @@ import type { ViewFilterConfig, SortConfig } from '~/framework/smart/types/saved
 import { useListData } from '~/framework/meta/rendering/pages/hooks/useListData';
 import { useDictCache } from '~/framework/meta/rendering/pages/hooks/useDictCache';
 import { ListTable } from '~/framework/meta/rendering/pages/list/ListTable';
-import { resolveStatusTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
+import { resolveDictionaryTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
 import { Pagination } from '~/ui/Pagination';
 import { FilterChipBar } from '~/framework/smart/components/view/FilterChipBar';
 import { FilterFieldPicker } from '~/framework/smart/components/view/FilterFieldPicker';
@@ -234,7 +234,7 @@ export function RecordListView({
         const item = items.find((i) => String(i.value) === String(value));
         if (item) {
           // §3 / §1.3: dict-coded status renders as 色点 + 文字, not a filled pill.
-          return <StatusDot tone={resolveStatusTone(typeof item.extension?.color === 'string' ? item.extension.color : undefined)} label={item.label} />;
+          return <StatusDot tone={resolveDictionaryTone(dictCode, item.value, item.extension?.color)} label={item.label} />;
         }
         return String(value);
       }
