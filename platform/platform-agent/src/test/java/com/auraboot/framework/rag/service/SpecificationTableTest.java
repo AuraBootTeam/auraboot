@@ -64,11 +64,25 @@ class SpecificationTableTest {
         assertThat(new KnowledgeScope("RQ-4 Width?").sourceExcerpt(rows)).contains("PDF p.2","3 mm").doesNotContain("5 mm");
     }
 
+    @Test void supportsCenteredLabelsButNotShiftedOrDuplicateRows() throws Exception {
+        var out=new ByteArrayOutputStream();
+        try (var doc=new PDDocument()) {
+            addPage(doc,new String[][]{{"", "GX-53: 20 l"}, {"Capacity","GX-54: 40 l"}, {"","GX-55: 80 l"}});
+            addPage(doc,new String[][]{{"Speed","MN-10: 15 rpm"}, {"","MN-11: 20 rpm"}, {"","MN-12: 25 rpm"}});
+            addPage(doc,new String[][]{{"","PQ-10: 3 kg"}, {"Weight","PQ-10: 4 kg"}, {"","PQ-11: 7 kg"}});
+            doc.save(out);
+        }
+        String text=new DocumentParserService().parse(new ByteArrayInputStream(out.toByteArray()),"pdf");
+        assertThat(text).contains("# Specification: GX-54\tPDF p.1\nCapacity\t40 l")
+                .doesNotContain("# Specification: MN-", "# Specification: PQ-");
+    }
+
     private void addPage(PDDocument doc,String[][] grid) throws IOException {
         PDPage page=new PDPage();
         doc.addPage(page);
         try (var stream=new PDPageContentStream(doc,page)) {
             for (int r=0;r<grid.length;r++) for (int c=0;c<grid[r].length;c++) {
+                if (grid[r][c].isEmpty()) continue;
                 stream.beginText();
                 stream.setFont(PDType1Font.HELVETICA,12);
                 stream.newLineAtOffset(50+140*c,700-25*r);

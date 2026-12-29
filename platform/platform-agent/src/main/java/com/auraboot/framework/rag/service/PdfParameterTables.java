@@ -32,8 +32,58 @@ final class PdfParameterTables extends PDFTextStripper {
 
     List<String> tables() { return List.copyOf(tables); }
 
+    /** A single label can be vertically centered next to an aligned list of model:value cells. */
+    private void extractSpanningLabels() {
+        List<Cell> run = new ArrayList<>();
+        for (Cell cell : cells) {
+            int colon = separator(cell.text());
+            if (colon<1 || !SpecificationTable.validModel(cell.text().substring(0,colon).strip())) continue;
+            if (!run.isEmpty()) {
+                float gap=cell.y()-run.getLast().y();
+                if (Math.abs(cell.x()-run.getFirst().x())>3 || gap<4 || gap>36
+                        || (run.size()>1 && Math.abs(gap-(run.get(1).y()-run.getFirst().y()))>2)) {
+                    projectRun(run);
+                    run.clear();
+                }
+            }
+            run.add(cell);
+        }
+        projectRun(run);
+    }
+
+    private static int separator(String s) {
+        int index=s.indexOf(':');
+        return index<0 ? s.indexOf('：') : index;
+    }
+
+    private void projectRun(List<Cell> run) {
+        if (run.size()<3 || run.size()>50 || tables.size()+run.size()>500) return;
+        Cell first=run.getFirst(), last=run.getLast();
+        float center=(first.y()+last.y())/2;
+        String label=null;
+        for (Cell candidate:cells) {
+            if (candidate.y()<first.y()-1 || candidate.y()>last.y()+1 || run.contains(candidate)) continue;
+            if (label!=null || first.x()-candidate.x()<24 || Math.abs(candidate.y()-center)>2
+                    || !candidate.text().matches("[\\p{IsHan}a-zA-Z][\\p{IsHan}a-zA-Z /()（）.-]{1,35}")) return;
+            label=candidate.text();
+        }
+        if (label==null) return;
+        Map<String,String> values=new LinkedHashMap<>();
+        for (Cell cell:run) {
+            int index=separator(cell.text());
+            String model=cell.text().substring(0,index).strip();
+            String value=cell.text().substring(index+1).strip();
+            if (!value.matches("[±+−-]?[0-9].{0,65}") || values.putIfAbsent(model,value)!=null) return;
+        }
+        for (var entry:values.entrySet()) {
+            tables.add(SpecificationTable.encode(entry.getKey(),"PDF p."+getCurrentPageNo(),
+                    List.of(label+"\t"+entry.getValue())));
+        }
+    }
+
     private void extract() {
         cells.sort(Comparator.comparingDouble(Cell::y));
+        extractSpanningLabels();
         List<List<Cell>> lines = new ArrayList<>();
         for (Cell cell : cells) {
             if (lines.isEmpty() || cell.y()-lines.getLast().getFirst().y()>2) lines.add(new ArrayList<>());
