@@ -484,7 +484,7 @@
     "web-admin/app/framework/meta/rendering/blocks/StatCardBlockRenderer.tsx": "f877758f95c1c89ad607b2d010025f76f7df746c05e8fda9026aa8a1d1e6dbc2",
     "web-admin/app/framework/meta/rendering/blocks/StatusBannerBlockRenderer.tsx": "0db5b2824ba1466b2e6ff56f9df0b86aa6ab7bd043d71c11a2ae04b8a4edb34d",
     "web-admin/app/framework/meta/rendering/blocks/SubformBlockRenderer.tsx": "ca20de1ad58573edf4f807ea1d3a00782f04ad7b52bc7f3e753641a3b604d866",
-    "web-admin/app/framework/meta/rendering/blocks/TableBlockRenderer.tsx": "6771b88949e14ee35a3b0838d05adfec65fc8679fd98815b80fa32b3ddd15c3f",
+    "web-admin/app/framework/meta/rendering/blocks/TableBlockRenderer.tsx": "0d7ca65c8c8ec75fc9af52594f5d1808bfe8d2087e594cc0772cb53478b8f95c",
     "web-admin/app/framework/meta/rendering/blocks/TabsBlockRenderer.tsx": "4faea4f5a0bc3e978f7503eb17843922438c27f204fac740b0648e9e37386834",
     "web-admin/app/framework/meta/rendering/blocks/ToolbarBlockRenderer.tsx": "563a5c5145e48eb5eb82fb9e159a99ec0e6d457dd13530bfaf3e8f38b9ea7829",
     "web-admin/app/framework/meta/rendering/blocks/TraceGraphBlockRenderer.tsx": "3e6a9ff5e72f334c4a8386a4bf817716af0a81955903413d097d37aaa01205ee",
