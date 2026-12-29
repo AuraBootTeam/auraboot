@@ -593,15 +593,34 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
       !details?.length ||
       !isMultipleSelection ||
       !selectionConfig?.bind ||
+      dataSourceState?.loading ||
       !selectedRowsFromState.length
     )
       return;
-    const rows = new Map(data.map((row: any, index: number) => [getRowIdentity(row, index), row]));
+    const rows = new Map(
+      data.map(
+        (row: any, index: number) => [getRowIdentity(row, index), row[selectionIdField]] as const,
+      ),
+    );
     // A batch is page-local. Never silently upgrade a selected revision on refresh.
-    if (selectedRowsFromState.some((row: any) => rows.get(getRowIdentity(row)) !== row)) {
+    if (
+      selectedRowsFromState.some(
+        (row: any) =>
+          !rows.has(getRowIdentity(row)) || rows.get(getRowIdentity(row)) !== row[selectionIdField],
+      )
+    ) {
       writeRuntimeState(runtime, selectionConfig.bind, []);
     }
-  }, [data, details, isMultipleSelection, runtime, selectedStateValue, selectionConfig?.bind]);
+  }, [
+    data,
+    details,
+    dataSourceState?.loading,
+    isMultipleSelection,
+    runtime,
+    selectedStateValue,
+    selectionIdField,
+    selectionConfig?.bind,
+  ]);
 
   // idsBind is a derived projection of the bound rows, even when a sibling
   // action clears/replaces the selection without clicking this table.
@@ -1260,6 +1279,8 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                         type="checkbox"
                         checked={isSelected}
                         aria-label={String(row[titleColumn.field])}
+                        data-testid={`table-select-row-${rowIdentity}`}
+                        disabled={Boolean(dataSourceState?.loading || dataSourceError)}
                         onClick={(e) => e.stopPropagation()}
                         onChange={() => toggleMultipleSelection(row, index)}
                       />
@@ -1433,6 +1454,9 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                           type="radio"
                           name={`${groupedRadioDomPrefix}-${safeGroupKey}`}
                           data-testid={`table-select-row-${rowIdentity}`}
+                          disabled={Boolean(
+                            details?.length && (dataSourceState?.loading || dataSourceError),
+                          )}
                           checked={isSelected}
                           onChange={() => chooseGroupedSelection(item.row, group.items)}
                           onClick={(event) => event.stopPropagation()}
@@ -1844,6 +1868,9 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                     <input
                       type="checkbox"
                       data-testid="table-select-all"
+                      disabled={Boolean(
+                        details?.length && (dataSourceState?.loading || dataSourceError),
+                      )}
                       checked={allVisibleRowsSelected}
                       onChange={toggleAllVisibleRows}
                       aria-label={getLocalizedText(
@@ -1891,6 +1918,9 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                         <input
                           type="checkbox"
                           data-testid={`table-select-row-${rowIdentity}`}
+                          disabled={Boolean(
+                            details?.length && (dataSourceState?.loading || dataSourceError),
+                          )}
                           checked={isSelected}
                           onClick={(event) => event.stopPropagation()}
                           onChange={() => toggleMultipleSelection(row, index)}

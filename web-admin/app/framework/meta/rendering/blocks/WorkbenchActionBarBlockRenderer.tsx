@@ -6,6 +6,7 @@ import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { resolveConfirmDialog } from '~/framework/meta/utils/i18nResolver';
 import {
   prepareSimpleWorkbenchAction,
+  resolveRuntimeValue,
   useDataSourceSubscription,
   readPath,
   useRuntimeStateSubscription,
@@ -54,7 +55,10 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [resultReceipt, setResultReceipt] = useState<{ config: any; data: any } | null>(null);
   useRuntimeStateSubscription(runtime);
-  useDataSourceSubscription(runtime, typeof block.dataSource === 'string' ? block.dataSource : undefined);
+  useDataSourceSubscription(
+    runtime,
+    typeof block.dataSource === 'string' ? block.dataSource : undefined,
+  );
 
   const visibleActions = actions.filter((actionConfig: any) => {
     if (actionConfig && !hasButtonPermissions(actionConfig, hasPermission)) return false;
@@ -106,7 +110,9 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
             typeof actionConfig.confirm === 'object'
               ? {
                   title: t('common.confirm') || 'Confirm',
-                  content: getLocalizedText(actionConfig.confirm, locale, t),
+                  content: String(
+                    resolveRuntimeValue(runtime, getLocalizedText(actionConfig.confirm, locale, t)),
+                  ),
                 }
               : resolveConfirmDialog(actionConfig.confirm, t);
           const confirmed = await confirmDialog({
