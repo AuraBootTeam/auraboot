@@ -869,7 +869,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
             ? ({ '--dialog-width': `${state.presentation.width}px` } as React.CSSProperties)
             : undefined
         }
-        className={`${state.presentation ? 'aura-dialog-presentation__panel' : ''} relative mx-4 flex max-h-[calc(100vh-2rem)] w-full scale-100 transform flex-col rounded-lg bg-white opacity-100 shadow-xl transition-all duration-200 dark:bg-gray-800 ${
+        className={`${state.presentation ? 'aura-dialog-presentation__panel' : ''} relative mx-4 flex max-h-[calc(100vh-2rem)] supports-[height:100dvh]:max-h-[calc(100dvh-2rem)] w-full scale-100 transform flex-col rounded-lg bg-white opacity-100 shadow-xl transition-all duration-200 dark:bg-gray-800 ${
           state.fields.some((field) => field.type === 'bom-upload-review')
             ? 'max-w-6xl'
             : hasBusinessGroups
@@ -1090,6 +1090,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                       />
                     ) : fieldType === 'record-list' ? (
                       <RecordListField
+                        rowIssues={submissionState?.rowIssues}
                         name={field.field}
                         autoFocus={isFirst}
                         label={label}
@@ -1713,7 +1714,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
 
         {/* Footer */}
         <div
-          className={`flex shrink-0 justify-end gap-3 border-t border-gray-200 px-6 py-4 dark:border-gray-700 ${state.presentation ? 'aura-dialog-presentation__footer' : ''}`}
+          className={`flex shrink-0 flex-wrap justify-end gap-3 border-t border-gray-200 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 dark:border-gray-700 ${state.presentation ? 'aura-dialog-presentation__footer' : ''}`}
         >
           {showCancel && (
             <button

@@ -201,6 +201,7 @@ export default function RecordListField({
   value,
   config,
   submitted,
+  rowIssues,
   onChange,
   autoFocus,
   fetchResult,
@@ -210,6 +211,7 @@ export default function RecordListField({
   value: unknown;
   config: RecordListConfig;
   submitted: boolean;
+  rowIssues?: readonly import('../../utils/commandExecutionError').CommandRowIssue[];
   autoFocus?: boolean;
   fetchResult?: (url: string, options: any) => Promise<any>;
   onChange: (value: unknown) => void;
@@ -296,7 +298,11 @@ export default function RecordListField({
                 const current = readPath(row, field.field),
                   id = `record-list-${name}-${index}-${groupIndex}-${fieldIndex}`;
                 const title = getLocalizedText(field.label, locale, t),
-                  error = submitted && !validCell(field, current);
+                  serverError = config.identityField && rowIssues?.find(
+                    (issue) => issue.list === name && issue.field === field.field &&
+                      issue.rowId === readPath(row, config.identityField!),
+                  )?.message,
+                  error = Boolean(serverError) || (submitted && !validCell(field, current));
                 const classes = `w-full rounded-md border px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 ${error ? 'border-red-500' : 'border-gray-300 dark:border-gray-600'}`;
                 return (
                   <div key={field.field}>
@@ -403,13 +409,13 @@ export default function RecordListField({
                     )}
                     {error && (
                       <p role="alert" className="mt-1 text-xs text-red-600">
-                        {field.type === 'integer'
+                        {serverError || (field.type === 'integer'
                           ? local(
                               undefined,
                               '请检查整数格式和取值范围。',
                               'Check the whole number and its allowed range.',
                             )
-                          : local(undefined, '请检查此项的值。', 'Check this value.')}
+                          : local(undefined, '请检查此项的值。', 'Check this value.'))}
                       </p>
                     )}
                   </div>

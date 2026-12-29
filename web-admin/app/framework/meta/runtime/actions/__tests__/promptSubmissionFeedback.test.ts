@@ -113,3 +113,15 @@ it.each([['zh-CN', '入账结果待确认'], ['en', 'Posting status is unconfirm
     expect(feedback.submit()).toBe(false);
   },
 );
+
+it('keeps only bounded row issues on a rejected attempt', () => {
+  const feedback = createPromptSubmissionFeedback();
+  feedback.attach(7, [], vi.fn());
+  feedback.submit();
+  const valid = { list: 'lines', field: 'units', rowId: 'b', message: 'Not enough stock' };
+  feedback.fail(new CommandExecutionError('Check quantity', {
+    context: { rowIssues: [null, { ...valid, rowId: '' }, { ...valid, secret: 'private' }] },
+  }));
+  expect(feedback.getState().rowIssues).toEqual([valid]);
+  expect(feedback.submit()).toBe(false);
+});
