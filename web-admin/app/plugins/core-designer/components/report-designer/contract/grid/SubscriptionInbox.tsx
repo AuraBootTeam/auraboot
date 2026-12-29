@@ -1,3 +1,4 @@
+import '../report-operations.css';
 import type { Plan } from './PaperSheet';
 import { validWatch } from '../watchCells';
 import { PolicyEditor, type Options } from '../DeliveryPolicy';
@@ -250,6 +251,19 @@ export function SubscriptionInbox({
           <option value="pdf">PDF</option>
           <option value="xlsx">Excel</option>
         </select>
+        <p data-testid="schedule-summary" className="basis-full">
+          {once
+            ? t('立即投递一次', 'Deliver once now')
+            : (workdays ? t('周一至周五', 'Weekdays') : t('每天', 'Daily')) +
+              ' · ' +
+              (time || t('请选择时间', 'Choose time')) +
+              ' · ' +
+              zone}{' '}
+          · {format === 'xlsx' ? 'Excel' : 'PDF'} ·{' '}
+          {policy.keep
+            ? t('清理时保留最近', 'Keep latest') + ' ' + policy.keep
+            : t('按到期时间', 'Until expiry')}
+        </p>
         <PolicyEditor preview={preview} value={policy} onChange={change} once={once} />
         <button
           className={buttonClass}

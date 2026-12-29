@@ -397,6 +397,11 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   const card = directory.getByRole('article').filter({ hasText: code });
   await page.goto(url);
   await directory.getByRole('searchbox').fill(document.title, { timeout: 35000 });
+  const fields = card.getByRole('button', { name: /查看字段|View fields/ });
+  await fields.click();
+  await expect(card.locator('.analysis-columns li').first()).toBeVisible();
+  await fields.click();
+  await expect(card.locator('.analysis-columns')).toHaveCount(0);
   await expect(card).toContainText(/未认证|Uncertified/);
   const trustStatus = card.getByTestId('catalog-trust');
   await expect(trustStatus).toContainText(/未核实数据截至时间|coverage is unverified/);
@@ -439,6 +444,28 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   } finally {
     await denied.context.close();
   }
+  await card.getByRole('button', { name: /用此数据制表|Build report/ }).click();
+  const suggestion = page.locator(
+    `[data-testid="analysis-suggestion"][data-axis="${area}"][data-metric="${amount}"]`,
+  );
+  await expect(suggestion).toContainText(/区域.*金额/);
+  await suggestion.click();
+  const grouped = page.getByTestId('explore-result');
+  await expect(grouped).toContainText('573');
+  const viewport = page.viewportSize();
+  if (viewport) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect
+      .poll(async () => {
+        const result = await grouped.boundingBox();
+        const fields = await page.getByTestId('field-' + area).boundingBox();
+        return !!result && !!fields && result.y < fields.y;
+      })
+      .toBeTruthy();
+    await page.setViewportSize(viewport);
+  }
+  await command(page, /返回方案|Back to plans/).click();
+  await directory.getByRole('searchbox').fill(code);
   await card.getByRole('button', { name: /用此数据制表|Build report/ }).click();
   const { ask, run } = anomalyQuestion(page, code);
   await ask('按区域金额合计');

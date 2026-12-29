@@ -100,6 +100,7 @@ export function useCatalogPage<T>(url: string, size: number, remember?: { curren
     data,
     failed,
     refresh,
+    reset: () => go(empty()),
     search: (query: string) => go({ ...nav, query, trail: [''] }),
     filter: (filter: string) => go({ ...nav, filter, trail: [''] }),
     pager: {

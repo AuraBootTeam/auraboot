@@ -1,3 +1,5 @@
+import { uid } from '~/plugins/core-designer/components/report-designer/contract/grid/commands';
+import './analysis-studio.css';
 import { MAX_TOP } from './analysisOrder';
 import { DraftShelf, Reconcile, PersonalDraft, type Item, type Mode } from './ReportDrafts';
 import { RecordActions } from './AnalysisActions';
@@ -28,7 +30,17 @@ import { SharedQuestion } from './SharedQuestion';
 import { Segments } from './Segments';
 import { ExploreFields } from './ExploreFields';
 import { run, Results, recommendation } from './ExploreWidget';
-import { start, plan, dimensions, drill, block, type Plan, type Result } from './exploration';
+import {
+  fieldMeasure,
+  starterPairs,
+  start,
+  plan,
+  dimensions,
+  drill,
+  block,
+  type Plan,
+  type Result,
+} from './exploration';
 
 export default function Explore({
   catalog = false,
@@ -47,8 +59,8 @@ export default function Explore({
   const manage = hasPermission('report.definition.manage');
   const drafts = hasPermission('report.analysis.draft') && hasPermission('report.analysis.explore');
   const [editing, edit] = useState<Item>();
-  const [directory, toggle] = useState(catalog),
-    [fast, mode] = useState(false);
+  const directory = useRef<HTMLDivElement>(null);
+  const [fast, mode] = useState(false);
   const [saved, store] = useState<Plan[]>(),
     [p, open] = useState<Plan>(),
     [model, choose] = useState(false),
@@ -86,7 +98,10 @@ export default function Explore({
     }
   }
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-4 rounded-xl border bg-white p-4">
+    <fieldset
+      disabled={busy}
+      className="analysis-studio min-w-0 space-y-4 rounded-xl border bg-white p-4"
+    >
       {state?.fromSearch && (
         <button className={btn} onClick={() => navigate(-1)}>
           {l('返回搜索结果', 'Back to search results')}
@@ -129,23 +144,11 @@ export default function Explore({
             />
           )}
           {quick && manage && <DraftShelf reviewing open={() => {}} />}
-          {directory && (
-            <BusinessCatalog
-              remember={memory}
-              quick={quick}
-              manage={manage}
-              open={(next, fast) => {
-                mode(fast);
-                open(next);
-              }}
-            />
-          )}
           <div className="flex flex-wrap items-center gap-3">
             {!catalog && (
               <button
-                className={quick && !directory ? 'report-action' : btn}
-                aria-expanded={directory}
-                onClick={() => toggle(!directory)}
+                className={btn}
+                onClick={() => directory.current?.querySelector('input')?.focus()}
               >
                 {l('浏览业务目录', 'Browse business data')}
               </button>
@@ -194,6 +197,17 @@ export default function Explore({
               cancel={() => choose(false)}
             />
           )}
+          <div ref={directory}>
+            <BusinessCatalog
+              remember={memory}
+              quick={quick}
+              manage={manage}
+              open={(next, fast) => {
+                mode(fast);
+                open(next);
+              }}
+            />
+          </div>
           <h3 className="border-t pt-4 font-medium">{l('我的方案', 'My plans')}</h3>
           {saved?.length === 0 && (
             <p className="text-sm text-slate-500">
@@ -376,8 +390,8 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
   const source = p.ds.source,
     recommend = recommendation(p);
   return (
-    <fieldset className="@container min-w-0 space-y-4" disabled={busy}>
-      <div className="flex flex-wrap items-center gap-3">
+    <fieldset className="analysis-work @container min-w-0 space-y-4" disabled={busy}>
+      <div className="analysis-head flex flex-wrap items-center gap-3">
         <button className={btn} onClick={close}>
           {l('返回方案', 'Back to plans')}
         </button>
@@ -404,6 +418,24 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             {l('返回汇总', 'Back to summary')}
           </button>
         )}
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={btn}
+            disabled={!past.length}
+            onClick={() => restore(true)}
+          >
+            {l('撤销分析操作', 'Undo analysis change')}
+          </button>
+          <button
+            type="button"
+            className={btn}
+            disabled={!future.length}
+            onClick={() => restore(false)}
+          >
+            {l('重做分析操作', 'Redo analysis change')}
+          </button>
+        </div>
       </div>
       {source.kind === 'shared' && (
         <>
@@ -432,7 +464,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
         </>
       )}
       {quick && (
-        <div className="rounded-lg bg-blue-50 p-3">
+        <div className="analysis-guide rounded-lg bg-blue-50 p-3">
           <strong>{l('2 · 拖拽字段', '2 · Arrange fields')}</strong>
           <p>
             {l(
@@ -442,299 +474,344 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
           </p>
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={btn} disabled={!past.length} onClick={() => restore(true)}>
-          {l('撤销分析操作', 'Undo analysis change')}
-        </button>
-        <button
-          type="button"
-          className={btn}
-          disabled={!future.length}
-          onClick={() => restore(false)}
-        >
-          {l('重做分析操作', 'Redo analysis change')}
-        </button>
-      </div>
-      <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
-      <Segments p={p} change={change} />
-      <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-        <button
-          disabled={!dimensions(p).length || !p.measures.length || !p.title.trim()}
-          className="report-action"
-          onClick={() => execute(p)}
-        >
-          {l('运行分析', 'Run analysis')}
-        </button>
-        <select
-          className={input}
-          value={p.rank ?? p.measures[0]?.id ?? ''}
-          aria-label={l('排序指标', 'Rank by')}
-          onChange={(e) => set({ ...p, rank: e.target.value })}
-        >
-          {p.measures.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-        <select
-          className={input}
-          aria-label={l('排序', 'Sort')}
-          value={p.sort}
-          onChange={(e) => set({ ...p, sort: e.target.value as Plan['sort'] })}
-        >
-          <option value="source">
-            {p.top ? l('默认降序', 'Default descending') : l('原序', 'Source')}
-          </option>
-          <option value="desc">{l('降序', 'Descending')}</option>
-          <option value="asc">{l('升序', 'Ascending')}</option>
-        </select>
-        <label className="text-sm">
-          Top N{' '}
-          <input
-            className={input + ' w-20'}
-            type="number"
-            min={0}
-            max={MAX_TOP}
-            value={p.top || ''}
-            placeholder={l('全部', 'All')}
-            onChange={(e) =>
-              set({ ...p, top: Math.min(MAX_TOP, Math.max(0, Math.floor(Number(e.target.value)))) })
-            }
-          />
-        </label>
-        {(['table', 'bar', 'line'] as const).map((k) => (
-          <button
-            key={k}
-            className={btn + (p.view === k ? ' font-bold text-blue-700' : '')}
-            aria-pressed={p.view === k}
-            onClick={() => set({ ...p, view: k })}
-          >
-            {k === 'table'
-              ? l('透视表', 'Pivot')
-              : k === 'bar'
-                ? l('柱状图', 'Bars')
-                : l('折线图', 'Line')}
-            {recommend === k && l(' · 推荐', ' · Suggested')}
-          </button>
-        ))}
-      </div>
-      {busy && <p role="status">{l('正在处理…', 'Working…')}</p>}
-      {error && (
-        <p role="alert" className="text-red-700">
-          {error}
-        </p>
-      )}
-      {quick && drafting && <PersonalDraft initial={editing} ready={!!result} p={p} />}
-      {result && (
-        <>
-          {quick && (
-            <div className="flex flex-wrap gap-3">
-              <strong>{l('3 · 核对分组与合计', '3 · Verify groups and totals')}</strong>
-              <span>
-                {l('筛选后分组', 'Filtered groups')} {result.groups.length}
-              </span>
-            </div>
-          )}
-
-          {manage && mode && (
-            <Reconcile
-              key={mode}
-              mode={mode}
-              p={p}
-              result={result}
-              cancel={() => review(undefined)}
-              saved={(pid) => {
-                const path = '/report-designer/' + encodeURIComponent(pid);
-                review(undefined);
-                if (quick) saveDraft(path);
-                to(path);
-              }}
-            />
-          )}
-          <AnswerEvidence
-            key={JSON.stringify([p, result])}
-            detail={!!parent}
-            p={p}
-            result={result}
-          />
-          {parent && (
-            <div className="space-y-2">
-              {p.ds.source.kind === 'shared' && (
-                <select
-                  value={selectedMetric?.id}
-                  aria-label={l('核查指标', 'Review measure')}
-                  className={input}
-                  onChange={(e) => inspect(e.target.value)}
-                >
-                  {parent.measures.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {selectedMetric?.kind === 'derived' && (
-                <p>{l('衍生指标仅追溯来源行数', 'Derived metrics show source row counts only')}</p>
-              )}
-              <RecordActions
-                key={JSON.stringify([manage, p.ds, selectedMetric?.id])}
-                dataset={p.ds}
-                manage={manage}
-                metric={
-                  selectedMetric?.kind === 'aggregate'
-                    ? { field: selectedMetric.field, op: selectedMetric.op }
-                    : undefined
+      <div className="analysis-layout">
+        <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
+        <Segments p={p} change={change} />
+        <section className="analysis-output">
+          <div className="analysis-run flex flex-wrap items-center gap-2 border-t pt-4">
+            <button
+              disabled={!dimensions(p).length || !p.measures.length || !p.title.trim()}
+              className="report-action"
+              onClick={() => execute(p)}
+            >
+              {l('运行分析', 'Run analysis')}
+            </button>
+            <select
+              className={input}
+              value={p.rank ?? p.measures[0]?.id ?? ''}
+              aria-label={l('排序指标', 'Rank by')}
+              onChange={(e) => set({ ...p, rank: e.target.value })}
+            >
+              {p.measures.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className={input}
+              aria-label={l('排序', 'Sort')}
+              value={p.sort}
+              onChange={(e) => set({ ...p, sort: e.target.value as Plan['sort'] })}
+            >
+              <option value="source">
+                {p.top ? l('默认降序', 'Default descending') : l('原序', 'Source')}
+              </option>
+              <option value="desc">{l('降序', 'Descending')}</option>
+              <option value="asc">{l('升序', 'Ascending')}</option>
+            </select>
+            <label className="text-sm">
+              Top N{' '}
+              <input
+                className={input + ' w-20'}
+                type="number"
+                min={0}
+                max={MAX_TOP}
+                value={p.top || ''}
+                placeholder={l('全部', 'All')}
+                onChange={(e) =>
+                  set({
+                    ...p,
+                    top: Math.min(MAX_TOP, Math.max(0, Math.floor(Number(e.target.value)))),
+                  })
                 }
               />
+            </label>
+            {(['table', 'bar', 'line'] as const).map((k) => (
+              <button
+                key={k}
+                className={btn + (p.view === k ? ' font-bold text-blue-700' : '')}
+                aria-pressed={p.view === k}
+                onClick={() => set({ ...p, view: k })}
+              >
+                {k === 'table'
+                  ? l('透视表', 'Pivot')
+                  : k === 'bar'
+                    ? l('柱状图', 'Bars')
+                    : l('折线图', 'Line')}
+                {recommend === k && l(' · 推荐', ' · Suggested')}
+              </button>
+            ))}
+          </div>
+          {!result && !busy && !error && (
+            <div className="analysis-hint" role="status">
+              <strong>
+                {!dimensions(p).length
+                  ? l('选择分组字段', 'Choose a grouping field')
+                  : !p.measures.length
+                    ? l('添加统计指标', 'Add a measure')
+                    : !p.title.trim()
+                      ? l('填写方案名称', 'Name your plan')
+                      : l('可运行分析', 'Ready to run')}
+              </strong>
+              <p>
+                {dimensions(p).length && p.measures.length
+                  ? [
+                      dimensions(p)
+                        .map((id) => p.ds.fields.find((f) => f.id === id)?.label)
+                        .join(' / '),
+                      p.measures.map((m) => m.label).join(' / '),
+                    ].join(' · ')
+                  : l(
+                      '拖入字段，或点击字段旁的行、列和 ∑。',
+                      'Drag a field or use the row, column and ∑ buttons.',
+                    )}
+              </p>
+              {!parent &&
+                starterPairs(p).map(({ axis, metric }) => (
+                  <button
+                    key={JSON.stringify([axis.id, metric.id])}
+                    className={btn}
+                    data-testid="analysis-suggestion"
+                    data-axis={axis.id}
+                    data-metric={metric.id}
+                    onClick={() =>
+                      execute({
+                        ...p,
+                        rows: [axis.id],
+                        measures: [fieldMeasure(p.ds, metric, uid())],
+                      })
+                    }
+                  >
+                    {l('按', 'Group by ')}
+                    {axis.label} · {l('求和', 'Sum ')}
+                    {metric.label}
+                  </button>
+                ))}
             </div>
           )}
-          <Results
-            key={JSON.stringify([p.rank, p.sort, p.view, p.top])}
-            data={result}
-            p={p}
-            onDrill={
-              parent && !p.levels?.length
-                ? undefined
-                : (g, measure) => {
-                    if (p.remainder && g.key.every((k) => k === p.remainder)) {
-                      warn(
-                        l(
-                          '取消合并其他并重新运行后可下钻。',
-                          'Turn off Other and run again to drill.',
-                        ),
-                      );
-                      return;
+          {busy && <p role="status">{l('正在处理…', 'Working…')}</p>}
+          {error && (
+            <p role="alert" className="text-red-700">
+              {error}
+            </p>
+          )}
+
+          {quick && drafting && <PersonalDraft initial={editing} ready={!!result} p={p} />}
+          {result && (
+            <>
+              {quick && (
+                <div className="flex flex-wrap gap-3">
+                  <strong>{l('3 · 核对分组与合计', '3 · Verify groups and totals')}</strong>
+                  <span>
+                    {l('筛选后分组', 'Filtered groups')} {result.groups.length}
+                  </span>
+                </div>
+              )}
+
+              <Results
+                key={JSON.stringify([p.rank, p.sort, p.view, p.top])}
+                data={result}
+                p={p}
+                onDrill={
+                  parent && !p.levels?.length
+                    ? undefined
+                    : (g, measure) => {
+                        if (p.remainder && g.key.every((k) => k === p.remainder)) {
+                          warn(
+                            l(
+                              '取消合并其他并重新运行后可下钻。',
+                              'Turn off Other and run again to drill.',
+                            ),
+                          );
+                          return;
+                        }
+                        inspect(measure ?? p.measures[0].id);
+                        back([...parents, p]);
+                        void execute(drill(p, g));
+                      }
+                }
+              />
+
+              {manage && mode && (
+                <Reconcile
+                  key={mode}
+                  mode={mode}
+                  p={p}
+                  result={result}
+                  cancel={() => review(undefined)}
+                  saved={(pid) => {
+                    const path = '/report-designer/' + encodeURIComponent(pid);
+                    review(undefined);
+                    if (quick) saveDraft(path);
+                    to(path);
+                  }}
+                />
+              )}
+              <AnswerEvidence
+                key={JSON.stringify([p, result])}
+                detail={!!parent}
+                p={p}
+                result={result}
+              />
+              {parent && (
+                <div className="space-y-2">
+                  {p.ds.source.kind === 'shared' && (
+                    <select
+                      value={selectedMetric?.id}
+                      aria-label={l('核查指标', 'Review measure')}
+                      className={input}
+                      onChange={(e) => inspect(e.target.value)}
+                    >
+                      {parent.measures.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {selectedMetric?.kind === 'derived' && (
+                    <p>
+                      {l('衍生指标仅追溯来源行数', 'Derived metrics show source row counts only')}
+                    </p>
+                  )}
+                  <RecordActions
+                    key={JSON.stringify([manage, p.ds, selectedMetric?.id])}
+                    dataset={p.ds}
+                    manage={manage}
+                    metric={
+                      selectedMetric?.kind === 'aggregate'
+                        ? { field: selectedMetric.field, op: selectedMetric.op }
+                        : undefined
                     }
-                    inspect(measure ?? p.measures[0].id);
-                    back([...parents, p]);
-                    void execute(drill(p, g));
-                  }
-            }
-          />
-          <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-            <button
-              className={btn}
-              onClick={() =>
-                action(async () => {
-                  const v = plan(p);
-                  if (
-                    exists(v.title) &&
-                    !window.confirm(l('覆盖同名方案？', 'Replace saved plan?'))
-                  )
-                    return;
-                  await save(v);
-                  message(l('方案已保存', 'Plan saved'));
-                })
-              }
-            >
-              {l('保存方案', 'Save plan')}
-            </button>
-            {manage && !quick && (
-              <>
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2 border-t pt-4">
                 <button
                   className={btn}
                   onClick={() =>
                     action(async () => {
-                      const a = document.createElement('a');
-                      a.href = URL.createObjectURL(
-                        new Blob([JSON.stringify(plan(p))], { type: 'application/json' }),
-                      );
-                      a.download = 'analysis.json';
-                      a.click();
-                      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+                      const v = plan(p);
+                      if (
+                        exists(v.title) &&
+                        !window.confirm(l('覆盖同名方案？', 'Replace saved plan?'))
+                      )
+                        return;
+                      await save(v);
+                      message(l('方案已保存', 'Plan saved'));
                     })
                   }
                 >
-                  {l('导出方案', 'Export plan')}
+                  {l('保存方案', 'Save plan')}
                 </button>
-              </>
-            )}
-            {!quick && hasPermission('dashboard.update') && hasPermission('dashboard.read') && (
-              <button className={btn} onClick={() => action(() => generate('board'))}>
-                {l('生成个人看板', 'Create dashboard')}
-              </button>
-            )}
-            {manage && (
-              <>
-                {quick ? (
-                  <p className="w-full font-semibold">
-                    {l(
-                      '4 · 生成草稿。区块适合汇总展示，自由表格适合逐格排版。',
-                      '4 · Save a draft. Use Block for summaries or CellGrid for cell formatting.',
-                    )}
-                  </p>
-                ) : (
-                  <button
-                    className={btn}
-                    data-testid="prepare-reader"
-                    onClick={() => action(() => generate('reader'))}
-                  >
-                    {l('发布只读分析…', 'Publish read-only analysis…')}
+                {manage && !quick && (
+                  <>
+                    <button
+                      className={btn}
+                      onClick={() =>
+                        action(async () => {
+                          const a = document.createElement('a');
+                          a.href = URL.createObjectURL(
+                            new Blob([JSON.stringify(plan(p))], { type: 'application/json' }),
+                          );
+                          a.download = 'analysis.json';
+                          a.click();
+                          setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+                        })
+                      }
+                    >
+                      {l('导出方案', 'Export plan')}
+                    </button>
+                  </>
+                )}
+                {!quick && hasPermission('dashboard.update') && hasPermission('dashboard.read') && (
+                  <button className={btn} onClick={() => action(() => generate('board'))}>
+                    {l('生成个人看板', 'Create dashboard')}
                   </button>
                 )}
-                <button
-                  disabled={quick && (!p.title.trim() || !!draft)}
-                  className={btn}
-                  onClick={() => {
-                    to('');
-                    review('block');
-                  }}
-                >
-                  {l('生成区块报表', 'Create Block')}
-                </button>
-                <button
-                  disabled={quick && (!p.title.trim() || !!draft)}
-                  className={btn}
-                  onClick={() => {
-                    to('');
-                    review('grid');
-                  }}
-                >
-                  {l('生成自由表格', 'Create CellGrid')}
-                </button>
-              </>
-            )}
-            {quick && draft && (
-              <>
-                <button
-                  className={btn}
-                  onClick={() => {
-                    saveDraft(undefined);
-                    to('');
-                  }}
-                >
-                  {l('另建草稿', 'Create another draft')}
-                </button>
-                <Link className="report-action" to={draft + '#publish'}>
-                  {l('草稿已保存 · 选择分享对象', 'Draft saved · Choose readers')}
-                </Link>
-              </>
-            )}
-            {link && (
-              <Link className="text-blue-700 underline" to={link}>
-                {l('打开生成结果', 'Open result')}
-              </Link>
-            )}
-            {note && <span role="status">{note}</span>}
-          </div>
-          <p className="text-xs leading-5 text-slate-500">
-            {l(
-              '方案仅自己可见。排序和 Top N 按维度组合生效，总计包含全部筛选结果。',
-              'Plans are private. Ranking applies to dimension tuples. Totals include all filtered rows.',
-            )}
-            {manage
-              ? l(
-                  ' 排名报表按组合逐行显示。导出方案包含筛选值。发布时请选择分享对象。',
-                  ' Ranked reports show one row per tuple. Files contain filters. Share through read-only publication with selected readers.',
-                )
-              : l(
-                  ' 如需分享，请联系报表设计者发布只读分析。',
-                  ' Ask a designer to publish a read-only analysis to share results.',
+                {manage && (
+                  <>
+                    {quick ? (
+                      <p className="w-full font-semibold">
+                        {l(
+                          '4 · 生成草稿。区块适合汇总展示，自由表格适合逐格排版。',
+                          '4 · Save a draft. Use Block for summaries or CellGrid for cell formatting.',
+                        )}
+                      </p>
+                    ) : (
+                      <button
+                        className={btn}
+                        data-testid="prepare-reader"
+                        onClick={() => action(() => generate('reader'))}
+                      >
+                        {l('发布只读分析…', 'Publish read-only analysis…')}
+                      </button>
+                    )}
+                    <button
+                      disabled={quick && (!p.title.trim() || !!draft)}
+                      className={btn}
+                      onClick={() => {
+                        to('');
+                        review('block');
+                      }}
+                    >
+                      {l('生成区块报表', 'Create Block')}
+                    </button>
+                    <button
+                      disabled={quick && (!p.title.trim() || !!draft)}
+                      className={btn}
+                      onClick={() => {
+                        to('');
+                        review('grid');
+                      }}
+                    >
+                      {l('生成自由表格', 'Create CellGrid')}
+                    </button>
+                  </>
                 )}
-          </p>
-        </>
-      )}
+                {quick && draft && (
+                  <>
+                    <button
+                      className={btn}
+                      onClick={() => {
+                        saveDraft(undefined);
+                        to('');
+                      }}
+                    >
+                      {l('另建草稿', 'Create another draft')}
+                    </button>
+                    <Link className="report-action" to={draft + '#publish'}>
+                      {l('草稿已保存 · 选择分享对象', 'Draft saved · Choose readers')}
+                    </Link>
+                  </>
+                )}
+                {link && (
+                  <Link className="text-blue-700 underline" to={link}>
+                    {l('打开生成结果', 'Open result')}
+                  </Link>
+                )}
+                {note && <span role="status">{note}</span>}
+              </div>
+              <p className="text-xs leading-5 text-slate-500">
+                {l(
+                  '方案仅自己可见。排序和 Top N 按维度组合生效，总计包含全部筛选结果。',
+                  'Plans are private. Ranking applies to dimension tuples. Totals include all filtered rows.',
+                )}
+                {manage
+                  ? l(
+                      ' 排名报表按组合逐行显示。导出方案包含筛选值。发布时请选择分享对象。',
+                      ' Ranked reports show one row per tuple. Files contain filters. Share through read-only publication with selected readers.',
+                    )
+                  : l(
+                      ' 如需分享，请联系报表设计者发布只读分析。',
+                      ' Ask a designer to publish a read-only analysis to share results.',
+                    )}
+              </p>
+            </>
+          )}
+        </section>
+      </div>
     </fieldset>
   );
 }

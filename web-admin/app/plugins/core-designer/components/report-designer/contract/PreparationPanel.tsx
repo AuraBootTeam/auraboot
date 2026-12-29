@@ -1,3 +1,4 @@
+import { stageChanges } from './stageChanges';
 import { FieldTrace, useOperations } from './FieldTracePanel';
 import { Operations } from './Operations';
 import { useEffect, useRef, useState } from 'react';
@@ -62,6 +63,8 @@ export function PreparationPanel({ recipe, result, change, diagnostic, onEditing
     (prefix?.recipe === recipe && prefix.stage?.index === index ? prefix.stage : undefined);
   const output =
     stage ?? (result && index === steps.length ? { ...result, output: result.count } : undefined);
+  const prior = index > 0 ? stages?.[index - 1] : undefined;
+  const delta = prior && stage ? stageChanges(prior, stage) : undefined;
   const fieldName = (id: string, fields: Field[]) =>
     fields.find((f) => f.id === id)?.label ?? t('字段已变化', 'Field changed');
   const summary = (step: Transform, i: number) => {
@@ -302,6 +305,33 @@ export function PreparationPanel({ recipe, result, change, diagnostic, onEditing
             </div>
             {output ? (
               <div data-testid="stage-preview" className="space-y-2">
+                {stage && index > 0 && stage.kind !== 'source' && (
+                  <div className="stage-delta" data-testid="step-changes">
+                    <strong>
+                      {names[stage.kind]} · {stage.input} → {stage.output} {t('行', 'rows')}
+                    </strong>
+                    {delta && (
+                      <>
+                        {delta.added.length > 0 && (
+                          <span>
+                            {t('新增', 'Added')} · {delta.added.join('、')}
+                          </span>
+                        )}
+                        {delta.removed.length > 0 && (
+                          <span>
+                            {t('移除', 'Removed')} · {delta.removed.join('、')}
+                          </span>
+                        )}
+                        {delta.changed.length > 0 && (
+                          <span>
+                            {t('字段变化', 'Changed')} · {delta.changed.join('、')}
+                          </span>
+                        )}
+                        {delta.grainChanged && <span>{t('分组粒度已变化', 'Grain changed')}</span>}
+                      </>
+                    )}
+                  </div>
+                )}
                 <FieldTrace
                   key={index}
                   recipe={recipe}

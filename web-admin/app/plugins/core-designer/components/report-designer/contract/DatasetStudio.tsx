@@ -1,3 +1,4 @@
+import './dataset-studio.css';
 import { SemanticExplorers } from './SemanticExplorer';
 import { PreparationPanel } from './PreparationPanel';
 import { appended } from './preparation';
@@ -290,6 +291,40 @@ export function DatasetStudio({ initialCode }: { initialCode?: string } = {}) {
             {t('发布数据集', 'Publish dataset')}
           </button>
         </header>
+        <nav className="dataset-path" aria-label={t('设计步骤', 'Design steps')}>
+          {[
+            ['model-canvas', t('关联画布', 'Model canvas')],
+            ['preparation', t('加工步骤', 'Preparation')],
+            ['quality', t('预检结果', 'Quality checks')],
+            ['dataset-versions', t('版本记录', 'Versions')],
+          ].map(([id, label], i) => (
+            <button
+              key={id}
+              type="button"
+              disabled={(id === 'preparation' && !recipe) || (id === 'quality' && !result)}
+              onClick={(e) => {
+                const target = e.currentTarget
+                  .closest('main')
+                  ?.querySelector<HTMLElement>('[data-testid="' + id + '"]');
+                if (target) {
+                  target.tabIndex = -1;
+                  target.focus({ preventScroll: true });
+                  target.scrollIntoView({ block: 'start' });
+                }
+              }}
+            >
+              <span>{i + 1}</span>
+              {label}
+            </button>
+          ))}
+          {result && (
+            <strong role="status">
+              {result.issues.length
+                ? t('待处理问题', 'Issues') + ' · ' + result.issues.length
+                : t('预检通过', 'Passed') + ' · ' + result.count + t(' 行', ' rows')}
+            </strong>
+          )}
+        </nav>
         {error && (
           <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-red-800">
             {error}
@@ -583,7 +618,10 @@ export function DatasetStudio({ initialCode }: { initialCode?: string } = {}) {
             {recipe && <SemanticExplorers recipe={recipe} />}
             {result && <Results result={result} recipe={recipe} />}
           </section>
-          <aside className="space-y-3 rounded-xl border bg-white p-3">
+          <aside
+            data-testid="dataset-versions"
+            className="space-y-3 rounded-xl border bg-white p-3"
+          >
             <strong>{t('版本记录', 'Versions')}</strong>
             {active && (
               <button

@@ -1,3 +1,4 @@
+import './report-operations.css';
 import { useEffect, useState } from 'react';
 import { request } from '../services/reportDesignerService';
 import { buttonClass, useLabel } from './grid/GridSetup';
@@ -24,6 +25,8 @@ export function PublicationPanel({
   status: string;
 }) {
   const api = '/api/report-publications/' + encodeURIComponent(pid);
+  const [compared, compare] = useState<number>();
+  const [receipt, confirmChange] = useState<Entry>();
   const [managed, lock] = useState(false);
   const [intent, setIntent] = useState<{ name: string; role: string }>();
   const [entries, set] = useState<Entry[]>();
@@ -40,6 +43,8 @@ export function PublicationPanel({
   useEffect(() => {
     let live = true;
     set(undefined);
+    confirmChange(undefined);
+    compare(undefined);
     setIntent(undefined);
     Promise.all([
       request<Entry[]>(api),
@@ -71,6 +76,7 @@ export function PublicationPanel({
   async function change(action: Entry['action'], restore?: number) {
     if (!entries || busy || (blocked && action === 'PUBLISH')) return;
     wait(true);
+    confirmChange(undefined);
     fail(false);
     try {
       const item = await request<Entry>(api, {
@@ -84,6 +90,8 @@ export function PublicationPanel({
         }),
       });
       set([item, ...entries]);
+      confirmChange(item);
+      compare(undefined);
       grant(item.role);
     } catch {
       fail(true);
@@ -105,6 +113,17 @@ export function PublicationPanel({
       <p className="mt-3 text-sm" data-testid="release-quality">
         {t('发布前质量检查', 'Pre-publication checks')} · {status}
       </p>
+      {receipt && receipt === head && (
+        <p role="status" data-testid="release-receipt">
+          {names[receipt.action]} · v{receipt.revision} ·{' '}
+          {receipt.action === 'WITHDRAW'
+            ? t(
+                '已停止新访问，已下载的副本无法收回',
+                'New access stopped. Downloaded copies cannot be recalled.',
+              )
+            : t('已生效', 'Applied')}
+        </p>
+      )}
       <fieldset disabled={busy || !entries} className="mt-4 space-y-3">
         {intent && (
           <p data-testid="publication-intent" className="rounded bg-blue-50 p-2">
@@ -120,9 +139,14 @@ export function PublicationPanel({
           api={api}
           revision={revision}
         />
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="release-actions flex flex-wrap items-center gap-3">
+          <span>
+            {t('待发布', 'To publish')} · v{revision} ·{' '}
+            {complete(role) ? scopes[scopeOf(role)] : t('请选择读者', 'Choose readers')}
+            {complete(role) && role.startsWith('@') ? ' × ' + role.split(',').length : ''}
+          </span>
           <button
-            className={buttonClass}
+            className="report-action"
             disabled={blocked || managed || !complete(role) || (!!intent && role !== intent.role)}
             onClick={() => change('PUBLISH')}
           >
@@ -145,6 +169,11 @@ export function PublicationPanel({
             'Readers also need view and directory access. Rollback keeps current access.',
           )}
         </p>
+        {!!entries?.length && (
+          <h3>
+            {t('发布记录', 'Publication history')} · {entries.length}
+          </h3>
+        )}
         {entries?.map((e) => (
           <div key={e.generation} className="flex flex-wrap items-center gap-4 border-t py-2">
             <strong>
@@ -159,6 +188,30 @@ export function PublicationPanel({
                   : e.role}
             </span>
             <time>{new Date(e.created).toLocaleString()}</time>
+            {head && e !== head && e.action !== 'WITHDRAW' && (
+              <>
+                <button
+                  type="button"
+                  className={buttonClass}
+                  aria-expanded={compared === e.generation}
+                  onClick={() => compare(compared === e.generation ? undefined : e.generation)}
+                >
+                  {t('对比发布信息', 'Compare releases')} #{e.generation}
+                </button>
+                {compared === e.generation && (
+                  <p data-testid="release-comparison" className="basis-full">
+                    {e.title} v{e.revision} → {head.title} v{head.revision} ·{' '}
+                    {e.role === head.role
+                      ? t('授权范围相同', 'Same audience')
+                      : t('授权范围有变化', 'Audience changed')}{' '}
+                    ·{' '}
+                    {active
+                      ? t('恢复此版本将保留当前授权', 'Restore keeps current access')
+                      : t('当前已撤回', 'Currently withdrawn')}
+                  </p>
+                )}
+              </>
+            )}
             {!managed && active && e !== head && e.action !== 'WITHDRAW' && (
               <button className={buttonClass} onClick={() => change('ROLLBACK', e.generation)}>
                 {t('恢复发布', 'Restore release')} #{e.generation}
