@@ -18,7 +18,7 @@ const primary =
 const panel = 'space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-700';
 const blank = () => ({ question: '', expected: '', candidate: '' });
 function useLabel() {
-  const { locale } = useI18n();
+  const { locale = 'en-US' } = useI18n();
   return (zh: string, en: string) => (locale.startsWith('zh') ? zh : en);
 }
 

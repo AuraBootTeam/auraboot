@@ -123,7 +123,7 @@ export default function KnowledgeBaseDetailPage() {
   const { kbPid } = useParams<{ kbPid: string }>();
   const navigate = useNavigate();
   const toast = useToastContext();
-  const { t, locale } = useI18n();
+  const { t, locale = 'en-US' } = useI18n();
 
   const [kb, setKb] = useState<KnowledgeBase | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('Documents');
