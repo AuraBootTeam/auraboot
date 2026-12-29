@@ -77,6 +77,7 @@ export function BlockEditor({
   const [selected, select] = useState(list[0]?.id);
   const { past, future } = journal.log;
   const { ctx, plain, setParams, params } = useTrialParameters(doc, stored);
+  const [inline, writeInline] = useState<string>();
   const block = list.find((b) => b.id === selected) ?? list[0];
   const index = list.indexOf(block);
   function change(next: BlockReport) {
@@ -362,80 +363,147 @@ export function BlockEditor({
               }}
               onDrop={(e) => drop(e, list.length)}
             >
-              {list.map((b, i) => (
-                <button
-                  key={b.id}
-                  id={'block-source-' + b.id}
-                  data-testid={'canvas-' + b.kind}
-                  aria-pressed={b === block}
-                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  title={t('Alt + ↑ / ↓ 移动区块', 'Alt + ↑ / ↓ to move block')}
-                  className={
-                    'block w-full cursor-grab rounded-lg border bg-white p-4 text-left shadow-sm ' +
-                    (b === block ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200')
-                  }
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData('application/x-block-id', b.id)}
-                  data-insert={
-                    insertion === i
-                      ? 'before'
-                      : insertion === list.length && i === list.length - 1
-                        ? 'after'
-                        : undefined
-                  }
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    indicate(
-                      e.dataTransfer.types.includes('application/x-block-field')
-                        ? undefined
-                        : insertionIndex(e, i),
-                    );
-                  }}
-                  onDrop={(e) =>
-                    drop(
-                      e,
-                      e.dataTransfer.types.includes('application/x-block-field')
-                        ? i
-                        : insertionIndex(e, i),
-                    )
-                  }
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                    const at =
-                      e.key === 'ArrowDown'
-                        ? i + 1
-                        : e.key === 'ArrowUp'
-                          ? i - 1
-                          : e.key === 'Home'
-                            ? 0
-                            : e.key === 'End'
-                              ? list.length - 1
-                              : undefined;
-                    if (at === undefined) return;
-                    e.preventDefault();
-                    if (!list[at] || at === i) return;
-                    const target = e.altKey ? b : list[at];
-                    if (e.altKey) place(b, at);
-                    else select(target.id);
-                    requestAnimationFrame(() =>
-                      document.getElementById('block-source-' + target.id)?.focus(),
-                    );
-                  }}
-                  onClick={() => select(b.id)}
-                >
-                  <span className="text-xs font-medium text-blue-700">
-                    {String(i + 1).padStart(2, '0')}　{names[b.kind]}　{'title' in b && b.title}
-                  </span>
-                  <span className="mt-2 block font-medium break-words whitespace-pre-wrap">
-                    {b.kind === 'table' && b.columns.length > 0 ? (
-                      <HeaderPreview columns={b.columns} />
-                    ) : (
-                      summary(b)
-                    )}
-                  </span>
-                </button>
-              ))}
+              {list.map((b, i) =>
+                b.kind !== 'pageBreak' && inline === b.id && b === block ? (
+                  <section
+                    className="space-y-2 rounded-lg border border-blue-500 p-3"
+                    key={b.id}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' || (e.key === 'Enter' && e.ctrlKey)) {
+                        e.stopPropagation();
+                        writeInline(undefined);
+                        requestAnimationFrame(() =>
+                          document.getElementById('block-source-' + b.id)?.focus(),
+                        );
+                      }
+                    }}
+                  >
+                    <input
+                      className={input + ' w-full'}
+                      ref={(el) => {
+                        if (el && !el.dataset.ready) {
+                          el.dataset.ready = 'yes';
+                          el.focus();
+                        }
+                      }}
+                      aria-label={t('画布标题', 'Canvas title')}
+                      placeholder={names[b.kind]}
+                      value={b.title ?? ''}
+                      onChange={(e) => update({ ...b, title: e.target.value || undefined })}
+                    />
+                    {b.kind === 'richText' &&
+                      b.runs.map((r, j) => (
+                        <textarea
+                          key={j}
+                          className={input + ' w-full'}
+                          aria-label={t('画布正文', 'Canvas text') + ' ' + (j + 1)}
+                          value={r.text}
+                          onChange={(e) =>
+                            update({
+                              ...b,
+                              runs: b.runs.map((run, k) =>
+                                k === j ? { ...run, text: e.target.value } : run,
+                              ),
+                            })
+                          }
+                        />
+                      ))}
+                    <button className={btn} onClick={() => writeInline(undefined)}>
+                      {t('完成编辑', 'Done editing')}
+                    </button>
+                  </section>
+                ) : (
+                  <button
+                    key={b.id}
+                    id={'block-source-' + b.id}
+                    data-testid={'canvas-' + b.kind}
+                    aria-pressed={b === block}
+                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                    title={
+                      b.kind === 'pageBreak'
+                        ? t('Alt + ↑ / ↓ 移动区块', 'Alt + ↑ / ↓ to move block')
+                        : t(
+                            '双击或 F2 编辑 · Alt + ↑ / ↓ 移动区块',
+                            'Double click or F2 to edit · Alt + ↑ / ↓ to move block',
+                          )
+                    }
+                    className={
+                      'block w-full cursor-grab rounded-lg border bg-white p-4 text-left shadow-sm ' +
+                      (b === block ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200')
+                    }
+                    draggable
+                    onDragStart={(e) => e.dataTransfer.setData('application/x-block-id', b.id)}
+                    data-insert={
+                      insertion === i
+                        ? 'before'
+                        : insertion === list.length && i === list.length - 1
+                          ? 'after'
+                          : undefined
+                    }
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      indicate(
+                        e.dataTransfer.types.includes('application/x-block-field')
+                          ? undefined
+                          : insertionIndex(e, i),
+                      );
+                    }}
+                    onDrop={(e) =>
+                      drop(
+                        e,
+                        e.dataTransfer.types.includes('application/x-block-field')
+                          ? i
+                          : insertionIndex(e, i),
+                      )
+                    }
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                      const at =
+                        e.key === 'ArrowDown'
+                          ? i + 1
+                          : e.key === 'ArrowUp'
+                            ? i - 1
+                            : e.key === 'Home'
+                              ? 0
+                              : e.key === 'End'
+                                ? list.length - 1
+                                : undefined;
+                      if (at === undefined) return;
+                      e.preventDefault();
+                      if (!list[at] || at === i) return;
+                      const target = e.altKey ? b : list[at];
+                      if (e.altKey) place(b, at);
+                      else select(target.id);
+                      requestAnimationFrame(() =>
+                        document.getElementById('block-source-' + target.id)?.focus(),
+                      );
+                    }}
+                    onDoubleClick={() => {
+                      if (b.kind !== 'pageBreak') writeInline(b.id);
+                    }}
+                    onKeyDownCapture={(e) => {
+                      if (e.key === 'F2' && b.kind !== 'pageBreak') {
+                        e.preventDefault();
+                        select(b.id);
+                        writeInline(b.id);
+                      }
+                    }}
+                    onClick={() => select(b.id)}
+                  >
+                    <span className="text-xs font-medium text-blue-700">
+                      {String(i + 1).padStart(2, '0')}　{names[b.kind]}　{'title' in b && b.title}
+                    </span>
+                    <span className="mt-2 block font-medium break-words whitespace-pre-wrap">
+                      {b.kind === 'table' && b.columns.length > 0 ? (
+                        <HeaderPreview columns={b.columns} />
+                      ) : (
+                        summary(b)
+                      )}
+                    </span>
+                  </button>
+                ),
+              )}
               <p className="py-4 text-center text-xs text-slate-500">
                 {t(
                   '拖放插入，点击组件追加，Alt + ↑ / ↓ 调整顺序',

@@ -139,6 +139,25 @@ export function PublicationPanel({
           api={api}
           revision={revision}
         />
+        {complete(role) && (
+          <div className="my-2 rounded-lg border p-3 text-sm" role="status">
+            {role === '*'
+              ? t(
+                  '范围将覆盖所有具备阅读权限的用户，请先核对数据权限。',
+                  'All eligible readers. Verify data access first.',
+                )
+              : t(
+                  '仅所选对象可在目录授权内阅读，数据权限仍然生效。',
+                  'Only selected readers with folder access. Data permissions still apply.',
+                )}
+            {active && head.role !== role && (
+              <strong className="block">
+                {t('将替换当前发布范围', 'Replaces current audience')} ·{' '}
+                {scopes[scopeOf(head.role)]} → {scopes[scopeOf(role)]}
+              </strong>
+            )}
+          </div>
+        )}
         <div className="release-actions flex flex-wrap items-center gap-3">
           <span>
             {t('待发布', 'To publish')} · v{revision} ·{' '}

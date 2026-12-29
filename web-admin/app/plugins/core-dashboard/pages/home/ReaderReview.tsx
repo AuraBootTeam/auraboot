@@ -1,4 +1,9 @@
-import { useEffect, useState } from 'react';
+import {
+  Continuity,
+  scopeFilters,
+  Surface,
+} from '~/plugins/core-designer/components/report-designer/contract/Continuity';
+import { useEffect, useState, useContext } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import { numeric } from '~/plugins/core-designer/components/report-designer/contract/modeling';
 import {
@@ -42,6 +47,7 @@ export function ReaderReview() {
   const t = useLabel();
   const { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
+  const conditions = useContext(Continuity)?.conditions ?? [];
   const [open, toggle] = useState(false);
   if (!manage && !hasPermission('report.analysis.explore')) return null;
   return (
@@ -53,15 +59,18 @@ export function ReaderReview() {
         {open ? t('收起核对', 'Close review') : t('核对数据与跟进', 'Reconcile and follow up')}
       </button>
       {open && (
-        <>
-          <p>
+        <Surface
+          title={t('核对数据与跟进', 'Reconcile and follow up')}
+          onClose={() => toggle(false)}
+        >
+          <p className="mb-3 text-sm">
             {t(
-              '按当前权限查询共享数据。请核对批次、期间与分组，原报表筛选不会自动带入。',
-              'Check the batch, period and group. This live query uses your permissions and separate filters.',
+              '选择共享数据，按当前权限实时核对。请确认来源、批次与筛选范围。',
+              'Select shared data for a live check. Verify source, batch and filters.',
             )}
           </p>
-          <ReviewSlot manage={manage} />
-        </>
+          <ReviewSlot key={JSON.stringify(conditions)} manage={manage} />
+        </Surface>
       )}
     </section>
   );
@@ -94,6 +103,10 @@ function Query({
     fields = source.ds.fields;
   const axes = fields.filter((f) => !numeric(f)),
     measures = fields.filter(numeric);
+  const conditions = useContext(Continuity)?.conditions ?? [];
+  const [mapping, map] = useState<Record<number, string>>({});
+  const scoped = scopeFilters(conditions, source.ds, mapping);
+  const [independent, separate] = useState(false);
   const [axis, setAxis] = useState(axes.length === 1 ? axes[0].id : '');
   const [field, setField] = useState(measures.length === 1 ? measures[0].id : '');
   const [query, submit] = useState<Plan>();
@@ -183,15 +196,75 @@ function Query({
         </label>
         <button
           className={btn}
-          disabled={busy || !axis || !field}
+          disabled={busy || !axis || !field || (!independent && scoped.missing.length > 0)}
           onClick={() => {
             clear();
-            submit(reviewPlan(source, axis, field));
+            submit(
+              reviewPlan(
+                independent
+                  ? source
+                  : {
+                      ...source,
+                      ds: { ...source.ds, filters: [...source.ds.filters, ...scoped.filters] },
+                    },
+                axis,
+                field,
+              ),
+            );
           }}
         >
           {busy ? t('正在核对…', 'Checking…') : t('查询并核对', 'Run check')}
         </button>
       </div>
+      {!!conditions.length && (
+        <section className="rounded-lg bg-slate-50 p-3" data-testid="review-conditions">
+          <strong>{t('沿用条件', 'Inherited filters')}</strong>
+          {conditions.map(({ label, value }, i) => (
+            <label className="my-2 flex flex-wrap items-center gap-2" key={i}>
+              {label} ·{' '}
+              {value === null
+                ? t('复杂选择', 'Complex selection')
+                : typeof value === 'string'
+                  ? value
+                  : Array.isArray(value)
+                    ? value.join(' / ')
+                    : value.start + ' – ' + value.end}
+              <select
+                className={inputClass}
+                disabled={independent}
+                value={scoped.ids[i]}
+                onChange={(e) => {
+                  clear();
+                  map({ ...mapping, [i]: e.target.value });
+                }}
+              >
+                <option value="">{t('选择对应字段', 'Map field')}</option>
+                {axes.map((f) => (
+                  <option value={f.id} key={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              {scoped.missing.includes(i) && (
+                <span className="text-amber-800">
+                  {t('未匹配或无法转换', 'Unmapped or incompatible')}
+                </span>
+              )}
+            </label>
+          ))}
+          <label>
+            <input
+              type="checkbox"
+              checked={independent}
+              onChange={(e) => {
+                clear();
+                separate(e.target.checked);
+              }}
+            />{' '}
+            {t('独立核对，不沿用以上条件', 'Run independently without these filters')}
+          </label>
+        </section>
+      )}
       {(!axes.length || !measures.length) && (
         <p>
           {t(

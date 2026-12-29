@@ -1,3 +1,6 @@
+import { Continuity, Surface, useConditions } from '../Continuity';
+import { Insights, ViewTools, chartConditions, type Links } from './Insights';
+
 import { DrillPath, Documents } from '../DrillPath';
 import type { InitialBoard } from '../grid/dashboardPreview';
 import { GeoSummary } from './GeoSummary';
@@ -10,7 +13,16 @@ import { useBus } from '../panel/Panel';
 import { useLabel, buttonClass } from '../grid/GridSetup';
 import { Plot } from './Plot';
 import { project, type Chart, type Key, type Selection, type Board } from './model';
-import { RefreshCw, MousePointer2, ArrowDownToLine, RotateCcw } from 'lucide-react';
+import {
+  Maximize2,
+  Minimize2,
+  Undo2,
+  Ellipsis,
+  RefreshCw,
+  MousePointer2,
+  ArrowDownToLine,
+  RotateCcw,
+} from 'lucide-react';
 
 import { StageView, type Rotation } from './Stage';
 import { Pivot } from './PivotPanel';
@@ -107,19 +119,24 @@ function Tile({
     t = useLabel();
   const { spec, labels } = chart;
   const [drill, mode] = useState(false);
-  const [prefix, go] = useState<Key[]>([]);
+  const [item, inspect] = useState<number>();
+  useEffect(() => inspect(undefined), [chart, reset]);
   const [page, move] = useState(0);
   const [columnPage, moveColumn] = useState(0);
   const [seen, remember] = useState(reset);
   if (reset !== seen) {
     remember(reset);
-    go([]);
+    inspect(undefined);
     move(0);
     moveColumn(0);
     mode(false);
   }
   const owner = selection?.source === spec.id;
-  const path = owner ? prefix : selection ? selection.prefix.slice(0, spec.levels.length - 1) : [];
+  const path = owner
+    ? selection.prefix
+    : selection
+      ? selection.prefix.slice(0, spec.levels.length - 1)
+      : [];
   const name = (v: Key) => (v === null ? t('空值', 'Null') : v || t('空文本', 'Empty text'));
   const matrix =
     spec.mark === 'heatmap' && path.length + 1 < spec.levels.length
@@ -143,7 +160,7 @@ function Tile({
   const deeper = path.length + 1 < spec.levels.length;
 
   const navigate = (keys: Key[]) => {
-    go(keys);
+    inspect(undefined);
     move(0);
     moveColumn(0);
     mode(false);
@@ -159,7 +176,7 @@ function Tile({
       navigate([...path, keys[0]]);
       return;
     }
-    go(path);
+    inspect(undefined);
     mode(false);
     choose(
       keys.length ? { source: spec.id, group: spec.group, keys, prefix: path, pairs } : undefined,
@@ -178,10 +195,96 @@ function Tile({
   return (
     <article
       data-testid="native-chart"
+      onContextMenu={(e) => {
+        if (matrix || geo) return;
+        const mark = (e.target as Element).closest('[data-mark]');
+        if (!mark) return;
+        e.preventDefault();
+        inspect(Number(mark.getAttribute('data-mark')));
+      }}
       className="min-w-0 space-y-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
     >
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="mr-auto font-semibold text-slate-900">{spec.title}</h4>
+        {!matrix && !geo && slice.length > 0 && (
+          <button
+            type="button"
+            title={t('分析此图', 'Analyze chart')}
+            className="ux-tool"
+            aria-label={t('分析此图', 'Analyze chart')}
+            onClick={() => inspect(-1)}
+          >
+            <Ellipsis size={15} />
+          </button>
+        )}
+        {item !== undefined && (
+          <Surface title={spec.title} onClose={() => inspect(undefined)}>
+            <div className="ux-action-list">
+              {item < 0 || !slice[item] ? (
+                slice.map((r, i) => (
+                  <button className="ux-tool" key={i} onClick={() => inspect(i)}>
+                    {itemLabel(i)} · {r.value ?? '—'}
+                  </button>
+                ))
+              ) : (
+                <>
+                  <strong>
+                    {itemLabel(item)} · {slice[item].value ?? '—'}
+                  </strong>
+                  {deeper && (
+                    <button
+                      className="ux-tool"
+                      onClick={() => navigate([...path, slice[item].key])}
+                    >
+                      {t('下钻至', 'Drill into')} {labels[path.length + 1]}
+                    </button>
+                  )}
+                  <button
+                    className="ux-tool"
+                    onClick={() => {
+                      mode(false);
+                      choose({
+                        source: spec.id,
+                        group: spec.group,
+                        keys: [slice[item].key],
+                        prefix: path,
+                      });
+                      inspect(undefined);
+                    }}
+                  >
+                    {t('仅联动此项', 'Link only this member')}
+                  </button>
+                  {rows.length > 1 && rows.length <= 250 && (
+                    <button
+                      className="ux-tool"
+                      onClick={() => {
+                        mode(false);
+                        choose({
+                          source: spec.id,
+                          group: spec.group,
+                          keys: rows.filter((r) => r.key !== slice[item].key).map((r) => r.key),
+                          prefix: path,
+                        });
+                        inspect(undefined);
+                      }}
+                    >
+                      {t('从联动图排除此项', 'Exclude from linked charts')}
+                    </button>
+                  )}
+                  {!spec.channels?.toX && (
+                    <Documents
+                      title={spec.title}
+                      scope={{ run, chart: spec.id, path: [...path, slice[item].key] }}
+                    />
+                  )}
+                  <button className="ux-tool" onClick={() => inspect(-1)}>
+                    {t('查看其他成员', 'Other members')}
+                  </button>
+                </>
+              )}
+            </div>
+          </Surface>
+        )}
         <button
           className={button}
           aria-label={t('导出图形 SVG', 'Export SVG')}
@@ -311,7 +414,7 @@ function Tile({
           locate={(index) => {
             const key = rows[index].key;
             move(Math.floor(index / size));
-            go(path);
+            inspect(undefined);
             mode(false);
             choose({ source: spec.id, group: spec.group, keys: [key], prefix: path });
             bus?.send({ source: spec.id, event: 'pick', value: key ?? '' });
@@ -425,6 +528,7 @@ export function ChartArea({
   initial,
   glance,
   scope,
+  criteria,
   id,
   children,
   rotation,
@@ -432,6 +536,7 @@ export function ChartArea({
   initial?: InitialBoard;
   glance?: boolean;
   scope: string;
+  criteria?: string;
   rotation: Rotation;
   id: string;
   children: ReactNode;
@@ -442,16 +547,47 @@ export function ChartArea({
   const [frozen, mark] = useState<Selection>();
   const [links, set] = useState<Record<string, Selection | undefined>>({});
   const [reset, clear] = useState(0);
+  const reader = !!useContext(Continuity);
+  const [stack, history] = useState<Links[]>([]);
+  const [stage, present] = useState(false);
+  const [showCards, cards] = useState(true);
+  function update(next: Links) {
+    history((old) => [...old.slice(-19), links]);
+    set(next);
+  }
+  useEffect(() => {
+    if (!stage) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        e.preventDefault();
+        present(false);
+      }
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [stage]);
   const dash = bus?.panel.dashboard;
   const input = dash && bus?.state.values[dash.parameter];
   const revision = JSON.stringify([input, bus?.state.external]);
   const [last, save] = useState(revision);
   if (last !== revision) {
     save(revision);
+    history([]);
     set({});
     clear((n) => n + 1);
   }
   const board = state.board;
+  const first = board?.charts[0];
+  const incoming = bus?.state.region;
+  const externalFor = (group: string) =>
+    incoming?.group === group && incoming.keys.length
+      ? { source: '', keys: incoming.keys, prefix: [], group }
+      : dash?.group === group && typeof input === 'string' && input
+        ? { source: '', keys: [input], prefix: [], group }
+        : undefined;
+  useConditions(board && !state.error ? chartConditions(board.charts, links) : []);
+  const current = first && (links[first.spec.group] ?? externalFor(first.spec.group));
+
   return (
     <Frozen.Provider value={{ selection: frozen, choose: mark }}>
       {state.error ? (
@@ -469,6 +605,7 @@ export function ChartArea({
         board.charts.length > 0 && (
           <section
             data-testid="native-board"
+            data-presentation={stage || undefined}
             className="mb-4 space-y-3 rounded-xl border bg-slate-50 p-3 print:hidden"
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -480,6 +617,40 @@ export function ChartArea({
                   'Click or brush to link. Sealed pages stay fixed.',
                 )}
               </span>
+              {reader && (
+                <>
+                  {stack.length > 0 && (
+                    <button
+                      className="ux-tool"
+                      onClick={() => {
+                        set(stack[stack.length - 1]);
+                        history(stack.slice(0, -1));
+                      }}
+                    >
+                      <Undo2 size={14} />
+                      {t('上一步', 'Undo selection')}
+                    </button>
+                  )}
+                  <button
+                    className="ux-tool"
+                    aria-pressed={showCards}
+                    onClick={() => cards(!showCards)}
+                  >
+                    {t('指标摘要', 'Highlights')}
+                  </button>
+                  <ViewTools
+                    criteria={criteria}
+                    scope={scope}
+                    charts={board.charts}
+                    links={links}
+                    apply={update}
+                  />
+                  <button className="ux-tool" aria-pressed={stage} onClick={() => present(!stage)}>
+                    {stage ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                    {stage ? t('退出演示', 'Exit presentation') : t('演示模式', 'Present')}
+                  </button>
+                </>
+              )}
               {board.refreshSeconds > 0 && (
                 <button className={button} onClick={() => pause(!paused)}>
                   {paused ? t('恢复刷新', 'Resume') : t('暂停刷新', 'Pause')} ·{' '}
@@ -493,7 +664,7 @@ export function ChartArea({
               <button
                 className={button}
                 onClick={() => {
-                  set({});
+                  update({});
                   clear((n) => n + 1);
                   mark(undefined);
                   bus?.clearRegion();
@@ -503,19 +674,14 @@ export function ChartArea({
                 {t('清除联动', 'Clear links')}
               </button>
             </div>
+            {reader && first && showCards && <Insights chart={first} selection={current} />}
             <StageView stage={board.stage} rotation={rotation}>
               {(
                 board.stage?.items.map((f) => board.charts.find((c) => c.spec.id === f.id)!) ??
                 board.charts
               ).map((c) => {
                 const group = c.spec.group;
-                const incoming = bus?.state.region;
-                const external =
-                  incoming?.group === group && incoming.keys.length
-                    ? { source: '', keys: incoming.keys, prefix: [], group }
-                    : dash?.group === group && typeof input === 'string' && input
-                      ? { source: '', keys: [input], prefix: [], group }
-                      : undefined;
+                const external = externalFor(group);
                 return (
                   <Tile
                     key={c.spec.id}
@@ -524,7 +690,7 @@ export function ChartArea({
                     glance={glance && !board.stage}
                     reset={reset}
                     selection={links[group] ?? external}
-                    choose={(s) => set((old) => ({ ...old, [group]: s }))}
+                    choose={(s) => update({ ...links, [group]: s })}
                   />
                 );
               })}

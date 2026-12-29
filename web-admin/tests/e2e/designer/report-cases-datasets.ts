@@ -586,6 +586,16 @@ export const checkDP01PrepareTwoModelProjectionsInspectFused: Scenario = async (
   await expect(command(page, /发布数据集|Publish dataset/)).toBeDisabled();
   await panel.getByTestId('stage-6').click();
   await expect(panel.getByTestId('stage-preview')).toContainText('46');
+  const qualityToggle = panel
+    .getByTestId('stage-preview')
+    .locator('summary')
+    .filter({ hasText: /样本质量|Sample quality/ });
+  await qualityToggle.click();
+  await expect(panel.getByTestId('stage-preview').locator('meter').first()).toBeVisible();
+  await panel
+    .getByTestId('stage-preview')
+    .screenshot({ path: test.info().outputPath('sample.png') });
+  await qualityToggle.click();
   await panel.getByTestId('stage-7').click();
   await panel.getByRole('button', { name: /编辑步骤|Edit step/ }).click();
   await form

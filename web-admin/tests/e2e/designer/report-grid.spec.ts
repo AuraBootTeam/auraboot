@@ -55,6 +55,27 @@ async function modelGrid(
   await page.getByLabel(/等于|Equals/).fill(code);
   await action(page, /开始设计|Start designing/).click();
 }
+test('UX16 navigate a formula reference and return to its source', async ({ page }, info) => {
+  await modelGrid(page, 'grid' + randomUUID().replaceAll('-', '').slice(0, 12));
+  const editor = page.getByTestId('grid-editor');
+  const bar = editor.getByLabel(/公式栏|Formula bar/);
+  for (const [ref, text] of [
+    ['A1', '125'],
+    ['B1', '=A1+2'],
+  ]) {
+    await slot(page, ref).click();
+    await bar.fill(text);
+    await bar.press('Enter');
+  }
+  await slot(page, 'B1').click();
+  const menu = editor.locator('summary').filter({ hasText: /追踪引用|References/ });
+  await menu.click();
+  await editor.screenshot({ path: info.outputPath('formula.png') });
+  await editor.getByRole('button', { name: /^(公式|Formula) · A1$/ }).click();
+  await expect(bar).toHaveValue('125');
+  await editor.getByRole('button', { name: /回到来源|Go back/ }).click();
+  await expect(bar).toHaveValue('=A1+2');
+});
 test('C01 blank model grid, merge history, drag, parent, formula, save and real calculation', async ({
   page,
   request,
@@ -5529,7 +5550,9 @@ async function verifyRelease(
       .getByRole('button', { name: new RegExp('(导出 |Export )' + format.toUpperCase()) })
       .click();
     const job = (await (await queued).json()).data.jobId;
-    const button = runtime.getByTestId('reader-download').filter({ hasText: new RegExp(format, 'i') });
+    const button = runtime
+      .getByTestId('reader-download')
+      .filter({ hasText: new RegExp(format, 'i') });
     await expect(button).toBeVisible({ timeout: 45000 });
     const artifact = page.waitForResponse((r) =>
       r.url().endsWith('/api/report-artifacts/' + job + '/content'),
@@ -5987,13 +6010,11 @@ for (const orientation of ['portrait', 'landscape']) {
         for (let i = 0; i <= 100; i += 10) ctx.fillRect(50 + i - 0.125, 54, 0.25, 4);
         return canvas.toDataURL().split(',')[1];
       }, orientation === 'portrait');
-      await form
-        .locator('input[type=file]')
-        .setInputFiles({
-          name: 'marks.png',
-          mimeType: 'image/png',
-          buffer: Buffer.from(image, 'base64'),
-        });
+      await form.locator('input[type=file]').setInputFiles({
+        name: 'marks.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(image, 'base64'),
+      });
       await form.getByLabel(/PDF 印底图|Include background/).check();
       await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
       await expect(panel.getByTestId('paper-sheet')).toContainText('A4 ' + orientation);
