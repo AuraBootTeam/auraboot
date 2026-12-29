@@ -159,6 +159,7 @@ function ReaderContent({
     !Array.isArray(periodValue) &&
     periodValue.start === selection.start &&
     periodValue.end === selection.end;
+  const [tools, showTools] = useState(false);
   const [folded, fold] = useState(false);
   const [chartScope, publish] = useState<Condition[]>([]);
   const [gridScope, grid] = useState<Condition[]>([]);
@@ -192,6 +193,7 @@ function ReaderContent({
         <div className={!route && !r.fill ? 'business-reader-frame' : 'contents'}>
           {!route && !r.fill && <ReaderRail />}
           <main
+            data-reading-tools={tools || undefined}
             data-business-reader={(!route && !r.fill) || undefined}
             data-reader={
               r.analysis && !route
@@ -223,6 +225,15 @@ function ReaderContent({
                       {r.title} <small>· v{r.revision}</small>
                     </h1>
                   </div>
+                  {reading && r.panel?.dashboard && (
+                    <button
+                      className="ux-tool reader-more"
+                      aria-expanded={tools}
+                      onClick={() => showTools(!tools)}
+                    >
+                      {tools ? t('收起工具', 'Hide tools') : t('更多工具', 'More tools')}
+                    </button>
+                  )}
                   {reading && <ReaderReview key={axis} />}
                   <SceneActions
                     values={Object.fromEntries(
@@ -343,6 +354,7 @@ function ReaderContent({
               )}
               {r.analysis && (
                 <PublishedPage
+                  standalone={!route}
                   publication={r.generation}
                   pid={r.pid}
                   values={route ?? defaults}

@@ -23,7 +23,15 @@ type Projection = Result &
     labels: string[];
     metrics: { label: string; kind: string; scale: number; additive?: boolean }[];
   };
-function Analysis({ data, run }: { data: Projection; run: string }) {
+function Analysis({
+  data,
+  run,
+  standalone,
+}: {
+  standalone?: boolean;
+  data: Projection;
+  run: string;
+}) {
   const [verified, refresh] = useState<Projection>();
   const [failed, fail] = useState(false);
   const [checking, wait] = useState(false);
@@ -40,6 +48,13 @@ function Analysis({ data, run }: { data: Projection; run: string }) {
     }
   }
   const t = useLabel();
+  const [overview, overviewMode] = useState(
+    !!standalone &&
+      data.view === 'table' &&
+      data.top > 0 &&
+      data.groups.length > data.top &&
+      !!data.metrics[data.rank]?.additive,
+  );
   const [view, set] = useState(data.view);
   const [all, toggle] = useState(false);
   if (failed)
@@ -65,25 +80,63 @@ function Analysis({ data, run }: { data: Projection; run: string }) {
     columns: axes.slice(data.split),
     view,
   };
+  const focus = overview && !all;
+  const preview = (
+    <Results
+      shares={!!data.metrics[data.rank]?.additive}
+      key={view + String(all)}
+      p={all ? { ...p, top: 0 } : p}
+      data={data}
+    />
+  );
   return (
     <section
       className="space-y-3 overflow-auto rounded-lg border bg-white p-4"
       data-testid="published-analysis"
     >
-      <div className="flex items-center gap-3 text-sm">
+      <div className="view-bar flex items-center gap-3 text-sm">
         <strong className="mr-auto">{t('只读分析', 'Published analysis')}</strong>
+        {standalone &&
+          p.top > 0 &&
+          data.groups.length > p.top &&
+          data.metrics[data.rank]?.additive && (
+            <button
+              className="ux-tool"
+              aria-pressed={focus}
+              onClick={() => {
+                toggle(false);
+                overviewMode(true);
+                set('table');
+              }}
+            >
+              {t('概览', 'Overview')}
+            </button>
+          )}
         {(['table', 'bar', 'line'] as const).map((kind, i) => (
           <button
             type="button"
             key={kind}
             className="rounded border px-3 py-1 aria-pressed:bg-blue-100"
-            aria-pressed={view === kind}
-            onClick={() => set(kind)}
+            aria-pressed={!focus && view === kind}
+            onClick={() => {
+              overviewMode(false);
+              set(kind);
+            }}
           >
             {[t('透视表', 'Pivot'), t('柱状图', 'Bar'), t('折线图', 'Line')][i]}
           </button>
         ))}
       </div>
+      <RankReview
+        p={p}
+        data={data}
+        additive={!!data.metrics[data.rank]?.additive}
+        all={all}
+        toggle={() => toggle(!all)}
+        focus={focus}
+      >
+        {preview}
+      </RankReview>
       <button
         type="button"
         data-testid="verify-reader"
@@ -98,19 +151,6 @@ function Analysis({ data, run }: { data: Projection; run: string }) {
           {t('同一运行 · 只读', 'Same run · Read only')}
         </span>
       )}
-      <RankReview
-        p={p}
-        data={data}
-        additive={!!data.metrics[data.rank]?.additive}
-        all={all}
-        toggle={() => toggle(!all)}
-      />
-      <Results
-        shares={!!data.metrics[data.rank]?.additive}
-        key={view + String(all)}
-        p={all ? { ...p, top: 0 } : p}
-        data={data}
-      />
     </section>
   );
 }
@@ -192,6 +232,7 @@ export function ReportTile({
 
 const done = () => {};
 export function PublishedPage({
+  standalone,
   publication,
   pid,
   values,
@@ -199,6 +240,7 @@ export function PublishedPage({
   expanded = false,
   finish = done,
 }: {
+  standalone?: boolean;
   publication?: number;
   expanded?: boolean;
   finish?: () => void;
@@ -274,7 +316,10 @@ export function PublishedPage({
     observer.observe(area);
     return () => observer.disconnect();
   }, [paper]);
-  if (analysis) return <Analysis key={analysis.id} run={analysis.id} data={analysis.data} />;
+  if (analysis)
+    return (
+      <Analysis standalone={standalone} key={analysis.id} run={analysis.id} data={analysis.data} />
+    );
   if (!result?.plan.pages[0])
     return (
       <p role="status">
