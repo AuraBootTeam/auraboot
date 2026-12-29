@@ -112,14 +112,14 @@ export const AiFillBannerBlockRenderer: React.FC<AiFillBannerBlockProps> = ({ bl
   return (
     <div
       data-testid="ai-fill-banner"
-      className="rounded-control bg-accent-weak mb-4 border border-status-blue p-4"
+      className="rounded-control bg-surface mb-3 border border-border px-4 py-3"
     >
       <div className="flex items-center justify-between gap-4">
         <div>
           <div className="font-medium text-text">
             {getLocalizedText(block.title, locale) || t('ai.fill.banner_title') || (locale === 'zh-CN' ? '智能填写' : 'AI Fill')}
           </div>
-          <div className="text-accent text-sm">
+          <div className="text-text-2 text-xs">
             {getLocalizedText(block.props?.description, locale) || t('ai.fill.banner_hint') ||
               (locale === 'zh-CN'
                 ? '用自然语言描述,AI 帮你填好表单'
@@ -130,7 +130,7 @@ export const AiFillBannerBlockRenderer: React.FC<AiFillBannerBlockProps> = ({ bl
           type="button"
           data-testid="ai-fill-trigger"
           onClick={() => setOpen(true)}
-          className="bg-accent hover:bg-accent-hover rounded px-4 py-2 text-sm font-medium text-white"
+          className="bg-accent hover:bg-accent-hover rounded-control shrink-0 px-4 py-2 text-sm font-medium text-white"
         >
           {t('ai.fill.button_label') || (locale === 'zh-CN' ? '智能填写' : 'Fill with AI')}
         </button>

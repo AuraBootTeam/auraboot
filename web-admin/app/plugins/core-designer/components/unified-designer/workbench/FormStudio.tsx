@@ -1,27 +1,81 @@
 import React, { useContext, useRef, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import {
-  AlignLeft, CalendarDays, CalendarRange, CheckSquare, CircleDot, Clock, Coins,
-  Copy, FileText, FolderTree, Gauge, Hash, ListChecks, ListFilter, MapPin,
-  Network, Palette, Paperclip, Plus, Search, Sparkles, Star, Timer, ToggleRight,
-  Type, Upload, User, Users, Workflow, ChevronDown, PanelLeft, PanelRight,
+  Monitor,
+  Smartphone,
+  Tablet,
+  Minus,
+  AlignLeft,
+  CalendarDays,
+  CalendarRange,
+  CheckSquare,
+  CircleDot,
+  Clock,
+  Coins,
+  Copy,
+  FileText,
+  FolderTree,
+  Gauge,
+  Hash,
+  ListChecks,
+  ListFilter,
+  MapPin,
+  Network,
+  Palette,
+  Paperclip,
+  Plus,
+  Search,
+  Sparkles,
+  Star,
+  Timer,
+  ToggleRight,
+  Type,
+  Upload,
+  User,
+  Users,
+  Workflow,
+  ChevronDown,
+  PanelLeft,
+  PanelRight,
 } from 'lucide-react';
 import { useI18n } from '~/contexts/I18nContext';
 import { DESIGNER_I18N, resolveDesignerText } from '~/shared/designer';
 import { formComponentOptions } from '../registry/InspectorSchemaRegistry';
 import './formStudio.css';
+import './studioSurface.css';
 
-const glyphs: Record<string, typeof Type> = {
-  input: Type, textarea: AlignLeft, number: Hash, moneyinput: Coins, select: ChevronDown,
-  multiselect: ListChecks, checkbox: CheckSquare, radio: CircleDot, switch: ToggleRight,
-  progress: Gauge, rating: Star, colorpicker: Palette, date: CalendarDays, daterange: CalendarRange,
-  timepicker: Clock, timerangepicker: Timer, treeselect: FolderTree, cascadeselect: Workflow,
-  userselect: User, organizationselect: Network, memberpicker: Users, addressfield: MapPin,
-  picker: ListFilter, upload: Upload, fileattachment: Paperclip, 'rich-text': FileText, aifield: Sparkles,
+export const glyphs: Record<string, typeof Type> = {
+  input: Type,
+  textarea: AlignLeft,
+  number: Hash,
+  moneyinput: Coins,
+  select: ChevronDown,
+  multiselect: ListChecks,
+  checkbox: CheckSquare,
+  radio: CircleDot,
+  switch: ToggleRight,
+  progress: Gauge,
+  rating: Star,
+  colorpicker: Palette,
+  date: CalendarDays,
+  daterange: CalendarRange,
+  timepicker: Clock,
+  timerangepicker: Timer,
+  treeselect: FolderTree,
+  cascadeselect: Workflow,
+  userselect: User,
+  organizationselect: Network,
+  memberpicker: Users,
+  addressfield: MapPin,
+  picker: ListFilter,
+  upload: Upload,
+  fileattachment: Paperclip,
+  'rich-text': FileText,
+  aifield: Sparkles,
 };
 
 export function componentName(component: string, locale: string) {
-  const option = formComponentOptions.find(item => item.value === component);
+  const option = formComponentOptions.find((item) => item.value === component);
   if (!option) return '';
   const labels: Record<string, Record<string, string>> = DESIGNER_I18N.unified.inspectorLabels;
   return labels[option.label] ? resolveDesignerText(labels[option.label], locale) : option.label;
@@ -31,10 +85,40 @@ export const StudioContext = React.createContext<{
   add?: (component: string, after?: boolean) => void;
   duplicate?: () => void;
   rename?: (name: string) => void;
+  device?: string;
+  changeDevice?: (id: string) => void;
   toggle: (side: 'left' | 'right') => void;
   left: boolean;
   right: boolean;
 } | null>(null);
+
+const synonyms: Record<string, string> = {
+  organizationselect: '部门 公司 组织架构 department team',
+  userselect: '人员 员工 联系人 用户 owner',
+  memberpicker: '多人 团队 成员 people',
+  picker: '检索 关联 参照 lookup reference',
+  addressfield: '省市区 所在地 location',
+  input: '短文本 姓名 标题 单行 text',
+  textarea: '备注 说明 描述 多行 description',
+  number: '数量 整数 小数 numeric',
+  moneyinput: '单价 币种 价格 费用 currency price',
+  upload: '上传 发票 文件 图片 file',
+  fileattachment: '凭证 附件 文件 attachment',
+  select: '下拉 枚举 单选 dropdown',
+  date: '日期 年月日 day',
+  daterange: '区间 起止日期 period',
+  aifield: '智能 人工智能 ai',
+};
+export function matchesControl(value: string, label: string, locale: string, query: string) {
+  const text = [componentName(value, locale), value, label, synonyms[value]]
+    .join(' ')
+    .toLowerCase();
+  return query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .every((term) => text.includes(term));
+}
 
 function Tile({ component }: { component: string }) {
   const { locale } = useI18n();
@@ -45,15 +129,30 @@ function Tile({ component }: { component: string }) {
     data: { kind: 'palette-block', blockType: 'field', component },
     disabled: !studio?.add,
   });
-  return <button type="button" data-testid={'studio-add-' + component}
-    ref={setNodeRef} {...attributes} {...listeners} disabled={!studio?.add}
-    onClick={() => studio?.add?.(component)}>
-    <Icon aria-hidden="true" size={19} strokeWidth={1.7} />
-    {componentName(component, locale)}
-  </button>;
+  return (
+    <button
+      type="button"
+      data-testid={'studio-add-' + component}
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      disabled={!studio?.add}
+      onClick={() => studio?.add?.(component)}
+    >
+      <Icon aria-hidden="true" size={21} strokeWidth={1.7} />
+      {componentName(component, locale)}
+      <span className="studio-tile-hint" aria-hidden="true">
+        {locale.startsWith('zh') ? '点击或拖入' : 'Add or drag'}
+      </span>
+    </button>
+  );
 }
 
-export function ComponentLibrary({ quick = false, close, children }: {
+export function ComponentLibrary({
+  quick = false,
+  close,
+  children,
+}: {
   quick?: boolean;
   close?: () => void;
   children?: (query: string, hasControls: boolean) => React.ReactNode;
@@ -65,9 +164,17 @@ export function ComponentLibrary({ quick = false, close, children }: {
   React.useEffect(() => {
     if (quick) return;
     const focus = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented ||
-        !search.current?.getClientRects().length || !(event.target instanceof Element) ||
-        event.target.closest('input, textarea, select, [contenteditable], [role=dialog], [popover]')) return;
+      if (
+        event.key !== '/' ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.defaultPrevented ||
+        !search.current?.getClientRects().length ||
+        !(event.target instanceof Element) ||
+        event.target.closest('input, textarea, select, [contenteditable], [role=dialog], [popover]')
+      )
+        return;
       event.preventDefault();
       search.current.focus();
     };
@@ -76,41 +183,91 @@ export function ComponentLibrary({ quick = false, close, children }: {
   }, [quick]);
   const [query, setQuery] = useState('');
   const matches = formComponentOptions.filter(({ value, label }) =>
-    [componentName(value, locale), value, label].some(s => s.toLowerCase().includes(query.trim().toLowerCase())));
+    matchesControl(value, label, locale, query),
+  );
   const insert = (value: string) => {
     close?.();
     studio?.add?.(value, true);
   };
-  return <div className="studio-library">
-    <label><Search size={15} /><input ref={search} type="search" autoFocus={quick}
-      placeholder={zh ? '搜索组件' : 'Search controls'} value={query}
-      onChange={e => setQuery(e.target.value)}
-      onKeyDown={e => {
-        if (!quick && e.key === 'Escape' && query) {
-          e.preventDefault();
-          e.stopPropagation();
-          setQuery('');
-        }
-        if (quick && e.key === 'Enter' && !e.nativeEvent.isComposing && matches.length) {
-          e.preventDefault();
-          insert(matches[0].value);
-        }
-      }}/>{!quick && <kbd>/</kbd>}</label>
-    {!matches.length && quick && <p>{zh ? '没有匹配的组件' : 'No matching controls'}</p>}
-    {quick ? <div className="studio-results">
-      {matches.map(({ value }) => <button type="button" key={value} onClick={() => insert(value)}>
-        {componentName(value, locale)}<Plus size={14} />
-      </button>)}
-    </div> : [false, true].map(business => {
-      const items = matches.filter(({ value }) =>
-        ['userselect','memberpicker','organizationselect','addressfield','picker','aifield','treeselect','cascadeselect'].includes(value) === business);
-      return items.length > 0 && <details key={String(business)} open>
-        <summary>{business ? (zh ? '业务组件' : 'Business') : (zh ? '基础组件' : 'Basic')} · {items.length}</summary>
-        <div className="studio-tiles">{items.map(({ value }) => <Tile key={value} component={value} />)}</div>
-      </details>;
-    })}
-    {children?.(query.trim().toLowerCase(), matches.length > 0)}
-  </div>;
+  return (
+    <div className="studio-library">
+      <label>
+        <Search size={15} />
+        <input
+          ref={search}
+          type="search"
+          autoFocus={quick}
+          placeholder={zh ? '搜索组件' : 'Search controls'}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (!quick && e.key === 'Escape' && query) {
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery('');
+            }
+            if (quick && e.key === 'Enter' && !e.nativeEvent.isComposing && matches.length) {
+              e.preventDefault();
+              insert(matches[0].value);
+            }
+          }}
+        />
+        {!quick && <kbd>/</kbd>}
+      </label>
+      {!matches.length && quick && <p>{zh ? '没有匹配的组件' : 'No matching controls'}</p>}
+      {quick ? (
+        <div className="studio-results">
+          {matches.map(({ value }) => (
+            <button type="button" key={value} onClick={() => insert(value)}>
+              {componentName(value, locale)}
+              <Plus size={14} />
+            </button>
+          ))}
+        </div>
+      ) : (
+        [
+          [
+            zh ? '基础组件' : 'Basic',
+            ['input', 'textarea', 'number', 'moneyinput', 'switch', 'checkbox'],
+          ],
+          [
+            zh ? '选择组件' : 'Choices',
+            ['select', 'radio', 'multiselect', 'treeselect', 'cascadeselect', 'picker'],
+          ],
+          [
+            zh ? '日期与时间' : 'Date and time',
+            ['date', 'timepicker', 'daterange', 'timerangepicker'],
+          ],
+          [
+            zh ? '业务组件' : 'Business',
+            ['userselect', 'memberpicker', 'organizationselect', 'addressfield', 'aifield'],
+          ],
+          [zh ? '更多组件' : 'More', []],
+        ].map(([title, keys], i, all) => {
+          const items = matches.filter(({ value }) =>
+            keys.length
+              ? keys.includes(value)
+              : !all.slice(0, i).some(([, list]) => list.includes(value)),
+          );
+          return (
+            items.length > 0 && (
+              <details key={String(title)} open>
+                <summary>
+                  {title} · {items.length}
+                </summary>
+                <div className="studio-tiles">
+                  {items.map(({ value }) => (
+                    <Tile key={value} component={value} />
+                  ))}
+                </div>
+              </details>
+            )
+          );
+        })
+      )}
+      {children?.(query.trim().toLowerCase(), matches.length > 0)}
+    </div>
+  );
 }
 
 export function PanelToggle({ side }: { side: 'left' | 'right' }) {
@@ -118,9 +275,26 @@ export function PanelToggle({ side }: { side: 'left' | 'right' }) {
   const { locale } = useI18n();
   if (!studio) return null;
   const Icon = side === 'left' ? PanelLeft : PanelRight;
-  const label = side === 'left' ? (locale.startsWith('zh') ? '组件库' : 'Library') : (locale.startsWith('zh') ? '属性' : 'Inspector');
-  return <button type="button" className="studio-panel-toggle" title={label} aria-label={label}
-    aria-pressed={studio[side]} onClick={() => studio.toggle(side)}><Icon size={16} /></button>;
+  const label =
+    side === 'left'
+      ? locale.startsWith('zh')
+        ? '组件库'
+        : 'Library'
+      : locale.startsWith('zh')
+        ? '属性'
+        : 'Inspector';
+  return (
+    <button
+      type="button"
+      className="studio-panel-toggle"
+      title={label}
+      aria-label={label}
+      aria-pressed={studio[side]}
+      onClick={() => studio.toggle(side)}
+    >
+      <Icon size={16} />
+    </button>
+  );
 }
 
 export function FieldTools({ span }: { span: number }) {
@@ -131,23 +305,124 @@ export function FieldTools({ span }: { span: number }) {
 
   const zh = locale.startsWith('zh');
   if (!studio) return null;
-  return <div data-no-block-drag="true" className="studio-tools" onClick={e => e.stopPropagation()}>
-    <span>{span} / 12</span>
-    {studio.add && <button type="button" aria-expanded={open} title={zh ? '在后面插入' : 'Insert after'} data-testid="studio-insert-after"
-      onClick={e => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const menu = pop.current!;
-        menu.style.left = Math.max(8, Math.min(innerWidth - 264, rect.left)) + 'px';
-        menu.style.top = Math.max(8, rect.bottom + 340 > innerHeight ? rect.top - 338 : rect.bottom + 6) + 'px';
-        menu.showPopover();
-        setOpen(true);
-      }}><Plus size={15}/></button>}
-    {studio.duplicate && <button type="button" title={zh ? '复制字段' : 'Duplicate field'} onClick={studio.duplicate}><Copy size={14}/></button>}
-    <div popover="auto" className="studio-pop" ref={pop} onToggle={e => setOpen(e.newState === 'open')}>
-      {open && <>
-        <p className="mb-2 text-xs text-slate-500">{zh ? '在当前字段后插入' : 'Insert after this field'}</p>
-        <ComponentLibrary quick close={() => pop.current?.hidePopover()} />
-      </>}
+  return (
+    <div data-no-block-drag="true" className="studio-tools" onClick={(e) => e.stopPropagation()}>
+      <span>{span} / 12</span>
+      {studio.add && (
+        <button
+          type="button"
+          aria-expanded={open}
+          title={zh ? '在后面插入' : 'Insert after'}
+          data-testid="studio-insert-after"
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const menu = pop.current!;
+            menu.style.left = Math.max(8, Math.min(innerWidth - 264, rect.left)) + 'px';
+            menu.style.top =
+              Math.max(8, rect.bottom + 340 > innerHeight ? rect.top - 338 : rect.bottom + 6) +
+              'px';
+            menu.showPopover();
+            setOpen(true);
+          }}
+        >
+          <Plus size={15} />
+        </button>
+      )}
+      {studio.duplicate && (
+        <button
+          type="button"
+          title={zh ? '复制字段' : 'Duplicate field'}
+          onClick={studio.duplicate}
+        >
+          <Copy size={14} />
+        </button>
+      )}
+      <div
+        popover="auto"
+        className="studio-pop"
+        ref={pop}
+        onToggle={(e) => setOpen(e.newState === 'open')}
+      >
+        {open && (
+          <>
+            <p className="mb-2 text-xs text-slate-500">
+              {zh ? '在当前字段后插入' : 'Insert after this field'}
+            </p>
+            <ComponentLibrary quick close={() => pop.current?.hidePopover()} />
+          </>
+        )}
+      </div>
     </div>
-  </div>;
+  );
+}
+
+export function StudioDevices({
+  device,
+  onDevice,
+}: {
+  device: string;
+  onDevice: (id: string) => void;
+}) {
+  const { locale } = useI18n();
+  const zh = locale.startsWith('zh');
+  const options = [
+    ['full', Monitor, zh ? '桌面' : 'Desktop'],
+    ['tablet', Tablet, zh ? '平板' : 'Tablet'],
+    ['mobile', Smartphone, zh ? '手机' : 'Phone'],
+  ] as const;
+  return (
+    <div className="studio-devices">
+      {options.map(([id, Icon, label]) => (
+        <button
+          type="button"
+          key={id}
+          aria-label={label}
+          title={label}
+          data-testid={'studio-device-' + id}
+          aria-pressed={id === device}
+          onClick={() => onDevice(id)}
+        >
+          <Icon size={16} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function CanvasBar({ zoom, change }: { zoom: number; change: (value: number) => void }) {
+  const studio = useContext(StudioContext);
+  const { locale } = useI18n();
+  const zh = locale.startsWith('zh');
+  if (!studio) return null;
+  return (
+    <div className="studio-canvas-bar">
+      <PanelToggle side="left" />
+      <span>{zh ? '表单画布' : 'Canvas'}</span>
+      {studio.changeDevice && (
+        <StudioDevices device={studio.device ?? 'full'} onDevice={studio.changeDevice} />
+      )}
+      <div className="studio-zoom">
+        <button
+          type="button"
+          aria-label={zh ? '缩小' : 'Zoom out'}
+          disabled={zoom <= 60}
+          onClick={() => change(zoom - 10)}
+        >
+          <Minus size={14} />
+        </button>
+        <button type="button" title={zh ? '重置缩放' : 'Reset zoom'} onClick={() => change(100)}>
+          {zoom}%
+        </button>
+        <button
+          type="button"
+          aria-label={zh ? '放大' : 'Zoom in'}
+          disabled={zoom >= 130}
+          onClick={() => change(zoom + 10)}
+        >
+          <Plus size={14} />
+        </button>
+      </div>
+      <PanelToggle side="right" />
+    </div>
+  );
 }

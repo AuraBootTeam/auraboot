@@ -1,3 +1,4 @@
+import {amountMapping,RepeaterAmounts} from '~/shared/designer/RepeaterAmounts';
 /**
  * RepeaterBlockRenderer — renders a repeatable group of fields (rows).
  *
@@ -79,6 +80,20 @@ export const RepeaterBlockRenderer: React.FC<RepeaterBlockRendererProps> = ({ bl
 
   const title = block.title ? getLocalizedText(block.title, locale, t) : null;
 
+  if (block.props?.lineAmount && (Array.isArray(childFields) || fieldDefs.length===block.blocks?.length)) {
+    const columns=fieldDefs.map(f=>{
+      const props={...f.props,...f} as Record<string,unknown>;
+      const component=String(props.component??'input');
+      const key=String(props.field||props.id);
+      return {key,label:getLocalizedText(props.label as BlockConfig['title'],locale,t)||key,
+        readOnly:Boolean(props.readOnly), numeric:['number','moneyinput'].includes(component),
+        supported: !props.permissionCode&&!props.visibleWhen&&['number','moneyinput','input'].includes(component)};
+    });
+    const mapping=amountMapping(block.props.lineAmount,columns);
+    if(mapping&&columns.every(c=>c.supported))return <RepeaterAmounts
+      id={block.id} title={title??''} locale={locale} mapping={mapping}
+      columns={columns} rows={rows} onChange={commitRows}/>;
+  }
   return (
     <section
       className="rounded-lg border border-slate-200 bg-white p-4"

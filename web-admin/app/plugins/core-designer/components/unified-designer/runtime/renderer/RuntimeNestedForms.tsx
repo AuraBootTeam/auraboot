@@ -1,3 +1,5 @@
+import {RepeaterAmounts} from '~/shared/designer/RepeaterAmounts';
+import {amountView} from '../../utils/amountColumns';
 import type { DslBlockV3 } from '../../types';
 import { DESIGNER_I18N } from '~/shared/designer';
 import React from 'react';
@@ -64,6 +66,12 @@ export function RuntimeRepeater({ block }: RuntimeBlockProps) {
   );
 
   if (!isVisible) return null;
+  const view=amountView(block,locale);
+  if (view) return <div style={getSpanGridStyle(block)}>
+    <RepeaterAmounts {...view} id={block.id} title={getBlockLabel(block,locale)} locale={locale}
+      rows={rows} onChange={next=>{setRows(next);formContext?.setValue(repeaterKey,next)}}
+      errorFor={(row,j)=>formContext?.errors[getRuntimeNestedFieldErrorKey(repeaterKey,row,view.columns[j].key)]}/>
+  </div>;
 
   return (
     <section

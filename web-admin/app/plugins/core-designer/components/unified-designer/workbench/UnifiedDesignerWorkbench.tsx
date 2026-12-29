@@ -1,4 +1,4 @@
-import { StudioContext, componentName } from './FormStudio';
+import { StudioContext, componentName, StudioDevices } from './FormStudio';
 import { resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
 import { useApplicationCapabilities } from '~/contexts/ApplicationCapabilitiesContext';
 import React, { useMemo, useRef, useState } from 'react';
@@ -868,6 +868,24 @@ export function UnifiedDesignerWorkbench({
     setMultiSelectedIds(new Set());
   };
 
+  React.useEffect(()=>{
+    if(document.kind!=='form'||mode!=='edit'||contextualReadOnly||!selectedBlockId)return;
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.defaultPrevented||event.isComposing||event.repeat||event.altKey||event.shiftKey||
+        !(event.target instanceof Element)||event.target.closest('input,textarea,select,[contenteditable],[role=dialog],[role=combobox],[popover]')||
+        (event.target!==window.document.body&&!event.target.closest('[data-studio-block]')) ||
+        window.document.querySelector('[role=dialog], .studio-pop input'))return;
+      if(event.key==='Delete'&&!event.metaKey&&!event.ctrlKey){
+        if(multiSelectedIds.size>1)handleDeleteMultiSelected();
+        else if(canDeleteBlock(selectedBlockId))handleDeleteBlock(selectedBlockId);
+        else return;
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('keydown',onKey);
+    return ()=>window.removeEventListener('keydown',onKey);
+  });
+
   // The page's single kind-root container (e.g. the `list` root of a list
   // page). When the current selection cannot accept a block, the palette falls
   // back to this container so it stays usable without requiring the user to
@@ -881,8 +899,8 @@ export function UnifiedDesignerWorkbench({
   // Shared click-insert resolution: `canAddBlock` (palette button enabled?) and
   // `handleAddBlock` (where the block lands?) derive from the SAME resolver so
   // they cannot drift — see dnd/insertTarget for the priority chain.
-  const resolveBlockInsertTarget = (blockType: string) =>
-    resolveInsertTarget(
+  const resolveBlockInsertTarget = (blockType: string) => {
+    const target=resolveInsertTarget(
       {
         selectedBlockId: selectedBlockId ?? null,
         selectedBlockType: selectedBlock?.blockType ?? null,
@@ -896,6 +914,14 @@ export function UnifiedDesignerWorkbench({
       },
       blockType,
     );
+
+    if (target || document.kind !== 'form' || blockType !== 'field' || contextualRestricted) return target;
+    // A form root accepts sections, so use its first field container when
+    // nothing editable is selected. Never redirect a valid sibling insert.
+    const section = (kindRootContainer?.blocks ?? document.blocks).find(
+      item=>item.blockType==='form-section' && blockRegistry.canContain(item.blockType,blockType));
+    return section ? {placement:'inside-kind-root' as const,parentBlockId:section.id,targetBlockId:null} : null;
+  };
 
   const canAddBlock = (blockType: string) => {
     if (contextualReadOnly) return false;
@@ -1577,6 +1603,30 @@ export function UnifiedDesignerWorkbench({
     [syntheticPreview],
   );
 
+  const templatePicker = !contextualReadOnly && availablePageTemplates.length > 0 ? (
+            <div
+              className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-2"
+              data-testid="designer-template-bar"
+            >
+              <span className="text-xs font-medium text-slate-500">场景模板</span>
+              <select
+                data-testid="designer-template-select"
+                value=""
+                onChange={(event) => {
+                  if (event.target.value) applyTemplate(event.target.value);
+                }}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 outline-none focus:border-blue-500"
+              >
+                <option value="">应用模板…</option>
+                {availablePageTemplates.map((template) => (
+                  <option key={template.id} value={template.id}>
+                    {template.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null;
+
   return (
     <div
       className={`relative flex flex-col overflow-hidden bg-slate-100 text-slate-900 ${
@@ -1588,6 +1638,7 @@ export function UnifiedDesignerWorkbench({
       data-mode={mode}
     >
       <WorkbenchToolbar
+        templatePicker={document.kind === 'form' && mode !== 'preview' ? templatePicker : undefined}
         focusMode={!embedded && document.kind === 'form' ? focusMode : undefined}
         onToggleFocus={() => setFocusMode(value => !value)}
         pageDisplayName={pageDisplayName}
@@ -1715,6 +1766,7 @@ export function UnifiedDesignerWorkbench({
           data-testid="unified-runtime-preview"
         >
           <div className="mx-auto mb-3 flex max-w-7xl flex-wrap items-center gap-3">
+            {document.kind === 'form' && <StudioDevices device={previewDeviceId} onDevice={setPreviewDeviceId} />}
             <label className="flex items-center gap-2 text-xs font-medium text-slate-500">
               {resolveDesignerText(DESIGNER_I18N.unified.rolePreview.device, locale)}
               <select
@@ -2195,29 +2247,7 @@ export function UnifiedDesignerWorkbench({
           onDragEnd={handleDragEnd}
           onDragCancel={clearActiveDrag}
         >
-          {!contextualReadOnly && availablePageTemplates.length > 0 ? (
-            <div
-              className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-2"
-              data-testid="designer-template-bar"
-            >
-              <span className="text-xs font-medium text-slate-500">场景模板</span>
-              <select
-                data-testid="designer-template-select"
-                value=""
-                onChange={(event) => {
-                  if (event.target.value) applyTemplate(event.target.value);
-                }}
-                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 outline-none focus:border-blue-500"
-              >
-                <option value="">应用模板…</option>
-                {availablePageTemplates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
+          {document.kind !== 'form' && templatePicker}
           {!contextualReadOnly && multiSelectedIds.size >= 2 ? (
             <div
               className="flex items-center gap-3 border-b border-blue-200 bg-blue-50 px-4 py-2"
@@ -2256,6 +2286,8 @@ export function UnifiedDesignerWorkbench({
             </div>
           ) : null}
           <StudioContext.Provider value={document.kind === 'form' ? {
+            device: previewDeviceId,
+            changeDevice: setPreviewDeviceId,
             ...panels,
             toggle: side => setPanels(current => ({ ...current, [side]: !current[side] })),
             add: !contextualRestricted && canAddBlock('field')

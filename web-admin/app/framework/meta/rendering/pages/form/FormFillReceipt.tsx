@@ -25,7 +25,8 @@ export function FormFillReceipt({
     <div
       role="status"
       data-testid="form-ai-fill-receipt"
-      className="rounded-control border-border bg-accent-weak mb-4 space-y-2 border p-4 text-sm"
+      className={inChat ? "rounded-control border-border bg-accent-weak mb-4 space-y-2 border p-4 text-sm" :
+        "rounded-control bg-accent-weak mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm"}
     >
       <p className="text-text font-medium">
         {count === 0 && hasAmbiguity
@@ -58,7 +59,7 @@ export function FormFillReceipt({
         <p className="text-text-2" data-testid="form-ai-fill-conflicts">
           {t('ai.fill.conflicts')}:
           {receipt.conflicts.map((code) => (
-            <span key={code} className="block break-words">
+            <span key={code} className="inline-block break-words px-1">
               {labels.get(code)}：{String(receipt.suggestions[code])}
             </span>
           ))}
@@ -66,7 +67,8 @@ export function FormFillReceipt({
       )}
       {reviews.length > 0 && (
         <details
-          className="border-border rounded-control bg-surface border p-3"
+          className={inChat ? "border-border rounded-control bg-surface border p-3" :
+            "text-accent open:bg-surface open:rounded-control open:order-last open:basis-full open:p-3"}
           open={hasAmbiguity && !inChat}
         >
           <summary className="text-text cursor-pointer font-medium">
@@ -115,7 +117,8 @@ export function FormFillReceipt({
           type="button"
           data-testid="form-ai-fill-undo"
           onClick={onUndo}
-          className="rounded-control border-border-strong hover:bg-hover border px-3 py-1.5"
+          className={inChat ? "rounded-control border-border-strong hover:bg-hover border px-3 py-1.5" :
+            "text-accent hover:bg-hover rounded-control ml-auto shrink-0 px-2 py-1 font-medium"}
         >
           {t('ai.fill.undo')}
         </button>
