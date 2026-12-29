@@ -188,7 +188,7 @@ export function EditCanvasFieldPreview({
   locale,
 }: {
   block: DslBlockV3;
-  modelField: ModelFieldDefinition;
+  modelField?: ModelFieldDefinition;
   locale: string;
 }) {
   const fieldConfig = React.useMemo(

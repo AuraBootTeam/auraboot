@@ -1,3 +1,4 @@
+import { ComponentLibrary, StudioContext } from './FormStudio';
 import React, { useMemo, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { GripVertical, Plus, Sparkles } from 'lucide-react';
@@ -61,7 +62,20 @@ export function ResourcePanel({
   activeDropIntent,
 }: ResourcePanelProps) {
   const { locale } = useI18n();
+  const studio = React.useContext(StudioContext);
   const [activeTab, setActiveTab] = useState<ResourcePanelTab>('outline');
+
+  const palette = (query = '', hasControls = true) => (
+    <BlockPalette
+      query={query}
+      hasControls={hasControls}
+      blockDefinitions={blockDefinitions}
+      selectedBlock={selectedBlock}
+      canAddBlock={canAddBlock}
+      onAddBlock={onAddBlock}
+      locale={locale}
+    />
+  );
 
   return (
     <aside
@@ -81,7 +95,7 @@ export function ResourcePanel({
           testId="resource-tab-blocks"
           onClick={() => setActiveTab('blocks')}
         >
-          {resolveDesignerText(DESIGNER_I18N.unified.tabBlocks, locale)}
+          {studio ? (locale.startsWith('zh') ? '组件' : 'Controls') : resolveDesignerText(DESIGNER_I18N.unified.tabBlocks, locale)}
         </ResourcePanelTabButton>
         <ResourcePanelTabButton
           active={activeTab === 'fields'}
@@ -109,15 +123,9 @@ export function ResourcePanel({
             />
           </>
         ) : null}
-        {activeTab === 'blocks' ? (
-          <BlockPalette
-            blockDefinitions={blockDefinitions}
-            selectedBlock={selectedBlock}
-            canAddBlock={canAddBlock}
-            onAddBlock={onAddBlock}
-            locale={locale}
-          />
-        ) : null}
+        {activeTab === 'blocks' && (studio
+          ? <ComponentLibrary>{palette}</ComponentLibrary>
+          : palette())}
         {activeTab === 'fields' ? (
           <FieldPalette
             selectedModelCode={selectedModelCode}
@@ -164,12 +172,16 @@ function ResourcePanelTabButton({
 }
 
 function BlockPalette({
+  query,
+  hasControls,
   blockDefinitions,
   selectedBlock,
   canAddBlock,
   onAddBlock,
   locale,
 }: {
+  query: string;
+  hasControls: boolean;
   blockDefinitions: BlockDefinitionV3[];
   selectedBlock: DslBlockV3 | null;
   canAddBlock: (blockType: string) => boolean;
@@ -178,14 +190,19 @@ function BlockPalette({
 }) {
   const { t } = useI18n();
   const paletteDefinitions = useMemo(
-    () => blockDefinitions.filter((definition) => !FIELD_LIKE_BLOCK_TYPES.has(definition.blockType)),
-    [blockDefinitions],
+    () => blockDefinitions.filter((definition) => !FIELD_LIKE_BLOCK_TYPES.has(definition.blockType)
+      && (!query || [definition.blockType, localizedToString(definition.label, locale),
+        getBlockTypeLabel(definition.blockType, locale, t)].some(label => label.toLowerCase().includes(query)))),
+    [blockDefinitions, query, locale, t],
   );
   const groupedDefinitions = useMemo(
     () => groupDefinitions(paletteDefinitions),
     [paletteDefinitions],
   );
 
+  if (query && !paletteDefinitions.length) {
+    return hasControls ? null : <p role="status">{locale.startsWith('zh') ? '没有匹配的组件' : 'No matching controls'}</p>;
+  }
   return (
     <div className="space-y-4" data-testid="block-palette">
       <div>

@@ -1,3 +1,4 @@
+import { workflowInput } from '~/shared/services/workflowInput';
 import {
   getPositiveInteger, getStringArray, mapRowsToHelperBlockData,
   normalizeNamedQueryRequest, normalizeQueryRequest, type RuntimeHelperBlockData,
@@ -300,13 +301,13 @@ async function executeRuntimeAction(
     }
     const result = await loader.invoke('workflow.start', {
       workflowKey,
-      businessKey:
-        (configuredBusinessKey
-          ? resolveRuntimeTemplateString(configuredBusinessKey, block, context)
-          : '') || `runtime-action-${block.id}-${Date.now()}`,
-      variables: workflowVariables
-        ? sanitizeRuntimeActionPayload(workflowVariables, block, context)
-        : undefined,
+      ...(context?.pageKind === 'form'
+        ? workflowInput(configuredBusinessKey, workflowVariables, context.formValues ?? {})
+        : {
+            businessKey: (configuredBusinessKey ? resolveRuntimeTemplateString(configuredBusinessKey, block, context) : '')
+              || `runtime-action-${block.id}-${Date.now()}`,
+            variables: workflowVariables ? sanitizeRuntimeActionPayload(workflowVariables, block, context) : undefined,
+          }),
     }) as { processInstanceId: string };
 
     return {

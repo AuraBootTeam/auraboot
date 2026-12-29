@@ -252,7 +252,13 @@ public class DataSourceController {
         nqRequest.setPage(1);
         nqRequest.setSize(Math.min(maxItems, 1000));
         nqRequest.setExecuteQuery(true);
-        nqRequest.setParameters(buildNqParams(params));
+        var parameters = buildNqParams(params);
+        // Picker previews bind the search term as a named parameter as well as
+        // a column filter. Preserve both for queries using #{params.keyword}.
+        if (keyword != null && !keyword.isBlank()) {
+            parameters.put("keyword", keyword);
+        }
+        nqRequest.setParameters(parameters);
 
         // Apply keyword search if provided
         if (keyword != null && !keyword.isBlank() && searchField != null) {

@@ -387,7 +387,7 @@ export function SchemaInspector({
                   </h3>
                 )}
                 {members.map((field) => (
-                  <div key={field.key} hidden={!matches(field)}>
+                  <div key={field.key} data-setting={field.key} hidden={!matches(field)}>
                     {field.editor ? (
                       <PropertyFieldRenderer
                         key={field.key}
@@ -402,6 +402,7 @@ export function SchemaInspector({
                       />
                     ) : (
                       <InspectorField
+                        formPage={formPage}
                         key={field.key}
                         block={block}
                         path={field.key}
@@ -418,7 +419,7 @@ export function SchemaInspector({
                         validation={{
                           required: field.required,
                           min: field.min,
-                          max: field.max,
+                          max: formPage && field.key === 'layout.span' ? 12 : field.max,
                           pattern: field.pattern,
                         }}
                         locale={locale}
@@ -634,6 +635,7 @@ function validateInspectorValue(
 }
 
 function InspectorField({
+  formPage,
   block,
   path,
   label,
@@ -647,6 +649,7 @@ function InspectorField({
   locale,
   onChange,
 }: {
+  formPage?: boolean;
   block: DslBlockV3;
   path: string;
   label: string;
@@ -660,6 +663,7 @@ function InspectorField({
   locale: string;
   onChange: (path: string, value: unknown) => void;
 }) {
+  const controlId = React.useId();
   const value =
     block.blockType === 'form-section' &&
     path === 'layout.columns' &&
@@ -908,12 +912,26 @@ function InspectorField({
 
   const InputControl = type === 'textarea' ? 'textarea' : 'input';
   return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-slate-600">
+    <div className="block">
+      <label htmlFor={controlId} className="mb-1 block text-xs font-medium text-slate-600">
         {label}
         {validation?.required ? <span className="ml-1 text-red-500">*</span> : null}
-      </span>
+      </label>
+      {formPage && path === 'layout.span' && type === 'number' && (
+        <span className="studio-widths">
+          {[3, 4, 6, 12].map(n => (
+            <button type="button" key={n} data-testid={`studio-width-${n}`}
+              aria-pressed={value === n} onClick={() => onChange(path, n)}>
+              <span aria-hidden="true">{Array.from({ length: 12 / n }, (_, i) => <i key={i} />)}</span>
+              {Math.round(n * 100 / 12)}%
+            </button>
+          ))}
+        </span>
+      )}
       <InputControl
+        id={controlId}
+        placeholder={formPage && path === 'layout.span' && block.blockType === 'field'
+          ? (locale.startsWith('zh') ? '跟随分组列数' : 'Inherit section columns') : undefined}
         data-testid={id}
         type={type === 'number' ? 'number' : 'text'}
         min={validation?.min}
@@ -949,7 +967,7 @@ function InspectorField({
           {validationError}
         </div>
       ) : null}
-    </label>
+    </div>
   );
 }
 

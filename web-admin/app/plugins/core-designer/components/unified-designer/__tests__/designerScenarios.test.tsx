@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { UnifiedDesignerWorkbench } from '../workbench/UnifiedDesignerWorkbench';
 import { formJsonProjection, mergeFormJson } from '../inspector/formProperties';
@@ -365,5 +365,41 @@ describe('Form inspector advanced settings', () => {
     const data = { parameters: { keyword: 'A', range: [1, 2] } };
     expect(mergeFormJson(['dataSource.parameters'], 'dataSource', {}, data))
       .toEqual({ unsupported: [], value: data });
+  });
+});
+
+describe('Form studio', () => {
+  it('keeps width presets, undo and inline labels in sync with the document', () => {
+    const changed = vi.fn();
+    render(<UnifiedDesignerWorkbench initialDocument={formDocument} onDocumentChange={changed} />);
+    fireEvent.click(screen.getByTestId('outline-item-field_name'));
+    const field = () => screen.getByTestId('canvas-block-field_name');
+    fireEvent.click(screen.getByTestId('studio-width-12'));
+    expect(field()).toHaveAttribute('data-layout-span', '12');
+    fireEvent.click(screen.getByTestId('designer-undo'));
+    expect(field()).toHaveAttribute('data-layout-span', '6');
+    expect(screen.getByTestId('studio-width-6')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.doubleClick(field());
+    const input = screen.getByTestId('studio-rename');
+    fireEvent.change(input, { target: { value: '企业全称' } });
+    fireEvent.blur(input);
+    const latest = changed.mock.lastCall?.[0] as PageSchemaV3;
+    expect(findBlockById(latest.blocks, 'field_name')?.block.props?.label).toMatchObject({ 'zh-CN': '企业全称' });
+  });
+
+  it('inserts the chosen control into the selected section and supports undo', () => {
+    const changed = vi.fn();
+    render(<UnifiedDesignerWorkbench initialDocument={formDocument} onDocumentChange={changed} modelFieldsByModel={modelFields} />);
+    fireEvent.click(screen.getByTestId('outline-item-section_basic'));
+    fireEvent.click(screen.getByTestId('resource-tab-blocks'));
+    fireEvent.click(screen.getByTestId('studio-add-moneyinput'));
+    const fields = () => (changed.mock.lastCall?.[0] as PageSchemaV3).blocks[0].blocks?.[0].blocks;
+    expect(fields()).toHaveLength(2);
+    expect(fields()?.[1]?.props?.component).toBe('moneyinput');
+    fireEvent.change(screen.getByTestId('inspector-field-field'), { target: { value: 'ltv' } });
+    expect(fields()?.[1]).toMatchObject({ field: 'ltv', props: { component: 'moneyinput', dataType: 'decimal' } });
+    fireEvent.click(screen.getByTestId('designer-undo'));
+    fireEvent.click(screen.getByTestId('designer-undo'));
+    expect(fields()).toHaveLength(1);
   });
 });

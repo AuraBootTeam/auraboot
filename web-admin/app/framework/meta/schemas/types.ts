@@ -688,6 +688,7 @@ export type ActionDef =
       workflowKey: string;
       /** Field name on the source record that provides the businessKey */
       businessKeyField: string;
+      feedback?: string;
       /**
        * Variable name → expression mapping. Expression grammar:
        * - "$.field" / "$.parent.child" — JSONPath-style record lookup (dot paths only)
