@@ -1,3 +1,5 @@
+import Decimal from 'decimal.js';
+import { dates, readableMark, memberColors, overview, portions } from './reading';
 import { Continuity, Surface, useConditions } from '../Continuity';
 import { MetricReview } from './MetricReview';
 import { readView, ViewTools, chartConditions, type Links } from './Insights';
@@ -117,7 +119,16 @@ function Tile({
   choose,
   reset,
   glance,
-}: { run: string; chart: Chart; reset: number; glance?: boolean } & Link) {
+  guided,
+  secondary,
+}: {
+  secondary?: boolean;
+  guided?: boolean;
+  run: string;
+  chart: Chart;
+  reset: number;
+  glance?: boolean;
+} & Link) {
   const bus = useBus(),
     t = useLabel();
   const { spec, labels } = chart;
@@ -150,6 +161,21 @@ function Tile({
   const rows = geo?.rows ?? (matrix ? [] : project(chart, path, selection));
   if (spec.mark === 'track')
     rows.sort((a, b) => (a.axes?.order ?? Infinity) - (b.axes?.order ?? Infinity));
+  if (guided && !dates(rows) && ['bar', 'donut', 'pie', 'area', 'line'].includes(spec.mark))
+    rows.sort((a, b) =>
+      a.value == null
+        ? Number(b.value != null)
+        : b.value == null
+          ? -1
+          : new Decimal(b.value).cmp(a.value),
+    );
+  const shape = guided ? readableMark(spec, rows) : spec.mark;
+  if (guided && dates(rows)) rows.sort((a, b) => a.key!.localeCompare(b.key!));
+  const palette =
+    guided && ['bar', 'donut', 'pie'].includes(shape)
+      ? memberColors(chart, path.length)
+      : undefined;
+  const shares = guided && ['donut', 'pie'].includes(shape) ? portions(rows) : undefined;
   const size = ['region', 'track', 'flow'].includes(spec.mark)
     ? 250
     : spec.mark === 'donut' || spec.mark === 'pie'
@@ -195,9 +221,44 @@ function Tile({
     });
   }
   const active = owner ? selection.keys : [];
+  if (secondary && rows.length === 1 && !owner && !selection?.source && !path.length) {
+    const member = rows[0];
+    const breakdown = deeper ? project(chart, [member.key], selection) : [];
+    return (
+      <aside className="scope-breakdown" data-testid="scope-breakdown">
+        <h4>
+          {name(member.key)} · {labels[1] ?? labels[0]}
+        </h4>
+        <p>
+          {t(
+            '当前只有一个分组，未计算组间占比。可重置筛选查看全部。',
+            'One group in scope. Reset filters to compare shares.',
+          )}
+        </p>
+        {breakdown.length > 0 && (
+          <dl>
+            {breakdown.map((r, i) => (
+              <div key={i}>
+                <dt>{name(r.key)}</dt>
+                <dd>{r.value ?? '—'}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {deeper && (
+          <button className="ux-tool" onClick={() => navigate([member.key])}>
+            {t('进入', 'Explore')} {name(member.key)} → {labels[1]}
+          </button>
+        )}
+      </aside>
+    );
+  }
   return (
     <article
       data-testid="native-chart"
+      data-guided={guided || undefined}
+      data-composition={!!shares || undefined}
+      data-at-root={(!owner && !path.length && !drill) || undefined}
       onContextMenu={(e) => {
         if (matrix || geo) return;
         const mark = (e.target as Element).closest('[data-mark]');
@@ -290,6 +351,7 @@ function Tile({
         )}
         <button
           className={button}
+          data-chart-download
           aria-label={t('导出图形 SVG', 'Export SVG')}
           disabled={!slice.length}
           onClick={(e) => {
@@ -381,20 +443,27 @@ function Tile({
           </button>
         )}
       </div>
+      {guided && rows.length === 1 && (
+        <p className="one-member">
+          {itemLabel(0)} · {rows[0].value ?? '—'} · {t('当前范围仅一项', 'One member in scope')}
+        </p>
+      )}
       <div className="aspect-[600/286]">
         <Plot
+          directLabels={guided}
+          memberColors={palette && slice.map((r) => palette.get(r.key) ?? spec.color)}
           matrix={matrix?.layout}
           labels={slice.map((r, i) => (regions ? (r.key ?? '') : itemLabel(i)))}
           series={[
             {
               color: spec.color,
-              mark: spec.mark,
+              mark: shape,
               label: spec.title,
               values: slice.map((r) => r.value),
             },
           ]}
           legend={false}
-          shape={spec.mark}
+          shape={shape}
           axes={slice.map((r) => r.axes)}
           goal={spec.goal}
           regions={regions}
@@ -486,12 +555,18 @@ function Tile({
           </button>
         </div>
       )}
-      {glance && slice.length > 0 && slice.length <= 4 && !geo && !matrix && (
+      {glance && slice.length > 0 && slice.length <= (guided ? 9 : 4) && !geo && !matrix && (
         <dl className="reader-legend">
           {slice.map(({ value }, i) => (
             <div key={i}>
-              <dt>{itemLabel(i)}</dt>
-              <dd>{value ?? '—'}</dd>
+              <dt>
+                {palette && <i aria-hidden style={{ background: palette.get(slice[i].key) }} />}
+                {itemLabel(i)}
+              </dt>
+              <dd>
+                {value ?? '—'}
+                {shares && <span>{shares[i]}</span>}
+              </dd>
             </div>
           ))}
         </dl>
@@ -602,7 +677,26 @@ export function ChartArea({
       delete live.charts;
     };
   }, [links, live, board]);
+  const [original, setOriginal] = useState(false);
   const first = board?.charts[0];
+  const simple = !!(
+    reader &&
+    glance &&
+    !stage &&
+    board &&
+    !board.stage &&
+    first &&
+    board.charts.every(
+      (c) => ['line', 'area', 'bar', 'pie', 'donut'].includes(c.spec.mark) && !c.spec.channels,
+    )
+  );
+  const paired = simple && overview(board?.charts ?? []);
+  const guided = simple && !original;
+  const condensed =
+    paired &&
+    guided &&
+    (!board?.charts[2] || links[board.charts[2].spec.group]?.source !== board.charts[2].spec.id);
+
   const incoming = bus?.state.region;
   const externalFor = (group: string) =>
     incoming?.group === group && incoming.keys.length
@@ -629,10 +723,23 @@ export function ChartArea({
         board.charts.length > 0 && (
           <section
             data-testid="native-board"
+            data-brief={simple ? true : undefined}
+            data-paired={condensed || undefined}
             data-presentation={stage || undefined}
             className="mb-4 space-y-3 rounded-xl border bg-slate-50 p-3 print:hidden"
           >
             <div className="flex flex-wrap items-center gap-2">
+              {simple && (
+                <button
+                  type="button"
+                  className="ux-tool"
+                  data-testid="chart-layout"
+                  aria-pressed={original}
+                  onClick={() => setOriginal(!original)}
+                >
+                  {original ? t('返回概览', 'Overview') : t('查看原图', 'Original charts')}
+                </button>
+              )}
               <b>{t('实时图表', 'Live charts')}</b>
               <span className="mr-auto text-xs text-slate-500">
                 {state.stamp?.toLocaleTimeString()} ·{' '}
@@ -645,6 +752,7 @@ export function ChartArea({
                 <>
                   {stack.length > 0 && (
                     <button
+                      data-essential
                       className="ux-tool"
                       onClick={() => {
                         set(stack[stack.length - 1]);
@@ -681,11 +789,14 @@ export function ChartArea({
                   {board.refreshSeconds}s
                 </button>
               )}
-              <button className={button} disabled={state.busy} onClick={refresh}>
+              <button data-essential className={button} disabled={state.busy} onClick={refresh}>
                 <RefreshCw size={14} />
                 {t('刷新图表', 'Refresh charts')}
               </button>
               <button
+                data-essential={
+                  !!(Object.values(links).some(Boolean) || incoming?.keys.length) || undefined
+                }
                 className={button}
                 onClick={() => {
                   update({});
@@ -707,7 +818,7 @@ export function ChartArea({
             <StageView stage={board.stage} rotation={rotation}>
               {(
                 board.stage?.items.map((f) => board.charts.find((c) => c.spec.id === f.id)!) ??
-                board.charts
+                (condensed ? board.charts.slice(0, 2) : board.charts)
               ).map((c) => {
                 const group = c.spec.group;
                 const external = externalFor(group);
@@ -716,6 +827,8 @@ export function ChartArea({
                     key={c.spec.id}
                     run={id}
                     chart={c}
+                    secondary={condensed && c !== first}
+                    guided={guided}
                     glance={glance && !board.stage}
                     reset={reset}
                     selection={links[group] ?? external}

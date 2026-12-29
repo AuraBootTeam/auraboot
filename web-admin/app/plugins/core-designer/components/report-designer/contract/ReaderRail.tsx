@@ -3,6 +3,7 @@ import { useAuth } from '~/contexts/AuthContext';
 import { LibraryBig, Star, Clock3, ChartColumn, FilePenLine, Inbox, BookOpen } from 'lucide-react';
 import { useLabel } from './grid/GridSetup';
 import './businessReader.css';
+import './readingOverview.css';
 
 export function ReaderRail() {
   const t = useLabel();

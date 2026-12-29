@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js';
 import { matches, project, type Chart, type Selection } from './model';
 
-function calendar(s: string) {
+export function calendar(s: string) {
   if (!/^\d{4}-\d{2}(-\d{2})?$/.test(s)) return false;
   const day = s.length === 7 ? s + '-01' : s;
   return Number.isFinite(Date.parse(day)) && new Date(day).toISOString().startsWith(day);

@@ -58,11 +58,14 @@ export function Insights({ chart, selection }: { chart: Chart; selection?: Selec
       icon: ChartColumn,
       label: chart.spec.title,
       value: renderNumber(r.total),
-      note: proportion
-        ? t('占查询总额', 'Share of query') + ' ' + proportion
-        : selection
-          ? t('当前联动范围', 'Linked scope')
-          : t('当前查询范围', 'Query scope'),
+      note:
+        proportion && !(r.members === 1 && proportion === '100.0%')
+          ? t('占查询总额', 'Share of query') + ' ' + proportion
+          : selection
+            ? r.members === 1
+              ? (r.best?.key ?? t('当前联动范围', 'Linked scope'))
+              : t('当前联动范围', 'Linked scope')
+            : t('当前查询范围', 'Query scope'),
     },
     {
       icon: Layers3,
@@ -285,6 +288,7 @@ export function ViewTools({
       </button>
       {incoming && (
         <button
+          data-essential
           className="ux-chip"
           onClick={() => {
             toggle(true);
