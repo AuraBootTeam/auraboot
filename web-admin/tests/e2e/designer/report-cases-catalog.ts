@@ -213,6 +213,10 @@ export const checkD01D02ModeFromCatalogToResults =
     await expect.poll(fits).toBe(true);
     await reader.getByRole('button', { name: /原始大小|Actual size/ }).click();
     await expect.poll(fits).toBe(false);
+    await reader.getByRole('button', { name: /^放大$|^Zoom in$/ }).click();
+    await expect(reader.getByTestId('sealed-preview')).toContainText('110%');
+    await reader.getByRole('button', { name: /^缩小$|^Zoom out$/ }).click();
+    await expect(reader.getByTestId('sealed-preview')).toContainText('100%');
     await reader.getByRole('button', { name: /适应宽度|Fit width/ }).click();
     await expect.poll(fits).toBe(true);
     await viewport.screenshot({ path: info.outputPath('paper-fit.png') });
@@ -454,6 +458,8 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   await expect(grouped).toContainText('573');
   await command(page, /轻量分析|Compact analysis/).click();
   await expect(page.getByTestId('field-' + area)).toHaveCount(0);
+  await expect(page.getByTestId('quick-answer')).toContainText('573');
+  await expect(page.getByLabel(/如何分组|Group by/)).toHaveValue(area);
   await expect(grouped).toContainText('573');
   await page.screenshot({ path: info.outputPath('compact.png') });
   await command(page, /专业设置|Advanced settings/).click();

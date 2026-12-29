@@ -33,7 +33,8 @@ public final class GridAnalysis {
             String total,
             List<String> columns,
             List<List<String>> rows,
-            int page) {}
+            int page,
+            List<String> ancestors) {}
 
     private final List<String> levels, details;
     private final List<List<String>> levelsOptions = new ArrayList<>();
@@ -44,9 +45,11 @@ public final class GridAnalysis {
     private final Map<List<String>, Bucket> groups = new LinkedHashMap<>();
     private final Map<String, String> labels = new HashMap<>();
     private final List<List<String>> rows = new ArrayList<>();
+    private final List<Bucket> ancestors = new ArrayList<>();
     private final Bucket root = new Bucket();
     private final Query query;
     private int chars;
+    private final boolean exporting;
 
     private static final class Bucket {
         long count;
@@ -65,12 +68,19 @@ public final class GridAnalysis {
     }
 
     GridAnalysis(JsonNode ds, JsonNode spec, Query q) {
+        this(ds, spec, q, false);
+    }
+
+    GridAnalysis(JsonNode ds, JsonNode spec, Query q, boolean exporting) {
+        this.exporting = exporting;
         query = q;
+        check(!exporting || (q.details() && q.page() == 0), "ANALYSIS_EXPORT");
         levels = names(spec.path("levels"), null);
         details = names(spec.path("details"), null);
         amount = spec.path("amount").asText(null);
         path = q.path() == null ? List.of() : q.path();
         check(path.size() <= levels.size() && q.page() >= 0 && q.page() < 2000, "ANALYSIS_PATH");
+        for (int i = 0; i < path.size(); i++) ancestors.add(new Bucket());
         check(!q.details() || !details.isEmpty(), "DETAIL_DISABLED");
         min = limit(q.minimum());
         max = limit(q.maximum());
@@ -112,10 +122,14 @@ public final class GridAnalysis {
                 check(choices.get(i).size() <= 1000, "ANALYSIS_LIMIT");
                 charge(value);
             }
-            if (i < path.size() && !Objects.equals(path.get(i), value)) return;
+            if (i < path.size()) {
+                ancestors.get(i).add(v);
+                if (!Objects.equals(path.get(i), value)) return;
+            }
             keys.add(value);
         }
-        if (query.details() && root.count / 25 == query.page()) {
+        if (query.details() && (exporting || root.count / 25 == query.page())) {
+            check(!exporting || root.count < 10000, "ANALYSIS_LIMIT");
             var line = details.stream().map(k -> text(row.get(k))).toList();
             line.forEach(this::charge);
             rows.add(line);
@@ -156,6 +170,7 @@ public final class GridAnalysis {
                 root.sum.toPlainString(),
                 details.stream().map(labels::get).toList(),
                 rows,
-                query.page());
+                query.page(),
+                ancestors.stream().map(b -> b.sum.toPlainString()).toList());
     }
 }

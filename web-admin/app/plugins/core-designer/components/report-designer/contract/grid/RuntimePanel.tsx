@@ -340,6 +340,7 @@ function RuntimeContent({
     );
   const sheet = shown && (
     <LiveAnalysis
+      exportable={primary && exportable}
       widthMm={primary ? (shown.plan.pages[0].frame?.paper ?? shown.plan).width : undefined}
       key={shown.job.runId}
       id={shown.job.runId}
@@ -447,7 +448,41 @@ function RuntimeContent({
             >
               {t('向前翻页', 'Back')}
             </button>
-            {shown.page} / {shown.job.pages}
+            {primary && (shown.job.pages ?? 0) > 1 ? (
+              <label>
+                <input
+                  type="number"
+                  className="w-14 rounded border p-1 text-center"
+                  aria-label={t('转到页码', 'Go to page')}
+                  key={shown.job.runId + ':' + shown.page}
+                  min={1}
+                  max={shown.job.pages}
+                  defaultValue={shown.page}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  onBlur={(e) => {
+                    const n = e.currentTarget.valueAsNumber;
+                    e.currentTarget.value = String(shown.page);
+                    if (
+                      Number.isInteger(n) &&
+                      n !== shown.page &&
+                      n >= 1 &&
+                      n <= (shown.job.pages ?? 0)
+                    )
+                      act(() => preview(shown.job, n));
+                  }}
+                />
+                <span className="sr-only">{shown.page}</span> / {shown.job.pages}
+              </label>
+            ) : (
+              <>
+                {shown.page} / {shown.job.pages}
+              </>
+            )}
             <button
               className={buttonClass}
               disabled={shown.page === shown.job.pages}
