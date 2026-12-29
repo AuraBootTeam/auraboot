@@ -27,6 +27,19 @@ const record = {
   _fields: [{ label: 'Area', id: 'area' }],
   area: 'Central',
 };
+it('distinguishes an inline detail from the standalone follow-up heading', async () => {
+  vi.mocked(request).mockResolvedValue([record]);
+  const close = vi.fn();
+  const { rerender } = render(<FollowUpRecord reference="ref" manage={false} onClose={close} />);
+  await screen.findByText('Central');
+  expect(screen.getByRole('heading', { level: 4 }).textContent).toBe('Follow-up details');
+  fireEvent.click(screen.getByRole('button', { name: 'Back to review' }));
+  expect(close).toHaveBeenCalledOnce();
+  rerender(<FollowUpRecord reference="ref" manage={false} />);
+  expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Source record and follow-up');
+  expect(screen.queryByText('Follow-up details')).toBeNull();
+});
+
 it('rechecks the opaque task and masks the old record on permission loss', async () => {
   vi.mocked(request).mockResolvedValueOnce([record]).mockRejectedValueOnce(Error('withdrawn'));
   render(<FollowUpRecord reference="ref" manage={false} />);
@@ -219,4 +232,24 @@ it('displays sealed, original, resolution and live amounts without browser arith
   expect(panel.textContent).toContain('-89.999999999999999999');
   expect(screen.getByTestId('trace-proof').textContent).toContain('1/1/24');
   expect(screen.queryByText(/Mark complete/)).toBeNull();
+});
+
+it('shows one proof for the same task and restores its summary when returning', async () => {
+  const source = {
+    ...record,
+    _proof: { inputs: 6, selected: 1, origins: 1, effects: 1, stages: [], reconciled: '325' },
+  };
+  vi.mocked(request).mockResolvedValue([source]);
+  const dataset = {
+    source: { kind: 'shared', code: 'warehouse', version: 1 },
+    fields: [{ id: 'area', label: 'Area' }],
+  } as Plan['ds'];
+  render(<RecordActions dataset={dataset} manage={false} inline />);
+  fireEvent.click(await screen.findByRole('button', { name: /View follow-up/ }));
+  const detail = await screen.findByTestId('follow-record');
+  expect(detail.contains(await screen.findByTestId('trace-proof'))).toBe(true);
+  expect(screen.getAllByTestId('trace-proof')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Back to review' }));
+  expect(screen.queryByTestId('follow-record')).toBeNull();
+  expect(screen.getAllByTestId('trace-proof')).toHaveLength(1);
 });

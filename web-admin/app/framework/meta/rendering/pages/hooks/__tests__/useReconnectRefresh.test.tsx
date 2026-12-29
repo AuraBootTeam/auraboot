@@ -5,7 +5,7 @@ import { reconnectQueryIds, useReconnectRefresh } from '../useReconnectRefresh';
 const connect = (connectionId: number) =>
   window.dispatchEvent(new CustomEvent('aura:sse-connected', { detail: { connectionId } }));
 
-it('limits refresh to named queries outside permission-hidden tabs', () => {
+it('refreshes visible named queries by default', () => {
   expect(reconnectQueryIds(undefined, new Set())).toEqual([]);
   expect(
     reconnectQueryIds(
@@ -44,4 +44,30 @@ it('coalesces hidden reconnects and uses the latest callback once visible', () =
   }
   connect(4);
   expect(current).toHaveBeenCalledTimes(1);
+});
+
+it('only refreshes explicitly enabled read tables with static list handlers', () => {
+  const queue = {
+    type: 'api',
+    refreshOnReconnect: true,
+    method: 'post',
+    adaptor: 'commandTable',
+    params: { operationType: 'EXECUTE', payload: { history: true } },
+    endpoint: '/api/meta/commands/execute/demo:list_jobs',
+  };
+  const ids = reconnectQueryIds(
+    {
+      queue,
+      hidden: queue,
+      ordinary: { ...queue, refreshOnReconnect: undefined },
+      write: { ...queue, endpoint: '/api/meta/commands/execute/demo:accept_job' },
+      templated: { ...queue, endpoint: '/api/meta/commands/execute/demo:list_${state.action}' },
+      update: { ...queue, params: { operationType: 'UPDATE' } },
+      form: { ...queue, body: { targetRecordPid: 'a' } },
+      other: { ...queue, method: 'put' },
+      edit: { ...queue, adaptor: 'raw' },
+    },
+    new Set(['hidden']),
+  );
+  expect(ids).toEqual(['queue']);
 });

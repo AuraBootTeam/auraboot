@@ -20,6 +20,7 @@ export type DesignerSaveStatus =
 export type DesignerPublishStatus = 'draft' | 'publishing' | 'published' | 'unpublishing' | 'error';
 
 interface WorkbenchToolbarProps {
+  pageDisplayName?: string;
   document: PageSchemaV3;
   mode: WorkbenchMode;
   isDirty: boolean;
@@ -74,6 +75,7 @@ const KIND_LABELS = {
 } as const;
 
 export function WorkbenchToolbar({
+  pageDisplayName,
   document,
   mode,
   isDirty,
@@ -131,7 +133,7 @@ export function WorkbenchToolbar({
       <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2">
         <div className="min-w-[150px] flex-1">
           <div className="text-sm font-semibold text-slate-900">
-            {resolveTitle(document.title, locale)}
+            {resolveTitle(document.title || pageDisplayName, locale)}
           </div>
           <div className="font-mono text-xs text-slate-400">{document.id}</div>
         </div>

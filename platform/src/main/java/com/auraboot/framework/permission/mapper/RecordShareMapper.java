@@ -95,6 +95,24 @@ public interface RecordShareMapper extends BaseMapper<RecordShare> {
             @Param("recordPid") String recordPid,
             @Param("now") Instant now);
 
+    /** Only presence is batched. Subject and action checks still run for each positive match. */
+    @Select("""
+        <script>
+        SELECT DISTINCT record_pid FROM ab_record_share
+        WHERE tenant_id = #{tenantId}
+          AND resource_code = #{resourceCode}
+          AND record_pid IN
+          <foreach collection="pids" item="pid" open="(" separator="," close=")">
+            #{pid}
+          </foreach>
+          AND (expires_at IS NULL OR expires_at > #{now})
+        </script>
+        """)
+    List<String> activeSharePids(@Param("tenantId") Long tenantId,
+                                 @Param("resourceCode") String resourceCode,
+                                 @Param("pids") List<String> pids,
+                                 @Param("now") Instant now);
+
     /** Necessary existence check only; a positive result does not authorize any subject or action. */
     @Select("""
         SELECT EXISTS (

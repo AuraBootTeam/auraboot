@@ -4,9 +4,9 @@
  * URL segment is the model_code. PageKey derived as {model_code}_form.
  */
 
-import { useLoaderData } from 'react-router';
-import type { LoaderFunctionArgs } from 'react-router';
+import { useLoaderData, type LoaderFunctionArgs } from 'react-router';
 import { getTokenFromRequest } from '~/shared/services/session';
+import { preloadFormRoute } from '~/framework/meta/rendering/pages/preloadFormRoute';
 import { DynamicPageRenderer } from '~/framework/meta/rendering/pages/DynamicPageRenderer';
 import { DynamicPageUnavailable } from '~/framework/meta/rendering/pages/DynamicPageUnavailable';
 import { resolveDynamicPageAccessError } from '~/shared/services/dynamic-page-access.server';
@@ -21,7 +21,7 @@ export const loader = async ({ params, request }: LoaderFunctionArgs) => {
   try {
     const token = await getTokenFromRequest(request);
     const accessError = await resolveDynamicPageAccessError(request, token, pageKey);
-    return { tableName: pageKey, recordPid, accessError };
+    return { tableName: pageKey, recordPid, accessError, authenticated: Boolean(token) };
   } catch (error) {
     console.error('Failed to load edit page:', error);
     if (error instanceof Response) {
@@ -32,10 +32,11 @@ export const loader = async ({ params, request }: LoaderFunctionArgs) => {
 };
 
 export default function DynamicFormEdit() {
-  const { tableName, recordPid, accessError } = useLoaderData<typeof loader>();
+  const { tableName, recordPid, accessError, authenticated } = useLoaderData<typeof loader>();
   if (accessError) {
     return <DynamicPageUnavailable message={accessError} />;
   }
+  if (authenticated) preloadFormRoute(tableName);
   return (
     <DynamicPageRenderer tableName={tableName} pageType="form" recordPid={recordPid} />
   );

@@ -20,14 +20,22 @@ export function bundleBudget(root, limit = 500000, page = 'home') {
     requireBudget(record?.module && Array.isArray(record.imports), 'Missing route module or imports');
     for (const name of [record.module, ...record.imports]) {
       requireBudget(/^\/assets\/[\w.-]+\.js$/.test(name), 'Unexpected module ' + name);
+      if (page !== 'form') {
+        requireBudget(!/\/(runtime-component-loaders|ComponentRuntimeManifest|form-manifest)-/i.test(name),
+          'Eager form manifest ' + name);
+      }
+      if (page === 'form' || page === 'home') {
+        requireBudget(!/\/(FilePreviewModal|ReferenceCreateDialog|MemberPicker|FileAttachmentField)-/i.test(name),
+          'Eager dependency ' + name);
+      }
       const forbidden = page === 'home' ? /\/(ajv|schema-compiler|FormDialog)-/i
-        : /\/(ajv|schema-compiler|echarts|EChartsHost|ImportModal|ViewAnalysisDrawer|ColumnSettingsPanel|downloadListExport)-/i;
+        : /\/(ajv|schema-compiler|FormDialog|echarts|EChartsHost|ImportModal|ViewAnalysisDrawer|ColumnSettingsPanel|downloadListExport)-/i;
       requireBudget(!forbidden.test(name), 'Eager dependency ' + name);
       assets.add(name);
     }
   }
   add(entry);
-  const routePath = page === 'home' ? 'home' : 'p/:pageKey';
+  const routePath = { home: 'home', list: 'p/:pageKey', form: 'p/:pageKey/new' }[page];
   let route = Object.values(routes).find(r => r.path === '/' + routePath || r.path === routePath);
   const seen = new Set();
   while (route) {
@@ -36,7 +44,11 @@ export function bundleBudget(root, limit = 500000, page = 'home') {
     add(route);
     route = routes[route.parentId];
   }
-  requireBudget(seen.has('root'), page === 'home' ? 'Missing home route or root' : 'Missing list route or root');
+  requireBudget(seen.has('root'), 'Missing ' + page + ' route or root');
+  if (page === 'form') {
+    requireBudget([...assets].some(name => /\/runtime-component-loaders-/.test(name)),
+      'Missing form control manifest in the create route');
+  }
   let bytes = 0;
   for (const name of assets) {
     bytes += brotliCompressSync(readFileSync(join(root, name)), {
@@ -51,7 +63,9 @@ export function bundleBudget(root, limit = 500000, page = 'home') {
 export function productionBudget(root) {
   const home = bundleBudget(root);
   const list = bundleBudget(root, 720000, 'list');
-  requireBudget(home.files <= 120 && list.files <= 175, 'Static route file budget exceeded');
+  // The manifest covers hydration, not schema-selected controls loaded afterwards.
+  const form = bundleBudget(root, 450000, 'form');
+  requireBudget(home.files <= 80 && list.files <= 145 && form.files <= 85, 'Static route file budget exceeded');
   const dir = join(root, 'assets');
   let variants = 0;
   for (const name of readdirSync(dir)) {
@@ -65,7 +79,7 @@ export function productionBudget(root) {
     variants++;
   }
   requireBudget(variants > 0, 'No compressed assets');
-  return { home, list, variants };
+  return { home, list, form, variants };
 }
 
 // Optional authenticated warm run from measure-home.mjs on a dedicated runner.
@@ -116,18 +130,36 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv[3]) console.log(runtimeBudget(JSON.parse(readFileSync(process.argv[3], 'utf8'))));
 }
 
+// Chromium can emit ERR_ABORTED after the router consumed its final chunk.
+// Keep the raw event. Require matching evidence from the reader and the BFF.
+function completedCreateRoute(row) {
+  const route = row.route;
+  const responses = row.wire?.filter(r => r.client && r.kind === 'router');
+  return row.canceled === 1 && row.canceledTypes?.length === 1 &&
+    row.canceledTypes[0] === 'fetch-create-route' && route?.requests === 1 &&
+    route.status === 200 && route.chunks > 0 && route.eof === true && row.editable === true &&
+    responses?.length === 1 && responses[0].status === 200 && responses[0].bytes > 0;
+}
+
 // Dedicated Chromium + PostgreSQL runner only. Never infer a pass from missing measurements.
 export function interactionBudget(samples) {
   requireBudget(samples.length >= 20, 'Expected at least 20 complete samples');
   const result = {};
-  for (const [op, ms, requests, reads, commits] of [
-    ['home', 250, 135, 10], ['list', 300, 190, 15], ['search', 100, 1, 8, 5], ['large', 100, 1, 8, 4],
+  for (const [op, ms, requests, reads, commits, bytes] of [
+    ['home', 250, 135, 8, null, 760000], ['list', 300, 190, 15, null, 1050000],
+    ['search', 100, 1, 4, 5], ['next', 100, 1, 4, 5], ['previous', 100, 1, 4, 5], ['large', 100, 1, 4, 4],
+    ['form', 150, 20, 5, null, 60000],
   ]) {
     const rows = samples.map(sample => sample[op]);
     for (const row of rows) {
       requireBudget(Number.isFinite(row?.ms) && row.ms > 0 && Number.isSafeInteger(row.requests) &&
         row.requests > 0 && row.requests <= requests && row.errors === 0, op + ' invalid navigation or request budget');
-      requireBudget(row.sql?.model === (op === 'home' ? 0 : 1) && row.sql.counts === 0 &&
+      requireBudget(Number.isSafeInteger(row.bytes) && row.bytes > 0 && (!bytes || row.bytes <= bytes) &&
+        Number.isSafeInteger(row.responses) && row.responses > 0 &&
+        (row.canceled === 0 || (op === 'form' && completedCreateRoute(row))), op + ' wire regression');
+      if (op === 'home' || op === 'list') requireBudget(Number.isFinite(row.ttfb) && row.ttfb > 0, 'Missing TTFB');
+      if (op === 'form') requireBudget(row.api === 1 && row.sql?.foregroundWrites === 0, 'Unexpected form API or write');
+      requireBudget(row.sql?.model === (op === 'home' || op === 'form' ? 0 : 1) && row.sql.counts === 0 &&
         Number.isSafeInteger(row.sql.foreground) && row.sql.foreground > 0, op + ' invalid query count');
       if (commits) requireBudget(Number.isSafeInteger(row.commits) && row.commits > 0 &&
         row.commits <= commits && row.listRequests === 1, op + ' React or API regression');
@@ -136,7 +168,7 @@ export function interactionBudget(samples) {
     const ready = p95(rows.map(r => r.ms));
     const sql = p95(rows.map(r => r.sql.foreground));
     requireBudget(ready <= ms && sql <= reads, op + ' P95 exceeded ' + JSON.stringify({ ready, sql }));
-    result[op] = { ready, sql, requests: p95(rows.map(r => r.requests)) };
+    result[op] = { ready, sql, canceled: rows.reduce((n, r) => n + r.canceled, 0), requests: p95(rows.map(r => r.requests)), bytes: p95(rows.map(r => r.bytes)) };
   }
   return result;
 }

@@ -842,10 +842,20 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
       const confirmKey = (normalizedButton as any).confirm || normalizedButton.confirmMessageKey;
       const actionSignal = promptLifecycle.current?.signal;
       const actionScope = currentFormDialogScope();
+      let reviewableConfirmation = false;
+      const refreshForReview = context.loadDataForReview;
+      let submittedError: string | null = null;
       const submissionFeedback = createPromptSubmissionFeedback({
         t,
         locale,
-        refresh: context.loadDataForReview,
+        refresh: refreshForReview
+          ? async () => {
+              await refreshForReview();
+              // Keep a failed refresh or a newer action's error visible.
+              const reviewed = submittedError;
+              if (reviewed) setError((current) => (current === reviewed ? null : current));
+            }
+          : undefined,
       });
 
       try {
@@ -1144,6 +1154,10 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
             );
             commandIdentity.current = request.identity;
             const requestMetadata = request.metadata;
+            reviewableConfirmation = Boolean(
+              confirmKey && request.identity && targetRecordPid && context.loadDataForReview &&
+              submissionFeedback.requestId === undefined && targetRecordPid === context.record?.pid,
+            );
             const commandResult = await executeCommand(
               effectiveCommand,
               targetRecordPid,
@@ -1219,6 +1233,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
               }
               throw failure;
             });
+            reviewableConfirmation = false;
             if (actionSignal?.aborted || actionScope?.aborted) return;
             submissionFeedback.completeResult(commandResult, true);
             if (
@@ -1386,6 +1401,10 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
             // Absolute backend/external URLs (e.g. a file-download endpoint) are
             // real browser navigations, not client-side routes — open them so the
             // browser handles the Content-Disposition download.
+            if ((normalizedButton as { target?: string }).target === 'blank' && path.startsWith('/')) {
+              window.open(path, '_blank', 'noopener');
+              return;
+            }
             if (actionDef.hardReload === true) {
               window.open(path, '_self');
               return;
@@ -1654,6 +1673,36 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
           if (submissionFeedback.requestId === undefined) notifyToast(deviceCaptureMessage(locale), 'info');
           return;
         }
+        // A known rollback allows a strict reread, never an automatic second write.
+        if (
+          reviewableConfirmation &&
+          context.loadDataForReview &&
+          err instanceof CommandExecutionError &&
+          err.context.errorCode === 'SERIALIZATION_ROLLBACK'
+        ) {
+          const zh = locale?.toLowerCase().startsWith('zh');
+          const review = await confirmDialog({
+            title: zh ? '本次提交未生效' : 'Changes rolled back',
+            content: zh
+              ? '其他操作同时修改了相关数据。请重新核对原单的状态和明细，确认仍需处理后再提交。'
+              : 'Another operation changed related data. Review the latest status and details before submitting again.',
+            confirmText: zh ? '重新核对原单' : 'Review latest record',
+            cancelText: zh ? '稍后处理' : 'Later',
+          });
+          if (!review || actionSignal?.aborted || actionScope?.aborted) return;
+          try {
+            await context.loadDataForReview();
+          } catch {
+            if (!actionSignal?.aborted && !actionScope?.aborted) {
+              const message = zh
+                ? '未能读取最新单据，请刷新页面核对后再提交。'
+                : 'Could not reload the record. Refresh the page and verify it before submitting.';
+              setError(message);
+              notifyToast(message, 'error');
+            }
+          }
+          return;
+        }
         submissionFeedback.fail(err);
         if (err instanceof ActionCancelledError) return;
         const errorMessage = resolveCommandErrorMessage(
@@ -1664,6 +1713,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
         );
         const errorObject = err instanceof Error ? err : new Error(errorMessage);
         console.error(`[useActionHandler] Action execution failed (${button.code}):`, err);
+        submittedError = errorMessage;
         setError(errorMessage);
         if (!inlineRejectionFeedback || !(err instanceof RejectionRefreshError)) {
           notifyToast(errorMessage, 'error');

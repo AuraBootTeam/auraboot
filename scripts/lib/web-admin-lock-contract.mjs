@@ -52,10 +52,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     if (existsSync(join(dirname(realpathSync(modules)), '.aura-dependency-capsule.json'))) {
       verifyDependencyCapsule(modules, target);
     } else {
-    const owner = resolve(realpathSync(modules), '..', '..');
-    const { parse } = createRequire(join(owner, 'package.json'))('yaml');
-    compareDependencyLocks(parse(readFileSync(join(target, 'pnpm-lock.yaml'), 'utf8')),
-      parse(readFileSync(join(owner, 'node_modules/.pnpm/lock.yaml'), 'utf8')));
+      const root = realpathSync(target);
+      assert.equal(realpathSync(modules), join(root, 'web-admin/node_modules'));
+      const store = join(root, 'node_modules/.pnpm');
+      assert.equal(realpathSync(store), store);
+      const { parse } = createRequire(join(root, 'package.json'))('yaml');
+      compareDependencyLocks(parse(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8')),
+        parse(readFileSync(join(store, 'lock.yaml'), 'utf8')));
     }
   } catch {
     console.error('WEB_ADMIN_DEPENDENCY_LOCK_MISMATCH');

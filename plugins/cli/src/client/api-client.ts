@@ -19,6 +19,7 @@ export interface ApiClientOptions {
 }
 
 export interface ApiResponse<T = any> {
+  traceId?: string;
   ok: boolean;
   status: number;
   data: T;
@@ -164,7 +165,7 @@ export class ApiClient {
     }
 
     // Handle 401 — try auto-renewal
-    if (resp.status === 401 && this.token) {
+    if (resp.status === 401 && this.token && this.interactive) {
       try {
         this.token = await autoLogin(this.baseUrl, this.env);
         // Retry with new token
@@ -182,6 +183,13 @@ export class ApiClient {
   }
 
   private async parseResponse<T>(resp: Response): Promise<ApiResponse<T>> {
+    const parsed = await this.parseBody<T>(resp);
+    const traceId = resp.headers?.get?.('X-Trace-Id');
+    if (traceId && /^[0-9a-f]{16,32}$/i.test(traceId)) parsed.traceId = traceId;
+    return parsed;
+  }
+
+  private async parseBody<T>(resp: Response): Promise<ApiResponse<T>> {
     if (resp.status === 403) {
       const data = await resp.json().catch(() => ({})) as any;
       const msg = data.message || data.error || 'Access denied';

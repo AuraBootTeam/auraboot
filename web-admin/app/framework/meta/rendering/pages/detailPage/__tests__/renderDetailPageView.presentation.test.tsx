@@ -101,6 +101,24 @@ describe('actual detail presentation body', () => {
     }
   });
 
+  it('checks only the active sidebar and avoids mounting denied content', () => {
+    const view = args(null);
+    const blocks = Array.from({ length: 100 }, (_, i) => ({
+      id: 'panel-' + i, blockType: 'detail-section' as const, permissionCode: 'deny-' + i,
+    }));
+    const tab = { key: 'receipt', label: 'Receipt', blocks };
+    view.tabs = [tab];
+    view.activeTab = 0;
+    view.activeDetailTab = { index: 0, tab };
+    view.asideBlockIds = new Set(blocks.map(block => block.id));
+    const check = vi.fn((_code: string) => false);
+    view.hasPermission = check;
+    render(<MemoryRouter>{renderDetailPageView(view)}</MemoryRouter>);
+    expect(screen.queryByTestId('detail-workspace-aside')).not.toBeInTheDocument();
+    expect(view.renderWorkspaceBlock).not.toHaveBeenCalled();
+    expect(check.mock.calls.filter(call => String(call[0]).startsWith('deny-'))).toHaveLength(100);
+  });
+
   it.each([undefined, 'compact'] as const)('applies workspace detail density %s independently of shell sizing', (detailWorkspaceDensity) => {
     const view = args(null);
     const tab = { key: 'receipt', label: 'Receipt', blocks: [] };

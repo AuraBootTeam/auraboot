@@ -61,6 +61,21 @@ describe('form presentation host boundaries', () => {
     expect(screen.getByRole('heading', { name: 'Guidance' })).toBeVisible();
     expect(screen.getByTestId('form-action-footer')).toHaveClass('fixed');
   });
+  it('loads the receipt on demand without replacing the form footer', async () => {
+    const input = args(false);
+    const { rerender } = render(renderFormPageView(input));
+    const footer = screen.getByTestId('form-action-footer');
+    expect(screen.queryByTestId('form-ai-fill-receipt')).toBeNull();
+    rerender(renderFormPageView({
+      ...input,
+      aiFill: {
+        ...input.aiFill,
+        receipt: { values: {}, applied: {}, conflicts: [], suggestions: {}, rejected: [] },
+      },
+    }));
+    expect(await screen.findByTestId('form-ai-fill-receipt')).toBeVisible();
+    expect(screen.getByTestId('form-action-footer')).toBe(footer);
+  });
   it('lets an embedded host own its heading and contains its actions', () => {
     render(renderFormPageView(args(true)));
     expect(screen.queryByRole('heading', { name: 'Customer' })).toBeNull();
@@ -71,4 +86,16 @@ describe('form presentation host boundaries', () => {
     expect(footer).not.toHaveClass('sticky');
     expect(footer.style.left).toBe('');
   });
+});
+
+it('applies authored section spans and leaves unspecified sections full width', () => {
+  const input = args(false);
+  input.schema.blocks = [
+    { id: 'a', blockType: 'form-section', title: 'First', span: 6, fields: [] },
+    { id: 'b', blockType: 'form-section', title: 'Second', layout: { span: 6 }, fields: [] },
+    { id: 'c', blockType: 'form-section', title: 'Third', fields: [] },
+  ];
+  const view = render(renderFormPageView(input));
+  expect(Array.from(view.container.querySelectorAll('[data-form-span]') as NodeListOf<Element>, el =>
+    el.getAttribute('data-form-span'))).toEqual(['6', '6', '12']);
 });

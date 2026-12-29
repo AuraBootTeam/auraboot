@@ -33,6 +33,8 @@ const DESIGNER_ONLY_BLOCK_TYPES = new Set([
 
 /** Block types serialized generically: props + nested blocks pass through unchanged. */
 export const PASSTHROUGH_BLOCK_TYPES = new Set([
+  'form-wizard',
+  'form-buttons',
   'repeater',
   'subform',
   'columns',
@@ -250,7 +252,8 @@ function serializeActionBar(block: DslBlockV3, issues: string[]): LegacyDslBlock
     buttons: serializeActionEntries(block.blocks ?? [], block.id),
   };
   if (block.title !== undefined) flat.title = block.title;
-  applyCommonShape(block, flat);
+  if (block.region && !['footer', 'toolbar', 'header'].includes(block.region)) flat.region = block.region;
+  applyCommonShape(block, flat, stripNone(block.props));
   return flat;
 }
 
@@ -260,7 +263,7 @@ function serializeSection(block: DslBlockV3, issues: string[]): LegacyDslBlockV2
   const flat: LegacyDslBlockV2 = {
     id: block.id,
     blockType: block.blockType,
-    fields: serializeFieldEntries(block.blocks ?? [], block.id, ['field'], issues),
+    fields: serializeFieldEntries(block.blocks ?? [], block.id, ['field'], issues, block.blockType === 'form-section'),
   };
   if (block.title !== undefined) flat.title = block.title;
   if (block.region !== undefined) flat.region = block.region;
@@ -312,7 +315,7 @@ function serializeTabs(block: DslBlockV3, issues: string[]): LegacyDslBlockV2 {
   };
   if (block.title !== undefined) flat.title = block.title;
   if (block.region !== undefined) flat.region = block.region;
-  applyCommonShape(block, flat);
+  applyCommonShape(block, flat, stripNone(block.props));
   return flat;
 }
 
@@ -332,6 +335,10 @@ function serializeTabEntry(
       return flat ?? {};
     }),
   };
+  if (tab.region !== undefined) entry.region = tab.region;
+  if (tab.layout !== undefined) entry.layout = tab.layout;
+  if (tab.dataSource !== undefined) entry.dataSource = tab.dataSource;
+  if (tab.extension !== undefined) entry.extension = tab.extension;
   if (tab.title !== undefined) entry.label = tab.title;
   entry.key = recoverTabKey(tab, parentId, index);
   // Keep the tree child id so a reload rebuilds the identical outline node.
@@ -349,6 +356,9 @@ function serializePassthrough(block: DslBlockV3, issues: string[]): LegacyDslBlo
   if (block.title !== undefined) flat.title = block.title;
   if (block.dataSource !== undefined) flat.dataSource = unwrapDataSourceRef(block.dataSource);
   applyCommonShape(block, flat, stripNone(block.props));
+  if (block.blockType === 'form-buttons') {
+    flat.extension = { ...block.extension, designerButtons: true };
+  }
   // Legacy top-level block keys (metric-strip variant/metrics, description
   // content, embedded-list modelCode/parentField, status-banner statusField/
   // toneMap, workbench-action-bar actions/surface/align, …) live OUTSIDE
@@ -419,6 +429,7 @@ function serializeFieldEntries(
   parentId: string,
   allowedLeafTypes: readonly string[],
   issues: string[],
+  formSection = false,
 ): LegacyDslBlockV2['fields'] {
   return children
     .map((child) => {
@@ -431,7 +442,7 @@ function serializeFieldEntries(
         );
         return null;
       }
-      return serializeFieldLikeEntry(child, parentId);
+      return serializeFieldLikeEntry(child, parentId, formSection);
     })
     .filter((entry): entry is string | Record<string, unknown> => entry !== null);
 }
@@ -440,20 +451,35 @@ function serializeColumnEntry(child: DslBlockV3, parentId: string): string | Rec
   return serializeFieldLikeEntry(child, parentId);
 }
 
-function serializeFieldLikeEntry(block: DslBlockV3, parentId: string): string | Record<string, unknown> {
+function writeLeafMetadata(entry: Record<string, unknown>, block: DslBlockV3) {
+  const residual: Record<string, unknown> = { ...block.layout };
+  delete residual.span;
+  delete residual.legacyFormSpan;
+  if (block.blockType === 'column') delete residual.width;
+  if (Object.keys(residual).length) entry.layout = residual;
+  if (block.dataSource !== undefined) entry.dataSource = block.dataSource;
+  if (block.extension !== undefined) entry.extension = block.extension;
+}
+
+function serializeFieldLikeEntry(block: DslBlockV3, parentId: string, formSection = false): string | Record<string, unknown> {
   const field = block.field ?? 'field';
   const layout = (block.layout ?? {}) as Record<string, unknown>;
   const props = { ...stripNone(block.props) };
   const idIsCanonical = !block.id || block.id === toStableBlockId(parentId, field);
-  if (Object.keys(props).length === 0 && Object.keys(layout).length === 0 && idIsCanonical) {
+  if (!block.extension && !block.dataSource && Object.keys(props).length === 0 && Object.keys(layout).length === 0 && idIsCanonical) {
     return field;
   }
   const entry: Record<string, unknown> = { ...props };
+  writeLeafMetadata(entry, block);
   entry.field = field;
   if (!idIsCanonical) entry.id = block.id;
   if (typeof layout.span === 'number') {
-    if (typeof props.colSpan === 'number') entry.colSpan = layout.span;
-    else entry.span = layout.span;
+    const legacy = layout.legacyFormSpan;
+    if (formSection && (legacy === 1 || legacy === 2) && layout.span === legacy * 6) {
+      entry.span = legacy;
+    } else if (typeof props.colSpan === 'number' || (formSection && layout.span <= 2)) {
+      entry.colSpan = layout.span;
+    } else entry.span = layout.span;
   }
   if (typeof layout.width === 'number') entry.width = layout.width;
   return entry;
@@ -478,11 +504,12 @@ function serializeActionEntry(block: DslBlockV3, parentId: string): string | Rec
   const props = stripNone(block.props);
   const code = typeof props.code === 'string' ? props.code : actionType;
   const idIsCanonical = !block.id || block.id === toStableBlockId(parentId, code);
-  if (Object.keys(props).length === 0 && block.title === undefined && idIsCanonical) {
+  if (!block.extension && !block.dataSource && Object.keys(props).length === 0 && !block.layout && block.title === undefined && idIsCanonical) {
     return actionType;
   }
   const { code: _code, actionType: _actionType, ...rest } = props;
   const entry: Record<string, unknown> = { ...rest };
+  writeLeafMetadata(entry, block);
   entry.code = code;
   // Always stamp the current actionType: migrateActionRef leaks the stored
   // entry's `code` into props, and without this stamp a changed actionType

@@ -125,6 +125,7 @@ import {
   checkAI03MapAMergedHeaderAndCompare,
   checkR4AnalysisCenterOpensResourcesFavoritesOperations,
   checkR4AnalysisCenterIsolatesReadersAndDrops,
+  checkI09Partitions,
   checkR5ModelPivotReconcilesD04RankedTuples,
   checkR5SharedDatasetPinsTheRevisionAnd,
 } from './report-cases-analysis';
@@ -209,7 +210,7 @@ import {
   checkI06ReviewMissingReferencesRejectStaleRepair,
 } from './report-cases-trust';
 import { industryCases } from './report-dataset-support';
-import { test } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import './report-receipt';
 
@@ -1126,3 +1127,153 @@ test(
   'I06 review missing references, reject stale repair and reconcile a rebind and rollback',
   checkI06ReviewMissingReferencesRejectStaleRepair,
 );
+
+test('I09 merge sets and reconcile Other in both layouts', checkI09Partitions);
+
+test('I10 I12 I13 I14 formula trial, conditional receipts and version notes', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(150000);
+  const { seed, save, id, post, adminApi } = await import('./report-dataset-support');
+  const { doc } = await seed(request, request, true);
+  const title = doc.layout.cells.find((c: { id: string }) => c.id === 'title');
+  title.content = { kind: 'formula', expr: { kind: 'number', value: '725' } };
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const panel = page.getByTestId('batch-bindings');
+  await panel.locator('summary').click({ timeout: 30000 });
+  const replace = panel.getByTestId('formula-replace');
+  await replace.getByLabel(/查找公式文本|Find formula text/).fill('725');
+  await replace.getByLabel(/替换为|Replace with/).fill('726');
+  await expect(replace).toContainText('726');
+  await replace.getByRole('button', { name: /填入试算草稿|Stage for trial/ }).click();
+  await expect(panel.locator('[name=celltitle]')).toHaveValue('=726');
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const input = {
+    pid,
+    revision: 1,
+    publication: 1,
+    parameters: {},
+    options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+  };
+  const create = async (url: string, data: unknown) => {
+    const res = await request.post(url, { data, headers: { 'Idempotency-Key': id() } });
+    expect(res.status(), await res.text()).toBe(200);
+    return (await res.json()).data;
+  };
+  const run = await create('/api/report-runs', input);
+  const thread = '/api/report-jobs/' + run.jobId + '/discussion';
+  const note = { kind: 'CONCLUSION', text: 'Confirm gross amount', page: 1 };
+  expect(await post(request, thread, note)).toMatchObject([{ ...note, mine: true }]);
+  expect((await request.post(thread, { data: { ...note, page: 100000 } })).status()).toBe(422);
+  const schedules = '/api/report-schedules/runtime';
+  const send = async (limit: string) =>
+    create(schedules, {
+      input,
+      format: 'pdf',
+      zone: 'UTC',
+      firstAt: new Date().toISOString(),
+      policy: { keep: 1, cell: 'title', rule: 'GT', limit },
+    });
+  for (const limit of ['700', '800']) {
+    const sub = await send(limit);
+    const lookup = async () =>
+      (
+        (await (await request.get('/api/report-runs?pid=' + pid)).json()).data as {
+          jobId: string;
+          subscriptionId: string;
+          state: string;
+        }[]
+      ).find((j) => j.subscriptionId === sub);
+    const hit = limit === '700';
+    await expect
+      .poll(async () => (await lookup())?.state, { timeout: 40000 })
+      .toBe(hit ? 'SUCCEEDED' : 'CANCELLED');
+    const job = (await lookup())!;
+    expect(
+      (await (await request.get('/api/report-jobs/' + job.jobId + '/observation')).json()).data,
+    ).toMatchObject({ cell: 'title', current: '725', triggered: hit });
+    const receipt = async () => {
+      const res = await request.get('/api/report-portal/tasks?kind=deliveries&offset=0&query=');
+      expect(res.status()).toBe(200);
+      return (await res.json()).data.items.find(
+        (i: { delivery: { job: string } }) => i.delivery.job === job.jobId,
+      ).delivery;
+    };
+    if (hit) {
+      const item = await receipt();
+      expect(item.receipt).toBeTruthy();
+      expect(item.opened).toBeFalsy();
+      const follow = '/api/report-jobs/' + job.jobId + '/follow';
+      expect((await post(request, follow, { phase: 'OPEN' })).phase).toBe('TRACKING');
+      expect((await request.post(follow, { data: { phase: 'OPEN' } })).status()).toBe(409);
+      expect(
+        (await post(request, follow, { phase: 'TRACKING', resolution: 'Checked the source' }))
+          .phase,
+      ).toBe('REVIEW');
+      expect(await post(request, follow, { phase: 'REVIEW' })).toMatchObject({
+        phase: 'CLOSED',
+        resolution: 'Checked the source',
+      });
+    }
+    expect((await request.get('/api/report-artifacts/' + job.jobId + '/content')).ok()).toBe(hit);
+    if (hit) expect((await receipt()).opened).toBeTruthy();
+  }
+  await page.goto('/reports/view/' + pid);
+  const reader = page.getByTestId('reader-query');
+  await reader.getByRole('button', { name: /^查询$|^Run query$/ }).click({ timeout: 30000 });
+  const discussion = page.getByTestId('report-discussion');
+  await discussion.locator('summary').click({ timeout: 20000 });
+  await expect(discussion).toContainText('Confirm gross amount');
+  await discussion.getByLabel(/批注内容|Note text/).fill('Reviewed');
+  await discussion.getByRole('button', { name: /发布到本版|Post to version/ }).click();
+  await expect(discussion.locator('li')).toHaveCount(2);
+  await reader.getByRole('button', { name: /^订阅$|Subscribe to report/ }).click();
+  const policy = page.getByTestId('subscription-policy');
+  await policy.locator('summary').click();
+  await policy.getByLabel(/投递条件|Deliver when/).selectOption('GT');
+  await policy.getByLabel(/从当前页选择指标|Choose a metric/).selectOption('title');
+  await expect(policy.getByLabel(/唯一数值格 ID|Unique numeric cell ID/)).toHaveValue('title');
+  const subscribe = page
+    .locator('[data-subscribe]')
+    .getByRole('button', { name: /创建订阅|^Subscribe$/ });
+  await policy.getByLabel(/阈值|Threshold/).fill('1,000');
+  await expect(subscribe).toBeDisabled();
+  await policy.getByLabel(/阈值|Threshold/).fill('700');
+  await expect(subscribe).toBeEnabled();
+  const recurring = await create(schedules, {
+    input,
+    format: 'pdf',
+    zone: 'UTC',
+    cron: '0 0 0 * * *',
+    policy: { rule: 'LT', cell: 'title', limit: '100', keep: 3 },
+  });
+  try {
+    const compensate = schedules + '/' + recurring + '/compensate';
+    const key = id();
+    const replay = () => request.post(compensate, { headers: { 'Idempotency-Key': key } });
+    const job = await replay();
+    expect(job.status(), await job.text()).toBe(200);
+    const jobId = (await job.json()).data;
+    await expect
+      .poll(
+        async () => (await (await request.get('/api/report-jobs/' + jobId)).json()).data?.stage,
+        { timeout: 30000 },
+      )
+      .toBe('CONDITION_SKIPPED');
+    expect((await (await replay()).json()).data).toBe(jobId);
+  } finally {
+    await request.delete(schedules + '/' + recurring);
+  }
+  const manifest = '/api/report-portal/retention';
+  expect((await post(request, manifest, {})).applied).toBe(false);
+  expect((await request.post(manifest, { data: { token: 'outdated' } })).status()).toBe(409);
+  await post(request, adminApi, { action: 'MOVE', pid, folder: id(), revision: 0 });
+  expect((await request.post(thread)).status()).toBe(403);
+});

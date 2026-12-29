@@ -1020,12 +1020,7 @@ public class DynamicController {
      */
     @PostMapping("/{pageKey}/export")
     @Operation(summary = "导出数据", description = "根据页面定义导出数据")
-    // Export is gated by read: exporting is just packaging data the user can already
-    // read, and the page-permission metadata already advertises canExport = canRead ||
-    // canExport (see getPagePermissions). A separate model.<model>.export permission is
-    // not auto-created on model publish (only the E2E test seed makes it), so requiring
-    // it here 403s for every real model while the UI shows the export button — an
-    // endpoint-vs-metadata inconsistency. Align to read.
+    // Read is the default. Models can additionally require an explicit export grant.
     @RequirePermission("model.{pageKey}.read")
     @com.auraboot.framework.permission.annotation.DomainAuthorizationDelegated
     public ApiResponse<Map<String, Object>> exportData(
@@ -1036,6 +1031,12 @@ public class DynamicController {
         // Parse export params
         String modelCode = resolveModelCode(pageKey);
         ExportProfile profile = exportProfileResolver.requireEnabled(modelCode);
+        if (profile.isRequireExportPermission()) {
+            Long actor = MetaContext.exists() ? MetaContext.getCurrentUserId() : null;
+            if (actor == null || !userPermissionService.hasPermission(actor, "model." + modelCode + ".export")) {
+                throw new org.springframework.security.access.AccessDeniedException("Model export permission required");
+            }
+        }
         DataExportRequest.ExportFormat format = parseExportFormat(exportParams.getFormat());
         if (!profile.getScopes().contains(exportParams.getScope())) {
             throw new com.auraboot.framework.exception.BusinessException(
@@ -1293,7 +1294,7 @@ public class DynamicController {
         }
 
         // 4. Permissions — check programmatically using resolved codes
-        PageMetaResponse.Permissions permissions = resolvePermissions(pageKey);
+        PageMetaResponse.Permissions permissions = resolvePermissions(pageKey, model);
 
         return ApiResponse.success(PageMetaResponse.builder()
                 .pageKey(pageKey)
@@ -1384,7 +1385,7 @@ public class DynamicController {
     }
 
     /** Check current user's CRUD+export permissions for a given pageKey. */
-    private PageMetaResponse.Permissions resolvePermissions(String pageKey) {
+    private PageMetaResponse.Permissions resolvePermissions(String pageKey, ModelDefinition model) {
         Long userId = MetaContext.getCurrentUserId();
         if (userId == null) {
             return PageMetaResponse.Permissions.builder()
@@ -1397,13 +1398,15 @@ public class DynamicController {
         boolean canCreate = userPermissionService.hasPermission(userId, "model." + permissionModelCode + ".create");
         boolean canUpdate = userPermissionService.hasPermission(userId, "model." + permissionModelCode + ".update");
         boolean canDelete = userPermissionService.hasPermission(userId, "model." + permissionModelCode + ".delete");
-        boolean canExport = userPermissionService.hasPermission(userId, "model." + permissionModelCode + ".export");
+        boolean restricted = model != null && ExportProfileResolver.requiresExportPermission(model);
+        String exportModel = restricted ? model.getCode() : permissionModelCode;
+        boolean canExport = userPermissionService.hasPermission(userId, "model." + exportModel + ".export");
 
         return PageMetaResponse.Permissions.builder()
                 .canCreate(canCreate)
                 .canUpdate(canUpdate)
                 .canDelete(canDelete)
-                .canExport(canRead || canExport)
+                .canExport(restricted ? canRead && canExport : canRead || canExport)
                 .build();
     }
 
@@ -1594,7 +1597,7 @@ public class DynamicController {
     @GetMapping("/{pageKey}/page-initial")
     @Parameter(name = "firstPage", in = io.swagger.v3.oas.annotations.enums.ParameterIn.QUERY,
             description = "Include eligible default desktop rows", schema = @io.swagger.v3.oas.annotations.media.Schema(type = "boolean"))
-    @Operation(summary = "Read a published page and authorized list settings in one snapshot")
+    @Operation(summary = "Read a published page and authorized list or form metadata in one snapshot")
     @RequirePermission(com.auraboot.framework.permission.constants.MetaPermission.PAGE_SCHEMA_READ)
     @org.springframework.transaction.annotation.Transactional(readOnly = true,
             isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
@@ -1604,12 +1607,21 @@ public class DynamicController {
         var page = runtimePages.project(pageKey, request);
         var model = page.getModelCode();
         var actor = MetaContext.getCurrentUserId();
-        if (!"list".equalsIgnoreCase(page.getKind()) || actor == null || !StringUtils.hasText(model)
+        boolean form = "form".equalsIgnoreCase(page.getKind());
+        boolean list = "list".equalsIgnoreCase(page.getKind());
+        if ((!list && !form) || actor == null || !StringUtils.hasText(model)
                 || !model.matches("[a-zA-Z0-9_]+") || !pageKey.equals(page.getPageKey())
                 || !userPermissionService.hasPermission(actor, "model." + model + ".read")
-                || !userPermissionService.hasPermission(actor,
-                    com.auraboot.framework.permission.constants.MetaPermission.VIEW_READ)) {
+                || (list && !userPermissionService.hasPermission(actor,
+                    com.auraboot.framework.permission.constants.MetaPermission.VIEW_READ))) {
             return ApiResponse.success(new PageListInitialization(page, null, List.of(), null));
+        }
+        if (form) {
+            // Only the model resolved from the published page can supply fields.
+            // Forms never load saved views, pins, or list rows.
+            var metadata = getListMetadata(model).getData();
+            var settings = metadata == null ? null : new ListInitialization(metadata, null);
+            return ApiResponse.success(new PageListInitialization(page, settings, List.of(), null));
         }
         var settings = loadListSettings(model, pageKey, true).getData();
         var requests = tableDictionaries(page);
@@ -1801,7 +1813,7 @@ public class DynamicController {
                 .title(schemaTitle(pageSchema, modelCode))
                 .fields(Collections.emptyList())
                 .schema(schemaJson(pageSchema))
-                .permissions(resolvePermissions(pageKey))
+                .permissions(resolvePermissions(pageKey, null))
                 .availableViews(pageSchema == null ? List.of("table") : deriveAvailableViews(pageSchema))
                 .build();
     }

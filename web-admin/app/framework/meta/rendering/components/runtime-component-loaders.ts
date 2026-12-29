@@ -6,6 +6,8 @@
 
 import { COMPONENT_RUNTIME_MANIFEST } from '~/framework/meta/registry/components/ComponentRuntimeManifest';
 import type { ComponentRuntimeConfig } from '~/framework/meta/registry/components/ComponentConfig';
+import type { BlockConfig } from '~/framework/meta/schemas/types';
+import { resolveComponentByFieldMeta } from '../pages/formPage/formFieldMetadata';
 import { getKernel } from '~/framework/kernel-runtime';
 
 interface RuntimeEntry {
@@ -96,4 +98,28 @@ export function listRuntimeComponentNames(): string[] {
     )
     .map((diagnostic) => diagnostic.id);
   return [...new Set([...runtimeEntryMap.keys(), ...contributed])];
+}
+
+// Only speculate on small built-ins referenced by unconditional form sections.
+// Plugin loaders, complex controls and conditionally mounted fields stay lazy.
+const basicControls = new Set(['SmartInput', 'SmartNumberInput', 'SmartTextarea', 'SmartSwitch', 'SmartDatePicker']);
+
+export function initialFormControls(
+  blocks: BlockConfig[] | undefined,
+  fields: { code?: string; dataType?: string; extension?: unknown; dictCode?: string }[],
+) {
+  const metadata = new Map(fields.map(field => [field.code, field]));
+  const controls = new Set<string>();
+  for (const block of blocks ?? []) {
+    if (block.blockType !== 'form-section' || block.visibleWhen || block.permissionCode) continue;
+    for (const field of block.fields ?? []) {
+      const meta = metadata.get(field.field);
+      if (!meta || field.visibleWhen || meta.dictCode) continue;
+      const name = field.component || resolveComponentByFieldMeta(
+        field.dataType ?? meta.dataType, meta.extension as Record<string, unknown> | undefined,
+      );
+      if (name && basicControls.has(name)) controls.add(name);
+    }
+  }
+  return controls;
 }

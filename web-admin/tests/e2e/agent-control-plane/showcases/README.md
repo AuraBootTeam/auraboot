@@ -123,3 +123,35 @@ node web-admin/tests/e2e/agent-control-plane/showcases/live.mjs .local/run.json 
 3. 执行 `repairMetric`。用真实工单与耗材核对独立列和缺失费用。要求按缺失费用排名时不能返回替代排名。
 4. 开发前冻结 `metric-blind.json` 的题目、预期值和 SHA-256。执行 `training`、`quality` 生成并发布全新命名空间，把各自的 `app.txt` 内容分别填到本机配置的 `training`、`quality`。执行 `blindTraining`、`blindQuality`。每次用独立批次，题目只发给模型，预期值只供脚本核对。保留第一次答题的成功或失败记录，修复后重跑单独报告。
 5. 重跑 `salesAggregate`、`repairAggregate` 等历史场景。按每题 trace 汇总成功模型轮次、输入和输出用量。SQL 只在验收驱动端运行，不把复算行或预期结果带入聊天。性能对比使用同一模型、问法和样本分布。
+
+## 复杂指标、授权口径与独立行业评测
+
+复用上述隔离租户和真实账号。保存 `repairGuide` 的 `repair.json` 路径到本机配置 `repairSpec`，其应用编码写入 `insightPrefix`。先执行 `repairMetric` 验证缺价边界，再执行 `repairV2`，核验历史工单保留空值。执行 `repairPeriod` 核对每台设备的完工占比与工费环比。按日期字段选择闭开区间，使用当前自然季度边界的两侧日期。单独保留零分母、未采集费用和有工单但无完工三种情况。
+
+`official` 使用语义模型校验与发布接口，给合成销售角色授予使用权，检查发布权限制的指标不泄漏。`fx` 用管理员在合成库创建当日 USD 至 CNY 测试汇率，销售创建混合币种商机，核对分币种合计、普通账号换算拒绝以及管理员按指定日期折算的结果。不得在真实经营租户执行。
+
+`benchmark` 从 `business-benchmark.json` 按 `benchmarkCase`（0 至 9）选择冻结题。首次不设置 `benchmarkPrefix`，由管理员通过建模页生成独立应用。原题回归可使用输出的 `app.txt` 作为 `benchmarkPrefix`。每题同时核对独立预期、SQL 和业务页返回的每一组，不把预期或查询语句传入会话。分别记录生成、发布、授权、首问、补救与重跑。
+
+## 从复杂指标到批量办理
+
+沿用上文的 live.mjs 启动方式，每个场景使用独立输出目录。需要真实 PostgreSQL、Redis、CRM、销售和采购成员，以及可调用的租户模型。禁止在生产或共享租户运行，尤其是会发布应用、写业务数据、改变授权、修改模型或批量造数的场景。
+
+1. 先执行 repairGuide、repairMetric 留存缺字段的 V1 证据。将首次发布的 repair.json 路径填入 repairSpec，使用相同的 insightPrefix 执行 repairV2。再次运行时比较发布前后的旧工单，不为历史数据填零。随后跑 repairPeriod、units、diagnosis、inspections。fx 会写测试汇率。official、multiReport、withdrawMetric 分别检查正式指标、双指标报表和撤回。reportMetric 使用 publishMetric 生成的 report.json。
+2. history 在同一销售会话执行分组、下钻、回退、筛选、引用、改变业务事实和重算。核对页面、工作簿和独立 SQL，拒绝其他用户下载及过期结果。actions、batch、changedBatch 在 CRM 创建独立客户、商机和活动，核实每个回执和最终记录。recoverAction 仅用于已有失败行，AURA_FAILED_ANALYSIS 指向同一成员仍有效的分析，不能用成功行替代失败样本。
+3. 先记录 business-benchmark.json 的 SHA-256，再将 benchmarkCase 从 0 到 9 逐一传入 benchmark，每次不填 benchmarkPrefix，保留首次运行，包括失败。按题号收集 oracle 的 prefix 和同回合 scope.keyword，写成私有 JSON 数组，每项形如 {"prefix":"bench_abcdef","keyword":"验算1234567"}。AURA_BENCHMARK_APPS 指向此文件。独占租户运行 compareModels，先切换到 Pro，再恢复原 Flash，分别用三个采购窗口复测同一批数据。异常中断后先检查租户默认模型。用 node benchmark-report.mjs 加复测目录和按题号排列的十个首测目录复核，不接受用复测覆盖首测。
+4. scale 要求 isolatedSyntheticData 为 true，直接通过 PostgreSQL 在首个应用添加不同规模的合成明细。独立 SQL 的 EXPLAIN 时间只表示对照查询。业务处理耗时应从浏览器和模型记录单列，避免把不同测量范围混为一谈。
+
+原始输出可能含本机合成租户标识、业务值和截图，仅保存在私有目录。不要提交账号文件、密钥、备份或会话。
+
+## 持续关注与后台办理
+
+沿用 live.mjs，在独占的合成 CRM 租户依次运行。使用租户启用的模型，销售和只读账号须为不同成员。管理员仅用于测试角色授权。每轮使用新的业务名称，原始截图和查询凭据只留在私有目录。
+
+- `watch` 在客户列表提出滚动跟进检查，预览后启用。关闭发起页，验证后台发现、AI 侧栏入口、跨成员拒绝、重复委托拒绝、暂停、恢复、新增风险、排除一行和两条已确认待办。新增一条电话记录，逐一核实三种结果并撤销委托，从办理记录重开回执。
+- `watchRestart` 先等恢复后的检查完成，再新增第三位客户并离开运行页，等满一轮定时发现。后台办理第一条完成时输出 `Ready for controlled Java restart` 和当前 PID。只重启本轮 Java，保留 Web、BFF、PostgreSQL 与 Redis。驱动检查监听 PID 变化、原观察账号仍有效和最终待办行数。勿并行运行其他写入或重启场景。
+- `watchRevoke` 读取当前 CRM 跟进命令的声明权限，确认后通过角色权限接口临时撤权。检查后台提交被拒、下一次定时检查停下以及零新增待办。finally 恢复并核对原授权集合。撤销后重建一次性委托，核对次数归零、无下次调度以及手工复查拒绝。进程意外中断需先核对角色再继续。
+- 对照组运行 `all`、`modeling`、`recheck`、`sufficient`、`revoke`、`competing`、`resume`、`restartReview`、`salesSet`、`salesAggregate`、`actions`、`batch`、`changedBatch`、`history`、`repairSet`、`repairAggregate`、`inspections`。其中 resume 和 restartReview 也需等待独立重启信号。
+
+### S12 维修持续关注
+
+沿用 S10 已发布的维修应用及独占合成库配置。运行 `AURA_TIMED_REPAIR=1 node web-admin/tests/e2e/agent-control-plane/showcases/live.mjs .local/run.json repairWatch`。不设置变量时使用工作台立即复查。定时模式在离开运行页面后等待一轮真实检查，不改数据库时间或等待预算。业务账号仅需已验证的工单、设备和复检读写边界，复检结果由有权编辑的管理员在表单登记。脚本包含跨成员拒绝、他设备与他故障对照、复检未决、不通过、通过、同类新工单及 SQL 防重核对。对照组为 inspections、watch、changedBatch。

@@ -4,6 +4,9 @@ import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.permission.entity.Permission;
 import com.auraboot.framework.permission.mapper.PermissionMapper;
 import com.auraboot.framework.permission.service.SnapshotTransactionMemo;
+import com.auraboot.framework.auth.service.LoginGeneration;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.auraboot.framework.rbac.entity.Role;
 import com.auraboot.framework.rbac.entity.UserRole;
 import com.auraboot.framework.rbac.mapper.RoleMapper;
@@ -348,6 +351,33 @@ public class PermissionSnapshotCache {
                 () -> catalog(permissionMapper.findResolvableDefinitions(tenantId)));
     }
 
+    private LoginGeneration.Stamp currentStamp(Object key) {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (MetaContext.exists() && key instanceof TenantKey scoped && java.util.Objects.equals(scoped.tenantId(), MetaContext.getCurrentTenantId())
+                && auth != null && auth.getPrincipal() instanceof com.auraboot.framework.auth.dto.CustomUserDetails principal
+                && principal.getAccessStamp() != null
+                && java.util.Objects.equals(MetaContext.getCurrentTenantId(), principal.getAccessStamp().tenant())
+                && java.util.Objects.equals(MetaContext.getCurrentUserId(), principal.getUserId())) {
+            return principal.getAccessStamp();
+        }
+        return null;
+    }
+
+    /** A stamp miss in a write cannot populate the shared catalog. Batch only that case. */
+    public boolean shouldBatchWritableAliases() {
+        if (freshReadValues.get() != null || !MetaContext.exists()
+                || !TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()) return false;
+        Integer isolation = TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
+        if (isolation == null || (isolation != TransactionDefinition.ISOLATION_REPEATABLE_READ
+                && isolation != TransactionDefinition.ISOLATION_SERIALIZABLE)) return false;
+        var key = new PermissionCatalogKey(MetaContext.getCurrentTenantId());
+        var stamp = currentStamp(key);
+        if (stamp == null) return false;
+        var entry = cache(PERMISSION_CATALOG_CACHE).get(key);
+        return entry == null || !(entry.get() instanceof Stamped hit) || !stamp.equals(hit.stamp());
+    }
+
     /** Prime just this decision. Never share a writable transaction's grants between decisions. */
     public void primeOrdinaryAliases(Long tenantId, String model, String action, List<String> codes) {
         if (tenantId == null || freshReadValues.get() == null || SnapshotTransactionMemo.isActive()
@@ -543,15 +573,10 @@ public class PermissionSnapshotCache {
             values.put(lookup, loaded);
             return loaded;
         }
-        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (MetaContext.exists() && key instanceof TenantKey scoped && java.util.Objects.equals(scoped.tenantId(), MetaContext.getCurrentTenantId())
-                && auth != null && auth.getPrincipal() instanceof com.auraboot.framework.auth.dto.CustomUserDetails principal
-                && principal.getAccessStamp() != null
-                && java.util.Objects.equals(MetaContext.getCurrentTenantId(), principal.getAccessStamp().tenant())
-                && java.util.Objects.equals(MetaContext.getCurrentUserId(), principal.getUserId())) {
+        var stamp = currentStamp(key);
+        if (stamp != null) {
             var region = cache(cacheName);
             var existing = region.get(key);
-            var stamp = principal.getAccessStamp();
             if (existing != null && existing.get() instanceof Stamped entry && stamp.equals(entry.stamp()))
                 return (T) entry.value();
             var loaded = loader.get();

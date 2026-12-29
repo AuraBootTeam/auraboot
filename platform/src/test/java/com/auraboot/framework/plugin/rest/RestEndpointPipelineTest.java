@@ -185,6 +185,21 @@ class RestEndpointPipelineTest {
     }
 
     @Test
+    void ordinaryWriteRoute_providesSnapshotForNativeFieldAuthorization() {
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        RestEndpointPipeline subject = new RestEndpointPipeline(manager, idempotency, schemaValidator, effectExecutor);
+        RestRoute route = new RestRoute("POST", "/echo", "probe.echo.write", null, false, false, null);
+
+        subject.execute(match(route, new RecordingExt()), req("POST", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8), null), ctx());
+
+        ArgumentCaptor<TransactionDefinition> definition = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(manager).getTransaction(definition.capture());
+        assertThat(definition.getValue().isReadOnly()).isFalse();
+        assertThat(definition.getValue().getIsolationLevel()).isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    }
+
+    @Test
     void idempotentReadRoute_preservesWritableClaimTransaction() {
         PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());

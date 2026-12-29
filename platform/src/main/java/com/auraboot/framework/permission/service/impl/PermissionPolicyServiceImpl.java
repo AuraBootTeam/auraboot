@@ -193,6 +193,8 @@ public class PermissionPolicyServiceImpl implements PermissionPolicyService {
             throw new ConflictException(ConflictException.ConflictCodes.CAS_VERSION_REQUIRED,
                     "Read the current policy before saving", Map.of());
         }
+        // Match setPolicy: serialize changes and invalidate cached guards only after commit.
+        authorizationWriteLock.mutate();
         RolePermission rp = findRolePermission(roleId, permissionId);
         if (rp == null || !expectedRevision.equals(revisionOf(rp))) {
             throw new ConflictException(ConflictException.ConflictCodes.CAS_VERSION_CONFLICT,

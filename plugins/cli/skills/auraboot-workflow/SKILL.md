@@ -9,14 +9,17 @@ Add executable behavior to a model. All writes go through the command pipeline; 
 
 ## Before you start
 
+Local files can be authored offline. For live MCP discovery start with the read profile. Only use dsl-authoring for authorized creation, preview first and confirm the target tenant before writing.
+
 ```bash
-aura status && aura doctor
+# Live instance only: aura status && aura doctor
 aura exec --help
 ```
 
 ## Author a command
 
-- Create a command definition with the `create_command` MCP tool (`dryRun:true` first), or scaffold locally with `aura dsl scaffold`.
+- Create a command definition with the `create_command` MCP tool (`dryRun:true` first), or scaffold locally with `aura dsl scaffold commands <model_code>`.
+- Scaffolding generates create, update and delete. For state transitions define the target or transition rules explicitly. An enum alone does not define the allowed transitions.
 - `commands.json` `inputFields` is a **list of field codes** (`List<String>`); rich input schemas go in `inputSchema`, not `inputFields`.
 - **Binding rules must be a separate `bindingRules.json`** registered in `resourceDirs`. Inline `bindingRules` inside `commands.json` are silently ignored on import.
 

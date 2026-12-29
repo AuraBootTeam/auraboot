@@ -21,6 +21,13 @@
 
 ### Owned OSS frontend restarts
 
+Fresh frontend startup uses this checkout's Web Admin dependencies or a verified
+capsule issued for this checkout. If the dependency directory is absent or linked
+to another checkout, startup detaches only the old link and runs a frozen pnpm
+install locally. A real directory that fails validation is left intact for review.
+Retained resume validates dependencies without reinstalling them. Use a fresh
+`up` to migrate a previously borrowed dependency tree after stopping its owners.
+
 `oss-golden-stack.sh up` and retained `resume` launch a stable registered Node
 supervisor around the existing frontend command. Its inherited Node preload
 registers each actual Web/BFF entrypoint before it can listen, including children
@@ -308,6 +315,7 @@ the original review behavior; pause idle services through their product owner.
 | `faq-loop-golden-run.sh` | 3 | 2026-07-23 | faq-loop-golden-run.sh — one-click, self-contained golden for the conversation → FAQ loop. |
 | `ga-e2e-prepare-deps.sh` | 3 | 2026-05-17 | Prepare pnpm dependencies for the GA Docker E2E frontend/runner containers. |
 | `ga-showcase-e2e.sh` | 3 | 2026-05-10 | Run the GA community showcase E2E gate with isolated Playwright storage. |
+| `import-plugins-tenant.test.sh` | 0 | 2026-12-23 | Verify tenant-specific plugin import status using temporary PostgreSQL tables. |
 | `import-plugins.sh` | 16 | 2026-06-13 | Import AuraBoot plugins into a running backend. |
 | `import-templates.sh` | 2 | 2026-05-11 |  |
 | `install-agent-git-hooks.mjs` | 2 | 2026-06-24 |  |
@@ -320,11 +328,17 @@ the original review behavior; pause idle services through their product owner.
 | `perf-ci/compare-baseline.sh` | 2 | 2026-03-26 | compare-baseline.sh — Compare k6 summary JSON files against a baseline. |
 | `perf-ci/notify.sh` | 1 | 2026-03-26 | notify.sh — Send performance regression result notifications. |
 | `perf-ci/run-perf-regression.sh` | 2 | 2026-05-11 | run-perf-regression.sh — Orchestrate performance regression checks. |
+| `performance/check-home-budget.mjs` | 6 | 2026-12-28 | Check home performance evidence against configured budgets. |
 | `performance/home-readiness.mjs` | 0 | 2026-10-16 | Install browser-side complete-home readiness and timing observations. |
 | `performance/measure-api.mjs` | 0 | 2026-10-16 | Measure authenticated API response times against an explicit performance target. |
 | `performance/measure-crud.mjs` | 0 | 2026-10-16 | Measure authenticated CRUD operations on the isolated performance fixture. |
 | `performance/measure-home.mjs` | 0 | 2026-10-16 | Measure browser home readiness and retain the native performance evidence. |
+| `performance/measure-list-interactions.mjs` | 1 | 2026-12-28 | Measure list interactions on an isolated showcase fixture. |
 | `performance/seed-api.mjs` | 0 | 2026-10-16 | Seed fixtures through the explicit performance API target. |
+| `performance/sql-snapshot.mjs` | 4 | 2026-12-28 | Capture SQL measurements and compute per-operation deltas. |
+| `performance/verify-mixed-lists.sh` | 0 | 2026-12-27 | Verify mixed lists with a disposable PostgreSQL database. |
+| `performance/wire-meter.mjs` | 1 | 2026-12-28 | Measure HTTP response bytes in the isolated BFF. |
+| `performance/wire-snapshot.mjs` | 2 | 2026-12-28 | Read a snapshot of the BFF wire measurements. |
 | `publish-repos.sh` | 1 | 2026-04-15 |  |
 | `prepare-quickstart-env.py` | Prepare missing protocol material without rotation; explicit `--new-local-evaluation` refuses existing state, creates independent private configuration and restores tracked public Docker resource readability. |
 | `quickstart.sh` | 8 | 2026-07-13 | quickstart.sh — turn a freshly-started AuraBoot stack into a usable one. |

@@ -8,6 +8,7 @@ type Ranking = {
   measures: { id: string }[];
   rank?: string;
   top: number;
+  remainder?: string;
   sort: (typeof sorts)[number];
 };
 export function dimensions(p: Pick<Ranking, 'rows' | 'columns'>) {
@@ -23,6 +24,7 @@ export function ordering(p: Ranking): AnalysisOrder | undefined {
     measure: rankMeasure(p),
     direction: p.sort === 'asc' ? 'asc' : 'desc',
     top: p.top,
+    ...(p.remainder && p.top ? { remainder: p.remainder } : {}),
   };
 }
 export function ranked<T extends { values: Record<string, number | null> }>(
@@ -31,7 +33,13 @@ export function ranked<T extends { values: Record<string, number | null> }>(
 ): T[] {
   const order = ordering(p);
   if (!order) return groups;
-  return [...groups]
+  const remaining = (g: T) =>
+    !!order.remainder &&
+    'key' in g &&
+    Array.isArray(g.key) &&
+    g.key.every((k) => k === order.remainder);
+  return groups
+    .filter((g) => !remaining(g))
     .sort((a, b) => {
       const x = a.values[order.measure],
         y = b.values[order.measure];
@@ -43,5 +51,6 @@ export function ranked<T extends { values: Record<string, number | null> }>(
             ? x - y
             : y - x;
     })
-    .slice(0, order.top || groups.length);
+    .slice(0, order.top || groups.length)
+    .concat(groups.filter(remaining));
 }

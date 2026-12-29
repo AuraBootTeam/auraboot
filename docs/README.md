@@ -16,6 +16,8 @@ This directory holds engineering-facing material that ships with the repository.
 
 ## Feature requirements and target contracts
 
+- [第三方 Agent 独立开发与交付专项](system-reference/oss-agent-delivery.md)
+
 - [插件导入中断恢复](system-reference/plugin-import-recovery.md) 说明重试条件和过期记录处理方式。
 - [Java Agent Harness 的职责与验收](system-reference/java-agent-harness.md)
 - [AuraBoot Agent 产品定位、架构与五项业务演示](system-reference/agent-showcases.md)
@@ -57,3 +59,7 @@ This directory holds engineering-facing material that ships with the repository.
 - Open Platform HTTP audit: [capture, redaction, navigation and authorization](system-reference/open-platform-http-audit.md).
 
 - [Platform console navigation ownership](system-reference/platform-console-navigation.md)
+
+## Agent runtime
+
+- [OSS Agent execution architecture and DSH evaluation](system-reference/agent-harness-evolution.md)

@@ -61,13 +61,13 @@ export function useDictWithExtras(dictCode: string | undefined | null): UseDictW
   const requestIdRef = useRef(0);
 
   useEffect(() => {
+    const requestId = ++requestIdRef.current;
+    setItems(previous => previous.length ? [] : previous);
     if (!dictCode) {
-      setItems([]);
       setLoading(false);
       return;
     }
 
-    const requestId = ++requestIdRef.current;
     setLoading(true);
 
     internalRequest('get', '/api/meta/dict/by-code/{code}/data', { path: { code: dictCode } })

@@ -4,7 +4,11 @@ import { evaluateDoctor, type DoctorFacts } from '../doctor/evaluate.js';
 import { resolveTenantContext } from '../mcp/tenant-pin.js';
 import { SKILL_CLIENTS, checkSkills, resolveBundleDir } from '../skills/install.js';
 
+import { probeDevelopment } from '../doctor/development.js';
+
 interface DoctorOpts {
+  development?: boolean;
+  expectTenant?: string;
   token?: string;
   env?: string;
   root?: string;
@@ -47,6 +51,12 @@ export async function doctorCommand(opts: DoctorOpts): Promise<void> {
   const root = opts.root ?? process.cwd();
   const token = resolveToken({ token: opts.token, env: opts.env });
   const baseUrl = resolveBaseUrl(opts.env);
+  if (opts.development || opts.expectTenant) {
+    const report = await probeDevelopment(baseUrl, token, opts.expectTenant);
+    console.log(JSON.stringify(report));
+    if (!report.ok) process.exitCode = 1;
+    return;
+  }
   const tenant = resolveTenantContext(token);
   const backend = await probeBackend(baseUrl, token);
 

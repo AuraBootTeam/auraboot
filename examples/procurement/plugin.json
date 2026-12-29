@@ -1,0 +1,17 @@
+{
+  "pluginId": "org.example.pofx",
+  "namespace": "pofx",
+  "version": "1.0.1",
+  "displayName": "Purchase requests",
+  "dslVersion": 1,
+  "pluginType": "config",
+  "dependencies": [],
+  "requiredPermissions": [
+    "meta.command.execute",
+    "model.pofx_supplier.read",
+    "model.pofx_request.read",
+    "model.pofx_line.read",
+    "model.pofx_notice.read",
+    "model.pofx_notice.create"
+  ]
+}

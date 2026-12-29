@@ -1,3 +1,4 @@
+import { formActionWidth } from '~/shared/designer/formBlockGrid';
 import type { DslBlockV3 } from '../../types';
 import { normalizeRuntimeExecutionError, type RuntimeExecutionIssue } from '../runtimeExecution';
 import { DESIGNER_I18N } from '~/shared/designer';
@@ -83,8 +84,9 @@ export function RuntimeAction({
 
     setPendingConfirm(false);
     setError(null);
-    if (actionType === 'modal' || actionType === 'drawer') {
-      setOverlayKind(actionType);
+    const mode = actionType === 'create' ? block.props?.openMode : actionType;
+    if (mode === 'modal' || mode === 'drawer') {
+      setOverlayKind(mode);
       setStatus(getActionStatus(block));
       return;
     }
@@ -109,7 +111,10 @@ export function RuntimeAction({
           setStatus(result.status);
         })
         .catch((executionError: unknown) => {
-          setError(normalizeRuntimeExecutionError(executionError));
+          const issue = normalizeRuntimeExecutionError(executionError);
+          setError(issue.code === 'workflow_unavailable'
+            ? { ...issue, message: t(DESIGNER_I18N.unified.runtime.workflowUnavailable) }
+            : issue);
         })
         .finally(() => {
           setExecuting(false);
@@ -125,7 +130,7 @@ export function RuntimeAction({
   const disabled = executing || !permissionAllowed || disabledByCondition;
 
   return (
-    <div className="min-w-0" data-testid={actionTestIds.wrapper}>
+    <div className="min-w-0" style={formActionWidth(block.layout?.span, 0.5)} data-testid={actionTestIds.wrapper}>
       <button
         type="button"
         className={`rounded-md px-3 py-1.5 text-sm font-medium ${
@@ -135,6 +140,7 @@ export function RuntimeAction({
               ? 'bg-amber-600 text-white'
               : 'bg-blue-600 text-white'
         }`}
+        style={block.layout?.span ? { width: '100%' } : undefined}
         data-testid={actionTestIds.button}
         data-action-type={actionType}
         data-live-execution={liveExecution ? 'true' : undefined}

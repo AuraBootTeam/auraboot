@@ -1,3 +1,4 @@
+import type { PageContentProps } from '@auraboot/runtime-kernel';
 import { useState, useMemo, useEffect } from 'react';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { useComputedFields } from '~/framework/meta/hooks/useComputedFields';
@@ -14,7 +15,88 @@ import type { useFormPageState } from './useFormPageState';
 import type { useFormPageRuntime } from './useFormPageRuntime';
 import type { useFormRecord } from './useFormRecord';
 
-type UseFormMetadataArgs = Pick<
+type FormFields = Array<{
+  code: string;
+  dataType: string;
+  dictCode?: string;
+  refTarget?: Record<string, any> | null;
+  referenceModelCode?: string;
+  extension?: any;
+  uiSchema?: { label?: string };
+  required?: boolean;
+  feature?: Record<string, any>;
+  ruleSchema?: Record<string, any>;
+}>;
+
+function indexFormFields(data: FormFields, locale: string) {
+  const map: Record<string, FieldMetaInfo> = {};
+  for (const f of data) {
+    const displayName = resolveExtensionDisplayName(
+      f.extension,
+      f.code,
+      locale,
+      f.uiSchema?.label,
+    );
+    // Merge constraints from extension.extension.constraints into feature.validation
+    // Plugin imports store constraints (min, max, maxLength, minLength, pattern)
+    // in extension.extension.constraints, but mergeFieldValidationRules reads from
+    // feature.validation. Merge them so validation rules are picked up.
+    const extConstraints = (f.extension?.extension as any)?.constraints;
+    const mergedFeature = f.feature ? { ...f.feature } : {};
+    if (extConstraints && typeof extConstraints === 'object') {
+      mergedFeature.validation = {
+        ...extConstraints,
+        ...(mergedFeature.validation || {}),
+      };
+    }
+
+    map[f.code] = {
+      dataType: f.dataType,
+      displayName,
+      dictCode: f.dictCode,
+      refTarget: mergeRefTarget(f.refTarget, f.extension?.refTarget),
+      // Also resolve from nested extension (plugin import may store as extension.extension.referenceModelCode or .refModelCode)
+      referenceModelCode:
+        f.referenceModelCode ||
+        (f.extension?.extension as any)?.referenceModelCode ||
+        (f.extension?.extension as any)?.refModelCode,
+      component: resolveComponentByFieldMeta(f.dataType, f.extension),
+      required: Boolean(f.required || extConstraints?.required),
+      feature: mergedFeature,
+      ruleSchema: f.ruleSchema,
+      // Preserve extension for component-specific config (levels, multiple, allowClear, etc.)
+      extension: f.extension,
+      // Pre-compute component-specific props from extension (stable reference).
+      // Plugin import may store properties under nested `extension.extension`;
+      // flatten both shapes so downstream renderers see a single bag of props.
+      extensionProps: f.extension
+        ? Object.fromEntries(
+            Object.entries({
+              ...((f.extension as any)?.extension ?? {}),
+              ...f.extension,
+            }).filter(
+              ([k]) =>
+                ![
+                  'renderComponent',
+                  'component',
+                  'uiComponent',
+                  'displayName',
+                  'description',
+                  'constraints',
+                  'precision',
+                  'scale',
+                  'readOnly',
+                  'extension',
+                ].includes(k),
+            ),
+          )
+        : undefined,
+    };
+  }
+  return map;
+}
+
+type UseFormMetadataArgs = Pick<PageContentProps, 'formMetadata'> & Pick<
   ReturnType<typeof useFormPageState>,
   | 'schema'
   | 'fieldPermissions'
@@ -31,6 +113,7 @@ type UseFormMetadataArgs = Pick<
   >;
 
 export function useFormMetadata({
+  formMetadata,
   schema,
   fieldPermissions,
   locale,
@@ -44,9 +127,18 @@ export function useFormMetadata({
   token,
   syncRuntimeFieldValue,
 }: UseFormMetadataArgs) {
-  // Fetch model field metadata for component resolution (must be before early returns)
-  const [modelFields, setModelFields] = useState<Record<string, FieldMetaInfo>>({});
-  const [fieldMetaLoaded, setFieldMetaLoaded] = useState(false);
+  const model = schema?.modelCode || tableName;
+  const initialFields = formMetadata?.model === model ? formMetadata?.fields : undefined;
+  // A page-initial response already contains the authorized metadata. Resolve
+  // it on the first render without a loading commit or a second field map.
+  const request = useMemo(() => ({ model, token, initialFields }), [model, token, initialFields]);
+  const [loaded, setLoaded] = useState<{ request: typeof request; fields: FormFields }>();
+  const fields = initialFields ?? (loaded?.request === request ? loaded.fields : undefined);
+  const fieldMetaLoaded = fields !== undefined;
+  const modelFields = useMemo(() =>
+    Array.isArray(fields) ? indexFormFields(fields as FormFields, locale) : {},
+    [fields, locale],
+  );
   const aiFields = useMemo(
     () =>
       collectFormFillFields(
@@ -71,109 +163,23 @@ export function useFormMetadata({
   }, [schema?.blocks, modelFields, fieldDataTypesRef]);
 
   useEffect(() => {
+    if (request.initialFields) return;
     let cancelled = false;
-    setFieldMetaLoaded(false);
-    // For page-key routes (e.g. dp_issue_triage), schema.modelCode is the real model.
-    const targetModelCode = schema?.modelCode || tableName;
-    // Use /api/dynamic/{pageKey}/field-meta which requires model-level read permission
-    // instead of /api/meta/models/{pid}/fields which requires management permission
-    fetchResult<
-      Array<{
-        code: string;
-        dataType: string;
-        dictCode?: string;
-        refTarget?: Record<string, any> | null;
-        referenceModelCode?: string;
-        extension?: any;
-        uiSchema?: { label?: string };
-        required?: boolean;
-        feature?: Record<string, any>;
-        ruleSchema?: Record<string, any>;
-      }>
-    >(`/api/dynamic/${targetModelCode}/field-meta`, {
+    // Embedded forms may not have page-initial. Do not expose a prior
+    // model's fields while the new read-authorized request is pending.
+    fetchResult<FormFields>(`/api/dynamic/${request.model}/field-meta`, {
       method: 'get',
-      token: token || undefined,
-    })
-      .then((fieldsResp) => {
-        if (cancelled) return;
-        if (fieldsResp && ResultHelper.isSuccess(fieldsResp) && Array.isArray(fieldsResp.data)) {
-          const map: Record<string, FieldMetaInfo> = {};
-          for (const f of fieldsResp.data) {
-            const displayName = resolveExtensionDisplayName(
-              f.extension,
-              f.code,
-              locale,
-              f.uiSchema?.label,
-            );
-            // Merge constraints from extension.extension.constraints into feature.validation
-            // Plugin imports store constraints (min, max, maxLength, minLength, pattern)
-            // in extension.extension.constraints, but mergeFieldValidationRules reads from
-            // feature.validation. Merge them so validation rules are picked up.
-            const extConstraints = (f.extension?.extension as any)?.constraints;
-            const mergedFeature = f.feature ? { ...f.feature } : {};
-            if (extConstraints && typeof extConstraints === 'object') {
-              mergedFeature.validation = {
-                ...extConstraints,
-                ...(mergedFeature.validation || {}),
-              };
-            }
-
-            map[f.code] = {
-              dataType: f.dataType,
-              displayName,
-              dictCode: f.dictCode,
-              refTarget: mergeRefTarget(f.refTarget, f.extension?.refTarget),
-              // Also resolve from nested extension (plugin import may store as extension.extension.referenceModelCode or .refModelCode)
-              referenceModelCode:
-                f.referenceModelCode ||
-                (f.extension?.extension as any)?.referenceModelCode ||
-                (f.extension?.extension as any)?.refModelCode,
-              component: resolveComponentByFieldMeta(f.dataType, f.extension),
-              required: Boolean(f.required || extConstraints?.required),
-              feature: mergedFeature,
-              ruleSchema: f.ruleSchema,
-              // Preserve extension for component-specific config (levels, multiple, allowClear, etc.)
-              extension: f.extension,
-              // Pre-compute component-specific props from extension (stable reference).
-              // Plugin import may store properties under nested `extension.extension`;
-              // flatten both shapes so downstream renderers see a single bag of props.
-              extensionProps: f.extension
-                ? Object.fromEntries(
-                    Object.entries({
-                      ...((f.extension as any)?.extension ?? {}),
-                      ...f.extension,
-                    }).filter(
-                      ([k]) =>
-                        ![
-                          'renderComponent',
-                          'component',
-                          'uiComponent',
-                          'displayName',
-                          'description',
-                          'constraints',
-                          'precision',
-                          'scale',
-                          'readOnly',
-                          'extension',
-                        ].includes(k),
-                    ),
-                  )
-                : undefined,
-            };
-          }
-          setModelFields(map);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setModelFields({});
-      })
-      .finally(() => {
-        if (!cancelled) setFieldMetaLoaded(true);
+      token: request.token || undefined,
+    }).then(result => {
+      if (!cancelled) setLoaded({
+        request,
+        fields: ResultHelper.isSuccess(result) && Array.isArray(result.data) ? result.data : [],
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [tableName, schema?.modelCode, token, locale]);
+    }).catch(() => {
+      if (!cancelled) setLoaded({ request, fields: [] });
+    });
+    return () => { cancelled = true; };
+  }, [request]);
 
   const computedFieldDefs = useMemo<ComputedFieldDef[]>(() => {
     const defs: ComputedFieldDef[] = [];

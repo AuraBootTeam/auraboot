@@ -58,6 +58,7 @@ export interface PageExtensionConfig {
 
 // Layout 配置
 export interface LayoutConfig {
+  span?: number; // Width of a designer form or tab in the parent grid
   type?: 'grid' | 'stack'; // Layout mode: 'grid' (12-col) or 'stack' (vertical). Default: 'stack'
   cols?: number; // Grid column count (default 12, only for type='grid')
   /** Optional compact grid; existing grids are unchanged when omitted. */
@@ -147,6 +148,9 @@ export interface CardGroupRows {
 }
 
 export interface BlockConfig {
+  region?: string;
+  /** Width in the containing designer form grid. */
+  span?: number;
   id: string;
   blockType: string; // block 类型: form-section, form-buttons, table, filters 等
   title?: string | LocalizedText;
@@ -260,6 +264,9 @@ export interface BlockConfig {
 }
 
 export interface BlockLayoutConfig {
+  width?: number; // Designer table column width in pixels
+  span?: number;
+  gap?: number; // Spacing between columns in a form layout
   col?: number; // Start column (0-based, 0..cols-1)
   colSpan?: number; // Number of columns (1..cols, default 12)
   rowSpan?: number; // Number of rows (>= 1, default 1)
@@ -298,6 +305,8 @@ export interface DataSourceConfig {
   body?: string | Record<string, any>;
   autoFetch?: boolean; // Default: true
   pagination?: boolean;
+  /** Opt in a read-only list command when its page refreshes after an SSE gap. */
+  refreshOnReconnect?: boolean;
   /** Explicit placement of runtime pageNum/pageSize, without changing other request inputs. */
   paginationRequest?: PaginationRequestConfig;
   /** Defaults to optionList. Use raw to retain an API object's explicit paging or business metadata. */
@@ -1036,6 +1045,7 @@ export interface MonthlyGridConfig {
 
 // Detail tabs configuration (for detail page tab navigation)
 export interface DetailTabConfig {
+  region?: string;
   key: string;
   label: string | LocalizedText;
   blocks: BlockConfig[];

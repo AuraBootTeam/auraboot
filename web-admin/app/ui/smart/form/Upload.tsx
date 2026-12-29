@@ -144,6 +144,10 @@ const Upload: React.FC<UploadProps> = ({
   const fileList = field.value || [];
   const fileListRef = useRef<UploadFile[]>(fileList);
   fileListRef.current = fileList;
+  const commitFiles = useCallback((next: UploadFile[]) => {
+    fileListRef.current = next;
+    field.setValue(next);
+  }, [field]);
 
   // Format file size
   const formatSize = (bytes: number) => {
@@ -154,62 +158,41 @@ const Upload: React.FC<UploadProps> = ({
 
   const uploadFailedText = t('upload.error.failed', undefined, '上传失败');
 
-  // Send one file to the server and reconcile its status by uid. Reused by the
-  // initial upload and by retry.
-  const uploadToServer = useCallback(
-    (uploadFile: UploadFile, file: File) => {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      fetch(action, {
-        method: 'post',
-        body: formData,
-        credentials: 'include',
-        headers: headers as Record<string, string>,
-      })
-        .then(async (resp) => {
-          const result = await resp.json().catch(() => ({}));
-          const updatedList = [...fileListRef.current];
-          const idx = updatedList.findIndex((f) => f.uid === uploadFile.uid);
-          if (idx === -1) return;
-          if (resp.ok && (result.code === '0' || result.success)) {
-            const fileData = result.data || result;
-            const uploadedFileId = fileData.fileId || fileData.pid || '';
-            updatedList[idx] = {
-              ...updatedList[idx],
-              status: 'done',
-              percent: 100,
-              url: uploadedFileId
-                ? `/api/file/download/${encodeURIComponent(String(uploadedFileId))}`
-                : fileData.downloadUrl || fileData.url,
-              response: fileData,
-              error: undefined,
-            };
-          } else {
-            updatedList[idx] = {
-              ...updatedList[idx],
-              status: 'error',
-              percent: 0,
-              error: result.message || result.desc || uploadFailedText,
-            };
-          }
-          field.setValue(updatedList);
-        })
-        .catch(() => {
-          const updatedList = [...fileListRef.current];
-          const idx = updatedList.findIndex((f) => f.uid === uploadFile.uid);
-          if (idx === -1) return;
-          updatedList[idx] = {
-            ...updatedList[idx],
-            status: 'error',
-            percent: 0,
-            error: uploadFailedText,
-          };
-          field.setValue(updatedList);
+  // Upload concurrently, then reconcile one selection in a single controlled
+  // update. Independent response writes could overwrite earlier completions.
+  const uploadBatch = useCallback(async (batch: { item: UploadFile; file: File }[]) => {
+    const completed = await Promise.all(batch.map(async ({ item, file }): Promise<UploadFile> => {
+      const body = new FormData();
+      body.append('file', file);
+      try {
+        const resp = await fetch(action, {
+          method: 'post',
+          body,
+          credentials: 'include',
+          headers: headers as Record<string, string>,
         });
-    },
-    [action, headers, field, uploadFailedText],
-  );
+        const result = await resp.json();
+        if (!resp.ok || !(result.code === '0' || result.success)) {
+          return { ...item, status: 'error', percent: 0,
+            error: result.message || result.desc || uploadFailedText };
+        }
+        const response = result.data || result;
+        const id = response.fileId || response.pid;
+        return {
+          ...item, status: 'done', percent: 100, response, error: undefined,
+          url: id ? `/api/file/download/${encodeURIComponent(String(id))}`
+            : response.downloadUrl || response.url,
+        };
+      } catch {
+        return { ...item, status: 'error', percent: 0, error: uploadFailedText };
+      }
+    }));
+    const byUid = new Map(completed.map(item => [item.uid, item]));
+    const current = fileListRef.current;
+    if (current.some(item => byUid.has(item.uid))) {
+      commitFiles(current.map(item => byUid.get(item.uid) ?? item));
+    }
+  }, [action, headers, commitFiles, uploadFailedText]);
 
   // Handle file selection
   const handleFiles = useCallback(
@@ -217,9 +200,9 @@ const Upload: React.FC<UploadProps> = ({
       if (!files || files.length === 0 || disabledValue) return;
       setRejections([]);
 
-      const newFiles: UploadFile[] = [];
+      const newFiles: { item: UploadFile; file: File }[] = [];
       const newRejections: string[] = [];
-      const currentCount = fileList.length;
+      const currentCount = fileListRef.current.length;
 
       for (let i = 0; i < files.length; i++) {
         if (!multiple && currentCount + newFiles.length >= 1) break;
@@ -248,26 +231,25 @@ const Upload: React.FC<UploadProps> = ({
           uploadFile.thumbUrl = URL.createObjectURL(file);
         }
 
-        newFiles.push(uploadFile);
-        uploadToServer(uploadFile, file);
+        newFiles.push({ item: uploadFile, file });
       }
 
       if (newRejections.length > 0) setRejections(newRejections);
       if (newFiles.length > 0) {
-        field.setValue([...fileList, ...newFiles]);
+        commitFiles([...fileListRef.current, ...newFiles.map(({ item }) => item)]);
+        await uploadBatch(newFiles);
       }
     },
     [
-      fileList,
       multiple,
       maxCount,
       disabledValue,
       maxSize,
       accept,
       listType,
-      field,
+      commitFiles,
       rejectionMessage,
-      uploadToServer,
+      uploadBatch,
     ],
   );
 
@@ -281,10 +263,10 @@ const Upload: React.FC<UploadProps> = ({
           ? { ...f, status: 'uploading' as const, percent: 0, error: undefined }
           : f,
       );
-      field.setValue(updatedList);
-      uploadToServer(file, origin);
+      commitFiles(updatedList);
+      void uploadBatch([{ item: file, file: origin }]);
     },
-    [field, uploadToServer],
+    [commitFiles, uploadBatch],
   );
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -327,8 +309,7 @@ const Upload: React.FC<UploadProps> = ({
       console.warn(`Failed to delete uploaded file ${file.name}`);
       return;
     }
-    const newList = fileList.filter((f) => f.uid !== file.uid);
-    field.setValue(newList);
+    commitFiles(fileListRef.current.filter((f) => f.uid !== file.uid));
   };
 
   const handlePreview = (file: UploadFile) => {

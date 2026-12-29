@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Business API suite",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["roles", "rows", "checks", "cascade", "unrelated"],
+  "definitions": {
+    "key": { "type": "string", "minLength": 1 },
+    "path": { "type": "array", "items": { "$ref": "#/definitions/key" } }
+  },
+  "properties": {
+    "roles": {
+      "type": "array",
+      "minItems": 2,
+      "uniqueItems": true,
+      "items": { "$ref": "#/definitions/key" }
+    },
+    "cascade": { "$ref": "#/definitions/key" },
+    "nativeCascade": { "$ref": "#/definitions/key" },
+    "unrelated": { "$ref": "#/definitions/key" },
+    "rows": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "model", "values"],
+        "properties": {
+          "id": { "$ref": "#/definitions/key" },
+          "model": { "$ref": "#/definitions/key" },
+          "values": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] } },
+          "path": { "$ref": "#/definitions/path" },
+          "race": { "$ref": "#/definitions/path" },
+          "route": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule", "input", "branches"],
+            "properties": {
+              "rule": { "$ref": "#/definitions/key" },
+              "input": { "$ref": "#/definitions/key" },
+              "branches": { "type": "object", "additionalProperties": { "$ref": "#/definitions/key" } }
+            }
+          },
+          "protectedField": { "$ref": "#/definitions/key" },
+          "rollback": { "$ref": "#/definitions/key" },
+          "stale": { "$ref": "#/definitions/key" },
+          "replay": { "type": "boolean" }
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["row", "field", "value"],
+        "properties": {
+          "row": { "$ref": "#/definitions/key" },
+          "field": { "$ref": "#/definitions/key" },
+          "value": { "type": ["number", "string"] }
+        }
+      }
+    }
+  }
+}

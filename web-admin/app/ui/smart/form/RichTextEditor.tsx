@@ -25,6 +25,7 @@ interface RichTextEditorProps {
   label?: string | Record<string, string>;
   placeholder?: string | Record<string, string>;
   disabled?: boolean;
+  toolbar?: string[];
   required?: boolean;
   validationRules?: any[];
   context?: any;
@@ -38,11 +39,12 @@ interface RichTextEditorProps {
 }
 
 const ToolbarButton: React.FC<{
+  visible: boolean;
   active?: boolean;
   onClick: () => void;
   title: string;
   children: React.ReactNode;
-}> = ({ active, onClick, title, children }) => (
+}> = ({ visible, active, onClick, title, children }) => !visible ? null : (
   <button
     type="button"
     onClick={onClick}
@@ -74,10 +76,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       onBlur,
       visible,
       className,
+      toolbar,
       ...restProps
     },
     ref,
   ) => {
+    const tools = Array.isArray(toolbar) ? new Set(toolbar) : null;
     const st = useSmartText();
     const { locale } = useI18n();
     const text = (key: keyof typeof EDITOR_TEXT) => getLocalizedText(EDITOR_TEXT[key], locale);
@@ -188,9 +192,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           )}
         >
           {/* Toolbar */}
-          {editor && (
+          {editor && (!tools || tools.size > 0) && (
             <div className="flex flex-wrap items-center gap-0.5 border-b border-gray-200 bg-gray-50 px-2 py-1.5">
               <ToolbarButton
+                visible={!tools || tools.has('bold')}
                 active={editor.isActive('bold')}
                 onClick={() => editor.chain().focus().toggleBold().run()}
                 title={text('bold')}
@@ -198,6 +203,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 <strong>B</strong>
               </ToolbarButton>
               <ToolbarButton
+                visible={!tools || tools.has('italic')}
                 active={editor.isActive('italic')}
                 onClick={() => editor.chain().focus().toggleItalic().run()}
                 title={text('italic')}
@@ -205,6 +211,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 <em>I</em>
               </ToolbarButton>
               <ToolbarButton
+                visible={!tools || tools.has('strike')}
                 active={editor.isActive('strike')}
                 onClick={() => editor.chain().focus().toggleStrike().run()}
                 title={text('strike')}
@@ -212,9 +219,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 <s>S</s>
               </ToolbarButton>
 
-              <div className="mx-1 h-5 w-px bg-gray-300" />
+              {!tools && <div className="mx-1 h-5 w-px bg-gray-300" />}
 
               <ToolbarButton
+                visible={!tools || tools.has('heading1')}
                 active={editor.isActive('heading', { level: 1 })}
                 onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
                 title={text('heading1')}
@@ -222,6 +230,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 H1
               </ToolbarButton>
               <ToolbarButton
+                visible={!tools || tools.has('heading2')}
                 active={editor.isActive('heading', { level: 2 })}
                 onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
                 title={text('heading2')}
@@ -229,6 +238,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 H2
               </ToolbarButton>
               <ToolbarButton
+                visible={!tools || tools.has('heading3')}
                 active={editor.isActive('heading', { level: 3 })}
                 onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
                 title={text('heading3')}
@@ -236,9 +246,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 H3
               </ToolbarButton>
 
-              <div className="mx-1 h-5 w-px bg-gray-300" />
+              {!tools && <div className="mx-1 h-5 w-px bg-gray-300" />}
 
               <ToolbarButton
+                visible={!tools || tools.has('bulletList')}
                 active={editor.isActive('bulletList')}
                 onClick={() => editor.chain().focus().toggleBulletList().run()}
                 title={text('bulletList')}
@@ -259,6 +270,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 </svg>
               </ToolbarButton>
               <ToolbarButton
+                visible={!tools || tools.has('orderedList')}
                 active={editor.isActive('orderedList')}
                 onClick={() => editor.chain().focus().toggleOrderedList().run()}
                 title={text('orderedList')}
@@ -306,9 +318,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 </svg>
               </ToolbarButton>
 
-              <div className="mx-1 h-5 w-px bg-gray-300" />
+              {!tools && <div className="mx-1 h-5 w-px bg-gray-300" />}
 
               <ToolbarButton
+                visible={!tools || tools.has('blockquote')}
                 active={editor.isActive('blockquote')}
                 onClick={() => editor.chain().focus().toggleBlockquote().run()}
                 title={text('blockquote')}
@@ -318,6 +331,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 </svg>
               </ToolbarButton>
               <ToolbarButton
+                visible={!tools || tools.has('codeBlock')}
                 active={editor.isActive('codeBlock')}
                 onClick={() => editor.chain().focus().toggleCodeBlock().run()}
                 title={text('codeBlock')}
@@ -325,9 +339,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
                 {'</>'}
               </ToolbarButton>
 
-              <div className="mx-1 h-5 w-px bg-gray-300" />
+              {!tools && <div className="mx-1 h-5 w-px bg-gray-300" />}
 
               <ToolbarButton
+                visible={!tools || tools.has('link')}
                 active={editor.isActive('link')}
                 onClick={() => {
                   if (editor.isActive('link')) {

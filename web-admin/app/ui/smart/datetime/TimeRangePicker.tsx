@@ -22,7 +22,7 @@ interface TimeRangePickerProps {
   disabled?: boolean;
   required?: boolean;
   allowClear?: boolean;
-  format?: '12h' | '24h';
+  format?: '12h' | '24h' | 'HH:mm' | 'HH:mm:ss';
   minuteStep?: number;
   className?: string;
 }
@@ -56,16 +56,19 @@ export const TimeRangePicker: React.FC<TimeRangePickerProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [activeField, setActiveField] = useState<'start' | 'end'>('start');
 
+  const withSeconds = (time: string) =>
+    format === 'HH:mm:ss' && time.length === 5 ? time + ':00' : time;
+
   // Generate time options
   const generateTimeOptions = () => {
     const options: string[] = [];
     for (let hour = 0; hour < 24; hour++) {
       for (let minute = 0; minute < 60; minute += minuteStep) {
         const timeStr =
-          format === '24h'
+          format !== '12h'
             ? `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`
             : formatTo12Hour(hour, minute);
-        options.push(timeStr);
+        options.push(withSeconds(timeStr));
       }
     }
     return options;
@@ -78,7 +81,7 @@ export const TimeRangePicker: React.FC<TimeRangePickerProps> = ({
   };
 
   const convertTo24Hour = (time12h: string) => {
-    if (format === '24h') return time12h;
+    if (format !== '12h') return time12h;
 
     const [time, period] = time12h.split(' ');
     const [hour, minute] = time.split(':').map(Number);
@@ -118,7 +121,7 @@ export const TimeRangePicker: React.FC<TimeRangePickerProps> = ({
   };
 
   const handlePresetSelect = (preset: TimeRange) => {
-    onChange?.(preset);
+    onChange?.({ start: withSeconds(preset.start), end: withSeconds(preset.end) });
     setIsOpen(false);
     meta.markTouched();
   };
@@ -130,7 +133,7 @@ export const TimeRangePicker: React.FC<TimeRangePickerProps> = ({
 
   const formatDisplayTime = (time: string) => {
     if (!time) return '';
-    if (format === '24h') return time;
+    if (format !== '12h') return withSeconds(time);
 
     const [hour, minute] = time.split(':').map(Number);
     return formatTo12Hour(hour, minute);
@@ -220,12 +223,14 @@ export const TimeRangePicker: React.FC<TimeRangePickerProps> = ({
                 <div className="border-border border-b p-3">
                   <div className="flex space-x-2">
                     <button
+                      type="button"
                       className={`rounded px-3 py-1 text-sm ${activeField === 'start' ? 'bg-accent-weak text-accent' : 'text-text-2 hover:bg-hover'} `}
                       onClick={() => setActiveField('start')}
                     >
                       {st('开始时间')}
                     </button>
                     <button
+                      type="button"
                       className={`rounded px-3 py-1 text-sm ${activeField === 'end' ? 'bg-accent-weak text-accent' : 'text-text-2 hover:bg-hover'} `}
                       onClick={() => setActiveField('end')}
                     >
@@ -249,6 +254,7 @@ export const TimeRangePicker: React.FC<TimeRangePickerProps> = ({
 
                       return (
                         <button
+                          type="button"
                           key={index}
                           className={`hover:bg-hover rounded p-2 text-xs ${isSelected ? 'bg-accent-weak text-accent' : 'text-text-2'} `}
                           onClick={() => handleTimeSelect(time)}
@@ -269,12 +275,14 @@ export const TimeRangePicker: React.FC<TimeRangePickerProps> = ({
               </div>
               <div className="space-x-2">
                 <button
+                  type="button"
                   className="text-text-2 hover:text-text px-3 py-1 text-sm"
                   onClick={() => setIsOpen(false)}
                 >
                   {st('取消')}
                 </button>
                 <button
+                  type="button"
                   className="bg-accent hover:bg-accent-hover rounded px-3 py-1 text-sm text-white"
                   onClick={() => setIsOpen(false)}
                   disabled={!value || !value.start || !value.end || !isValidRange(value)}

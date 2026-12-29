@@ -13,6 +13,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import com.auraboot.framework.exception.RootUnCheckedException;
+import com.auraboot.framework.menu.controller.MenuController;
+import com.auraboot.framework.menu.entity.Menu;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class ShellReadsTest {
     private final ShellReads reads = new ShellReads();
@@ -96,5 +101,29 @@ class ShellReadsTest {
             return true;
         });
         assertThat(reads.initialize(8L, 42L, () -> ShellReads.platformEntry(8L, 42L, () -> false))).isFalse();
+    }
+
+    @Test
+    void byPathReusesVersionedInputsButStillChecksPermissionOnEveryCall() {
+        var controller = new MenuController();
+        var menus = mock(MenuService.class);
+        ReflectionTestUtils.setField(controller, "menuService", menus);
+        ReflectionTestUtils.setField(controller, "shellReads", reads);
+        var menu = new Menu();
+        menu.setPermissionCode("orders.read");
+        when(menus.getByPath(8L, "/p/orders")).thenAnswer(call -> {
+            query.get();
+            return menu;
+        });
+        when(menus.hasMenuPermission(42L, "orders.read", 8L)).thenReturn(true, false, true);
+        authenticate(1, 1);
+        assertThat(controller.getMenuByPath(42L, "/p/orders").getData()).isSameAs(menu);
+        assertThatThrownBy(() -> controller.getMenuByPath(42L, "/p/orders"))
+                .isInstanceOf(RootUnCheckedException.class);
+        assertThat(count.get()).isOne();
+        authenticate(1, 2);
+        controller.getMenuByPath(42L, "/p/orders");
+        assertThat(count.get()).isEqualTo(2);
+        verify(menus, times(3)).hasMenuPermission(42L, "orders.read", 8L);
     }
 }

@@ -10,6 +10,7 @@
  * - Inline editing support, conditional format styles, row selection
  */
 import React, { useMemo, useCallback, useRef, useState, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   DndContext,
@@ -36,7 +37,11 @@ import {
 import { DraggableColumnHeader } from './DraggableColumnHeader';
 import { COMPACT_COLUMN_WIDTH, fitDefaultColumnWidths } from './responsiveColumnWidths';
 import { RowActionButtons } from './RowActionButtons';
-import { desktopRowActions, estimateActionColumnWidth, partitionRowActions } from './actionColumnWidth';
+import {
+  desktopRowActions,
+  estimateActionColumnWidth,
+  partitionRowActions,
+} from './actionColumnWidth';
 import { SummaryRow, hasAnyAggregate } from './SummaryRow';
 import { buildRowTree, flattenVisible, collectAllNodeIds } from './rowTree';
 import { InlineEditCell } from '~/framework/meta/rendering/components/InlineEditCell';
@@ -127,6 +132,92 @@ export interface ListTableProps {
   rowExpansion?: RowExpansionConfig;
 }
 
+function readOnlyContent(column: ColumnConfig, value: unknown, content: React.ReactNode) {
+  const title = typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+  return (
+    <div
+      className={`max-w-full min-w-0 ${column.ellipsis === false ? 'break-words whitespace-normal' : 'truncate'}`}
+      title={title}
+    >
+      {content}
+    </div>
+  );
+}
+
+// Quantize horizontal updates so small trackpad moves reuse the same cells.
+// At most half a step of drift, leaving at least 160px for the next paint.
+const COLUMN_STEP = 480;
+const COLUMN_BUFFER = 400;
+const columnOffset = (left: number) => Math.round(left / COLUMN_STEP) * COLUMN_STEP;
+
+type BodyColumn = {
+  column: ColumnConfig;
+  style: React.CSSProperties;
+  className: string;
+  start: number;
+  end: number;
+  persistent: boolean;
+};
+type BodySlot = BodyColumn | { gap: number };
+type CellProps = Pick<ListTableProps, 'renderCellContent' | 'onInlineSave' | 'dictDataCache'> & {
+  record: Record<string, any>;
+  index: number;
+};
+
+// Keep the native column grid intact, including the positions of sticky cells.
+const BodyCells = React.memo(function BodyCells({
+  slots,
+  ...props
+}: CellProps & { slots: BodySlot[] }) {
+  return slots.map((slot, position) =>
+    'gap' in slot ? (
+      <td key={`gap-${position}`} aria-hidden="true" colSpan={slot.gap} className="p-0" />
+    ) : (
+      <BodyCell key={slot.column.field} slot={slot} {...props} />
+    ),
+  );
+});
+
+// Adjacent windows share column descriptors. Only render newly exposed values.
+const BodyCell = React.memo(function BodyCell({
+  slot,
+  record,
+  index,
+  renderCellContent,
+  onInlineSave,
+  dictDataCache,
+}: CellProps & { slot: BodyColumn }) {
+  const { column } = slot;
+  const value = record[column.field];
+  const content = renderCellContent(record, column, index);
+  return (
+    <td
+      style={slot.style}
+      data-testid={`table-cell-${index}-${column.field}`}
+      className={slot.className}
+    >
+      {column.editable && onInlineSave ? (
+        <InlineEditCell
+          column={column}
+          value={record[column.field]}
+          record={record}
+          onSave={onInlineSave}
+          editable
+          dictItems={
+            column.dictCode && dictDataCache
+              ? (dictDataCache.get(column.dictCode) ?? [])
+              : undefined
+          }
+        >
+          {content}
+        </InlineEditCell>
+      ) : (
+        readOnlyContent(column, value, content)
+      )}
+    </td>
+  );
+});
+
 export const ListTable = React.memo(function ListTable({
   mobileLayout,
   columns,
@@ -177,7 +268,9 @@ export const ListTable = React.memo(function ListTable({
   const [containerWidth, setContainerWidth] = useState(0);
   const [expandedDetails, setExpandedDetails] = useState<Set<string>>(new Set());
   const expansionDefinition = JSON.stringify(rowExpansion);
-  const expansionRows = rowExpansion ? JSON.stringify(data.map((record) => getPublicRecordKey(record))) : '';
+  const expansionRows = rowExpansion
+    ? JSON.stringify(data.map((record) => getPublicRecordKey(record)))
+    : '';
   useEffect(() => {
     setExpandedDetails(new Set());
   }, [expansionRows, modelCode, expansionDefinition]);
@@ -194,25 +287,6 @@ export const ListTable = React.memo(function ListTable({
           : DEFAULT_COLUMN_WIDTH;
     },
     [columnWidths],
-  );
-
-  const renderReadOnlyCellContent = useCallback(
-    (record: Record<string, any>, column: ColumnConfig, rowIndex: number) => {
-      const rawValue = record[column.field];
-      const title =
-        typeof rawValue === 'string' || typeof rawValue === 'number' ? String(rawValue) : undefined;
-      return (
-        <div
-          className={`max-w-full min-w-0 ${
-            column.ellipsis === false ? 'break-words whitespace-normal' : 'truncate'
-          }`}
-          title={title}
-        >
-          {renderCellContent(record, column, rowIndex)}
-        </div>
-      );
-    },
-    [renderCellContent],
   );
 
   // Separate action column from data columns, then order data columns. Frozen
@@ -252,7 +326,10 @@ export const ListTable = React.memo(function ListTable({
   // row. DSL `width` still wins — it is the escape hatch, not the norm.
   // A mobile-only button has a desktop twin under another code; rendering both lists the same
   // command twice. The rendered set and the width estimate go through the same filter.
-  const actionButtons = useMemo(() => desktopRowActions(actionColumn?.buttons ?? []), [actionColumn]);
+  const actionButtons = useMemo(
+    () => desktopRowActions(actionColumn?.buttons ?? []),
+    [actionColumn],
+  );
 
   const actionColumnWidth = useMemo(() => {
     if (!actionColumn) return 0;
@@ -490,6 +567,99 @@ export const ListTable = React.memo(function ListTable({
     !treeMode &&
     !rowExpansion;
 
+  const padding = rowHeightCfg.pyClass;
+  const bodyColumns = useMemo(() => {
+    let end = enableSelection ? SELECTION_COLUMN_WIDTH : 0;
+    return orderedDataColumns.map((column) => {
+      const start = end;
+      end += getRenderedColumnWidth(column);
+      const tdFrozenPos = column.fixed || (column as any).frozenPosition;
+      const tdFrozenLeft = tdFrozenPos === 'left';
+      const tdFrozenRight = tdFrozenPos === 'right';
+      return {
+        column,
+        start,
+        end,
+        persistent:
+          tdFrozenLeft ||
+          tdFrozenRight ||
+          !!column.editable ||
+          column.ellipsis === false ||
+          column.presentation?.kind === 'object',
+        style: getCellStyle(column),
+        className: `${compactSpacing || getRenderedColumnWidth(column) < COMPACT_COLUMN_WIDTH ? 'px-3' : 'px-6'} ${padding} text-text-2 ${enableVirtualization ? 'overflow-hidden' : ''} text-sm whitespace-nowrap ${
+          column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''
+        } ${
+          tdFrozenRight
+            ? 'border-border bg-panel group-hover:bg-hover sticky right-0 z-10 border-l shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.2)]'
+            : tdFrozenLeft
+              ? 'border-border bg-panel group-hover:bg-hover sticky left-0 z-10 border-r shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]'
+              : ''
+        }`,
+      };
+    });
+  }, [
+    compactSpacing,
+    enableSelection,
+    enableVirtualization,
+    getCellStyle,
+    getRenderedColumnWidth,
+    orderedDataColumns,
+    padding,
+  ]);
+
+  const windowColumns =
+    !cards &&
+    !treeMode &&
+    !groupedData &&
+    !rowExpansion &&
+    bodyColumns.length >= 30 &&
+    containerWidth > 0 &&
+    renderedTableWidth > containerWidth;
+  const [scrollLeft, setScrollLeft] = useState(0);
+  const [printing, setPrinting] = useState(false);
+  React.useLayoutEffect(() => {
+    const element = scrollContainerRef.current;
+    if (!element || !windowColumns) return;
+    let previous = columnOffset(element.scrollLeft);
+    setScrollLeft(previous);
+    const update = () => {
+      const left = columnOffset(element.scrollLeft);
+      if (previous === left) return;
+      previous = left;
+      setScrollLeft(left);
+    };
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    element.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      element.removeEventListener('scroll', update);
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, [windowColumns]);
+
+  const slots = useMemo(() => {
+    if (!windowColumns || printing) return bodyColumns;
+    const result: BodySlot[] = [];
+    for (const cell of bodyColumns) {
+      if (
+        cell.persistent ||
+        (cell.end > scrollLeft - COLUMN_BUFFER &&
+          cell.start < scrollLeft + containerWidth + COLUMN_BUFFER)
+      ) {
+        result.push(cell);
+      } else {
+        const last = result.at(-1);
+        if (last && 'gap' in last && last.gap < 1000) last.gap++;
+        else result.push({ gap: 1 });
+      }
+    }
+    return result;
+  }, [bodyColumns, containerWidth, printing, scrollLeft, windowColumns]);
+
   // Virtualizer — always created but only used when enabled
   const viewportOffset = 280;
   const rowVirtualizer = useVirtualizer({
@@ -498,9 +668,10 @@ export const ListTable = React.memo(function ListTable({
     // virtual range from the same height constraint used by the scroll box.
     initialRect: {
       width: containerWidth,
-      height: enableVirtualization && typeof window !== 'undefined'
-        ? Math.max(0, window.innerHeight - viewportOffset)
-        : 0,
+      height:
+        enableVirtualization && typeof window !== 'undefined'
+          ? Math.max(0, window.innerHeight - viewportOffset)
+          : 0,
     },
     count: enableVirtualization ? visibleData.length : 0,
     getScrollElement: () => scrollContainerRef.current,
@@ -530,9 +701,20 @@ export const ListTable = React.memo(function ListTable({
       previewRecordId === rowId && 'bg-accent-weak/50',
     );
 
-  const handleRowKeyDown = (event: React.KeyboardEvent<HTMLTableRowElement>, record: Record<string, any>) => {
-    if (event.target !== event.currentTarget || event.defaultPrevented || event.repeat
-      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const handleRowKeyDown = (
+    event: React.KeyboardEvent<HTMLTableRowElement>,
+    record: Record<string, any>,
+  ) => {
+    if (
+      event.target !== event.currentTarget ||
+      event.defaultPrevented ||
+      event.repeat ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     onRowClick(record);
@@ -540,8 +722,9 @@ export const ListTable = React.memo(function ListTable({
 
   function renderCellContent(record: Record<string, any>, column: ColumnConfig, index: number) {
     const content = renderBaseCellContent(record, column, index);
+    if (!rowExpansion || column.field !== orderedDataColumns[0]?.field) return content;
     const id = getPublicRecordKey(record);
-    if (!rowExpansion || !id || column.field !== orderedDataColumns[0]?.field) return content;
+    if (!id) return content;
     const expanded = expandedDetails.has(id);
     const label = rowExpansionLabel(rowExpansion, record, expanded, locale, t);
     return (
@@ -572,8 +755,9 @@ export const ListTable = React.memo(function ListTable({
     );
   }
   const renderExpandedDetails = (record: Record<string, any>) => {
+    if (!rowExpansion) return null;
     const id = getPublicRecordKey(record);
-    return rowExpansion && id && expandedDetails.has(id) ? (
+    return id && expandedDetails.has(id) ? (
       <tr data-testid={`expanded-row-${id}`}>
         <td className="p-0" colSpan={(columns.length || 1) + (enableSelection ? 1 : 0)}>
           <div
@@ -888,7 +1072,11 @@ export const ListTable = React.memo(function ListTable({
                                   {renderCellContent(record, column, index)}
                                 </InlineEditCell>
                               ) : (
-                                renderReadOnlyCellContent(record, column, index)
+                                readOnlyContent(
+                                  column,
+                                  record[column.field],
+                                  renderCellContent(record, column, index),
+                                )
                               );
                             return (
                               <td
@@ -998,50 +1186,16 @@ export const ListTable = React.memo(function ListTable({
                             />
                           </td>
                         )}
-                        {orderedDataColumns.map((column) => {
-                          const tdFrozenPos = column.fixed || (column as any).frozenPosition;
-                          const tdFrozenLeft = tdFrozenPos === 'left';
-                          const tdFrozenRight = tdFrozenPos === 'right';
-                          return (
-                            <td
-                              key={column.field}
-                              style={getCellStyle(column)}
-                              data-testid={`table-cell-${index}-${column.field}`}
-                              className={`${compactSpacing || getRenderedColumnWidth(column) < COMPACT_COLUMN_WIDTH ? 'px-3' : 'px-6'} ${rowHeightCfg.pyClass} text-text-2 overflow-hidden text-sm whitespace-nowrap ${
-                                column.align === 'right'
-                                  ? 'text-right'
-                                  : column.align === 'center'
-                                    ? 'text-center'
-                                    : ''
-                              } ${
-                                tdFrozenRight
-                                  ? 'border-border bg-panel group-hover:bg-hover sticky right-0 z-10 border-l shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.2)]'
-                                  : tdFrozenLeft
-                                    ? 'border-border bg-panel group-hover:bg-hover sticky left-0 z-10 border-r shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]'
-                                    : ''
-                              }`}
-                            >
-                              {column.editable && onInlineSave ? (
-                                <InlineEditCell
-                                  column={column}
-                                  value={record[column.field]}
-                                  record={record}
-                                  onSave={onInlineSave}
-                                  editable
-                                  dictItems={
-                                    column.dictCode && dictDataCache
-                                      ? (dictDataCache.get(column.dictCode) ?? [])
-                                      : undefined
-                                  }
-                                >
-                                  {renderCellContent(record, column, index)}
-                                </InlineEditCell>
-                              ) : (
-                                renderReadOnlyCellContent(record, column, index)
-                              )}
-                            </td>
-                          );
-                        })}
+                        <BodyCells
+                          slots={slots}
+                          index={index}
+                          record={record}
+                          renderCellContent={
+                            rowExpansion ? renderCellContent : renderBaseCellContent
+                          }
+                          onInlineSave={onInlineSave}
+                          dictDataCache={dictDataCache}
+                        />
                         {actionColumn && (
                           <td
                             data-testid={`table-cell-${index}-actions`}
@@ -1122,8 +1276,8 @@ export const ListTable = React.memo(function ListTable({
                         )}
 
                         {/* Data cells — ordered */}
-                        {orderedDataColumns.map((column) => {
-                          if (cards) {
+                        {cards ? (
+                          orderedDataColumns.map((column) => {
                             return (
                               <td
                                 key={column.field}
@@ -1138,51 +1292,19 @@ export const ListTable = React.memo(function ListTable({
                                 </div>
                               </td>
                             );
-                          }
-                          const tdFrozenPos = column.fixed || (column as any).frozenPosition;
-                          const tdFrozenLeft = tdFrozenPos === 'left';
-                          const tdFrozenRight = tdFrozenPos === 'right';
-                          return (
-                            <td
-                              key={column.field}
-                              style={getCellStyle(column)}
-                              data-testid={`table-cell-${index}-${column.field}`}
-                              className={`${compactSpacing || getRenderedColumnWidth(column) < COMPACT_COLUMN_WIDTH ? 'px-3' : 'px-6'} ${rowHeightCfg.pyClass} text-text-2 text-sm whitespace-nowrap ${
-                                column.align === 'right'
-                                  ? 'text-right'
-                                  : column.align === 'center'
-                                    ? 'text-center'
-                                    : ''
-                              } ${
-                                tdFrozenRight
-                                  ? 'border-border bg-panel group-hover:bg-hover sticky right-0 z-10 border-l shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.2)]'
-                                  : tdFrozenLeft
-                                    ? 'border-border bg-panel group-hover:bg-hover sticky left-0 z-10 border-r shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]'
-                                    : ''
-                              }`}
-                            >
-                              {column.editable && onInlineSave ? (
-                                <InlineEditCell
-                                  column={column}
-                                  value={record[column.field]}
-                                  record={record}
-                                  onSave={onInlineSave}
-                                  editable
-                                  dictItems={
-                                    column.dictCode && dictDataCache
-                                      ? (dictDataCache.get(column.dictCode) ?? [])
-                                      : undefined
-                                  }
-                                >
-                                  {renderCellContent(record, column, index)}
-                                </InlineEditCell>
-                              ) : (
-                                renderReadOnlyCellContent(record, column, index)
-                              )}
-                            </td>
-                          );
-                        })}
-
+                          })
+                        ) : (
+                          <BodyCells
+                            slots={slots}
+                            index={index}
+                            record={record}
+                            renderCellContent={
+                              rowExpansion ? renderCellContent : renderBaseCellContent
+                            }
+                            onInlineSave={onInlineSave}
+                            dictDataCache={dictDataCache}
+                          />
+                        )}
                         {/* Action column cell */}
                         {actionColumn && (
                           <td

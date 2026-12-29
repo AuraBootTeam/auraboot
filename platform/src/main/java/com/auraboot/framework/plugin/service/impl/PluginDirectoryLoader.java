@@ -1,5 +1,6 @@
 package com.auraboot.framework.plugin.service.impl;
 
+import com.auraboot.framework.plugin.dto.PluginPolicies;
 import com.auraboot.framework.common.util.PathSafetyUtils;
 import com.auraboot.framework.plugin.dto.imports.*;
 import com.auraboot.framework.plugin.dto.imports.DashboardDefinitionDTO;
@@ -312,6 +313,12 @@ public class PluginDirectoryLoader {
         }
 
         // Load saved views
+        if (resourceDirs.containsKey("rules"))
+            manifest.setRules(mergeList(manifest.getRules(),loadResourceList(resourcePath(pluginDir,resourceDirs,"rules"),PluginPolicies.PluginPolicyRule.class)));
+        for (String key : List.of("sla","slaConfigs")) {
+            if (resourceDirs.containsKey(key))
+                manifest.setSlaConfigs(mergeList(manifest.getSlaConfigs(),loadResourceList(resourcePath(pluginDir,resourceDirs,key),PluginPolicies.PluginSlaConfig.class)));
+        }
         if (resourceDirs.containsKey("savedViews")) {
             List<SavedViewDefinitionDTO> savedViews = loadResourceList(
                     resourcePath(pluginDir, resourceDirs, "savedViews"), SavedViewDefinitionDTO.class);
@@ -603,7 +610,7 @@ public class PluginDirectoryLoader {
                     "bindingRules", "menus", "permissions", "roles", "fieldMasks", "capabilities", "pages",
                     "pageContributions", "i18n", "namedQueries", "publicResources", "publicQueries", "agentDefinitions", "savedViews",
                     "notificationTemplates", "dashboards", "decisionDefinitions", "conditionFragments",
-                    "eventPolicies", "automations", "semantic", "defaultBootstrap");
+                    "eventPolicies", "automations", "rules", "sla", "slaConfigs", "semantic", "defaultBootstrap");
             if (resourceDirs.containsKey("bindings") && resourceDirs.containsKey("modelFieldBindings")) {
                 throw new IOException("Ambiguous binding resource declarations");
             }
@@ -664,6 +671,9 @@ public class PluginDirectoryLoader {
                 manifest::getPublicQueries, manifest::setPublicQueries);
         loadSourceResource(source, resourceDirs, "agentDefinitions", AgentDefinitionDTO.class,
                 manifest::getAgentDefinitions, manifest::setAgentDefinitions);
+        loadSourceResource(source, resourceDirs, "rules", PluginPolicies.PluginPolicyRule.class, manifest::getRules,manifest::setRules);
+        for (String key : List.of("sla","slaConfigs"))
+            loadSourceResource(source,resourceDirs,key,PluginPolicies.PluginSlaConfig.class,manifest::getSlaConfigs,manifest::setSlaConfigs);
         loadSourceResource(source, resourceDirs, "savedViews", SavedViewDefinitionDTO.class,
                 manifest::getSavedViews, manifest::setSavedViews);
         loadSourceResource(source, resourceDirs, "notificationTemplates", NotificationTemplateDefinitionDTO.class,

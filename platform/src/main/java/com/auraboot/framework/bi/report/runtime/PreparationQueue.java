@@ -281,6 +281,22 @@ WHERE tenant_id=? AND id=? AND worker=? AND attempt=? AND state='RUNNING' AND le
     }
 
     @Scheduled(fixedDelayString = "${report.exchange.poll-ms:500}", initialDelay = 4000)
+    public void poll() {
+        // One non-locking idle probe instead of two transactions taking the
+        // cluster lock. A positive hint never authorizes a claim. Both workers
+        // still recheck limits, retries and leases under the original lock.
+        if (slots.availablePermits() > 0 && hasWork()) dispatch();
+    }
+
+    boolean hasWork() {
+        return Boolean.TRUE.equals(db.queryForObject(
+                """
+                SELECT EXISTS (SELECT 1 FROM ab_report_exchange WHERE
+                    (state='READY' AND expires_at>now()) OR
+                    (state='RUNNING' AND lease_until<=now() AND (expires_at>now() OR attempt>=3)))
+                """, Boolean.class));
+    }
+
     public void dispatch() {
         for (int i = 0; i < 2 && slots.tryAcquire(); i++) {
             pool.execute(

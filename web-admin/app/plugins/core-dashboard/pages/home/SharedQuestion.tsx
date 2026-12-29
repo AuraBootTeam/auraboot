@@ -1,3 +1,4 @@
+import { ReportDateInput } from '~/plugins/core-designer/components/report-designer/contract/ReportDateInput';
 import { useEffect, useRef, useState } from 'react';
 import {
   buttonClass as btn,
@@ -496,7 +497,7 @@ export function SharedQuestion({
                 {key === 'from'
                   ? t('开始（含）', 'Start (inclusive)')
                   : t('截止（不含）', 'End (exclusive)')}
-                <input
+                <ReportDateInput
                   type="date"
                   className={input + ' w-full'}
                   data-testid={'ask-' + key}

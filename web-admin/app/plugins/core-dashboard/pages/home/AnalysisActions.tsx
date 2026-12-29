@@ -106,9 +106,13 @@ export function FollowUpRecord({
       className="mx-auto max-w-2xl space-y-4 rounded-lg border bg-white p-4"
       data-testid="follow-record"
     >
-      <h2 className="text-lg font-semibold">
-        {t('原始记录与个人跟进', 'Source record and follow-up')}
-      </h2>
+      {onClose ? (
+        <h4 className="font-semibold">{t('跟进详情', 'Follow-up details')}</h4>
+      ) : (
+        <h2 className="text-lg font-semibold">
+          {t('原始记录与个人跟进', 'Source record and follow-up')}
+        </h2>
+      )}
       {failed && (
         <p role="alert">
           {t(
@@ -348,13 +352,14 @@ export function RecordActions({
       window.removeEventListener('offline', recheck);
     };
   }, [load, page, busy, error]);
+  const selected = inline && reference && rows.some((r) => r._task === reference);
   return (
     <section data-testid="record-actions" className="space-y-2 overflow-auto rounded border p-3">
       <h3 className="font-semibold">
         {t('原始记录与个人跟进', 'Source records and personal follow-up')}
       </h3>
-      {rows[0] && <TraceProof row={rows[0]} />}
-      {inline && reference && rows.some((r) => r._task === reference) && (
+      {rows[0] && (!selected || rows[0]._task !== reference) && <TraceProof row={rows[0]} />}
+      {selected && (
         <FollowUpRecord
           key={reference}
           reference={reference}

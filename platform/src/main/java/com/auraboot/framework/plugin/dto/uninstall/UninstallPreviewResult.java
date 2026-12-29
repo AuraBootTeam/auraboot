@@ -16,6 +16,7 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 public class UninstallPreviewResult {
+    private List<String> policyKeys;
 
     /**
      * Plugin PID being uninstalled.

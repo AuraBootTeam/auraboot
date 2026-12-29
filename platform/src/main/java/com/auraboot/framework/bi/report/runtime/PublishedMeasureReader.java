@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** Read an unmodified, single-measure publication through the BI reader's own
+/** Read an unmodified publication through the BI reader's own
  * audience, source stamp and dataset engine. Never read a draft or accept a query. */
 @Service
 @RequiredArgsConstructor
@@ -49,70 +49,85 @@ public class PublishedMeasureReader {
         return security.parse((String) ReportPublications.resolve(db, cmd, true).get("body"), JsonNode.class);
     }
 
-    // Restrict reuse to an exposed aggregate with no hidden formulas, parameters or auxiliary datasets.
+    // All measures must be exposed. Hidden formulas, parameters and auxiliary datasets remain excluded.
     static Measure describe(ReportPublications.Reader reader, JsonNode doc, String model, Set<String> fields) {
+        var visible = describeAll(reader, doc, model, fields);
+        return visible.size() == 1 ? visible.getFirst() : null;
+    }
+
+    static List<Measure> describeAll(ReportPublications.Reader reader, JsonNode doc, String model, Set<String> fields) {
         var source = doc.at("/datasets/0/source");
-        var metric = doc.at("/measures/0");
         if (!"cellGrid".equals(doc.at("/layout/kind").asText()) || doc.has("sheets")
                 || !doc.path("parameters").isEmpty() || doc.path("datasets").size() != 1
                 || !"model".equals(source.path("kind").asText()) || !model.equals(source.path("modelCode").asText())
-                || doc.path("measures").size() != 1 || !"aggregate".equals(metric.path("kind").asText())
-                || !Set.of("sum", "count", "avg", "max", "min").contains(metric.path("op").asText())
-                || metric.path("label").asText().isBlank()) {
-            return null;
-        }
+                || !doc.path("measures").isArray() || doc.path("measures").size() > 8) return List.of();
+        var declared = new java.util.HashSet<String>();
         for (var field : doc.at("/datasets/0/fields")) {
-            if (!fields.contains(field.path("id").asText())) {
-                return null;
-            }
+            var key = field.path("id").asText();
+            if (!fields.contains(key) || !declared.add(key)) return List.of();
         }
-        boolean exposed = false;
+        var visible = new java.util.HashSet<String>();
         for (var cell : doc.at("/layout/cells")) {
             var content = cell.path("content");
-            if ("measure".equals(content.path("kind").asText())
-                    && metric.path("id").equals(content.path("measure"))) {
-                exposed = true;
-            } else if (!Set.of("dimension", "text").contains(content.path("kind").asText())) {
-                return null;
+            switch (content.path("kind").asText()) {
+                case "measure" -> visible.add(content.path("measure").asText());
+                case "text", "dimension" -> { }
+                default -> { return List.of(); }
             }
         }
-        if (!exposed) {
-            return null;
+        var result = new java.util.ArrayList<Measure>();
+        var labels = new java.util.HashSet<String>();
+        for (var metric : doc.path("measures")) {
+            String id = metric.path("id").asText();
+            String label = metric.path("label").asText();
+            if (id.isBlank() || !visible.remove(id) || label.isBlank() || !labels.add(label)
+                    || !"aggregate".equals(metric.path("kind").asText())
+                    || !Set.of("sum", "count", "avg", "max", "min").contains(metric.path("op").asText())
+                    || !declared.contains(metric.path("field").asText())) return List.of();
+            result.add(new Measure(reader.title(), reader.generation(), reader.revision(),
+                    label, metric.at("/format/unit").asText("")));
         }
-        return new Measure(reader.title(), reader.generation(), reader.revision(),
-                metric.path("label").asText(), metric.at("/format/unit").asText(""));
+        return visible.isEmpty() ? List.copyOf(result) : List.of();
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 15)
     public List<Measure> discover(String model, Set<String> fields) {
-        return visible("").stream().filter(r -> !r.fill()).map(r -> describe(r, published(r), model, fields))
-                .filter(Objects::nonNull).toList();
+        return visible("").stream().filter(r -> !r.fill()).flatMap(r -> describeAll(r, published(r), model, fields).stream()).toList();
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 20)
     public Reading read(String model, Set<String> fields, String title) {
+        var all = readAll(model, fields, title);
+        return all.size() == 1 ? all.getFirst() : null;
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 20)
+    public List<Reading> readAll(String model, Set<String> fields, String title) {
         if (title == null || title.isBlank() || title.length() > 128) {
-            return null;
+            return List.of();
         }
         var matches = visible(title);
         if (matches.size() != 1 || matches.getFirst().fill()) {
-            return null;
+            return List.of();
         }
         var reader = matches.getFirst();
         var doc = published(reader);
-        var measure = describe(reader, doc, model, fields);
-        if (measure == null) {
-            return null;
+        var measures = describeAll(reader, doc, model, fields);
+        if (measures.isEmpty()) {
+            return List.of();
         }
         var entity = storage.findByPid(reader.pid());
         if (entity == null || !Objects.equals(entity.getTenantId(), actor().tenantId())) {
-            return null;
+            return List.of();
         }
         var preview = engine.calculate(new DatasetEngine.Trial(entity.getCode(), doc, Map.of(), null, null)).preview();
-        var value = preview.totals().get(doc.at("/measures/0/id").asText());
-        if (value == null || preview.sources().stream().noneMatch(s -> s.rows() > 0)) {
-            return null;
+        if (preview.sources().stream().noneMatch(s -> s.rows() > 0)) return List.of();
+        var readings = new java.util.ArrayList<Reading>();
+        for (int i = 0; i < measures.size(); i++) {
+            var value = preview.totals().get(doc.path("measures").get(i).path("id").asText());
+            if (value == null) return List.of();
+            readings.add(new Reading(measures.get(i), value.stripTrailingZeros().toPlainString()));
         }
-        return new Reading(measure, value.stripTrailingZeros().toPlainString());
+        return List.copyOf(readings);
     }
 }

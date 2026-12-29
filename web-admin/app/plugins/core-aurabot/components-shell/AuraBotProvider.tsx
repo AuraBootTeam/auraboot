@@ -1550,12 +1550,16 @@ export function shouldAutoHydrateConversation(
     sessionId: string;
     currentConversationId: number | null;
     messages: { id: string }[];
+    inputValue?: string;
+    isLoading?: boolean;
   },
   requestedSessionId: string,
 ): boolean {
   return (
     state.sessionId === requestedSessionId &&
     state.currentConversationId === null &&
+    !state.inputValue &&
+    !state.isLoading &&
     state.messages.length === 0
   );
 }

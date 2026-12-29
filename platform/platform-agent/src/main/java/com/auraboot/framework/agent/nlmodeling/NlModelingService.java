@@ -83,7 +83,7 @@ public class NlModelingService {
         messages.add(LlmChatRequest.Message.builder()
                 .role("user").content(userMessage).build());
 
-        LlmChatResponse llmResponse = callLlm(systemPrompt, messages);
+        LlmChatResponse llmResponse = callLlm(systemPrompt, messages, true);
         if (llmResponse == null) {
             return NlModelingResponse.builder()
                     .validationErrors(List.of("LLM call failed — check provider configuration"))
@@ -137,7 +137,7 @@ public class NlModelingService {
         }
         List<LlmChatRequest.Message> messages = List.of(
                 LlmChatRequest.Message.builder().role("user").content(userMessage).build());
-        LlmChatResponse response = callLlm(systemPrompt, messages);
+        LlmChatResponse response = callLlm(systemPrompt, messages, false);
         return response == null ? null : extractText(response);
     }
 
@@ -184,7 +184,7 @@ public class NlModelingService {
                 .build());
 
         String systemPrompt = buildSystemPrompt(NlModelingRequest.Options.builder().build());
-        LlmChatResponse llmResponse = callLlm(systemPrompt, history);
+        LlmChatResponse llmResponse = callLlm(systemPrompt, history, true);
         if (llmResponse == null) {
             return NlModelingResponse.builder()
                     .validationErrors(List.of("LLM call failed — check provider configuration"))
@@ -268,7 +268,7 @@ public class NlModelingService {
     // LLM Interaction
     // =========================================================================
 
-    private LlmChatResponse callLlm(String systemPrompt, List<LlmChatRequest.Message> messages) {
+    private LlmChatResponse callLlm(String systemPrompt, List<LlmChatRequest.Message> messages, boolean manifest) {
         Long tenantId = MetaContext.getCurrentTenantId();
 
         // Resolve the tenant's explicit/default provider profile without
@@ -288,6 +288,8 @@ public class NlModelingService {
                 .model(config.getDefaultModel())
                 .systemPrompt(systemPrompt)
                 .messages(messages)
+                .temperature(manifest ? 0.0 : null)
+                .responseFormat(manifest ? "json_object" : null)
                 .maxTokens(8192)
                 .build();
 
@@ -599,7 +601,9 @@ public class NlModelingService {
     // Only expand generated previews. Applying a reviewed manifest never infers new grants or actions.
     static void completeBoundPages(NlModelingResponse result, NlModelingRequest.Options options) {
         var resources = result.getResources();
-        if (resources == null || resources.getModels().size() < 2 || !resources.getPages().isEmpty()
+        if (resources == null || resources.getModels().isEmpty()
+                || (resources.getModels().size() == 1 && resources.getBindings().isEmpty())
+                || !resources.getPages().isEmpty()
                 || !optEnabled(options.getGeneratePages())) return;
         var pages = new ArrayList<Map<String, Object>>();
         var menus = new ArrayList<Map<String, Object>>();
@@ -614,7 +618,7 @@ public class NlModelingService {
             var required = new HashSet<String>();
             var fields = new ArrayList<String>();
             for (var binding : bindings) {
-                if (!(binding.get("fieldCode") instanceof String field)) {
+                if (!(binding.get("fieldCode") instanceof String field) || field.isBlank()) {
                     result.setValidationErrors(List.of("Missing bound field for " + code));
                     return;
                 }
@@ -650,7 +654,20 @@ public class NlModelingService {
         sb.append("- Menus: ").append(optEnabled(opts.getGenerateMenus()) ? "yes" : "no").append("\n");
         sb.append("- i18n: ").append(optEnabled(opts.getGenerateI18n()) ? "yes" : "no").append("\n");
         sb.append("- Bindings: ").append(optEnabled(opts.getGenerateBindings()) ? "yes" : "no").append("\n");
-        sb.append("\nOutput the complete JSON object. No markdown, no explanation outside the JSON.");
+        sb.append("""
+                Output a single JSON object. A list of fields describes ONE model unless separate entities
+                are requested. Never create a model per attribute. Include all requested fields and bindings.
+                Use snake_case identifiers. Use the actual pluginCode prefix in command codes.
+                When bindings are enabled, use pages:[] and menus:[] for standard pages. The platform builds
+                list, detail and form from bindings and commands. Never add an unrequested delete command.
+                Example for one catalog entry with two fields and create/update enabled (adapt to the request):
+                {"pluginCode":"catalog","summary":"Catalog","resources":{
+                "models":[{"code":"book","displayName:zh-CN":"图书","modelType":"entity","modelCategory":"MASTER"}],
+                "fields":[{"code":"title","displayName:zh-CN":"标题","dataType":"STRING"},{"code":"author","displayName:zh-CN":"作者","dataType":"STRING"}],
+                "bindings":[{"modelCode":"book","fieldCode":"title","sequence":1},{"modelCode":"book","fieldCode":"author","sequence":2}],
+                "commands":[{"code":"catalog:create_book","modelCode":"book","type":"create","inputFields":["title","author"]},{"code":"catalog:update_book","modelCode":"book","type":"update","inputFields":["title","author"]}],
+                "pages":[],"menus":[]}}
+                """);
         return sb.toString();
     }
 
@@ -699,12 +716,21 @@ public class NlModelingService {
             String summary = (String) parsed.get("summary");
             Map<String, Object> resourcesMap = (Map<String, Object>) parsed.get("resources");
 
-            if (resourcesMap == null) {
-                return NlModelingResponse.builder()
-                        .pluginCode(pluginCode)
-                        .summary(summary)
-                        .validationErrors(List.of("LLM output missing 'resources' key"))
-                        .build();
+            // A provider may close resources after models and put the remaining arrays
+            // alongside it. Keep explicit resources only. Never merge competing definitions.
+            if (resourcesMap == null && !parsed.containsKey("models")) {
+                return NlModelingResponse.builder().pluginCode(pluginCode).summary(summary)
+                        .validationErrors(List.of("LLM output missing 'resources' key")).build();
+            }
+            if (resourcesMap == null) resourcesMap = new LinkedHashMap<>();
+            for (String key : List.of("models", "fields", "bindings", "commands", "pages",
+                    "menus", "i18n", "dicts", "permissions")) {
+                if (!parsed.containsKey(key)) continue;
+                if (resourcesMap.containsKey(key)) {
+                    return NlModelingResponse.builder().validationErrors(
+                            List.of("Ambiguous generated resource: " + key)).build();
+                }
+                resourcesMap.put(key, parsed.get(key));
             }
 
             NlModelingResponse.Resources resources = NlModelingResponse.Resources.builder()
@@ -739,6 +765,9 @@ public class NlModelingService {
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> safeList(Map<String, Object> map, String key) {
         Object val = map.get(key);
+        if (val != null && (!(val instanceof List<?> rows) || !rows.stream().allMatch(Map.class::isInstance))) {
+            throw new IllegalArgumentException("Expected an array of objects for " + key);
+        }
         if (val instanceof List<?> list) {
             return (List<Map<String, Object>>) (List<?>) list;
         }
@@ -753,7 +782,7 @@ public class NlModelingService {
         } else {
             for (int i = 0; i < resources.getModels().size(); i++) {
                 Map<String, Object> m = resources.getModels().get(i);
-                if (m.get("code") == null) {
+                if (!(m.get("code") instanceof String code) || code.isBlank()) {
                     errors.add("models[" + i + "]: missing 'code'");
                 }
             }
@@ -762,7 +791,7 @@ public class NlModelingService {
         if (resources.getFields() != null) {
             for (int i = 0; i < resources.getFields().size(); i++) {
                 Map<String, Object> f = resources.getFields().get(i);
-                if (f.get("code") == null) {
+                if (!(f.get("code") instanceof String code) || code.isBlank()) {
                     errors.add("fields[" + i + "]: missing 'code'");
                 }
                 if (f.get("dataType") == null) {

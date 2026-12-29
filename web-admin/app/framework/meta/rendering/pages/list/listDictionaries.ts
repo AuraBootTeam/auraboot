@@ -19,7 +19,7 @@ export function findListDictionaryItem(items: DictItem[], value: unknown) {
 
 export function initialDictionaries(
   codes: string[],
-  initial?: import('~/framework/meta/hooks/useSchemaLoader').InitialListPage['dictionaries'],
+  initial?: import('~/framework/meta/hooks/useSchemaLoader').InitialPage['dictionaries'],
 ) {
   const data = new Map<string, DictItem[]>();
   for (const entry of initial ?? []) {
@@ -33,7 +33,7 @@ export function initialDictionaries(
 export async function loadListDictionaries(
   codes: string[],
   token?: string,
-  initial?: import('~/framework/meta/hooks/useSchemaLoader').InitialListPage['dictionaries'],
+  initial?: import('~/framework/meta/hooks/useSchemaLoader').InitialPage['dictionaries'],
 ) {
   const options = { token };
   const data = initialDictionaries(codes, initial);

@@ -21,6 +21,13 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 public class PluginManifest {
+    private List<PluginPolicies.PluginPolicyRule> rules;
+    private List<PluginPolicies.PluginSlaConfig> slaConfigs;
+
+    @JsonIgnore
+    public boolean hasPolicies() {
+        return rules != null && !rules.isEmpty() || slaConfigs != null && !slaConfigs.isEmpty();
+    }
 
     /**
      * Unique plugin identifier (e.g., "com.example.my-plugin").

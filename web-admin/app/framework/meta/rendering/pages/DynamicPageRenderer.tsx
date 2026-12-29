@@ -15,6 +15,7 @@ import { useDetailPresentation } from './detail/DetailPresentationContext';
  */
 
 import React, { Suspense, useEffect } from 'react';
+import { prepareFormControls } from '../components/ComponentLoader';
 import { preloadPage } from '../../profiles/preloadablePage';
 import { useUser } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
@@ -48,6 +49,16 @@ export interface DynamicPageRendererProps {
   pageKey?: string;
 }
 
+// Use only the renderer's existing download window. Never delay the form
+// for a slow field or make optional imports a prerequisite for its data.
+async function prepareAdminForm(...args: Parameters<typeof prepareFormControls>) {
+  const [schema] = args;
+  if (schema.kind !== 'form' || (schema.profile && schema.profile !== 'admin')) return;
+  const renderer = profileRegistry.get('admin')?.pageRenderers.get('form');
+  const controls = prepareFormControls(...args).catch(() => {}); // Retried on demand.
+  await Promise.race([preloadPage(renderer), controls]);
+}
+
 export function DynamicPageRenderer({
   tableName,
   pageType,
@@ -73,15 +84,21 @@ export function DynamicPageRenderer({
   useEffect(() => {
     if ((pageType === 'list' || pageType === 'form') && pageKey !== '__disabled__') {
       preloadPage(profileRegistry.get(profileName)?.pageRenderers.get(pageType));
+      // Fetch the loader manifest alongside the renderer.
+      if (pageType === 'form' && profileName === 'admin') {
+        void import('../components/runtime-component-loaders').catch(() => {});
+      }
     }
   }, [pageType, profileName, pageKey, tableName]);
 
   // 2. Load schema
   const { user } = useUser();
   const { locale } = useI18n();
-  const { schema, loading, error, initialList } = useSchemaLoader({
+  const { schema, loading, error, initialPage } = useSchemaLoader({
     ...schemaRequest,
-    listScope: pageType === 'list' && user?.pid ? JSON.stringify([user.tenantId, user.pid, locale]) : undefined,
+    prepareInitial: pageType === 'form' && profileName === 'admin' ? prepareAdminForm : undefined,
+    pageScope: (pageType === 'list' || (pageType === 'form' && !presentation)) && user?.pid
+      ? JSON.stringify([user.tenantId, user.pid, locale]) : undefined,
   });
   useSchemaPresentation(
     schema,
@@ -147,6 +164,11 @@ export function DynamicPageRenderer({
 
   // 6. Resolve page renderer from profile
   if (profile) {
+    const model = schema.modelCode || tableName;
+    const fields = initialPage?.settings?.metadata?.fields;
+    const formMetadata = schema.kind === 'form' && initialPage?.page?.modelCode === model && Array.isArray(fields)
+      ? { model, fields }
+      : undefined;
     const PageContent = profile.pageRenderers.get(schema.kind);
     if (PageContent) {
       // Resolve skeleton for loading state during lazy chunk download
@@ -166,10 +188,11 @@ export function DynamicPageRenderer({
                 />
               ) : (
                 <ListMetadataProvider
-                  initial={initialList}
+                  initial={initialPage}
                   model={
-                    schema.kind === 'list' && !shouldSkipModelFieldMeta(schema)
-                      ? schema.modelCode || tableName
+                    (schema.kind === 'list' && !shouldSkipModelFieldMeta(schema)) ||
+                    formMetadata
+                      ? model
                       : undefined
                   }
                   token={token}
@@ -180,6 +203,7 @@ export function DynamicPageRenderer({
                     renderRuntime={(runtimeSchema) => (
                       <PageContent
                         schema={runtimeSchema}
+                        formMetadata={formMetadata}
                         tableName={tableName}
                         recordPid={recordPid}
                         token={token}
@@ -188,6 +212,7 @@ export function DynamicPageRenderer({
                   >
                     <PageContent
                       schema={schema}
+                      formMetadata={formMetadata}
                       tableName={tableName}
                       recordPid={recordPid}
                       token={token}

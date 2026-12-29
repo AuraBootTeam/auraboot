@@ -150,66 +150,7 @@ for (const [name, flag] of [
   finally { fs.rmSync(webAdmin, { recursive: true, force: true }); }
 });
 
-// ---- a view linked from another checkout must stay consistent through that link ----------------
-
-function seedable(modules) {
-  return spawnSync('bash', ['-c', 'source "$1"; web_admin_node_modules_seedable "$2"', 'bash', helper, modules]);
-}
-// Two real shim forms: one reaches the package through the view, the other from the path the shim was
-// invoked by. Which form an install gets is not tied to a pnpm version, so the rule reads the text.
-const shimThroughView = '#!/bin/sh\nbasedir=$(dirname "$0")\nexec node "$basedir/../@playwright/test/cli.js" "$@"\n';
-const shimThroughInvoker = '#!/bin/sh\nbasedir=$(dirname "$0")\nexec node "$basedir/../../../node_modules/.pnpm/@playwright+test@1.60.0/node_modules/@playwright/test/cli.js" "$@"\n';
-
-/** A dependency view under <root>/web-admin/node_modules with the given .bin entries. */
-function view(shims, { link = false } = {}) {
-  // The real path: `git worktree list` prints real paths, and the selection compares strings.
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aura-node-modules-seed-')));
-  const modules = path.join(root, 'web-admin', 'node_modules');
-  write(modules, 'react/index.js', 'module.exports = {};\n');
-  write(modules, '@playwright/test/cli.js', '#!/usr/bin/env node\n');
-  write(modules, '@playwright/test/package.json', JSON.stringify({ name: '@playwright/test', bin: { playwright: 'cli.js' } }));
-  // Only link entries need the directory up front; a view without shims must really have no .bin.
-  if (link && Object.keys(shims).length) fs.mkdirSync(path.join(modules, '.bin'), { recursive: true });
-  for (const [name, target] of Object.entries(shims)) {
-    if (link) fs.symlinkSync(target, path.join(modules, '.bin', name));
-    else write(modules, `.bin/${name}`, target, 0o755);
-  }
-  return { root, modules };
-}
-
-test('a view whose shims reach their package through the view may be linked from another checkout', () => {
-  const value = view({ playwright: shimThroughView, 'react-router': shimThroughView });
-  try { assert.equal(seedable(value.modules).status, 0); }
-  finally { fs.rmSync(value.root, { recursive: true, force: true }); }
-});
-
-test('a published capsule, whose shims are links into its packages, may be linked from another checkout', () => {
-  const value = view({ playwright: '../@playwright/test/cli.js' }, { link: true });
-  try { assert.equal(seedable(value.modules).status, 0); }
-  finally { fs.rmSync(value.root, { recursive: true, force: true }); }
-});
-
-test('a view without a .bin directory may be linked from another checkout', () => {
-  const value = view({});
-  try {
-    assert.ok(!fs.existsSync(path.join(value.modules, '.bin')), 'the fixture must not carry a .bin directory');
-    assert.equal(seedable(value.modules).status, 0);
-  } finally { fs.rmSync(value.root, { recursive: true, force: true }); }
-});
-
-test('a view with one shim that reaches its package from the invoking path is not linked from another checkout', () => {
-  const value = view({ playwright: shimThroughInvoker, 'react-router': shimThroughView });
-  try {
-    const result = seedable(value.modules);
-    assert.notEqual(result.status, 0);
-    assert.equal(String(result.stderr), '', 'the predicate refuses silently; an error means it did not run');
-  }
-  finally { fs.rmSync(value.root, { recursive: true, force: true }); }
-});
-
-// The selection lives in the stack script, which cannot be sourced as a whole: cut its two shell
-// functions out as written and run them against the real library. Only the lock contract is
-// replaced, because it needs real lockfiles; what is under test is the order and the filter.
+// Exercise the actual provisioning function without starting the backend.
 const stackScript = new URL('./oss-golden-stack.sh', import.meta.url).pathname;
 function shellFunction(name) {
   const lines = fs.readFileSync(stackScript, 'utf8').split('\n');
@@ -220,77 +161,71 @@ function shellFunction(name) {
   return lines.slice(start, end + 1).join('\n');
 }
 
-/** A git checkout: `git worktree list` is what the selection walks. */
-function checkout(shims, options) {
-  const value = view(shims, options);
-  const git = args => spawnSync('git', ['-C', value.root, '-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args]);
-  git(['init', '-q']);
-  git(['commit', '-q', '--allow-empty', '-m', 'init']);
+function checkout(t) {
+  const value = fixture();
+  t.after(() => fs.rmSync(value.root, { recursive: true, force: true }));
+  const lock = JSON.stringify({ lockfileVersion: '9.0', importers: { '.': {}, 'web-admin': {} },
+    packages: {}, snapshots: {} });
+  write(value.root, 'pnpm-lock.yaml', lock);
+  write(value.root, 'node_modules/.pnpm/lock.yaml', lock);
+  write(value.root, 'node_modules/yaml/index.js', 'exports.parse = JSON.parse;');
+  fs.mkdirSync(path.join(value.root, 'logs'));
   return value;
 }
 
-/** Runs the real selection for `repo`. Views in `matching` pass the lock contract; nothing else does. */
-function selectSeed({ repo, canonical, matching }) {
-  const functions = path.join(repo, '.seed-functions.sh');
-  fs.writeFileSync(functions, ['web_admin_node_modules_seed_candidate', 'web_admin_node_modules_seed'].map(shellFunction).join('\n'));
-  return spawnSync('bash', ['-c', [
-    'source "$1"',
-    'web_admin_node_modules_matches_checkout() { case " $SEED_TEST_MATCHING " in *" $1 "*) return 0;; *) return 1;; esac; }',
-    'source "$2"',
-    'web_admin_node_modules_seed',
-  ].join('\n'), 'bash', helper, functions], {
-    encoding: 'utf8', env: { ...process.env, REPO_ROOT: repo, CANONICAL: canonical, SEED_TEST_MATCHING: matching.join(' ') },
+function provision({ root }) {
+  return spawnSync('bash', ['-ec', [
+    'source "$1"; REPO_ROOT="$2"; DEV=runtime',
+    'die() { echo "$*" >&2; exit 1; }',
+    'log() { :; }',
+    'runtime() {',
+    '  [ "$4" = "$REPO_ROOT/web-admin" ] || return 1',
+    '  [ "$6" != corepack ] || return 0',
+    '  [ "$*" = "run test --workdir $REPO_ROOT/web-admin -- pnpm --filter auraboot-app... install --frozen-lockfile --reporter=append-only" ] || return 1',
+    '  [ ! -L "$4/node_modules" ] && [ ! -e "$4/node_modules" ] || return 1',
+    '  mv "$REPO_ROOT/prepared" "$4/node_modules"',
+    '}',
+    shellFunction('ensure_web_admin_dependencies'),
+    'ensure_web_admin_dependencies test "$REPO_ROOT"',
+  ].join('\n'), 'bash', helper, root], { encoding: 'utf8' });
+}
+
+for (const state of ['missing', 'borrowed', 'dangling']) {
+  test(`provisions local dependencies when the view is ${state}`, t => {
+    const local = checkout(t);
+    const other = checkout(t);
+    fs.renameSync(local.modules, path.join(local.root, 'prepared'));
+    if (state === 'borrowed') fs.symlinkSync(other.modules, local.modules);
+    if (state === 'dangling') fs.symlinkSync(path.join(other.root, 'gone'), local.modules);
+    const result = provision(local);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(fs.lstatSync(local.modules).isDirectory());
+    assert.equal(usable(other.modules).status, 0);
+    // A second launch has no prepared install available and must reuse the local one.
+    assert.equal(provision(local).status, 0);
   });
 }
 
-test('the selection links the canonical view when it stays consistent through the link', () => {
-  const canonical = view({ playwright: '../@playwright/test/cli.js' }, { link: true });
-  const repo = checkout({});
-  try {
-    const result = selectSeed({ repo: repo.root, canonical: canonical.root, matching: [canonical.modules] });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), canonical.modules);
-  } finally {
-    for (const value of [canonical, repo]) fs.rmSync(value.root, { recursive: true, force: true });
-  }
+test('never overwrites a real directory with a mismatched lock', t => {
+  const local = checkout(t);
+  write(local.root, 'pnpm-lock.yaml', '{}');
+  assert.match(provision(local).stderr, /refusing to replace a real directory/);
+  assert.ok(fs.lstatSync(local.modules).isDirectory());
 });
 
-test('the selection skips a matching view that breaks through the link and takes the next consistent one', () => {
-  const canonical = view({ playwright: shimThroughInvoker });
-  const repo = checkout({});
-  const other = path.join(repo.root, '..', `${path.basename(repo.root)}-other`);
-  const added = spawnSync('git', ['-C', repo.root, 'worktree', 'add', '-q', '-b', 'seed-other', other]);
-  assert.equal(added.status, 0, `git worktree add failed: ${added.stderr}`);
-  const otherView = path.join(other, 'web-admin', 'node_modules');
-  write(otherView, 'react/index.js', 'module.exports = {};\n');
-  write(otherView, '.bin/playwright', shimThroughView, 0o755);
-  try {
-    const result = selectSeed({ repo: repo.root, canonical: canonical.root, matching: [canonical.modules, otherView] });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), otherView);
-  } finally {
-    spawnSync('git', ['-C', repo.root, 'worktree', 'remove', '--force', other]);
-    for (const value of [canonical, repo]) fs.rmSync(value.root, { recursive: true, force: true });
-  }
+test('refuses to install through a borrowed workspace store', t => {
+  const local = checkout(t);
+  const other = checkout(t);
+  const store = path.join(local.root, 'node_modules/.pnpm');
+  fs.renameSync(store, store + '-saved');
+  fs.symlinkSync(path.join(other.root, 'node_modules/.pnpm'), store);
+  assert.match(provision(local).stderr, /refusing to install through a linked/);
+  assert.equal(provision(other).status, 0);
 });
 
-test('the selection finds no seed when every matching view breaks through the link', () => {
-  const canonical = view({ playwright: shimThroughInvoker });
-  const repo = checkout({});
-  try {
-    const result = selectSeed({ repo: repo.root, canonical: canonical.root, matching: [canonical.modules] });
-    assert.notEqual(result.status, 0);
-    assert.equal(result.stdout, '');
-    assert.equal(result.stderr, '', 'the selection reports nothing when it finds no seed');
-  } finally {
-    for (const value of [canonical, repo]) fs.rmSync(value.root, { recursive: true, force: true });
-  }
-});
-
-test('a missing seed makes step 7/9 install from the lockfile in this checkout', () => {
-  const script = fs.readFileSync(stackScript, 'utf8');
-  const install = script.indexOf('node_modules_seed="$(web_admin_node_modules_seed || true)"');
-  assert.ok(install >= 0, 'step 7/9 must ask the selection for a seed');
-  const fallback = script.indexOf('pnpm --filter \'auraboot-app...\' install --frozen-lockfile', install);
-  assert.ok(fallback > install, 'step 7/9 must install from the lockfile when the selection finds nothing');
+test('fresh launch and retained resume never select a sibling dependency view', () => {
+  const stack = fs.readFileSync(stackScript, 'utf8');
+  assert.doesNotMatch(stack, /node_modules_seed|ln -s.*node_modules/);
+  assert.match(shellFunction('cmd_resume_retained'), /web_admin_node_modules_matches_checkout/);
+  assert.doesNotMatch(shellFunction('cmd_destroy'), /web-admin\/node_modules/);
 });

@@ -15,6 +15,7 @@ public class ExportProfile {
     private String code;
     private String modelCode;
     private boolean enabled;
+    private boolean requireExportPermission;
     private Set<DynamicDataExportRequest.Scope> scopes;
     private Set<DataExportRequest.ExportFormat> formats;
     /** Empty means the profile delegates the final whitelist to authorized model metadata. */

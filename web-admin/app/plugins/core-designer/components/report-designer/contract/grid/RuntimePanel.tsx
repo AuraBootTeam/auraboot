@@ -1,3 +1,5 @@
+import { dashboardPreview, type InitialBoard } from './dashboardPreview';
+import { Discussion } from './Discussion';
 import { ReadingAnalysis } from '../ReadingAnalysis';
 import { ReaderFile, available } from './DownloadDiagnostics';
 import { Expiry, remaining } from '../Expiry';
@@ -64,6 +66,7 @@ function RuntimeContent({
   const exportable = fileAccess && permissions?.export !== false;
   const subscribe =
     usePermission('report.schedule.manage') && exportable && permissions?.schedule !== false;
+  const [readingDetail, setReadingDetail] = useState<boolean>();
   const rotation = useState({ index: 0, paused: false });
   const [delivery, details] = useState<Delivery>();
   const form = useSubscriptionForm();
@@ -81,6 +84,7 @@ function RuntimeContent({
     job: Task;
     page: number;
     plan: Plan;
+    board?: InitialBoard;
     criteria: string;
     historical?: boolean;
   }>();
@@ -260,6 +264,7 @@ function RuntimeContent({
   const ctx = useBus(),
     handled = useRef(0),
     root = useRef<HTMLDetailsElement>(null);
+  const dashboard = primary && !!ctx?.panel.dashboard;
   const execute = (reuse = false, opening = false) =>
     act(async () => {
       show(undefined);
@@ -267,7 +272,19 @@ function RuntimeContent({
       sealing.current?.abort();
       const controller = new AbortController();
       sealing.current = controller;
-      const j = await post<Task>(reuse ? api + '?reuse=true' : api, input, opening);
+      const url = reuse ? api + '?reuse=true' : api;
+      if (dashboard) {
+        try {
+          const next = await dashboardPreview(url, input, opening, controller.signal);
+          if (!controller.signal.aborted) show({ ...next, page: 1, criteria: signature });
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          controller.abort();
+          throw error;
+        }
+        return;
+      }
+      const j = await post<Task>(url, input, opening);
       const job = await awaitSeal(j, controller.signal);
       const plan = await request<Plan>(api + '/' + job.runId + '/pages/1', {
         signal: controller.signal,
@@ -281,7 +298,12 @@ function RuntimeContent({
       handled.current = 0;
       return;
     }
-    if (busy || handled.current === pulse || !root.current) return;
+    if (handled.current === pulse || !root.current) return;
+    if (busy) {
+      // Release an obsolete preview; the latest pulse runs once act() settles.
+      if (dashboard) sealing.current?.abort();
+      return;
+    }
     handled.current = pulse;
     if (ctx?.invalid || blocked) return;
     if (!primary) root.current.open = true;
@@ -310,6 +332,7 @@ function RuntimeContent({
     >
       <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
       <ChartArea
+        initial={shown.board}
         scope={input.pid + '.' + shown.job.revision}
         rotation={rotation}
         key={shown.job.runId}
@@ -333,8 +356,11 @@ function RuntimeContent({
         </p>
       )}
       {primary && !open && exportable && queued && queued.runId === shown?.job.runId && (
-        <div role="status">
-          {available(queued) && timings(queued, t)}
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-blue-50 p-3 text-sm"
+        >
+          {available(queued) && timings(queued, t, false)}
           {queued.state === 'SUCCEEDED' && available(queued) ? (
             <ReaderFile job={queued} key={queued.jobId} />
           ) : pending(queued) ? (
@@ -362,6 +388,9 @@ function RuntimeContent({
           className="rounded bg-slate-100 p-3 max-md:flex max-md:flex-col max-md:p-1"
           data-testid="sealed-preview"
         >
+          {primary && input.publication != null && (
+            <Discussion key={shown.job.jobId} job={shown.job.jobId} page={shown.page} />
+          )}
           {shown.plan.noData && (
             <p role="status" data-testid="empty-period" className="p-2 text-sm">
               {t(
@@ -418,7 +447,13 @@ function RuntimeContent({
                 </a>
               ))}
           </div>
-          {primary ? <ReadingMode plan={shown.plan}>{paperView}</ReadingMode> : paperView}
+          {primary ? (
+            <ReadingMode plan={shown.plan} manual={readingDetail} pick={setReadingDetail}>
+              {paperView}
+            </ReadingMode>
+          ) : (
+            paperView
+          )}
         </section>
       )}
     </>
@@ -525,6 +560,7 @@ function RuntimeContent({
             {previewPanel}
             {subscribe && (
               <SubscriptionInbox
+                preview={shown?.historical ? undefined : shown?.plan}
                 form={form}
                 input={input}
                 delivery={delivery}

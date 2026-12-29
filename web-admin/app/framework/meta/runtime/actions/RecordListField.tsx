@@ -403,7 +403,13 @@ export default function RecordListField({
                     )}
                     {error && (
                       <p role="alert" className="mt-1 text-xs text-red-600">
-                        {local(undefined, '请检查此项的值。', 'Check this value.')}
+                        {field.type === 'integer'
+                          ? local(
+                              undefined,
+                              '请检查整数格式和取值范围。',
+                              'Check the whole number and its allowed range.',
+                            )
+                          : local(undefined, '请检查此项的值。', 'Check this value.')}
                       </p>
                     )}
                   </div>

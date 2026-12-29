@@ -1,3 +1,4 @@
+import { ReportDateInput } from '~/plugins/core-designer/components/report-designer/contract/ReportDateInput';
 import { CatalogPager } from './CatalogPager';
 import {
   businessDay,
@@ -144,9 +145,9 @@ export default function AnalysisCenter() {
   return (
     <main
       data-testid="analysis-center"
-      className="min-h-full bg-slate-50 px-4 py-6 text-slate-900 sm:px-8"
+      className="min-h-full bg-slate-50 px-4 py-3 text-slate-900 sm:px-8 sm:py-6"
     >
-      <div className="mx-auto max-w-6xl space-y-5">
+      <div className="mx-auto max-w-6xl space-y-3 sm:space-y-5">
         <Link
           className="inline-flex items-center gap-1 text-sm text-slate-600 hover:underline"
           to="/home"
@@ -322,6 +323,9 @@ function Catalog({
   const restore = useRef(positions.get(scope + '|' + (state?.centerKey || key))).current;
   const [folder, topic] = useState(restore?.folder ?? '');
   const [query, search] = useState(restore?.query ?? '');
+  const [filtersOpen, setFiltersOpen] = useState(
+    !!(restore?.period?.anchor || restore?.currentOnly),
+  );
   const [currentOnly, trust] = useState(restore?.currentOnly ?? false);
   const [period, configure] = useState<BusinessPeriod>(
     restore?.period ?? {
@@ -567,7 +571,7 @@ function Catalog({
     });
   }
   return (
-    <section className="space-y-4" aria-busy={!data && !failed && !offline}>
+    <section className="space-y-2 sm:space-y-4" aria-busy={!data && !failed && !offline}>
       {section === 'all' && (
         <div className="flex flex-wrap gap-2" data-testid="center-shortcuts">
           {shortcuts.map(({ key: k, name, icon: Icon }) => (
@@ -586,7 +590,7 @@ function Catalog({
                 {data &&
                 !data.failed.some((x) => x === k) &&
                 ((!kind && k !== 'design') || kind === k)
-                  ? String(rows.filter((r) => r.kind === k).length) +
+                  ? String(visible.filter((r) => r.kind === k).length) +
                     (k === 'report' && data.reportMore ? '+' : '')
                   : '—'}
               </span>
@@ -621,111 +625,124 @@ function Catalog({
         </label>
         {reports && !resources && (!kind || kind === 'report') && (
           <>
-            <label className="flex flex-wrap items-center gap-2 text-sm">
-              {l('期间类型', 'Period type')}
-              <select
-                className={button}
-                value={period.unit}
-                onChange={(e) =>
-                  change({ ...period, unit: e.target.value as BusinessPeriod['unit'] })
-                }
-              >
-                {Object.entries({
-                  month: l('自然月', 'Month'),
-                  day: l('单日', 'Day'),
-                  quarter: l('自然季度', 'Quarter'),
-                  year: l('自然年', 'Year'),
-                  fiscalMonth: l('财务月', 'Fiscal month'),
-                  fiscalQuarter: l('财务季度', 'Fiscal quarter'),
-                  fiscalYear: l('财年', 'Fiscal year'),
-                  fiscal445: '4-4-5',
-                }).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {period.unit.startsWith('fiscal') && (
-              <label>
-                {l('财年起始月', 'Fiscal start month')}
+            <button
+              type="button"
+              className={button + ' md:hidden'}
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen(!filtersOpen)}
+            >
+              {l('期间与认证', 'Period and certification')}
+              {period.anchor && ' · ' + period.anchor}
+              {currentOnly && l(' · 已认证且在时效内', ' · Certified and current')}
+              {filtersOpen ? ' ▴' : ' ▾'}
+            </button>
+            <div className={filtersOpen ? 'contents' : 'hidden md:contents'}>
+              <label className="flex flex-wrap items-center gap-2 text-sm">
+                {l('期间类型', 'Period type')}
                 <select
                   className={button}
-                  value={period.firstMonth}
-                  onChange={(e) => change({ ...period, firstMonth: Number(e.target.value) })}
+                  value={period.unit}
+                  onChange={(e) =>
+                    change({ ...period, unit: e.target.value as BusinessPeriod['unit'] })
+                  }
                 >
-                  {Array.from({ length: 12 }, (_, i) => (
-                    <option key={i} value={i + 1}>
-                      {i + 1}
+                  {Object.entries({
+                    month: l('自然月', 'Month'),
+                    day: l('单日', 'Day'),
+                    quarter: l('自然季度', 'Quarter'),
+                    year: l('自然年', 'Year'),
+                    fiscalMonth: l('财务月', 'Fiscal month'),
+                    fiscalQuarter: l('财务季度', 'Fiscal quarter'),
+                    fiscalYear: l('财年', 'Fiscal year'),
+                    fiscal445: '4-4-5',
+                  }).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
                     </option>
                   ))}
                 </select>
               </label>
-            )}
-            <label className="flex flex-wrap items-center gap-2 text-sm">
-              {period.unit === 'month'
-                ? l('业务月份', 'Business month')
-                : l('业务日期', 'Business date')}
-              <input
+              {period.unit.startsWith('fiscal') && (
+                <label>
+                  {l('财年起始月', 'Fiscal start month')}
+                  <select
+                    className={button}
+                    value={period.firstMonth}
+                    onChange={(e) => change({ ...period, firstMonth: Number(e.target.value) })}
+                  >
+                    {Array.from({ length: 12 }, (_, i) => (
+                      <option key={i} value={i + 1}>
+                        {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="flex flex-wrap items-center gap-2 text-sm">
+                {period.unit === 'month'
+                  ? l('业务月份', 'Business month')
+                  : l('业务日期', 'Business date')}
+                <ReportDateInput
+                  className={button}
+                  type={period.unit === 'month' ? 'month' : 'date'}
+                  min={period.unit === 'month' ? '0001-01' : '0001-01-01'}
+                  max={period.unit === 'month' ? '9999-12' : '9999-12-31'}
+                  value={period.unit === 'month' ? period.anchor.slice(0, 7) : period.anchor}
+                  onChange={(e) =>
+                    change({
+                      ...period,
+                      today: false,
+                      anchor:
+                        e.target.value && e.target.value + (period.unit === 'month' ? '-01' : ''),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                {l('业务时区', 'Business time zone')}
+                <select
+                  className={button + ' max-w-48'}
+                  value={period.zone}
+                  onChange={(e) =>
+                    change({
+                      ...period,
+                      zone: e.target.value,
+                      anchor: period.today ? businessDay(e.target.value) : period.anchor,
+                    })
+                  }
+                >
+                  {Array.from(
+                    new Set([
+                      period.zone,
+                      'UTC',
+                      'Asia/Shanghai',
+                      'America/New_York',
+                      'Europe/London',
+                      ...(Intl.supportedValuesOf?.('timeZone') ?? []),
+                    ]),
+                  ).map((z) => (
+                    <option key={z}>{z}</option>
+                  ))}
+                </select>
+              </label>
+              <button
                 className={button}
-                type={period.unit === 'month' ? 'month' : 'date'}
-                min={period.unit === 'month' ? '0001-01' : '0001-01-01'}
-                max={period.unit === 'month' ? '9999-12' : '9999-12-31'}
-                value={period.unit === 'month' ? period.anchor.slice(0, 7) : period.anchor}
-                onChange={(e) =>
-                  change({
-                    ...period,
-                    today: false,
-                    anchor:
-                      e.target.value && e.target.value + (period.unit === 'month' ? '-01' : ''),
-                  })
-                }
-              />
-            </label>
-            <label>
-              {l('业务时区', 'Business time zone')}
-              <select
-                className={button + ' max-w-48'}
-                value={period.zone}
-                onChange={(e) =>
-                  change({
-                    ...period,
-                    zone: e.target.value,
-                    anchor: period.today ? businessDay(e.target.value) : period.anchor,
-                  })
-                }
+                onClick={() => change({ ...period, anchor: businessDay(period.zone), today: true })}
               >
-                {Array.from(
-                  new Set([
-                    period.zone,
-                    'UTC',
-                    'Asia/Shanghai',
-                    'America/New_York',
-                    'Europe/London',
-                    ...(Intl.supportedValuesOf?.('timeZone') ?? []),
-                  ]),
-                ).map((z) => (
-                  <option key={z}>{z}</option>
-                ))}
-              </select>
-            </label>
-            <button
-              className={button}
-              onClick={() => change({ ...period, anchor: businessDay(period.zone), today: true })}
-            >
-              {l('当地今天', 'Today in zone')}
-            </button>
-            <label className="flex items-center gap-1 text-sm">
-              <input
-                type="checkbox"
-                checked={currentOnly}
-                onChange={(e) => {
-                  trust(e.target.checked);
-                  resetPages();
-                }}
-              />
-              {l('仅已认证且在时效内', 'Certified and current only')}
-            </label>
+                {l('当地今天', 'Today in zone')}
+              </button>
+              <label className="flex items-center gap-1 text-sm">
+                <input
+                  type="checkbox"
+                  checked={currentOnly}
+                  onChange={(e) => {
+                    trust(e.target.checked);
+                    resetPages();
+                  }}
+                />
+                {l('仅已认证且在时效内', 'Certified and current only')}
+              </label>
+            </div>
           </>
         )}
         {(folder || query || kind || period.anchor || currentOnly) && (

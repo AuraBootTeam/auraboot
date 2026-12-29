@@ -420,7 +420,7 @@ public class PluginManifestExtended extends PluginManifest {
      */
     @JsonIgnore
     public List<String> getValidationErrors() {
-        List<String> errors = new ArrayList<>();
+        List<String> errors = com.auraboot.framework.plugin.dto.PluginPolicies.errors(this);
         if (publicResources != null && (publicResources.stream().anyMatch(java.util.Objects::isNull)
                 || publicResources.stream().filter(java.util.Objects::nonNull)
                 .map(com.auraboot.framework.openplatform.service.OpenApiResourceContract::code)
@@ -671,6 +671,7 @@ public class PluginManifestExtended extends PluginManifest {
      */
     @JsonIgnore
     public boolean hasResources() {
+        if (hasPolicies()) return true;
         return (models != null && !models.isEmpty())
                 || (fields != null && !fields.isEmpty())
                 || (modelFieldBindings != null && !modelFieldBindings.isEmpty())
@@ -703,6 +704,8 @@ public class PluginManifestExtended extends PluginManifest {
     @JsonIgnore
     public Map<String, Integer> getResourceCounts() {
         return Map.ofEntries(
+                Map.entry("rules", getRules()==null ? 0 : getRules().size()),
+                Map.entry("slaConfigs", getSlaConfigs()==null ? 0 : getSlaConfigs().size()),
                 Map.entry("models", models != null ? models.size() : 0),
                 Map.entry("fields", fields != null ? fields.size() : 0),
                 Map.entry("modelFieldBindings", modelFieldBindings != null ? modelFieldBindings.size() : 0),

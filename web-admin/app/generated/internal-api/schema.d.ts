@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 975911e6016eb8704efd12af7d1d738f8817b38079ebfd67392f3aef5fd57e45
+ * Contract SHA-256: b2a6eb9f7aadc923aab3cfe2be1a53071fd69d296f079d5857d89ccb713da2be
  */
 export interface paths {
     "/api/activities": {
@@ -3168,6 +3168,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/aurabot/analysis/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["applyAnalysisAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/aurabot/analysis/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadAnalysisWorkbook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/aurabot/chat": {
         parameters: {
             query?: never;
@@ -3274,6 +3306,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["executeAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/aurabot/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["analysisObservations"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9525,7 +9573,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a published page and authorized list settings in one snapshot */
+        /** Read a published page and authorized list or form metadata in one snapshot */
         get: operations["initializePageList"];
         put?: never;
         post?: never;
@@ -19607,6 +19655,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/plugins/{pluginId}/{kind}/{key}/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["evaluatePluginPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plugins/{pluginPid}/resources": {
         parameters: {
             query?: never;
@@ -20783,6 +20847,22 @@ export interface paths {
         get: operations["getResourceOwnership"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/role-grants/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upgradePluginRoleGrants"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22208,6 +22288,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-jobs/{id}/discussion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reportDiscussion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-jobs/{id}/follow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["followReportSignal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-jobs/{id}/observation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reportObservation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-library": {
         parameters: {
             query?: never;
@@ -22394,6 +22522,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["followUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-portal/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pruneReportFiles"];
         delete?: never;
         options?: never;
         head?: never;
@@ -26667,6 +26811,26 @@ export interface components {
             sourceLocale?: string;
             targetLocale?: string;
         };
+        AnalysisActionItem: {
+            evidence?: string;
+            label?: string;
+            result?: string;
+            status?: string;
+        };
+        AnalysisActionReceipt: {
+            action?: string;
+            /** Format: int32 */
+            revision?: number;
+            rows?: components["schemas"]["AnalysisActionItem"][];
+            state?: string;
+            target?: string;
+        };
+        AnalysisActionRequest: {
+            op?: string;
+            /** Format: int32 */
+            revision?: number;
+            selected?: number[];
+        };
         AnalyticsExecution: {
             cohortRule?: string;
             completedSuccessRate?: number;
@@ -26728,6 +26892,12 @@ export interface components {
             /** Format: date-time */
             to?: string;
             unit?: string;
+        };
+        Annotation: {
+            kind?: string;
+            /** Format: int32 */
+            page?: number;
+            text?: string;
         };
         Announcement: {
             content?: string;
@@ -26909,6 +27079,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["AiTranslationResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseAnalysisActionReceipt: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["AnalysisActionReceipt"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -28643,6 +28821,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListComment: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Comment"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListConditionFragmentDTO: {
             code?: string;
             context?: unknown;
@@ -29984,6 +30170,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseManifest: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Manifest"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseMapLongBoolean: {
             code?: string;
             context?: unknown;
@@ -30362,6 +30556,22 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseObservation: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Observation"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseObservationFeed: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ObservationFeed"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -32868,20 +33078,13 @@ export interface components {
             status?: number;
         };
         Candidate: {
-            actionSourceKind?: string;
-            adapterCode?: string;
-            available?: boolean;
-            code?: string;
-            externalMethod?: string;
-            fingerprint?: string;
-            internalMethod?: string;
-            internalPath?: string;
-            localizedDisplayNames?: {
-                [key: string]: string;
-            };
-            name?: string;
-            reason?: string;
-            targetRequired?: boolean;
+            /** Format: int64 */
+            bytes?: number;
+            checksum?: string;
+            /** Format: uuid */
+            job?: string;
+            /** Format: int32 */
+            keep?: number;
         };
         Capability: {
             /** @enum {string} */
@@ -33513,6 +33716,15 @@ export interface components {
             modelCode?: string;
             status?: string;
         };
+        Comment: {
+            /** Format: date-time */
+            created?: string;
+            kind?: string;
+            mine?: boolean;
+            /** Format: int32 */
+            page?: number;
+            text?: string;
+        };
         CommonBindingConfig: {
             editable?: boolean;
             nullable?: boolean;
@@ -33726,6 +33938,9 @@ export interface components {
         ConditionSpec: {
             decisionBindings?: components["schemas"]["DecisionBinding"][];
             root?: components["schemas"]["CompareNode"] | components["schemas"]["GroupNode"] | components["schemas"]["NotNode"];
+        };
+        Confirm: {
+            token?: string;
         };
         Conflict: {
             diff?: components["schemas"]["SemanticDiffEntry"][];
@@ -34882,10 +35097,13 @@ export interface components {
             channel?: string;
             /** Format: uuid */
             job?: string;
+            /** Format: date-time */
+            opened?: string;
             reason?: string;
             /** Format: date-time */
             receipt?: string;
             retryable?: boolean;
+            watched?: boolean;
         };
         DemandEntry: {
             /** Format: int64 */
@@ -35324,6 +35542,7 @@ export interface components {
             validateReferences?: boolean;
         };
         Dispatch: {
+            controlTotal?: string;
             dataset?: string;
             /** Format: date */
             due?: string;
@@ -36946,6 +37165,10 @@ export interface components {
             query?: string;
             state?: string;
         };
+        Follow: {
+            phase?: string;
+            resolution?: string;
+        };
         FollowUp: {
             action?: string;
             dataset?: components["schemas"]["JsonNode"];
@@ -38351,6 +38574,11 @@ export interface components {
         LookupInput: {
             query?: components["schemas"]["Lookup"];
             report?: components["schemas"]["Command"];
+        };
+        Manifest: {
+            applied?: boolean;
+            files?: components["schemas"]["Candidate"][];
+            token?: string;
         };
         Mapping: {
             field?: string;
@@ -39942,6 +40170,59 @@ export interface components {
         } & (Omit<components["schemas"]["ConditionNode"], "type"> & {
             child?: components["schemas"]["CompareNode"] | components["schemas"]["GroupNode"] | components["schemas"]["NotNode"];
         });
+        Observation: {
+            cell?: string;
+            current?: string;
+            phase?: string;
+            prior?: string;
+            resolution?: string;
+            rule?: string;
+            /** Format: int32 */
+            streak?: number;
+            triggered?: boolean;
+        };
+        ObservationChange: {
+            /** Format: int32 */
+            checks?: number;
+            id?: string;
+            /** Format: int32 */
+            minutes?: number;
+            op?: string;
+            /** Format: int32 */
+            revision?: number;
+        };
+        ObservationEntry: {
+            /** Format: date-time */
+            checked?: string;
+            conditions?: string;
+            /** Format: date-time */
+            due?: string;
+            /** Format: date-time */
+            expires?: string;
+            id?: string;
+            items?: components["schemas"]["ObservationItem"][];
+            kind?: string;
+            /** Format: int32 */
+            minutes?: number;
+            parent?: string;
+            /** Format: int32 */
+            remaining?: number;
+            /** Format: int32 */
+            revision?: number;
+            state?: string;
+        };
+        ObservationFeed: {
+            entries?: components["schemas"]["ObservationEntry"][];
+            reviewId?: string;
+        };
+        ObservationItem: {
+            label?: string;
+            /** Format: int32 */
+            reminders?: number;
+            /** Format: int64 */
+            since?: number;
+            status?: string;
+        };
         ObserveChangeSetRequest: {
             interactionContext?: components["schemas"]["JsonNode"];
         };
@@ -40512,6 +40793,7 @@ export interface components {
             messages?: {
                 [key: string]: unknown;
             };
+            messageTag?: string;
             navigation?: components["schemas"]["CurrentNavigation"];
             pagePath?: string;
             /** Format: int32 */
@@ -41194,7 +41476,9 @@ export interface components {
         };
         Panel: {
             assigned?: boolean;
+            controlTotal?: string;
             dataset?: string;
+            difference?: string;
             /** Format: date */
             due?: string;
             field?: string;
@@ -42062,6 +42346,19 @@ export interface components {
             pluginName?: string;
             summary?: string;
         };
+        PluginGrantChange: {
+            after?: string[];
+            before?: string[];
+            code?: string;
+            rolePid?: string;
+        };
+        PluginGrantUpgradeRequest: {
+            changes?: components["schemas"]["PluginGrantChange"][];
+            pluginId?: string;
+            pluginPid?: string;
+            tenant?: string;
+            version?: string;
+        };
         PluginHandoverContractSummary: {
             capabilities?: string[];
             contractId?: string;
@@ -42214,9 +42511,31 @@ export interface components {
                 [key: string]: string;
             };
             roles?: components["schemas"]["RoleDefinitionDTO"][];
+            rules?: components["schemas"]["PluginPolicyRule"][];
             savedViews?: components["schemas"]["SavedViewDefinitionDTO"][];
+            slaConfigs?: components["schemas"]["PluginSlaConfig"][];
             upgradesFrom?: string[];
             version?: string;
+        };
+        PluginPolicyInput: {
+            /** Format: date-time */
+            asOf?: string;
+            facts?: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            startedAt?: string;
+            version?: string;
+        };
+        PluginPolicyRule: {
+            field?: string;
+            onMatch?: string;
+            operator?: string;
+            otherwise?: string;
+            ruleCode?: string;
+            ruleContent?: string;
+            ruleContentFile?: string;
+            threshold?: number;
         };
         PluginResource: {
             action?: string;
@@ -42261,6 +42580,26 @@ export interface components {
             /** Format: date-time */
             userModifiedAt?: string;
         };
+        PluginSlaConfig: {
+            businessCalendar?: boolean;
+            deadlineMode?: string;
+            deadlineValue?: string;
+            enabled?: boolean;
+            name?: string;
+            ruleBinding?: {
+                [key: string]: unknown;
+            };
+            slaKey?: string;
+            suspendPolicy?: string;
+            targetKey?: string;
+            targetType?: string;
+            warningRules?: components["schemas"]["PluginSlaWarning"][];
+        };
+        PluginSlaWarning: {
+            action?: string;
+            recipients?: string;
+            threshold?: string;
+        };
         PluginValidationMessage: {
             category?: string;
             code?: string;
@@ -42293,21 +42632,12 @@ export interface components {
             status?: string;
         };
         Policy: {
+            cell?: string;
             /** Format: int32 */
-            automaticReminderLimit?: number;
-            defaultDefinitionPid?: string;
-            forceApproval?: boolean;
-            /** Format: int32 */
-            lateWindowMinutes?: number;
-            quietEnd?: string;
-            quietStart?: string;
-            reminderAt?: string;
-            /** Format: int32 */
-            reminderDedupeMinutes?: number;
-            /** Format: int32 */
-            revision?: number;
-            /** Format: int32 */
-            securityRevision?: number;
+            keep?: number;
+            limit?: string;
+            rule?: string;
+            workdays?: string[];
         };
         PolicyCreateDTO: {
             allowedEditors?: string[];
@@ -42491,6 +42821,7 @@ export interface components {
         Proposal: {
             columns?: string[];
             intent?: components["schemas"]["ReaderIntent"];
+            levels?: string[];
             mode?: string;
             rank?: string;
             rows?: string[];
@@ -44687,6 +45018,7 @@ export interface components {
             format?: string;
             holidays?: string[];
             input?: components["schemas"]["Command"];
+            policy?: components["schemas"]["Policy"];
             upstreams?: string[];
             weekdaysOnly?: boolean;
             zone?: string;
@@ -46170,6 +46502,7 @@ export interface components {
             pluginName?: string;
             pluginPid?: string;
             pluginVersion?: string;
+            policyKeys?: string[];
             summaryCounts?: {
                 [key: string]: number;
             };
@@ -52075,6 +52408,54 @@ export interface operations {
             };
         };
     };
+    applyAnalysisAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisActionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAnalysisActionReceipt"];
+                };
+            };
+        };
+    };
+    downloadAnalysisWorkbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+        };
+    };
     chat: {
         parameters: {
             query?: never;
@@ -52255,6 +52636,30 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream;charset=UTF-8": components["schemas"]["SseEmitter"];
+                };
+            };
+        };
+    };
+    analysisObservations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObservationChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseObservationFeed"];
                 };
             };
         };
@@ -67401,6 +67806,7 @@ export interface operations {
         parameters: {
             query: {
                 locale: string;
+                messageTag?: string;
                 pagePath?: string;
             };
             header?: never;
@@ -80079,6 +80485,34 @@ export interface operations {
             };
         };
     };
+    evaluatePluginPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                kind: string;
+                pluginId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": Record<string, never>;
+                };
+            };
+        };
+    };
     listPluginResources: {
         parameters: {
             query?: never;
@@ -81648,6 +82082,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResourceOwnershipInfo"];
+                };
+            };
+        };
+    };
+    upgradePluginRoleGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginGrantUpgradeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInteger"];
                 };
             };
         };
@@ -84029,6 +84487,80 @@ export interface operations {
             };
         };
     };
+    reportDiscussion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Annotation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListComment"];
+                };
+            };
+        };
+    };
+    followReportSignal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Follow"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseObservation"];
+                };
+            };
+        };
+    };
+    reportObservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseObservation"];
+                };
+            };
+        };
+    };
     catalog: {
         parameters: {
             query?: {
@@ -84367,6 +84899,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListMapStringObject"];
+                };
+            };
+        };
+    };
+    pruneReportFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirm"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseManifest"];
                 };
             };
         };

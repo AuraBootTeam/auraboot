@@ -11,18 +11,22 @@
   },
   "files": [
     "dist",
+    "templates",
     "schemas",
     "skills",
     "README.md",
+    "LIFECYCLE.md",
     "CHANGELOG.md"
   ],
   "scripts": {
     "build": "node scripts/copy-schemas.mjs && tsc",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run build",
+    "prepublishOnly": "npm run build && node ../../scripts/audit-dsl-coverage.mjs && node ../../scripts/check-agent-release.mjs",
     "dev": "tsx src/index.ts",
     "lint": "tsc --noEmit",
     "test": "vitest run",
+    "test:mcp:live": "node scripts/test-mcp-live.mjs",
+    "test:consumer": "node scripts/test-consumer.mjs",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"
   },

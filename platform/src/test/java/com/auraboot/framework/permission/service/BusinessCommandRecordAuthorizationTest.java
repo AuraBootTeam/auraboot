@@ -67,6 +67,22 @@ class BusinessCommandRecordAuthorizationTest {
         MetaContext.clear(); TransactionSynchronizationManager.clear();
     }
 
+    @Test void commandPermitSkipsOnlyTheCoveredResourceLookup() {
+        var domains = new DomainCommandAuthorization(snapshots, bindings);
+        when(snapshots.hasDomainModel(eq(100L), anyString())).thenReturn(true);
+        when(snapshots.resourcePermissionCodes(eq(100L), anyString(), eq("read"))).thenReturn(List.of());
+        MetaContext.runWithCommandPermitPlan("TARGET", 1L, MODEL, "receipt-1", () -> {
+            domains.requireResource(MODEL, "read");
+            verify(snapshots, never()).hasDomainModel(any(), anyString());
+            assertThatThrownBy(() -> domains.requireResource("another_model", "read"))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        });
+        assertThatThrownBy(() -> domains.requireResource(MODEL, "read"))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(snapshots).hasDomainModel(100L, "another_model");
+        verify(snapshots).hasDomainModel(100L, MODEL);
+    }
+
     @Test void emptyEmployeeGrantsDoNotFallBackToHumanLookup() {
         var domains = new DomainCommandAuthorization(snapshots, bindings);
         DigitalEmployeeSubject employee = (tenant, user, member) ->

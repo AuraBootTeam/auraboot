@@ -56,6 +56,25 @@ class AuraBotChatServiceResumeSnapshotTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
+    void aSeparateProposalIsNotAnUncertainWriteOrAnImplicitApproval() {
+        var service = newService();
+        for (boolean success : List.of(true, false)) {
+            var assistant = LlmMessageTapeSupport.buildAssistantMessage(List.of(
+                    LlmChatResponse.ContentBlock.builder().type("tool_use").id("first").name("task").input(Map.of()).build(),
+                    LlmChatResponse.ContentBlock.builder().type("tool_use").id("second").name("quote").input(Map.of()).build()));
+            var tape = new java.util.ArrayList<>(List.of(assistant));
+            tape.add(LlmMessageTapeSupport.buildToolResultMessage(List.of(
+                    LlmMessageTapeSupport.buildToolResultBlock(objectMapper, "first", Map.of("success", success)))));
+            assertThat(service.completeUnstartedCalls(tape, success)).isOne();
+            String added = tape.getLast().getContent().toString();
+            assertThat(added).contains("second", "notExecuted").doesNotContain("first");
+            assertThat(added.contains("own confirmation")).isEqualTo(success);
+            assertThat(service.completeUnstartedCalls(tape, success)).isZero();
+        }
+        org.mockito.Mockito.verifyNoInteractions(toolLoopService, chatToolExecutor, llmProviderFactory);
+    }
+
+    @Test
     void deniedToolClosesPersistedTapeWithoutCallingToolOrModel() throws Exception {
         var assistant = LlmMessageTapeSupport.buildAssistantMessage(List.of(
                 LlmChatResponse.ContentBlock.builder().type("tool_use").id("denied-call")

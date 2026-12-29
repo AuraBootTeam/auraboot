@@ -11,6 +11,9 @@ import static org.mockito.Mockito.when;
 
 import com.auraboot.framework.permission.mapper.RecordShareMapper;
 import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import static org.mockito.ArgumentMatchers.eq;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -59,5 +62,24 @@ class RecordSharePresenceCacheTest {
         cache.evictRecord(7L, "orb_plan", "PID1");
         assertThat(cache.hasActiveShares(7L, "orb_plan", "PID1", Instant.now())).isTrue();
         verify(mapper, times(2)).hasActiveSharesByRecordPid(anyLong(), anyString(), anyString(), any(Instant.class));
+    }
+
+    @Test
+    void batchLoadsOnlyMissesAndNeverSharesPresenceAcrossTenantOrModel() {
+        var mapper = mock(RecordShareMapper.class);
+        var cache = new RecordSharePresenceCache(mapper);
+        var ids = Set.of("a", "b");
+        when(mapper.activeSharePids(eq(7L), eq("shipment"), any(), any())).thenReturn(List.of("a"));
+        cache.prefetch(7L, "shipment", ids);
+        cache.prefetch(7L, "shipment", ids);
+        verify(mapper).activeSharePids(eq(7L), eq("shipment"), any(), any());
+        assertThat(cache.hasActiveShares(7L, "shipment", "a", Instant.now())).isTrue();
+        assertThat(cache.hasActiveShares(7L, "shipment", "b", Instant.now())).isFalse();
+        verify(mapper, times(0)).hasActiveSharesByRecordPid(anyLong(), anyString(), anyString(), any());
+        assertThat(cache.hasActiveShares(8L, "shipment", "a", Instant.now())).isFalse();
+        assertThat(cache.hasActiveShares(7L, "receipt", "a", Instant.now())).isFalse();
+        cache.evictRecord(7L, "shipment", "b");
+        cache.prefetch(7L, "shipment", ids);
+        verify(mapper).activeSharePids(eq(7L), eq("shipment"), eq(List.of("b")), any());
     }
 }

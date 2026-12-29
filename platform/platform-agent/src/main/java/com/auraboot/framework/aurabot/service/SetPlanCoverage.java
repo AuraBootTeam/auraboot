@@ -10,10 +10,12 @@ final class SetPlanCoverage {
     private final Set<String> branches = new LinkedHashSet<>();
     private final Set<String> explicitChoices = new LinkedHashSet<>();
     private final Set<String> requestedObjects = new LinkedHashSet<>();
+    private final Set<String> timelines = new LinkedHashSet<>();
+    private final Map<String, String> timelineObjects = new java.util.LinkedHashMap<>();
     private boolean started;
 
     static boolean membershipOnly(String question) {
-        return question != null && question.matches("(?is).*(哪些|筛选.{0,40}(?:没有|不存在|未见)|\\bwhich\\b).*")
+        return question != null && question.matches("(?is).*(哪些|筛选.{0,40}(?:没有|不存在|未见|存在)|\\bwhich\\b).*")
                 && !question.matches("(?is).*(指标|统计|合计|汇总|总额|总数|平均|最大|最小|排名|排序|前\\s*\\d+|分组|几笔|多少|笔数|数量|总金额"
                         + "|至少\\s*\\d+|\\b(count|rank|sum|avg|average|total|top|group by|max|min)\\b).*");
     }
@@ -43,8 +45,14 @@ final class SetPlanCoverage {
         if (result.get("level") instanceof Number n && n.intValue() > 0
                 && input.get("inspect") instanceof List<?> path && !path.isEmpty()) {
             branches.add(label(path.getFirst()));
+            if (n.intValue() == 1 && path.size() == 1 && path.getFirst() instanceof String step
+                    && timelines.contains(step) && result.get("object") instanceof String object
+                    && List.of().equals(result.get("next"))) {
+                timelineObjects.put(step, object);
+            }
         }
         if (result.get("timelines") instanceof List<?> options) {
+            options.stream().filter(String.class::isInstance).map(String.class::cast).forEach(timelines::add);
             var mentioned = options.stream().map(String::valueOf).filter(question::contains).toList();
             if (mentioned.size() == 1) branches.add(mentioned.getFirst());
         }
@@ -104,6 +112,12 @@ final class SetPlanCoverage {
                 if (issue != null) return issue;
                 missing.remove(label(path.getFirst()));
                 path.forEach(step -> objects.remove(label(step)));
+                // An inspected terminal timeline already reaches its authorized object.
+                // Do not require a fictitious extra hop or accept a similar field label.
+                if (path.size() == 1 && path.getFirst() instanceof String step) {
+                    String object = timelineObjects.get(step);
+                    if (object != null) objects.remove(object);
+                }
             }
             if (rule.get("filters") instanceof List<?> filters) {
                 for (Object item : filters) {

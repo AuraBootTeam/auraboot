@@ -15,7 +15,7 @@ import { useAuth } from '~/contexts/AuthContext';
 import { useActionHandler } from '~/framework/meta/hooks/useActionHandler';
 import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import { authorizationMethodCodes, authorizationMethodLabel } from './member-detail-labels';
-import FormDialog from '~/framework/meta/runtime/actions/FormDialog';
+import { StandaloneFormDialog } from '~/framework/meta/runtime/actions/FormDialogProvider';
 
 // --- Types ---
 
@@ -573,7 +573,7 @@ export default function MemberDetailPage() {
           <AccessHistoryTab records={accessHistory} loaded={historyLoaded} failed={historyFailed} l={l} />
         )}
       </div>
-      <FormDialog />
+      <StandaloneFormDialog />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 // web-admin/app/framework/meta/runtime/reference-create/__tests__/ReferenceCreateDialog.test.tsx
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { LazyReferenceCreateDialog } from '../LazyReferenceCreateDialog';
 import { ReferenceCreateDialog } from '../ReferenceCreateDialog';
 
 const formHook = vi.hoisted(() => ({
@@ -36,6 +37,22 @@ vi.mock('~/framework/meta/rendering/DslFormRenderer', () => ({
 describe('ReferenceCreateDialog', () => {
   beforeEach(() => {
     formHook.useDslForm.mockClear();
+  });
+
+  it('starts the nested form only when opened and unmounts on close', async () => {
+    const props = {
+      targetModel: 'customer',
+      createCommand: 'customer:create',
+      executeCommand: vi.fn(),
+      onCreated: vi.fn(),
+      onClose: vi.fn(),
+    };
+    const { rerender } = render(<LazyReferenceCreateDialog {...props} open={false} />);
+    expect(formHook.useDslForm).not.toHaveBeenCalled();
+    rerender(<LazyReferenceCreateDialog {...props} open />);
+    expect(await screen.findByTestId('dsl-submit')).toBeInTheDocument();
+    rerender(<LazyReferenceCreateDialog {...props} open={false} />);
+    expect(screen.queryByTestId('dsl-submit')).toBeNull();
   });
 
   it('closes the embedded form on cancel without creating or selecting a record', () => {

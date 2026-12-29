@@ -19,7 +19,7 @@ export interface BackendCommandSession {
 }
 
 export async function backendLoginForCommands(
-  account = DEFAULT_TEST_ACCOUNT,
+  account: { email: string; password: string } = DEFAULT_TEST_ACCOUNT,
 ): Promise<BackendCommandSession> {
   const loginResp = await fetch(`${BACKEND_URL}/api/auth/login`, {
     method: 'post',
@@ -61,9 +61,7 @@ export async function backendLoginForCommands(
   };
   const scopedJwt = selected?.data?.jwt ?? '';
   if (!scopedJwt) {
-    throw new Error(
-      `tenant selection for ${business.tenantId} failed: HTTP ${selectResp.status}`,
-    );
+    throw new Error(`tenant selection for ${business.tenantId} failed: HTTP ${selectResp.status}`);
   }
   return {
     jwt: scopedJwt,

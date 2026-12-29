@@ -50,6 +50,6 @@ export function preloadPage(renderer: Page | undefined) {
   if (renderer) {
     // A speculative failure must not poison a later navigation. A failed
     // demand load is surfaced to the route error boundary by ClientPage.
-    void loaders.get(renderer)?.().catch(() => {});
+    return loaders.get(renderer)?.().catch(() => {});
   }
 }

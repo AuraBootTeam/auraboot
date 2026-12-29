@@ -1,3 +1,4 @@
+import { Signal } from './DeliveryPolicy';
 import { useEffect, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
 import { entryUrl, type EntryLink } from './grid/entry';
@@ -20,6 +21,8 @@ type Activity = {
     attempts: number;
     reason?: string;
     receipt?: string;
+    opened?: string;
+    watched?: boolean;
     retryable: boolean;
   };
 };
@@ -281,11 +284,23 @@ export function TaskCenter({
                         {r.delivery.reason && (
                           <span className="text-amber-800">{labels[r.delivery.reason]}</span>
                         )}
+                        {r.delivery.watched && <Signal key={r.delivery.job} job={r.delivery.job} />}
+                        {r.delivery.receipt && (
+                          <span>
+                            {r.delivery.opened
+                              ? t('已打开', 'Opened') +
+                                ' ' +
+                                new Date(r.delivery.opened).toLocaleString()
+                              : t('未打开', 'Unopened')}
+                          </span>
+                        )}
                         {r.delivery.receipt && (
                           <span className="break-all" data-testid="delivery-receipt">
                             {t('交付回执', 'Delivery receipt')} ·{' '}
-                            {t('已接收，未确认阅读', 'Received, reading unconfirmed')} ·{' '}
-                            {new Date(r.delivery.receipt).toLocaleString()} · {r.delivery.job}
+                            {r.delivery.opened
+                              ? t('已接收并打开', 'Received and opened')
+                              : t('已接收，未确认阅读', 'Received, reading unconfirmed')}{' '}
+                            · {new Date(r.delivery.receipt).toLocaleString()} · {r.delivery.job}
                           </span>
                         )}
                         {r.delivery.retryable && (

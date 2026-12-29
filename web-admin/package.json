@@ -1,7 +1,10 @@
 {
   "name": "auraboot-app",
   "private": true,
-  "sideEffects": false,
+  "sideEffects": [
+    "./app/framework/meta/rendering/pages/formControlManifest.client.ts",
+    "./app/framework/meta/rendering/components/runtime-component-loaders.ts"
+  ],
   "type": "module",
   "scripts": {
     "test:report-output": "playwright test -c playwright.report-output.config.ts",

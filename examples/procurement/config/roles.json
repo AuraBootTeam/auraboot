@@ -1,0 +1,34 @@
+[
+  {
+    "code": "pofx_buyer",
+    "name:zh-CN": "Purchase buyer",
+    "name:en": "Purchase buyer",
+    "description": "Dedicated purchasing buyer",
+    "permissions": [
+      "POFX.request.read",
+      "POFX.request.manage",
+      "meta.command.execute",
+      "model.pofx_supplier.read",
+      "model.pofx_request.read",
+      "model.pofx_line.read",
+      "model.pofx_notice.read",
+      "model.pofx_notice.create"
+    ]
+  },
+  {
+    "code": "pofx_reviewer",
+    "name:zh-CN": "Purchase reviewer",
+    "name:en": "Purchase reviewer",
+    "description": "Dedicated purchasing reviewer",
+    "permissions": [
+      "POFX.request.read",
+      "POFX.request.approve",
+      "meta.command.execute",
+      "model.pofx_supplier.read",
+      "model.pofx_request.read",
+      "model.pofx_line.read",
+      "model.pofx_notice.read",
+      "model.pofx_notice.create"
+    ]
+  }
+]

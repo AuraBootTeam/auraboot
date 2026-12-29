@@ -84,7 +84,8 @@ test('gate retains runtime while logs and Playwright outputs use independent rou
   for (const script of ['oss-e2e-gate-run.sh', 'hifi-golden-gate-run.sh']) {
     const gate = readFileSync(new URL(script, import.meta.url), 'utf8');
     assert.doesNotMatch(gate, /"\$GS" destroy/);
-    assert.match(gate, /keeping stack|runtime retained/);
+    assert.match(gate, /^trap retain EXIT$/m);
+    assert.match(gate, /keeping startup state; runtime status must be inspected|runtime retained:/);
   }
   assert.match(source, /runtime evidence begin/);
   assert.match(source, /ln -sfn "\$evidence_root\/logs" "\$sd\/logs"/);

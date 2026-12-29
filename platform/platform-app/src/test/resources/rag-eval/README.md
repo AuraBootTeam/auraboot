@@ -1,6 +1,6 @@
 # RAG + D7 evaluation — golden query set
 
-Spike-1 evaluation infrastructure. See [`docs/backlog/2026-05-27-rag-d7-eval-harness-design.md`](../../../../docs/backlog/2026-05-27-rag-d7-eval-harness-design.md).
+Spike-1 evaluation infrastructure. See `docs/backlog/2026-05-27-rag-d7-eval-harness-design.md` (original path `../../../../docs/backlog/2026-05-27-rag-d7-eval-harness-design.md`).
 
 ## Files
 

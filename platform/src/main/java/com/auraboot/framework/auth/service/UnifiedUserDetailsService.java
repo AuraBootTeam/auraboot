@@ -49,15 +49,15 @@ public class UnifiedUserDetailsService implements UserDetailsService {
     }
 
     public Login loadTenantLogin(String pid, Long tenantId, String sid, boolean readOnlyRequest) {
-        return loadTenantLogin(pid, tenantId, sid, readOnlyRequest, false);
+        return loadTenantLogin(pid, tenantId, sid, readOnlyRequest, LoginGeneration.Scope.IDENTITY);
     }
 
-    public Login loadTenantLogin(String pid, Long tenantId, String sid, boolean readOnlyRequest, boolean shell) {
+    public Login loadTenantLogin(String pid, Long tenantId, String sid, boolean readOnlyRequest, LoginGeneration.Scope scope) {
         if (!(userService instanceof com.auraboot.framework.user.service.impl.UserServiceImpl users)) return null;
         java.util.function.Supplier<LoginGeneration.Verified> load = () -> generations == null
                 ? new LoginGeneration.Verified(users.findLoginRow(pid, tenantId, sid), null, null)
-                : generations.read(pid, tenantId, sid, () -> users.findLoginRow(pid, tenantId, sid), shell);
-        var verified = readOnlyRequest && !shell
+                : generations.read(pid, tenantId, sid, () -> users.findLoginRow(pid, tenantId, sid), scope);
+        var verified = readOnlyRequest && scope == LoginGeneration.Scope.IDENTITY
                 ? pageReads.read(new PageLoginReads.Key(pid, tenantId, sid), load) : load.get();
         var row = verified.row();
         if (row == null) throw new UsernameNotFoundException("Unknown subject");

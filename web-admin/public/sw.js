@@ -116,7 +116,9 @@ self.addEventListener('fetch', (event) => {
 
   // API results depend on the current user and tenant. Never serve responses
   // cached by another session, or proxy unrelated products through PDA replay.
-  if (url.pathname.startsWith('/api/')) return;
+  // React Router streams carry the same session-bound data. Do not interpose
+  // a worker-owned response stream between the network and the route decoder.
+  if (url.pathname.startsWith('/api/') || url.pathname.endsWith('.data')) return;
 
   // Static assets: cache-first with network fallback
   event.respondWith(

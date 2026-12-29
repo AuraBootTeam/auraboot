@@ -16,6 +16,23 @@ import java.util.List;
  */
 @Mapper
 public interface PluginResourceMapper extends BaseMapper<PluginResource> {
+    @Select("""
+            SELECT pr.* FROM ab_plugin_resource pr
+            JOIN ab_plugin p ON p.pid = pr.plugin_pid AND p.tenant_id = pr.tenant_id
+            JOIN ab_role r ON r.id = pr.resource_id AND r.pid = pr.resource_pid
+                 AND r.plugin_pid = pr.plugin_pid AND r.tenant_id = pr.tenant_id AND r.code = pr.resource_code
+            WHERE pr.tenant_id = #{tenant} AND pr.plugin_pid = #{pluginPid} AND pr.resource_type = 'role'
+              AND pr.resource_code = #{code} AND pr.resource_pid = #{rolePid} AND pr.user_modified IS NOT TRUE
+              AND p.plugin_id = #{pluginId} AND p.version = #{version} AND p.deleted_flag = FALSE
+              AND p.status = 'installed' AND r.deleted_flag = FALSE AND r.status = 'active'
+              AND r.is_system = FALSE AND r.is_default = FALSE AND r.scope_type = 'tenant' AND r.type = 'custom'
+            FOR UPDATE
+            """)
+    @ResultMap("mybatis-plus_PluginResource")
+    PluginResource lockOwnedRole(@Param("tenant") Long tenant, @Param("pluginId") String pluginId,
+                                 @Param("pluginPid") String pluginPid, @Param("version") String version,
+                                 @Param("code") String code, @Param("rolePid") String rolePid);
+
     /** Ownership-only adoption invalidates cached source/import lists without replacing baselines. */
     @Update("UPDATE ab_plugin_resource SET plugin_pid=#{receiver} WHERE tenant_id=#{tenant} AND id=#{id} AND plugin_pid=#{source}")
     int adoptOwner(@Param("tenant") Long tenant, @Param("id") Long id,

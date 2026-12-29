@@ -22,7 +22,7 @@ import { SSR_LOADER_FETCH_TIMEOUT_MS } from '~/utils/fetchTimeout';
 type MessageBundle = { tag: string; messages: Record<string, string> };
 const bundles = new Map<string, MessageBundle>();
 
-function homeMessages(locale: string, raw: unknown, tag?: string, prior?: MessageBundle) {
+function validatedMessages(locale: string, raw: unknown, tag?: string, prior?: MessageBundle) {
   if (raw == null && tag && prior?.tag === tag) return prior.messages;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const messages = raw as Record<string, string>;
@@ -85,6 +85,7 @@ export async function fetchUserInfo(request: Request, includeMenus = false): Pro
     const params = includeMenus ? initializationParams(request) : null;
     type Bundle = Omit<PageInitialization, 'access'> & {
       navigation: Navigation;
+      messageTag?: string;
       pagePath?: string;
       allowed?: boolean;
     };
@@ -93,17 +94,18 @@ export async function fetchUserInfo(request: Request, includeMenus = false): Pro
       if (params) {
         const url = new URL(request.url);
         const prior = bundles.get(params.locale);
+        const query = prior ? { ...params, messageTag: prior.tag } : params;
         const home = url.pathname === '/home' && url.searchParams.get('workspace') !== 'analysis'
           ? await fetchResult<{ shell: Bundle; messageTag?: string } & NonNullable<PageInitialization['home']>['widgets']
               & { dashboard?: NonNullable<PageInitialization['home']>['dashboard'] | null }>(
               '/api/menu/session/landing',
-              { ...options, params: prior ? { ...params, messageTag: prior.tag } : params }, request,
+              { ...options, params: query }, request,
             )
           : null;
         // Older deployments may only provide the navigation endpoint.
         // Dashboard access is still checked independently in the route loader.
         const response = !home || home.httpStatus === 404 || home.httpStatus === 403
-          ? await fetchResult<Bundle>('/api/menu/session/initial', { ...options, params }, request)
+          ? await fetchResult<Bundle>('/api/menu/session/initial', { ...options, params: query }, request)
           : { ...home, data: home.data?.shell };
         if (response.httpStatus !== 404) {
           const data = response.data;
@@ -117,7 +119,7 @@ export async function fetchUserInfo(request: Request, includeMenus = false): Pro
               bootstrapStatus: typeof data.bootstrapStatus?.initialized === 'boolean' ? data.bootstrapStatus : undefined,
               accessPolicy: data.accessPolicy?.deploymentMode ? data.accessPolicy : undefined,
               spaces: Array.isArray(data.spaces) ? data.spaces : undefined,
-              messages: homeMessages(params.locale, data.messages, seed?.messageTag, prior),
+              messages: validatedMessages(params.locale, data.messages, data.messageTag ?? seed?.messageTag, prior),
               pendingCount: typeof data.pendingCount === 'number' && Number.isSafeInteger(data.pendingCount)
                 && data.pendingCount >= 0 ? data.pendingCount : undefined,
               access: data.pagePath && data.pagePath === params.pagePath && typeof data.allowed === 'boolean'

@@ -25,6 +25,10 @@ import { useSmartFieldMeta } from '~/plugins/core-designer/components/studio/hoo
 import { useSmartText } from '~/utils/i18n';
 import { FieldBase } from '~/ui/ui/field-base';
 
+const designerCurrencySymbols = new Map([
+  ['CNY', '¥'], ['JPY', '¥'], ['EUR', '€'], ['USD', '$'],
+]);
+
 export interface MoneyInputProps extends FormFieldProps {
   min?: number;
   max?: number;
@@ -34,6 +38,7 @@ export interface MoneyInputProps extends FormFieldProps {
   readOnly?: boolean;
   /** ISO 4217 currency code, e.g. "usd" */
   currencyCode?: string;
+  currency?: string;
   /** Display symbol, e.g. "$" */
   currencySymbol?: string;
   /** Base (home) currency symbol, e.g. "Y" */
@@ -77,7 +82,8 @@ const MoneyInput: React.FC<MoneyInputProps> = ({
   max,
   precision = 2,
   size = 'medium',
-  currencySymbol = '',
+  currency,
+  currencySymbol = currency ? designerCurrencySymbols.get(currency) ?? '' : '',
   baseCurrencySymbol = '\u00a5',
   exchangeRate,
   showBaseEquivalent = true,

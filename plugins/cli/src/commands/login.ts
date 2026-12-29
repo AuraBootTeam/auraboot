@@ -3,6 +3,7 @@ import inquirer from 'inquirer';
 import { login, resolveBaseUrl, loadConfig, type UserSpace } from '../client/auth.js';
 
 interface LoginOptions {
+  agentMode?: boolean;
   env?: string;
   user?: string;
   password?: string;
@@ -21,6 +22,10 @@ export async function loginCommand(options: LoginOptions): Promise<void> {
   let password = options.password || process.env.AURA_PASSWORD;
 
   if (!email || !password) {
+    if (options.agentMode) {
+      console.error('Machine login requires --user and --password or AURA_USER and AURA_PASSWORD.');
+      process.exit(1);
+    }
     const answers = await inquirer.prompt([
       ...(!email ? [{
         type: 'input' as const,
@@ -49,6 +54,7 @@ export async function loginCommand(options: LoginOptions): Promise<void> {
     // If user has multiple spaces and didn't specify --tenant, prompt interactively
     if (!tenantName && result.spaces.length > 1 && !result.selectedSpace) {
       console.log();
+      if (options.agentMode) throw new Error('Multiple workspaces. Login requires --tenant.');
       console.log(chalk.yellow('Multiple workspaces available:'));
       const { chosen } = await inquirer.prompt([{
         type: 'list',

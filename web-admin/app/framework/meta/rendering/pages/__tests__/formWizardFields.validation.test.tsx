@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useFormValidation } from '../formPage/useFormValidation';
 import { collectFormFieldDataTypes } from '../formPage/formRecordValues';
@@ -90,7 +90,7 @@ describe('Wizard fields retain the native form contract', () => {
     expect(result.current.validateFormBeforeSubmit().fieldErrors.futureValue).toBeTruthy();
   });
 
-  it('blocks Next and final submission for syntactically valid JSON with missing nested fields', () => {
+  it('blocks Next and final submission for syntactically valid JSON with missing nested fields', async () => {
     const current = {
       ...section,
       fields: [
@@ -139,6 +139,7 @@ describe('Wizard fields retain the native form contract', () => {
         } as any),
       { initialProps: { value: '{"repositories":[{}]}' } },
     );
+    await waitFor(() => expect(result.current).toBeTruthy());
     expect(
       result.current.validateFormBeforeSubmit([current]).fieldErrors.definitionDraft,
     ).toContain('Repository name');

@@ -962,6 +962,7 @@ sys.stdout.buffer.write(out.getvalue())`,
   const asset = center.getByTestId('asset-report-' + pid);
   const anchor = center.getByLabel(/业务日期|Business date/);
   const zone = center.getByLabel(/业务时区|Business time zone/);
+  await center.getByRole('button', { name: /期间与认证|Period and certification/ }).click();
   await center.getByLabel(/期间类型|Period type/).selectOption('fiscalMonth');
   await anchor.fill('2024-02-29');
   await zone.selectOption('America/New_York');
@@ -969,6 +970,7 @@ sys.stdout.buffer.write(out.getvalue())`,
   const run = await sealBlock(page);
   await expect(page).toHaveURL(new RegExp('/reports/view/' + pid));
   const february = page.url();
+  await expect(page.getByText('2024年02月29日', { exact: true }).first()).toBeVisible();
   expect(run.pages).toBe(4);
   await page.getByRole('button', { name: /纸面排版|Paper layout/ }).click();
   const { result, root } = await outputs(page, run, 'crossG07');
@@ -1011,6 +1013,8 @@ sys.stdout.buffer.write(out.getvalue())`,
     await ready.click();
     const sheets = workbook(readFileSync(await (await download).path()));
     expect(sheets[0]).toContain(gross);
+    await expect(ready).toHaveCSS('background-color', /rgb\((29, 78, 216|30, 64, 175)\)/);
+    await expect(ready).toHaveCSS('color', 'rgb(255, 255, 255)');
     await page.getByRole('link', { name: /返回分析中心|Back to analysis center/ }).click();
     await expect(anchor).toHaveValue(day);
   }

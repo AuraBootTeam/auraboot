@@ -27,6 +27,52 @@ final class AggregateBranchReader {
     private final Map<List<?>, Map<String, String>> ancestors = new HashMap<>();
     private int remaining;
     private String currency;
+    private String target;
+    private boolean split;
+    private java.time.LocalDate asOf;
+    private final Map<String, MetricExchange.Quote> quotes = new LinkedHashMap<>();
+
+    void configureCurrency(Map<?, ?> plan, List<Measure> measures) {
+        if (plan.containsKey("rateDate") && !plan.containsKey("currency")) {
+            throw unavailable();
+        }
+        if (!plan.containsKey("currency")) {
+            return;
+        }
+        var mode = title(plan.get("currency"));
+        if (measures.stream().anyMatch(m -> m.unitField() == null)) {
+            throw unavailable();
+        }
+        if ("split".equals(mode)) {
+            if (plan.containsKey("rateDate") || !"all".equals(plan.get("groupBy"))
+                    || plan.containsKey("orderBy") || plan.containsKey("having")) {
+                throw unavailable();
+            }
+            split = true;
+        } else {
+            if (!mode.matches("[A-Z]{3}")) {
+                throw unavailable();
+            }
+            asOf = java.time.LocalDate.parse(title(plan.get("rateDate")));
+            if (asOf.isAfter(java.time.LocalDate.now())) {
+                throw unavailable();
+            }
+            target = mode;
+        }
+    }
+
+    String evidence() {
+        if (split) {
+            return "。按原币分列，未换算";
+        }
+        if (target == null) {
+            return "";
+        }
+        return "。按 " + asOf + " 当日或之前最近汇率折算 " + target + "，按原币汇总后换算：" +
+                quotes.entrySet().stream().map(e -> e.getKey() + " × " + e.getValue().factor().toPlainString()
+                        + "（" + e.getValue().effective() + "）").collect(java.util.stream.Collectors.joining("、"));
+    }
+
 
     AggregateBranchReader(RelatedSetQuery lists, AggregateQueryService queries, Map<String, String> groups) {
         this.lists = lists;
@@ -36,7 +82,7 @@ final class AggregateBranchReader {
     }
 
     String currency() {
-        return currency;
+        return target != null ? target : currency;
     }
 
     private static MetricConfig metric(String op, String field, String alias) {
@@ -115,44 +161,58 @@ final class AggregateBranchReader {
             request.setFilters(filters);
             request.setDimensions(unitField == null ? List.of(join) : List.of(join, unitField));
             request.setMetrics(metrics);
-            // A valid batch yields at most one group per parent. Read one extra to detect overflow.
-            request.setLimit(batch.size() + 1);
+            int capacity = split || target != null ? 500 : batch.size();
+            request.setLimit(capacity + 1);
             var result = queries.execute(request);
-            if (result == null || result.getRows() == null || result.getRows().size() > batch.size()) {
+            if (result == null || result.getRows() == null || result.getRows().size() > capacity) {
                 throw unavailable();
             }
             var seen = new HashSet<String>();
             for (var row : result.getRows()) {
-                if (!(row.get(join) instanceof String id) || !batch.contains(id) || !seen.add(id)) {
+                String source = unitField == null ? "" : title(row.get(unitField));
+                if (!(row.get(join) instanceof String id) || !batch.contains(id) || !seen.add(id + ":" + source)) {
                     throw unavailable();
                 }
-                checkUnit(unitField, row);
+                var factor = checkUnit(source, unitField);
+                String group = split ? source : parents.get(id);
                 for (int i : indices) {
-                    var total = results.get(i).computeIfAbsent(parents.get(id), ignored -> new Total());
-                    merge(total, row, measures.get(i).op(), i);
+                    var total = results.get(i).computeIfAbsent(group, ignored -> new Total());
+                    merge(total, row, measures.get(i).op(), i, factor);
                 }
             }
         }
     }
 
-    private void checkUnit(String unitField, Map<String, Object> row) {
+    private BigDecimal checkUnit(String unit, String unitField) {
         if (unitField == null) {
-            return;
+            return BigDecimal.ONE;
         }
-        String unit = title(row.get(unitField));
+        if (!unit.matches("[A-Z]{3}")) {
+            throw unavailable();
+        }
+        if (split) {
+            return BigDecimal.ONE;
+        }
+        if (target != null) {
+            if (quotes.size() >= 16 && !quotes.containsKey(unit)) {
+                throw unavailable();
+            }
+            return quotes.computeIfAbsent(unit, key -> lists.quote(key, target, asOf)).factor();
+        }
         if (!unit.matches("[A-Z]{3}") || currency != null && !unit.equals(currency)) {
             throw unavailable();
         }
         currency = unit;
+        return BigDecimal.ONE;
     }
 
-    private static void merge(Total total, Map<String, Object> row, String op, int index) {
+    private static void merge(Total total, Map<String, Object> row, String op, int index, BigDecimal factor) {
         BigDecimal size = number(row.get("fact_count"));
         boolean count = "count".equals(op);
         if (!count && number(row.get("known_" + index)).compareTo(size) != 0) {
             throw unavailable();
         }
         BigDecimal value = count ? size : number(row.get("value_" + index));
-        total.add(op, size.longValueExact(), value);
+        total.add(op, size.longValueExact(), value.multiply(factor));
     }
 }

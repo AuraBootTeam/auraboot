@@ -7,13 +7,30 @@ AuraBoot Plugin CLI — scaffold, validate, build, and publish plugins.
 Requires Node.js 20 or newer. This minimum includes the patched HTTP transport dependency.
 
 ```bash
-# Run directly via npx (no install needed)
-cd plugins/cli && pnpm install
-npx tsx src/index.ts plugin <command>
-
-# The package is not published to npm yet; run from source
-# (an `aura plugin` alias will become available once published).
+# From the repository root
+cd plugins/cli
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+npm test
+npm run test:consumer
+node dist/index.js skills list
 ```
+
+The consumer check packs the current build and installs it in a temporary
+project using the public npm registry and an empty home. It requires no
+AuraBoot service or login. Run the build first after changing sources.
+Use the installed aura binary or invoke node with the absolute dist/index.js
+path. For local work use the bundled schemas. Verify live capabilities before import.
+
+### Local automation
+
+Use `--agent-mode` or `--format json` with `plugin init`, `plugin validate`,
+`plugin build` and `dsl plan`. These commands emit one JSON document with
+`schemaVersion: 1`, `command`, `ok`, counts, `errors` and `warnings`.
+Init skips prompts and returns targetDir. Build returns outputFile. Plan keeps
+its top-level baseline and change fields. Inspect exit status and stdout together.
+A failure returns a nonzero status. Workbench error paths start at /pages in
+the merged resource tree. Read expected and agentInstruction before retrying.
 
 ## Commands
 
@@ -171,6 +188,7 @@ a profile with `aura mcp serve --profile <name>` or the `AURA_MCP_PROFILE` env v
 | `list_agents` / `list_tools` | read | Inspect the ACP agent registry. |
 | `dispatch_agent` | read | Hand a task off to an agent (Professional license). |
 | `ask_aurabot` | read | Forward a natural-language question to AuraBot. |
+| `query_dsl_schema` | read | List bundled names or retrieve one versioned schema or capability. |
 | `query_dsl_capabilities` | read | Canonical map of supported kinds / blocks / data types — call before generating any schema. |
 | `query_existing_models` | read | List models in tenant; call before `create_model` to avoid collisions. |
 | `query_page_schemas` | read | List V2 page schemas; call before `create_page_schema`. |
@@ -251,7 +269,7 @@ Skills are the discovery + workflow layer: they tell your agent *when* to use Au
 themselves — the platform stays the sole authority on permissions.
 
 ```bash
-aura skills list                                  # the 6 bundled skills
+aura skills list                                  # the 7 bundled skills
 aura skills install                               # into all clients under cwd
 aura skills install --client claude --root .      # just Claude Code, explicit root
 aura skills update --client claude --root .       # refresh stale copies (install alias)
@@ -372,3 +390,305 @@ Only backend MCP push/pull synchronization requires the installed agent. Profile
 tenant pinning and backend authorization retain their existing authority; an
 installed module does not grant any of them. Reconnect after changing assemblies
 so the tool list is rediscovered; actions do not reuse persistent installation facts.
+
+## Offline DSL contracts
+
+Use Node 22+ for live tenants with numeric 64-bit IDs. A runtime that cannot
+recover the original decimal digits rejects an unsafe ID. Keep tenant IDs as
+strings in automation. From the [OSS quick start](../../AGENTS.md), run these
+commands in the generated plugin.
+
+```bash
+aura schema list
+aura schema get field --examples
+aura schema get block.table
+aura schema get action.command.execute
+aura schema get enum.BlockType
+aura schema export --dir ./exported
+aura --agent-mode plugin validate . --strict
+aura test plan .
+```
+
+Schema commands and test plans emit JSON. Use the draft-07 schema for a
+single resource, or the exported array schemas for config files. Add
+`--ide` to plugin init for local VS Code associations. Export to a new
+directory. Existing schema files are protected from replacement. Components
+and dispatcher surfaces can return capability data only. An empty examples
+array means the catalog has no curated example. In MCP use
+`query_dsl_schema` with an optional name for the bundled snapshot and
+`query_dsl_capabilities` to check the connected instance.
+
+Structural validation cannot determine whether a referenced field is bound
+or a permission exists. Use strict checks and pass each declared local
+dependency with `--dependency ../path` to validate, build and import. The
+directory is for resolution only. Install dependencies separately in version
+order. For commands or blocks outside the catalog consult the runtime contract.
+Test plan emits candidate cases with `executed: false`. See the
+[testing Skill](skills/auraboot-testing/SKILL.md) for behavioral checks.
+
+## Live acceptance
+
+Use an authorized disposable OSS instance with two distinct test tenants,
+a local backend, web and BFF, and the core-meta, platform-admin, page-manager
+and org-management plugins installed. No additional sandbox service is needed.
+Use the existing [deployment](../../DEPLOY.md) and [web test profiles](../../docs/e2e/).
+Supply secrets through a private launcher. Never put them in arguments, reports,
+source files or browser screenshots. The following names form the configuration
+template. Use absolute paths outside the checkout.
+
+| Variable | Value |
+|---|---|
+| AURA_API_URL | Bare backend origin on localhost or 127.0.0.1 |
+| PLAYWRIGHT_BASE_URL | Local web origin for the same stack |
+| AURA_TEST_TENANT, AURA_TOKEN | Source tenant decimal ID and installer JWT, also allowed to manage synthetic members |
+| AURA_REPLAY_TENANT, AURA_REPLAY_TOKEN | Second disposable tenant ID and installer JWT |
+| PW_STORAGE_DIR | Private browser state directory containing admin.json for the source tenant |
+| AURA_EVIDENCE_ROOT | New directory under a private existing parent for this run |
+| AURA_SECOND_TOKEN | Separate tenant token for MCP, may use the replay token |
+| AURA_TEST_MODEL | Model visible only in the source tenant, e.g. a separately installed tickets_sample |
+
+For ordinary development only the target and its login are needed. Run
+`aura doctor --development --expect-tenant "$AURA_TEST_TENANT"` before
+import. Check health, tenant, plugin management permission, platform version
+and registry version. This is a read-only compatibility check. It cannot prove
+that every runtime feature or specific operation is authorized.
+Use `aura plugin import . --dry-run` to check the local plugin and server
+validation result. The displayed counts are local inputs. Review the live
+diff and conflict policy separately. With explicit approval, use
+`aura plugin import . --yes`. The default import strategy stops on conflict.
+Publish is separate and defaults to overwrite.
+
+Run from the repository root after building the CLI, installing the workspace
+with pnpm and provisioning Chromium. Use the existing auth project only when
+its fixture credentials and tenant match the source. Otherwise supply a
+storage state from the authorized test session. Keep authentication state
+outside the evidence directory.
+
+```bash
+(cd web-admin && pnpm exec playwright test --project=auth --no-deps --workers=1 -g 'authenticate as admin')
+(cd web-admin && pnpm exec tsx scripts/test-agent-delivery.mjs)
+(cd plugins/cli && npm run test:mcp:live)
+node scripts/check-plugin-sdk-consumer.mjs
+(cd scripts/ci && python3 -B -m unittest test_open_platform_canary_tools.ReceiverTests)
+```
+
+The delivery script creates a unique plugin in both tenants, tests a required
+field, submits and edits a ticket, verifies denial with a temporary member,
+and suspends that member. It checks the same artifact in the replay tenant,
+upgrades only version and title, forces a conflict, then reimports the original
+artifact. MCP creates and suspends a separate member. Preserve the tenant and
+run namespace on failure. Retire the disposable tenants through their owner
+after review. Never run these fixtures against a shared customer database.
+
+For SDK integration run the following with a fresh evidence directory. The
+local event fixture requires the isolated E2E backend's loopback receiver
+allowance. Keep production network policy unchanged. A failed webhook check
+must remain visible even when SDK calls succeed.
+
+```bash
+out="$(mktemp -d)"
+sh scripts/ci/prepare-open-platform-sdk.sh "$PWD" "$out/sdk"
+(cd web-admin && pnpm exec playwright test tests/e2e/settings/open-platform.golden.spec.ts \
+  --project=chromium --no-deps --workers=1 --retries=0 \
+  -g 'publishes a real model contract|pins a real NamedQuery|persists resource and query grants')
+```
+
+## Handoff and recovery
+
+Collect the versioned manifests under the generated namespace's dist directory,
+release.json (SHA-256 and dependencies), checks.json, acceptance.json, the
+reviewed screenshot and this procedure. Keep fixture-backup.json private.
+The test's backup is a synthetic row comparison only. Record the CLI and
+platform versions, source revision, test client, and deployment-specific
+backup reference. Verify each digest against the approved release inventory
+before import. Rebuild from the matching source when using directory import.
+The replay script shows how to submit the verified bytes directly.
+
+Stop on an unexpected conflict, missing grant or changed tenant. Freeze writes,
+capture import history and compare versions, permissions and row IDs. Only
+for the rehearsed metadata-only change with unchanged data, restore the
+approved previous manifest using overwrite_safe after verifying ownership.
+For schema changes, data loss or destructive migrations use the operator's
+tested data and metadata restore procedure. Restore into an isolated target
+first. Recheck allowed and denied commands, persisted values, labels and
+cross-tenant visibility before reopening writes. Do not assume import rollback
+restores application data.
+
+### Run the complete local regression
+
+After installing dependencies and preparing the two tenants, the source-only
+model and browser session above, export the table variables. Configure the
+existing Playwright profile to point at the same backend and BFF. For example,
+set BACKEND_URL, BE_PORT, BFF_PORT, PG_DB and PW_SKIP_WEBSERVER=1 when using
+an already running local stack. From the repository root use a private, fresh
+output folder for each run.
+
+```bash
+out="$(mktemp -d)"
+AURA_SKILL_CLIENT=codex AURA_EVIDENCE_ROOT="$out/codex" bash scripts/check-agent-delivery.sh
+# Optional offline check of a second installation layout
+(cd plugins/cli && AURA_SKILL_CLIENT=claude npm run test:consumer)
+```
+
+The complete script writes to both test tenants. The script
+stops on failure. Check steps.tsv for step name, exit code and seconds and
+review the private logs before sharing any extracts. Compare completed.png
+with ordinary.png. The client variable selects a Skill installation layout.
+This check does not start an agent client.
+
+### Load only the guidance needed
+
+```bash
+aura skills find
+aura skills find workflow
+aura skills show testing --section 'Design checks'
+aura skills install --client codex --only testing,workflow
+aura skills check --client codex --only testing,workflow
+```
+
+Find returns a short description, section names and SHA-256 for each match.
+Show returns one guide or section. Install, update, check and remove accept the
+same selection. Unknown selections fail before writing. Omit --only for all.
+
+| Skill | Use for |
+|---|---|
+| auraboot-data-modeling | Model, field, relation and dictionary design |
+| auraboot-ui-builder | Pages, blocks, widget and action selection |
+| auraboot-workflow | Commands and execution rules |
+| auraboot-permissions | Roles and grants |
+| auraboot-testing | Acceptance design, live checks and cleanup |
+| auraboot-dsl-gitops | Review and delivery of versioned changes |
+| auraboot-runtime-ops | Queries, operations and approvals |
+
+### Machine protocol
+
+For one-shot commands use `--json`, `--agent-mode`, `--format json` or
+AURA_AGENT_MODE=1. Read exactly one JSON document on stdout. Check
+schemaVersion, command, ok, exitCode, errors and warnings. Existing named
+fields stay at the top level, standalone arrays go under data and text-only
+results under text. Diagnostics can appear on stderr. Keep both streams
+private. The shell rejects machine mode. Supply login credentials via the
+environment and specify --tenant if needed. Explicitly confirm plugin import
+and publish writes with --yes. MCP serve retains native JSON-RPC framing.
+
+### Repair, diagnose and test
+
+Use `aura plugin fix . --dry-run` to inspect file-relative patches and unresolved items. Use --safe after review. A missing dictionary reference with a known binding and a command action with unambiguous refresh IDs are supported. Boolean refresh, explicit conflicts and invalid results require manual review. Preview `aura plugin migrate . --dry-run` and write a validated copy with `aura plugin migrate . --out ../upgraded`. This handles recognizable legacy V1–3 page wrappers and renamed workflow identifiers. Unknown formats stop the write. Re-run strict validation and verify an empty second preview.
+
+```bash
+aura diagnose page pofx_supplier_list -d examples/procurement
+aura diagnose command pofx:approve_request -d examples/procurement
+aura trace "$TRACE_ID" --log "$AURA_BACKEND_LOG" -d examples/procurement
+aura test generate examples/procurement --model pofx_supplier --out web-admin/.aura-tests
+aura test run examples/procurement --model pofx_supplier --out web-admin/.aura-tests --yes
+```
+
+Use the X-Trace-Id from a response. CLI exec also records a private receipt under ~/.aura/traces when available. Log matching reports selected identifiers, status and failing phase. Keep the raw log private. Tests require the installed purchase example, a quiet test tenant, AURA_API_URL, AURA_TOKEN, AURA_TEST_TENANT, PLAYWRIGHT_BASE_URL and PW_STORAGE_DIR/admin.json. Use --api alone for Node or --playwright alone for Chromium. Output defaults to .aura-tests. Use a trusted project with @playwright/test for browser checks. Both modes create rows. The generator selects the first supported create command with required text inputs. The browser path needs a Chinese list toolbar and menu. Select --model for related records and approval scenarios as described below. Use hand-written fixtures for custom controls. The OSS checkout includes examples/procurement/README.md with this complete workflow.
+
+### Versioned delivery
+
+Use a dedicated business tenant, AURA_API_URL and AURA_TOKEN. A configured CLI session also works. AURA_API_URL overrides --env. The optional --target must agree with the configured origin. Pass --expect-tenant for the live reconciliation path. The legacy diff without that flag retains its original comparison behavior.
+
+```bash
+aura plugin deps . --dependency ../base
+aura plugin diff . --dependency ../base --expect-tenant "$AURA_TEST_TENANT"
+aura plugin plan . --dependency ../base --expect-tenant "$AURA_TEST_TENANT"
+# After review, set APPROVED_PLAN to the accepted planDigest.
+aura plugin apply . --dependency ../base --expect-tenant "$AURA_TEST_TENANT" --approve "$APPROVED_PLAN" --yes
+aura plugin verify . --dependency ../base --expect-tenant "$AURA_TEST_TENANT"
+```
+
+Declare dependencies by ID or objects with pluginId and a semver version range. Repeat --dependency for local candidates and transitive dependencies. The resolver prefers the highest compatible combination and rejects missing or unused dependencies and cycles. Platform bounds require read access to /actuator/info. Review changes and risks, including permission expansion. An apply dry run returns the plan. The digest binds origin, tenant, versions, desired manifests and exported state. A changed plan needs fresh review.
+
+Each changed plugin is imported as a whole in dependency order and read back. Unchanged plugins are skipped. A multi-plugin release can partially commit. If a step fails, run verify and review a new plan. Deletes, role metadata changes, live grant drift, downgrades and risky field migrations are blocked. Same-version changes are limited to explicitly approved grant synchronization. Add optional fields in a new version before copying historical data. Verification compares known exported resources, declared values and live role grants. The server adds defaults and omits some metadata such as permission module. Unsupported resource families fail closed. Run business checks to establish runtime behavior.
+
+### Reversible text backfill
+
+For small, quiet datasets, use an authorized identity with full unmasked access to the intended rows. Select two bound text fields on one model and a dedicated update command accepting only the destination with no business side effects. Review all command hooks first. The source is preserved. Only empty (null or absent) destinations with non-null sources are eligible. Supply dependency directories if needed.
+
+```bash
+args=(. --model customer --from legacy_name --to label --command demo:set_label
+      --backup "$PRIVATE_DIR/customer.json" --expect-tenant "$AURA_TEST_TENANT")
+aura plugin migrate-data "${args[@]}" --dry-run
+# Store the reviewed backupDigest separately as APPROVED_BACKUP.
+aura plugin migrate-data "${args[@]}" --yes --approve "$APPROVED_BACKUP"
+# Recovery only, after verifying the original digest and release.
+aura plugin restore-data "${args[@]}" --dry-run
+aura plugin restore-data "${args[@]}" --yes --approve "$APPROVED_BACKUP"
+```
+
+The new 0600 journal contains plaintext row IDs, versions and source values. Protect it like the original data. Each update uses expectedVersion and reads back the record through the list API. Restoration clears only matching copies at the expected version. Stop for manual review on concurrent changes. This is a compensating operation. It does not revert schema changes or external effects. Use a fresh backup path on every retry. The OSS rehearsal runs with AURA_UPGRADE_WRITE=yes, AURA_REPLAY_TENANT and AURA_REPLAY_TOKEN in addition to the first tenant credentials via `node scripts/test-agent-upgrade.mjs` from the checkout root. It installs synthetic plugins and retains synthetic data in the first tenant.
+
+### Extended contracts
+
+`aura schema get <name> --examples` accepts the singular contract name or resource key below. Use `aura schema export --dir ./contracts` for the corresponding array schemas. The MCP query tool uses the same catalog. Source files live in config or at the declared resourceDirs path.
+
+| Contracts | Manifest keys |
+|---|---|
+| agentDefinition, agentTemplate | agentDefinitions, agentTemplates |
+| automation, capability | automations, capabilities |
+| conditionFragment, decisionDefinition, eventPolicy | conditionFragments, decisionDefinitions, eventPolicies |
+| dashboard, pageContribution, savedView | dashboards, pageContributions, savedViews |
+| fieldMask, notificationTemplate | fieldMasks, notificationTemplates |
+| rule, slaConfig | rules, slaConfigs |
+
+The file aliases saved-views, page-contributions, notification-templates and sla are accepted. Choose a single source per family. See the [lifecycle audit](LIFECYCLE.md) for the 29 families, update strategies, readback and uninstall limits. The current OSS backend accepts numeric rules and deadline policies. Inline DRL or plugin-relative ruleContentFile requires a workflow provider supporting validation and evaluation. Calendar, suspend and BPM-specific rule bindings need the BPM importer.
+
+### Related and approval scenarios
+
+Use `aura test generate . --model <model> --api` with a specific model. The generator orders required PID references, builds text, dictionary and numeric inputs, and follows the initial state through submission and approval. A return transition exercises rejection and resubmission. It checks has_children, line multiplication, parent sums, denied approval and repeated approval. Ambiguous create commands, cyclic required references and unsupported aggregate formulas fail before writes.
+
+Set AURA_API_URL, AURA_TEST_TENANT and AURA_TEST_AUTHOR. For approval cases supply AURA_TEST_REVIEWER with distinct permissions. Use `aura test run . --model <model> --api --yes`. Add --playwright to both commands to run a separate scenario and verify the reloaded record in the browser. See the procurement example for fixture setup. Use a fresh --out for each scenario.
+
+### Approve role changes
+
+For an existing plugin-owned custom role, review the exact before and after permission codes in each grantUpgrades entry. Confirm the tenant, plugin PID, version and role identities. If the change is authorized, use the plan digest with the matching backend.
+
+```bash
+aura plugin apply . --expect-tenant "$AURA_TEST_TENANT" --approve "$APPROVED_PLAN" --yes --sync-role-grants
+aura plugin verify . --expect-tenant "$AURA_TEST_TENANT"
+```
+
+The server requires administrator status and role management permission. It compares live grants to the prior import snapshot under a tenant lock. Additions and removals preserve retained bindings. A batch failure rolls back all grant and snapshot changes for that plugin. Plugin import and grant synchronization are separate commits. If the import already succeeded, review a fresh plan and retry the outstanding grants at the installed version. Ordinary imports preserve existing tenant authorization. Manual changes, system and default roles and scoped policy changes require separate review. Never clear drift by blindly overwriting tenant permissions.
+
+To rehearse with a synthetic plugin and existing session, set AURA_UPGRADE_WRITE=yes and run `node scripts/test-agent-role-upgrade.mjs` in a disposable tenant with AURA_API_URL, AURA_TEST_TENANT and AURA_TOKEN. The fixture suspends its test member and leaves the plugin for inspection.
+
+### Trace a procurement change
+
+```bash
+aura plugin validate ./next --strict --json
+aura plugin impact ./next --against ./previous --json
+aura plugin plan ./next --expect-tenant "$AURA_TEST_TENANT" --json
+```
+
+Strict validation checks computedFields, transition guards and side-effect conditions without executing expressions. Use bound fields, #qty, #payload.qty or #payload['qty']. Guards use declared payload inputs when provided. Use parentheses, arithmetic, comparisons, boolean operators, ternaries and explicit defaults such as (#qty ?: 0) * price. Methods and functions are unavailable. Errors give the resource pointer and a zero-based UTF-16 offset. The portable checker uses declared types and explicit optionality. Runtime data, numeric precision and dynamic division still require tests.
+
+Impact compares two local versions of the same plugin. It traces changed or removed fields, commands and permissions through explicit references. Each affected target includes a shortest path with before/after JSON pointers. A single edge means direct use. Declare external consumers under metadata.integrations with a unique id, commandCode, modelCode and fields. Tenant-pinned plan and diff use exported snapshots and the proposed declarations. Use both local versions to include removed integration metadata. Dynamic lookups, other plugins and external code require separate review.
+
+### Evaluate installed policies
+
+POST /api/plugins/{pluginId}/rules/{ruleCode}/evaluate with a tenant bearer token, command execution permission and a JSON body containing version and numeric facts. Numeric operators are gt, gte, eq, lt and lte. The result contains matched and the selected string value. POST /api/plugins/{pluginId}/sla/{slaKey}/evaluate with the same body plus startedAt and optional asOf in UTC. DURATION uses integer minutes. RULE selects minutes from a numeric rule. The response includes dueAt, deadlineMinutes, breached and reached warnings. Evaluation is synchronous and does not send notifications. Check the installed version on 409, tenant and key on 404, and facts or time range on 422. See examples/procurement in the OSS checkout for a complete rehearsal.
+
+### Generate multi-role business tests
+
+Use an isolated, disposable tenant. Start with the [suite schema](templates/business.schema.json) and the procurement award example in the OSS checkout. The generator resolves the command graph from local config files. Declare actors, fixture aliases and expected paths explicitly. No credentials belong in the input, plugin or output directory.
+
+```bash
+aura plugin validate ./purchase --strict --json
+aura test generate ./purchase --suite ./purchase/award-suite.json --api --out ./checks --json
+aura test run ./purchase --suite ./purchase/award-suite.json --api --out ./checks --yes --json
+```
+
+Review checks/suite.json and checks/create.test.mjs before authorizing writes. Use a trusted directory. A changed file blocks execution. Set AURA_API_URL, AURA_TEST_TENANT and AURA_TEST_ACTORS privately. The latter is a JSON object mapping full role codes to distinct scoped JWTs. Supply AURA_REPLAY_TENANT and AURA_REPLAY_TOKEN for another tenant on the same server where these models are absent. The runner checks identities, relevant operation grants and numeric branch results before creating data. Use plugin verify separately to compare deployed declarations. A successful CLI run returns counts under summary.
+
+| Input | Meaning |
+|---|---|
+| roles | At least two plugin roles. Each exercised command needs one authorized role among the selected roles. Model read checks support explicit read grants, self visibility for another creator and denied reads. |
+| rows | Give each fixture a unique id, model and values. PID references use another fixture id. Provide all non-text inputs. Leave a text input of length at least 12 for the generated run marker. Each model needs one create and one delete command. |
+| path, route | Ordered state transition codes and optional numeric rule with an input field and result-to-entry mapping. Model joint and alternative approvals as explicit states and permissioned edges. Include both voting orders and separate serial controls. |
+| race, stale, replay | Two simultaneous commands sharing a version, a stale-version command and a repeated create with a clientRequestId. Provide serial paths for both race commands before the race row. |
+| rollback, protectedField | A sandbox-only transition with a failing create_record side effect and a fixed initial field whose client override must be ignored. |
+| checks | Compare a named row's persisted field to a scalar value before cleanup. |
+| cascade, nativeCascade, unrelated | A graph for child-first deletion, an optional separate hard-delete parent with declared cascadeDelete edges and an independent control row. Keep these groups disjoint. |
+
+The runner checks live PID references, sums after child deletion, native cascade outcomes and denied mutations. Finally it removes tracked rows in reverse order after matching their PID and marker. Soft-deleted rows can remain in physical storage. Forced termination, timeouts and lost create responses can interrupt cleanup. Inspect the disposable tenant in those cases. A failed test never justifies deleting unrelated data.

@@ -97,3 +97,46 @@ describe('semantic validation against shipped DSL metadata', () => {
     })).toEqual([]);
   });
 });
+
+describe('workbench action contract', () => {
+  const errors = (onClick: unknown, type = 'workbench-action-bar') =>
+    messages({ pages: [{ dslSchema: page({ blocks: [{ type, actions: [{ onClick }] }] }) }] })
+      .filter(m => m.code === 'S-WORKBENCH-ACTION');
+
+  it.each([
+    [{ action: { type: 'api' } }, '/action'],
+    [{ action: 'api' }, '/action'],
+    [{ action: 'command.execute', args: {} }, '/args'],
+    [{ action: 'navigate', args: [] }, '/args'],
+    [{ action: 'command.execute', args: { commandCode: 'demo:save', refresh: true } }, '/args/refresh'],
+  ] as const)('rejects %j with a repair path', (action, suffix) => {
+    expect(errors(action)).toMatchObject([{
+      path: '/pages/0/dslSchema/blocks/0/actions/0/onClick' + suffix,
+      severity: 'error', agentInstruction: expect.any(String),
+    }]);
+  });
+
+  it('allows arbitrary state keys, display-only actions and other dispatchers', () => {
+    expect(errors({ action: 'state.set', args: { refresh: true } })).toEqual([]);
+    expect(errors(undefined)).toEqual([]);
+    expect(errors({ action: { type: 'api' } }, 'table')).toEqual([]);
+    expect(errors({ action: 'command.execute', args: { commandCode: 'demo:save', reload: ['tasks'] } })).toEqual([]);
+  });
+});
+
+describe('model table dictionary projection', () => {
+  const errors = (dictCode?: string, dataSource?: object) => messages({
+    fields: [{ code: 'state', extension: { dictCode: 'states' } }],
+    dicts: [{ code: 'alternate' }],
+    pages: [page({ blocks: [{ blockType: 'table', table: { dataSource, columns: [{ field: 'state', dictCode }] } }] })],
+  }).filter(m => m.code === 'S-PAGE-TABLE-DICT');
+  it('identifies a missing or unknown projection in a nested table', () => {
+    expect(errors()).toMatchObject([{ path: '/pages/0/blocks/0/table/columns/0/dictCode', expected: 'states' }]);
+    expect(errors('typo')).toHaveLength(1);
+  });
+  it('accepts matching and explicit local dictionaries and skips independent sources', () => {
+    expect(errors('states')).toEqual([]);
+    expect(errors('alternate')).toEqual([]);
+    expect(errors(undefined, { type: 'namedQuery' })).toEqual([]);
+  });
+});

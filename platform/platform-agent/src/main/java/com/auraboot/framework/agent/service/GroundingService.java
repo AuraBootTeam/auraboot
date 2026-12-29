@@ -31,6 +31,16 @@ public class GroundingService {
     private static final java.util.regex.Pattern FIELD_VALUE = java.util.regex.Pattern.compile(
             "(?:为|是|[:：=]|\\b(?:is|named|called)\\b)\\s*+(?:「[^「」\\n]*+」|『[^『』\\n]*+』|“[^“”\\n]*+”|\"[^\"\\n]*+\")");
 
+    // For an unnamed record on the current page, assignment labels such as “学员姓名”
+    // can contain another application's display name. Never override an explicit model code.
+    private static final java.util.regex.Pattern PAGE_CREATE = java.util.regex.Pattern.compile(
+            "^(?:请)?(?:新建|创建|新增|添加)(?:一条|一个)?记录[，,：:]\\s*+[^，,。；;\\n]{1,48}?(?:为|是|[:：=])");
+
+    static boolean implicitPageCreate(String intent, String matchType, String message) {
+        return "create".equals(intent) && "alias".equals(matchType) && message != null
+                && PAGE_CREATE.matcher(message.stripLeading()).find();
+    }
+
     static String objectText(String message) {
         return message == null ? null : FIELD_VALUE.matcher(message).replaceAll(" ");
     }
@@ -69,6 +79,7 @@ public class GroundingService {
         if (context != null && context.getPageModel() != null && !context.getPageModel().isBlank()
                 && (objectResult.getModelCode() == null || "fuzzy".equals(objectResult.getMatchType())
                 || "embedding".equals(objectResult.getMatchType())
+                || implicitPageCreate(intentResult.getIntent(), objectResult.getMatchType(), userMessage)
                 || ("alias".equals(objectResult.getMatchType()) && userMessage != null
                     && userMessage.matches("(?is).*(?:当前应用|本应用|当前页面|本页|this (?:page|app)|current (?:page|app)).*")))) {
             objectResult = new ObjectResolver.ObjectResult(context.getPageModel(), 0.60, "context", List.of());

@@ -382,7 +382,11 @@ export function LiveAnalysis<Plan>({
     const invalidate = () => {
       serial.current++;
     };
-    void load(initial(-1));
+    // A StrictMode probe unmounts before this microtask. Only start the live read.
+    const current = serial.current;
+    queueMicrotask(() => {
+      if (current === serial.current) void load(initial(-1));
+    });
     return () => {
       invalidate();
     };

@@ -272,3 +272,25 @@ it('distinguishes drafts from administrative privileges', async () => {
     auth.hasPermission = prior;
   }
 });
+
+it('counts matching dashboards and retains period controls when collapsed', async () => {
+  const previous = auth.hasPermission;
+  try {
+    auth.hasPermission = (p) => previous(p) || p === 'dashboard.read';
+    list.mockResolvedValue([{ code: 'west', title: 'West dashboard' }]);
+    render(view());
+    const shortcuts = screen.getByTestId('center-shortcuts');
+    await screen.findByText('West dashboard');
+    expect(shortcuts).toHaveTextContent('Dashboards1');
+    const toggle = screen.getByRole('button', { name: /Period and certification/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing matches' } });
+    expect(await screen.findByText('No matching assets')).toBeVisible();
+    expect(shortcuts).toHaveTextContent('Dashboards0');
+  } finally {
+    auth.hasPermission = previous;
+  }
+});

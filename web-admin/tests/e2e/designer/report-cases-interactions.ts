@@ -841,6 +841,27 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
   await expect(marks).toHaveCount(1);
   await area.getByRole('button', { name: 'West', exact: true }).click();
   await expect(dashboard.locator('[aria-pressed=true]')).toHaveText('West');
+  await expect(marks).toHaveCount(1, { timeout: 5000 });
+  await expect(charts.first()).toContainText('300', { timeout: 5000 });
+  const selectedWest = area.getByRole('button', { name: 'West', exact: true });
+  await expect(selectedWest).toHaveAttribute('aria-pressed', 'true');
+  await expect(selectedWest).toHaveCSS('background-color', /rgb\((29, 78, 216|30, 64, 175)\)/);
+  await expect(selectedWest).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await test.step('Keep the reader’s paper view through mobile dashboard queries', async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const paper = page.getByRole('button', { name: /纸面排版|Paper layout/ });
+    await expect(paper).toHaveAttribute('aria-pressed', 'false');
+    await paper.click();
+    await expect(marks).toHaveCount(1);
+    await dashboard.getByRole('button', { name: 'East', exact: true }).click();
+    await expect(marks).toHaveCount(2);
+    await expect(paper).toHaveAttribute('aria-pressed', 'true');
+    await dashboard.getByTestId('screen-open').click();
+    await screen.getByRole('button', { name: 'West', exact: true }).click();
+    await screen.getByTestId('big-screen-exit').click();
+    await expect(east).toHaveAttribute('aria-pressed', 'true');
+    await expect(marks).toHaveCount(1);
+  });
 };
 
 export const checkPP03PersonalQueriesStayPrivateAndFive: Scenario = async ({

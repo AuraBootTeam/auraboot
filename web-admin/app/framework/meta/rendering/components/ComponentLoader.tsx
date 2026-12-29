@@ -3,13 +3,14 @@
  * 支持动态加载 Smart 组件,带缓存机制
  */
 
-import React, { useState, useEffect, type ComponentType } from 'react';
+import React, { useState, useEffect, useMemo, type ComponentType } from 'react';
+import type { InitialPage } from '../../hooks/useSchemaLoader';
+import type { UnifiedSchema } from '../../schemas/types';
+
 // LRU-style component cache with max size
 const MAX_CACHE_SIZE = 100;
 const componentCache = new Map<string, ComponentType<any>>();
 const nameResolutionCache = new Map<string, string>();
-
-const NON_RUNTIME_COMPONENT_PROP_NAMES = new Set(['uiSchema']);
 
 function cacheSet(key: string, value: ComponentType<any>) {
   if (componentCache.size >= MAX_CACHE_SIZE) {
@@ -23,9 +24,46 @@ function cacheSet(key: string, value: ComponentType<any>) {
 }
 
 export function sanitizeRuntimeComponentProps<T extends Record<string, any>>(props: T): Partial<T> {
-  return Object.fromEntries(
-    Object.entries(props).filter(([key]) => !NON_RUNTIME_COMPONENT_PROP_NAMES.has(key)),
-  ) as Partial<T>;
+  if (!Object.prototype.hasOwnProperty.call(props, 'uiSchema')) return props;
+  const { uiSchema: _ignored, ...runtimeProps } = props;
+  return runtimeProps as Partial<T>;
+}
+
+// A cold form can mount hundreds of instances before the first import resolves.
+// Share module work only, never instance props, and let a failed load retry.
+const pending = new Map<string, Promise<ComponentType<any>>>();
+
+function loadControl(name: string) {
+  const active = pending.get(name);
+  if (active) return active;
+  const request = import('./runtime-component-loaders').then(async ({ getRuntimeComponentEntry }) => {
+    const key = resolveComponentName(name, getRuntimeComponentEntry);
+    const cached = componentCache.get(key);
+    if (cached) return cached;
+    const entry = getRuntimeComponentEntry(key) || getRuntimeComponentEntry(key.toLowerCase());
+    if (!entry) throw new Error(`Unknown component: ${name} (normalized: ${key})`);
+    const module = await entry.loader();
+    const component = module[entry.exportName];
+    if (!component) throw new Error(`Component ${key} not found in module export ${entry.exportName}`);
+    cacheSet(key, component);
+    return component;
+  }).finally(() => pending.delete(name));
+  pending.set(name, request);
+  return request;
+}
+
+export async function prepareFormControls(schema: UnifiedSchema, initial: InitialPage, signal?: AbortSignal) {
+  const fields = initial.settings?.metadata?.fields;
+  if (schema.kind !== 'form' || (schema.profile && schema.profile !== 'admin') ||
+      !schema.modelCode || initial.page?.modelCode !== schema.modelCode ||
+      !Array.isArray(fields) || !fields.length || signal?.aborted) return;
+
+  const { initialFormControls } = await import('./runtime-component-loaders');
+  if (signal?.aborted) return;
+  const names = initialFormControls(schema.blocks, fields);
+  await Promise.allSettled(Array.from(names, name =>
+    componentCache.has(nameResolutionCache.get(name) ?? name) ? undefined : loadControl(name),
+  ));
 }
 
 export interface ComponentLoaderProps {
@@ -42,84 +80,34 @@ export const ComponentLoader: React.FC<ComponentLoaderProps> = ({
   props = {},
   fallback = null,
 }) => {
-  const [Component, setComponent] = useState<ComponentType<any> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
+  // Keep the same subtree after a pending import resolves, even if a parent
+  // re-renders. A live cache lookup here would remount it and drop focus.
+  const Ready = useMemo(
+    () => componentCache.get(nameResolutionCache.get(componentName) ?? componentName),
+    [componentName],
+  );
+  if (Ready) return <Ready {...sanitizeRuntimeComponentProps(props)} />;
+  return <PendingControl key={componentName} componentName={componentName} props={props} fallback={fallback} />;
+};
+
+function PendingControl({ componentName, props = {}, fallback }: ComponentLoaderProps) {
+  const [{ component: Component, error }, setResult] = useState<{
+    component?: ComponentType<any>;
+    error?: Error;
+  }>({});
 
   useEffect(() => {
     let mounted = true;
-
-    const loadComponent = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-
-        // The runtime manifest is sufficient for rendering. The full property
-        // catalog is initialized by the designer, not by every list or form.
-        const { getRuntimeComponentEntry } = await import('./runtime-component-loaders');
+    loadControl(componentName).then(
+      component => { if (mounted) setResult({ component }); },
+      err => {
         if (!mounted) return;
-        const normalizedName = resolveComponentName(componentName, getRuntimeComponentEntry);
-
-        if (componentCache.has(normalizedName)) {
-          if (mounted) {
-            setComponent(() => componentCache.get(normalizedName)!);
-            setLoading(false);
-          }
-          return;
-        }
-
-        const entry =
-          getRuntimeComponentEntry(normalizedName) ||
-          getRuntimeComponentEntry(normalizedName.toLowerCase());
-        if (!entry) {
-          throw new Error(`Unknown component: ${componentName} (normalized: ${normalizedName})`);
-        }
-
-        const module = await entry.loader();
-        const exportKey = entry.exportName === 'default' ? 'default' : entry.exportName;
-        const LoadedComponent = module[exportKey];
-
-        if (!LoadedComponent) {
-          throw new Error(`Component ${normalizedName} not found in module export ${exportKey}`);
-        }
-
-        cacheSet(entry.componentName || normalizedName, LoadedComponent);
-        if (normalizedName !== (entry.componentName || normalizedName)) {
-          cacheSet(normalizedName, LoadedComponent);
-        }
-
-        if (mounted) {
-          setComponent(() => LoadedComponent);
-        }
-      } catch (err) {
-        if (mounted) {
-          setError(err instanceof Error ? err : new Error('Failed to load component'));
-          console.error(`Failed to load component ${componentName}:`, err);
-        }
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    loadComponent();
-
-    return () => {
-      mounted = false;
-    };
-  }, [componentName]);
-
-  if (loading) {
-    return (
-      fallback || (
-        <div className="flex items-center justify-center p-4">
-          <span className="loading loading-spinner loading-sm"></span>
-          <span className="text-text-2 ml-2 text-sm">Loading {componentName}...</span>
-        </div>
-      )
+        setResult({ error: err instanceof Error ? err : new Error('Failed to load component') });
+        console.error(`Failed to load component ${componentName}:`, err);
+      },
     );
-  }
+    return () => { mounted = false; };
+  }, [componentName]);
 
   if (error) {
     return (
@@ -146,27 +134,17 @@ export const ComponentLoader: React.FC<ComponentLoaderProps> = ({
 
   if (!Component) {
     return (
-      <div className="alert alert-warning">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          className="h-6 w-6 shrink-0 stroke-current"
-          fill="none"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-          />
-        </svg>
-        <span>Component not found: {componentName}</span>
-      </div>
+      fallback || (
+        <div className="flex items-center justify-center p-4">
+          <span className="loading loading-spinner loading-sm"></span>
+          <span className="text-text-2 ml-2 text-sm">Loading {componentName}...</span>
+        </div>
+      )
     );
   }
 
   return <Component {...sanitizeRuntimeComponentProps(props)} />;
-};
+}
 
 function resolveComponentName(
   name: string,

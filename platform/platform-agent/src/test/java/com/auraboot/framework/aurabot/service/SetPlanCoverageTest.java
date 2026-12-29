@@ -8,6 +8,24 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SetPlanCoverageTest {
+    @Test void terminalTimelineCoversOnlyItsVerifiedObject() {
+        var turn = new SetPlanCoverage();
+        String question = "哪些客户最近动态没有活动？";
+        turn.observe(Map.of("inspect", List.of()),
+                Map.of("outcome", "definitions", "timelines", List.of("最近动态")), question);
+        turn.observe(Map.of("inspect", List.of("最近动态", "活动")),
+                Map.of("outcome", "definitions"), question);
+        var rules = List.of(Map.of("path", List.of("最近动态")));
+        assertNotNull(turn.correction(rules));
+        turn.observe(Map.of("inspect", List.of("最近动态")),
+                Map.of("outcome", "definitions", "level", 1, "object", "活动", "next", List.of()), question);
+        assertNull(turn.correction(rules));
+        assertNotNull(turn.correction(List.of(Map.of("path", List.of("其他动态")))));
+        turn.observe(Map.of("inspect", List.of("最近动态", "活动明细")),
+                Map.of("outcome", "definitions"), "检查活动明细");
+        assertNotNull(turn.correction(rules));
+    }
+
     @Test void truncatedPathIsAPlanErrorNotEvidenceOfMissingData() {
         var turn = new SetPlanCoverage();
         var filters = List.of(Map.of("level", 3, "field", "Name", "value", "Item"));
@@ -29,6 +47,8 @@ class SetPlanCoverageTest {
     @Test void separateSingleRecordConditionsFromGroupedThresholds() {
         var turn = new SetPlanCoverage();
         assertNotNull(turn.aggregateCorrection(Map.of(), "哪些客户有单笔金额大于20万的订单且没有跟进？"));
+        assertTrue(SetPlanCoverage.membershipOnly("仅在勾选的客户中筛选存在商机的客户。"));
+        assertFalse(SetPlanCoverage.membershipOnly("筛选存在商机的客户，统计商机总数。"));
         assertTrue(SetPlanCoverage.membershipOnly("请筛选当前范围内没有任何可见记录的项目。"));
         assertFalse(SetPlanCoverage.membershipOnly("请筛选没有记录的项目，统计总数。"));
         assertFalse(SetPlanCoverage.membershipOnly("哪些客户订单金额合计超过20万？"));

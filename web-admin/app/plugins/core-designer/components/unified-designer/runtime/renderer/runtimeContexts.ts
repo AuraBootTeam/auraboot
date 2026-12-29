@@ -23,6 +23,7 @@ export type RuntimePageContext = Pick<
 export interface RuntimeFormContextValue {
   values: Record<string, unknown>;
   errors: Record<string, string>;
+  canSuggest?: (key: string) => boolean;
   setValue: (field: string, value: unknown) => void;
   validate: () => boolean;
 }

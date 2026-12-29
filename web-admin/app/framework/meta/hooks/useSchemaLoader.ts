@@ -7,11 +7,11 @@
  * - Model 无关页面：pageKey 为自定义标识，如 "dashboard_main"
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { components } from '~/generated/internal-api/schema';
 import { internalRequest } from '~/shared/services/http-client/internal-api';
 
-export type InitialListPage = components['schemas']['PageListInitialization'];
+export type InitialPage = components['schemas']['PageListInitialization'];
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
 import type { UnifiedSchema } from '~/framework/meta/schemas/types';
@@ -77,7 +77,9 @@ function isTransientFetchError(error: Error): boolean {
 }
 
 export interface UseSchemaLoaderOptions {
-  listScope?: string;
+  pageScope?: string;
+  /** Stable, optional preparation of renderer code before publishing an authorized page. */
+  prepareInitial?: (schema: UnifiedSchema, initial: InitialPage, signal?: AbortSignal) => Promise<void>;
   /**
    * 页面唯一标识
    * 可以直接传入 pageKey（如 "device_list", "dashboard_main"）
@@ -105,7 +107,7 @@ export interface UseSchemaLoaderOptions {
 }
 
 export interface UseSchemaLoaderResult {
-  initialList?: InitialListPage;
+  initialPage?: InitialPage;
   schema: UnifiedSchema | null;
   loading: boolean;
   error: Error | null;
@@ -121,18 +123,18 @@ export interface UseSchemaLoaderResult {
  *    将自动生成 pageKey = 'device_list'
  */
 export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoaderResult {
-  const [loadedList, setLoadedList] = useState<{
+  const [loadedPage, setLoadedPage] = useState<{
     scope: string;
     key: string;
     token?: string;
-    data?: InitialListPage;
+    data?: InitialPage;
   }>();
   const [schema, setSchema] = useState<UnifiedSchema | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
   // Compute pageKey from options
-  const computePageKey = (): string => {
+  const computePageKey = useCallback((): string => {
     if (options.pageKey) {
       return options.pageKey;
     }
@@ -140,9 +142,10 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       return `${options.tableName}_${options.type}`;
     }
     throw new Error('Either pageKey or (tableName + type) must be provided');
-  };
+  }, [options.pageKey, options.tableName, options.type]);
 
-  const loadSchema = async (isStale: () => boolean = () => false, signal?: AbortSignal) => {
+  const { type, token, pageScope, optional, prepareInitial } = options;
+  const loadSchema = useCallback(async (isStale: () => boolean = () => false, signal?: AbortSignal) => {
     try {
       setError(null);
 
@@ -163,15 +166,15 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       // navigation. The immutable payload itself is cached by the server-owned release key.
       setLoading(true);
 
-      let initial: InitialListPage | undefined;
+      let initial: InitialPage | undefined;
       let pageSchemaDTO: PageSchemaDTO | undefined;
-      if (options.listScope) {
+      if (pageScope) {
         const result = await internalRequest('get', '/api/dynamic/{pageKey}/page-initial', {
-          ...(typeof window !== 'undefined' && window.innerWidth >= 1024 && !window.location.search
+          ...(type !== 'form' && typeof window !== 'undefined' && window.innerWidth >= 1024 && !window.location.search
             ? { query: { firstPage: true } }
             : {}),
           path: { pageKey },
-          options: { token: options.token, signal },
+          options: { token, signal },
         });
         if (isStale()) return;
         if (ResultHelper.isSuccess(result) && result.data?.page?.pageKey === pageKey) {
@@ -184,13 +187,13 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       if (!pageSchemaDTO) {
         const result = await fetchResult<PageSchemaDTO>(`/api/pages/key/${pageKey}`, {
           method: 'get',
-          token: options.token,
+          token,
           signal,
         });
         if (isStale()) return;
         if (!ResultHelper.isSuccess(result)) {
           const message = result.message || 'Failed to load schema';
-          if (options.optional && /page not found/i.test(message)) {
+          if (optional && /page not found/i.test(message)) {
             setSchema(null);
             setLoading(false);
             return;
@@ -202,7 +205,7 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       }
 
       const cacheKey = runtimeCacheKey(pageSchemaDTO);
-      const cached = options.listScope ? null : getCachedSchema(cacheKey);
+      const cached = pageScope ? null : getCachedSchema(cacheKey);
       const merged = cached ?? canonicalizePageSchemaDto(pageSchemaDTO);
 
       // Dev-mode DSL validation
@@ -219,15 +222,20 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
           });
       }
 
+      if (initial && prepareInitial) {
+        await prepareInitial(merged, initial, signal);
+        if (isStale()) return;
+      }
+
       // Store in cache
-      if (!cached && !options.listScope) {
+      if (!cached && !pageScope) {
         setCachedSchema(cacheKey, merged);
       }
-      setLoadedList(
-        options.listScope
+      setLoadedPage(
+        pageScope
           ? {
-              scope: options.listScope,
-              token: options.token,
+              scope: pageScope,
+              token,
               key: pageKey,
               data: initial,
             }
@@ -249,7 +257,7 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       }
       setLoading(false);
     }
-  };
+  }, [computePageKey, type, token, pageScope, optional, prepareInitial]);
 
   useEffect(() => {
     let cancelled = false;
@@ -259,15 +267,15 @@ export function useSchemaLoader(options: UseSchemaLoaderOptions): UseSchemaLoade
       cancelled = true;
       controller?.abort();
     };
-  }, [options.pageKey, options.tableName, options.type, options.listScope, options.token]);
+  }, [loadSchema]);
 
   const current =
-    !options.listScope ||
-    (loadedList?.scope === options.listScope &&
-      loadedList.token === options.token &&
-      loadedList.key === computePageKey());
+    !options.pageScope ||
+    (loadedPage?.scope === options.pageScope &&
+      loadedPage.token === options.token &&
+      loadedPage.key === computePageKey());
   return {
-    initialList: current && options.listScope ? loadedList?.data : undefined,
+    initialPage: current && options.pageScope ? loadedPage?.data : undefined,
     schema: current ? schema : null,
     loading: loading || (!current && !error && computePageKey() !== '__disabled__'),
     error,

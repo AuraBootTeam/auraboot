@@ -2,7 +2,7 @@ import chalk from 'chalk';
 import { EXIT } from '../client/api-client.js';
 
 export interface TenantContext {
-  tenantId: number;
+  tenantId: number | string;
   tenantName?: string;
   email?: string;
 }
@@ -18,7 +18,14 @@ export function decodeJwtPayload(token: string): Record<string, unknown> | null 
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const payload = Buffer.from(parts[1], 'base64url').toString('utf-8');
-    const parsed = JSON.parse(payload);
+    // JSON.parse rounds numeric 64-bit claims. Keep the exact decimal source
+    // when available, otherwise refuse to pin a rounded identity.
+    const parsed = JSON.parse(payload, (key, value, context?: { source?: string }) => {
+      if ((key === 'tenantId' || key === 'tenant_id') && typeof value === 'number' && !Number.isSafeInteger(value)) {
+        return context?.source;
+      }
+      return value;
+    });
     return typeof parsed === 'object' && parsed !== null ? parsed : null;
   } catch {
     return null;
@@ -50,8 +57,8 @@ export function resolveTenantContext(
     };
   }
 
-  const tenantId = Number(rawTenantId);
-  if (!Number.isFinite(tenantId)) {
+  const tenantId = Number.isSafeInteger(Number(rawTenantId)) ? Number(rawTenantId) : String(rawTenantId);
+  if (!/^\d+$/.test(String(rawTenantId))) {
     return {
       kind: 'error',
       reason: 'Token tenantId is not numeric. Run: aura login',

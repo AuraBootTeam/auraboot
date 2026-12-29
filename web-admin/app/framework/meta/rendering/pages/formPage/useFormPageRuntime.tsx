@@ -103,6 +103,7 @@ export function useFormPageRuntime({
 
   // Use unified page runtime hook (replaces useDynamicPageSetup)
   const { runtime, dataSourceManager, t, locale, navigate } = usePageRuntime(schema, {
+    waitForSyncSource: !isEditMode,
     token: token || undefined,
     additionalContext: {
       mode,
@@ -134,7 +135,7 @@ export function useFormPageRuntime({
   const { data: kindCapabilities } = useModelCapabilities(activeModelCodeForCaps);
 
   // Create complete ExpressionContext for field rendering
-  const pageContext = useMemo(() => {
+  const staticFieldContext = useMemo(() => {
     // Transform user to match ExpressionContext requirements with real permissions
     // Support both formats: permissionCodes (string array) or permissions (object array)
     const permissionCodes =
@@ -165,21 +166,13 @@ export function useFormPageRuntime({
       state: {
         mode,
       },
-      form: {
-        mode,
-        ...formData,
-      },
-      // Expose current form values as `record` so DSL visibleWhen expressions
-      // like `record.sc_status === 'active'` work uniformly on form + detail.
-      // Detail page already provides `record`; form must match so the same
-      // DSL works across both kinds.
-      record: formData,
+      form: { mode },
       locale,
       t: (key: string) => t(key),
       fetchResult,
       __dataSourceManager: dataSourceManager,
-      __pageKey: (schema as any)?.pageKey,
-      __modelCode: (schema as any)?.modelCode || tableName,
+      __pageKey: schema?.pageKey,
+      __modelCode: schema?.modelCode || tableName,
       __setFormFieldValue: (fieldCode: string, value: unknown) => {
         dirtyFieldsRef.current.add(fieldCode);
         setFormData((prev) => {
@@ -194,7 +187,9 @@ export function useFormPageRuntime({
   }, [
     locale,
     t,
-    formData,
+    schema?.pageKey,
+    schema?.modelCode,
+    tableName,
     dataSourceManager,
     user,
     permissions,
@@ -202,6 +197,14 @@ export function useFormPageRuntime({
     dirtyFieldsRef,
     setFormData,
   ]);
+
+  // Keep the environment stable for scalar controls. Expressions and extensions
+  // still see both live aliases, including updates from outside the form.
+  const pageContext = useMemo(() => ({
+    ...staticFieldContext,
+    form: { mode, ...formData },
+    record: formData,
+  }), [staticFieldContext, mode, formData]);
 
   useEffect(() => {
     const expectedPageKey = (schema as any)?.pageKey;
@@ -239,5 +242,6 @@ export function useFormPageRuntime({
     hasPermission,
     kindCapabilities,
     pageContext,
+    staticFieldContext,
   };
 }

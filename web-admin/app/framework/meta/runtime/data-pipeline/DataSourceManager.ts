@@ -172,6 +172,7 @@ type DataSourceFetchOptions = {
   [reloadReads]?: Map<string, Promise<unknown>>;
   force?: boolean;
   contextRefresh?: boolean;
+  preservePage?: boolean;
 };
 
 function readNonNegativeNumber(value: unknown, fallback: number): number {
@@ -218,6 +219,7 @@ export class DataSourceManager {
   private apiReadScopes = new Map<string, string>();
   /** DataSource ID → modelCode mapping for real-time data sync */
   private dataSourceModelCodes = new Map<string, string>();
+  private modelListeners = new Set<(model: string) => void>();
 
   constructor(context: ExpressionContext) {
     this.baseContext = context;
@@ -687,8 +689,16 @@ export class DataSourceManager {
       return null;
     }
 
-    const apiRequest =
+    let apiRequest =
       config.type === 'api' ? this.buildApiRequest(config, extraParams) : undefined;
+    // Resume the current page only while the evaluated parent and filters still match.
+    const page = options?.preservePage && this.dataSourceStates.get(id)?.requestedPage;
+    if (
+      page && apiRequest && config.paginationRequest && !extraParams &&
+      this.apiReadScopes.get(id) === this.buildApiReadScope(config, apiRequest)
+    ) {
+      apiRequest = this.buildApiRequest(config, page);
+    }
     const scopedQuery = config.type === 'namedQuery' && config.coalesceStateReads === true;
     const key = this.buildFetchKey(id, config, extraParams, apiRequest);
     const fetchKey = scopedQuery ? key + '::' + this.getContext().locale : key;
@@ -1149,10 +1159,10 @@ export class DataSourceManager {
   /**
    * 重新加载数据源
    */
-  async reload(id: string | string[]): Promise<void> {
+  async reload(id: string | string[], { preservePage = false } = {}): Promise<void> {
     const ids = Array.from(new Set(Array.isArray(id) ? id : [id]));
 
-    const options = { force: true, [reloadReads]: new Map<string, Promise<unknown>>() };
+    const options = { force: true, preservePage, [reloadReads]: new Map<string, Promise<unknown>>() };
     await Promise.all(ids.map((dsId) => this.fetch(dsId, undefined, options)));
   }
 
@@ -1321,15 +1331,19 @@ export class DataSourceManager {
     this.cleanupDependency(id);
   }
 
-  /**
-   * 清理所有数据源
-   */
+  // Inline sources can mount after the page (conditional fields or later wizard steps).
+  onModelRegistered(listener: (model: string) => void) {
+    this.modelListeners.add(listener);
+    return () => this.modelListeners.delete(listener);
+  }
+
   /**
    * Register a data source with its associated modelCode for real-time sync.
    */
   registerWithModel(id: string, config: DataSourceConfig, modelCode: string): void {
     this.register(id, config);
     this.dataSourceModelCodes.set(id, modelCode);
+    this.modelListeners.forEach(listener => listener(modelCode));
   }
 
   /**

@@ -67,6 +67,32 @@ export function AuraBotPanel() {
     deleteSession,
   } = useAuraBot();
   const navigate = useNavigate();
+  const [attention, setAttention] = useState(false);
+  useEffect(() => {
+    if (state.panelState !== 'expanded') return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const res = await fetch('/api/ai/aurabot/observations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ op: 'alerts' }),
+        });
+        const body = await res.json();
+        if (active) setAttention(res.ok && body.code === '0' && !!body.data?.entries?.length);
+      } catch {
+        if (active) setAttention(false);
+      } finally {
+        if (active) timer = setTimeout(refresh, 60000);
+      }
+    };
+    void refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [state.panelState]);
   const { t } = useI18n();
   const text = useSmartText();
   const [agents, setAgents] = useState<AgentOption[]>([AURABOT_DEFAULT]);
@@ -343,6 +369,17 @@ export function AuraBotPanel() {
             </span>
           )}
         </div>
+      )}
+
+      {state.panelState === 'expanded' && attention && (
+        <button
+          type="button"
+          data-testid="watch-alert"
+          className="mx-3 my-1 rounded-md bg-amber-50 px-3 py-2 text-left text-sm font-medium text-amber-900 hover:bg-amber-100"
+          onClick={() => navigate('/aurabot/runs')}
+        >
+          {text({ 'zh-CN': '持续关注中有待跟进事项，查看名单 →', 'en-US': 'Follow-ups need attention. Review →' })}
+        </button>
       )}
 
       {/* Suggestions */}

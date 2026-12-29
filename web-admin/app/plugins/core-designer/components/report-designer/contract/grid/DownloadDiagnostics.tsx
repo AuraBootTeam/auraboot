@@ -1,3 +1,4 @@
+import '../report-controls.css';
 import { useState, useEffect, useRef } from 'react';
 import { useLabel, buttonClass } from './GridSetup';
 
@@ -288,7 +289,7 @@ export function ReaderFile({ job, history = false }: { job: DownloadJob; history
       ) : (
         <button
           type="button"
-          className="underline"
+          className="report-reader-primary rounded-md px-3 py-2 font-medium disabled:opacity-60"
           disabled={busy || blocked}
           data-testid={testid}
           onClick={() => void save()}
@@ -296,7 +297,7 @@ export function ReaderFile({ job, history = false }: { job: DownloadJob; history
           {label}
         </button>
       )}
-      <span className="mx-2 text-sm" data-testid="reader-verification" aria-live="polite">
+      <span className="text-sm empty:hidden" data-testid="reader-verification" aria-live="polite">
         {message}
       </span>
       <DownloadDiagnostics job={job} transfer={transfer} />
