@@ -54,7 +54,7 @@ public final class RelationGrade {
             if (!line.contains(field) || !line.contains(norm(fact.condition))) continue;
             if (!fact.condition.isEmpty()) {
                 String condition=norm(fact.condition);
-                if (!Pattern.compile("(?<![a-zA-Z0-9.+−-])"+Pattern.quote(condition)
+                if (condition.matches(".*[0-9].*") && !Pattern.compile("(?<![a-zA-Z0-9.+−-])"+Pattern.quote(condition)
                         +"(?![a-zA-Z0-9.%℃Ω/])").matcher(line).find()) continue;
                 if (Pattern.compile("(?:非|不在|除|不适用于)"+Pattern.quote(condition)
                         +"|"+Pattern.quote(condition)+"(?:除外|不适用)").matcher(line).find()) return false;
