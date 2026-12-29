@@ -42,3 +42,11 @@ pnpm typecheck
 ```
 
 The signed-in smoke scenario is in [knowledge-base-smoke.spec.ts](../../web-admin/tests/e2e/ai/knowledge-base-smoke.spec.ts).
+
+## Chinese manufacturing queries and shipment lookups
+
+The lexical search leg appends bounded manufacturing terms to the existing query rewrite. Embeddings still use the original question. The keyword relevance check can also accept a full match on at least two recognized concepts. Matching only a generic term does not grant this exception. Results retain the keyword fallback warning if query embedding is unavailable. A unique short passage matching the concepts can be shown verbatim in a tool-free, explicitly bound knowledge session.
+
+For a supported single-batch customer question, the service looks for an explicit work order and performs at most one extra parameterized keyword search in the same authorized knowledge base. The active index release, tenant and deletion filters still apply. A direct shipment excerpt requires an unambiguous pair in the same release. This is a bounded document lookup, not a live shipment ledger. Validate the source text before using the result. Multiple lots, split shipments, informal references and conflicting records require further investigation.
+
+Evaluate each [fixture suite](../../platform/platform-app/src/test/resources/rag-eval/manufacturing/README.md) separately. Preserve both the served answer and the model-only control. Report the retrieval path, required sources, refusal behavior, and manual review of material facts.
