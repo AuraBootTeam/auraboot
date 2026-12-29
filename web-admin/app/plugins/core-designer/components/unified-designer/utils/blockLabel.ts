@@ -18,7 +18,9 @@ export function getBlockTypeLabel(blockType: string, locale = 'en-US', t?: Trans
 }
 
 export function getBlockLabel(block: DslBlockV3, locale = 'en-US', t?: TranslateFunction, modelFields: ModelFieldDefinition[] = []): string {
-  const title = block.title ?? block.props?.label ?? block.props?.title;
+  const title = block.blockType === 'action' || block.blockType === 'field'
+    ? block.props?.label ?? block.title ?? block.props?.title
+    : block.title ?? block.props?.label ?? block.props?.title;
   const text = asBlockText(title);
   if (text) return getLocalizedText(text, locale, t);
   const fieldLabel = block.field ? asBlockText(modelFields.find(field => field.code === block.field)?.label) : undefined;

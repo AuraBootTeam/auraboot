@@ -5,8 +5,8 @@ import type { DslBlockV3 } from '../types';
 const choices = new Set(['select', 'multiselect', 'radio']);
 const dictionaries = new Set(['input', 'select', 'multiselect', 'radio', 'treeselect', 'cascadeselect']);
 const placeholders = new Set([
-  'input', 'textarea', 'select', 'multiselect', 'date', 'timepicker', 'timerangepicker',
-  'number', 'moneyinput', 'checkbox', 'treeselect', 'userselect', 'memberpicker',
+  'input', 'textarea', 'select', 'multiselect', 'date', 'timerangepicker',
+  'number', 'moneyinput', 'treeselect', 'userselect', 'memberpicker',
   'organizationselect', 'aifield',
 ]);
 const helpers = new Set(['workflow-panel', 'activity-timeline', 'field-history', 'ai-fill-banner']);

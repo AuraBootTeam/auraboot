@@ -1,3 +1,4 @@
+import { hasRequiredRule } from '../utils/fieldRequirement';
 import { Search } from 'lucide-react';
 import { ReportBindings } from './ReportBindings';
 import React, { useEffect, useState } from 'react';
@@ -269,7 +270,7 @@ export function SchemaInspector({
   const copy = DESIGNER_I18N.unified;
   const grouped = ['field', 'form', 'form-section'].includes(block.blockType);
   const groups = grouped
-    ? (['propertyDisplay', 'propertyLayout', 'propertyData', 'propertyRules'] as const)
+    ? (['propertyDisplay', 'propertyData', 'propertyLayout', 'propertyRules'] as const)
     : ([null] as const);
   const needle = fields.length > 5 ? query.trim().toLowerCase() : '';
   const matches = (field: (typeof fields)[number]) =>
@@ -277,6 +278,8 @@ export function SchemaInspector({
       (text) => text.toLowerCase().includes(needle),
     );
   const heading = getBlockLabel(block, locale, t, modelFields);
+  const component = fields.find((field) => field.key === 'props.component')
+    ?.options?.find((option) => option.value === block.props?.component);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -289,9 +292,13 @@ export function SchemaInspector({
             <div
               className="mt-0.5 truncate font-mono text-xs text-slate-500"
               title={block.id}
-              data-testid="inspector-selected-id"
             >
-              {block.id}
+              {component && (
+                <span className="mr-2 rounded bg-blue-50 px-1.5 py-0.5 font-sans text-blue-700">
+                  {resolveInspectorLabel(String(component.label), locale)}
+                </span>
+              )}
+              <span data-testid="inspector-selected-id">{block.id}</span>
             </div>
           </div>
           {actions}
@@ -374,6 +381,7 @@ export function SchemaInspector({
             return (
               <section
                 key={group ?? 'all'}
+                data-group={group}
                 hidden={!members.some(matches)}
                 className="space-y-3 border-b border-slate-200 p-4"
               >
@@ -714,13 +722,22 @@ function InspectorField({
     const inherited = path === 'props.required' && block.blockType === 'field'
       ? modelFields.find((field) => field.code === block.field)?.required
       : undefined;
-    const checkedValue = Boolean(value ?? inherited ?? defaultValue);
+    const ruleRequired = path === 'props.required' && block.blockType === 'field' && hasRequiredRule(block);
+    const checkedValue = ruleRequired || Boolean(value ?? inherited ?? defaultValue);
 
     return (
       <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md bg-slate-50 px-3 py-2 text-sm hover:bg-blue-50">
-        <span className="font-medium text-slate-700">{label}</span>
+        <span className="font-medium text-slate-700">
+          {label}
+          {ruleRequired && (
+            <span className="block text-xs font-normal text-slate-500">
+              {locale.startsWith('zh') ? '由校验规则设置' : 'Set by validation rules'}
+            </span>
+          )}
+        </span>
         <input
           data-testid={id}
+          disabled={ruleRequired}
           type="checkbox"
           checked={checkedValue}
           onChange={(event) => onChange(path, event.target.checked)}
@@ -919,19 +936,43 @@ function InspectorField({
       </label>
       {formPage && path === 'layout.span' && type === 'number' && (
         <span className="studio-widths">
-          {[3, 4, 6, 12].map(n => (
-            <button type="button" key={n} data-testid={`studio-width-${n}`}
-              aria-pressed={value === n} onClick={() => onChange(path, n)}>
-              <span aria-hidden="true">{Array.from({ length: 12 / n }, (_, i) => <i key={i} />)}</span>
-              {Math.round(n * 100 / 12)}%
+          {[3, 4, 6, 9, 12].map((n) => (
+            <button
+              type="button"
+              key={n}
+              data-testid={`studio-width-${n}`}
+              aria-pressed={value === n}
+              onClick={() => onChange(path, n)}
+            >
+              <span aria-hidden="true">
+                <i style={{ flex: n }} />
+                {n < 12 && <i style={{ flex: 12 - n }} />}
+              </span>
+              {Math.round((n * 100) / 12)}%
             </button>
           ))}
+          {block.blockType === 'field' && (
+            <button
+              type="button"
+              data-testid="studio-width-auto"
+              aria-pressed={value == null}
+              title={locale.startsWith('zh') ? '跟随分组列数' : 'Inherit section columns'}
+              onClick={() => onChange(path, undefined)}
+            >
+              {locale.startsWith('zh') ? '自动' : 'Auto'}
+            </button>
+          )}
         </span>
       )}
       <InputControl
         id={controlId}
-        placeholder={formPage && path === 'layout.span' && block.blockType === 'field'
-          ? (locale.startsWith('zh') ? '跟随分组列数' : 'Inherit section columns') : undefined}
+        placeholder={
+          formPage && path === 'layout.span' && block.blockType === 'field'
+            ? locale.startsWith('zh')
+              ? '跟随分组列数'
+              : 'Inherit section columns'
+            : undefined
+        }
         data-testid={id}
         type={type === 'number' ? 'number' : 'text'}
         min={validation?.min}

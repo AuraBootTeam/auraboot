@@ -306,10 +306,7 @@ export const useDataSource = ({
   const [error, setError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
-    if (!dataSource || dataSource.type === 'static') {
-      setOptions(staticOptions);
-      return;
-    }
+    if (!dataSource || dataSource.type === 'static') return;
 
     if (dataSource.type === 'api' && dataSource.url) {
       setLoading(true);
@@ -352,16 +349,19 @@ export const useDataSource = ({
         setLoading(false);
       }
     }
-  }, [dataSource, staticOptions, context]);
+  }, [dataSource, context]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
+  // Static choices may be rebuilt on every render. Mirroring them into state
+  // loops when an empty radio group receives a fresh array on each pass.
+  const local = !dataSource || dataSource.type === 'static';
   return {
-    options,
-    loading,
-    error,
+    options: local ? staticOptions : options,
+    loading: !local && loading,
+    error: local ? null : error,
     refetch: fetchData,
   };
 };
@@ -446,12 +446,14 @@ export const useFormField = (props: UseFormFieldProps) => {
     context: props.context,
   });
 
+  const { handleChange: update } = state;
+  const { validate } = validation;
   const handleChange = useCallback(
     (value: any) => {
-      state.handleChange(value);
-      validation.validate(value);
+      update(value);
+      validate(value);
     },
-    [state.handleChange, validation.validate],
+    [update, validate],
   );
 
   return {

@@ -1,6 +1,8 @@
+import { hasRequiredRule } from '../../utils/fieldRequirement';
 import type { DslBlockV3, ModelFieldDefinition } from '../../types';
 import { buildPreviewFieldConfig } from '../platformFieldPreview';
 import {
+  defaultRuntimeExecutionServices,
   normalizeRuntimeExecutionError,
   type RuntimeExecutionIssue,
   type RuntimeExecutionServices,
@@ -81,13 +83,19 @@ export function RuntimeField({ block, runtimeServices, pageContext, blockPath }:
   // metadata resolves the field OR the block has an explicit component configured.
   // The generic HTML fallback remains for unconfigured `field` blocks without either —
   // these are progressively replaced as more blocks get bound in M4.
-  if (block.blockType === 'field' && !isDesignerRuntimeOnlyComponent(block)) {
+  // Keep injected/synthetic services isolated. The normal interactive preview
+  // uses the published picker so filtering, value mapping and UI match.
+  const livePicker = runtimeServices === defaultRuntimeExecutionServices &&
+    block.props?.component === 'picker' &&
+    ((block.props.pickerDataSource === 'model' && Boolean(block.props.pickerSource)) ||
+      (block.props.pickerDataSource === 'named-query' && Boolean(block.props.pickerQueryCode)));
+  if (block.blockType === 'field' && (livePicker || !isDesignerRuntimeOnlyComponent(block))) {
     const modelField = block.field
       ? modelFields.find((candidate) => candidate.code === block.field)
       : undefined;
     const hasExplicitComponent = Boolean(block.props?.component);
     if (modelField || hasExplicitComponent) {
-      return <RuntimePlatformField block={block} modelField={modelField} />;
+      return <RuntimePlatformField block={block} modelField={modelField} livePicker={livePicker} />;
     }
   }
 
@@ -115,7 +123,7 @@ export function RuntimeField({ block, runtimeServices, pageContext, blockPath }:
       <label className="block font-medium text-slate-700" htmlFor={controlId}>
         {getBlockLabel(block, fieldLocale)}
       </label>
-      {block.props?.required ? <span className="ml-1 text-red-500">*</span> : null}
+      {!readOnly && (block.props?.required || hasRequiredRule(block)) ? <span className="ml-1 text-red-500">*</span> : null}
       {isFormField
         ? renderRuntimeFieldControl({
             block,
@@ -170,9 +178,11 @@ export function RuntimeField({ block, runtimeServices, pageContext, blockPath }:
 function RuntimePlatformField({
   block,
   modelField,
+  livePicker,
 }: {
   block: DslBlockV3;
   modelField?: ModelFieldDefinition;
+  livePicker: boolean;
 }) {
   const locale = React.useContext(RuntimeLocaleContext);
   const formContext = React.useContext(RuntimeFormValueContext);
@@ -180,8 +190,8 @@ function RuntimePlatformField({
   const [localValue, setLocalValue] = React.useState<unknown>(undefined);
 
   const fieldConfig = React.useMemo(
-    () => buildPreviewFieldConfig(block, modelField),
-    [block, modelField],
+    () => buildPreviewFieldConfig(block, modelField, livePicker ? locale : undefined),
+    [block, modelField, livePicker, locale],
   );
   const expressionContext = React.useMemo(() => createExpressionContext({ locale }), [locale]);
 
@@ -605,6 +615,7 @@ function RuntimePickerControl({
   const shouldLoadOptions = Boolean(
     runtimeServices?.loadPickerOptions && hasExecutablePickerDataSource(block),
   );
+  const pickerErrorLabel = t(DESIGNER_I18N.unified.runtime.pickerOptionsFailed);
   const isSearchablePicker = shouldLoadOptions && getBooleanProp(block.props?.searchable);
 
   React.useEffect(() => {
@@ -632,10 +643,7 @@ function RuntimePickerControl({
         if (!cancelled) {
           setDynamicOptions([]);
           setRuntimeError(
-            normalizeRuntimeExecutionError(
-              loadError,
-              t(DESIGNER_I18N.unified.runtime.pickerOptionsFailed),
-            ),
+            normalizeRuntimeExecutionError(loadError, pickerErrorLabel),
           );
         }
       })
@@ -652,6 +660,7 @@ function RuntimePickerControl({
     isSearchablePicker,
     pageContext,
     pickerSignature,
+    pickerErrorLabel,
     runtimeServices,
     searchText,
     shouldLoadOptions,

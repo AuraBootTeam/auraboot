@@ -174,7 +174,11 @@ export function createFormFieldResolver(
     const existing = resolved.get(rawField);
     if (existing) return existing;
     const meta = modelFields[rawField.field];
-    const mergedValidationRules = mergeFieldValidationRules(rawField, meta, t, locale);
+    const readOnly = rawField.readOnly ??
+      meta?.extension?.readOnly ??
+      (meta?.extension as any)?.extension?.readOnly ??
+      (meta?.extensionProps?.computed === true ? true : undefined);
+    const mergedValidationRules = mergeFieldValidationRules({ ...rawField, readOnly }, meta, t, locale);
     const maxLength = Number(meta?.feature?.validation?.maxLength);
     // Use pre-computed extensionProps (stable reference from modelFields)
     const extensionProps = meta?.extensionProps;
@@ -191,19 +195,8 @@ export function createFormFieldResolver(
           dictCode: rawField.dictCode || meta.dictCode || extensionProps?.dictCode,
           refTarget: mergeRefTarget(rawField.refTarget, meta.refTarget),
           referenceModelCode: rawField.referenceModelCode || meta.referenceModelCode,
-          // A read-only field is never user-required (it is
-          // auto-generated / system-managed and cannot be typed
-          // into), so the `*` marker must match the submit gate,
-          // which excludes read-only fields from required
-          // validation (mergeFieldValidationRules: `!rawField.readOnly`).
-          // Without this guard an auto-numbered read-only field
-          // (e.g. sc_code) shows a misleading required `*`.
-          required: rawField.readOnly ? false : (rawField.required ?? meta.required),
-          readOnly:
-            rawField.readOnly ??
-            meta.extension?.readOnly ??
-            (meta.extension as any)?.extension?.readOnly ??
-            (extensionProps?.computed === true ? true : undefined),
+          required: rawField.required ?? meta.required,
+          readOnly,
           validation: mergedValidationRules,
           props: {
             ...(extensionProps || {}),
@@ -266,7 +259,11 @@ export function createFormFieldResolver(
     }
     if (component === 'treeselect' || component === 'cascadeselect') props.dictCode ??= field.dictCode;
     if (Object.keys(props).length) field.props = props;
-    if (!meta && mergedValidationRules.length) field.validation = mergedValidationRules;
+    // Standalone designer fields and model-bound fields share the same submit gate.
+    if (field.readOnly) field.required = false;
+    if (!meta && (mergedValidationRules.length || Array.isArray(rawField.validation))) {
+      field.validation = mergedValidationRules;
+    }
     resolved.set(rawField, field);
     return field;
   };
