@@ -162,6 +162,8 @@ function packPluginSdk(repoRoot, destination) {
     copyFileSync(resolve(sourceRoot, 'README.md'), resolve(packageRoot, 'README.md'));
     copyPackageLicense(sourceRoot, packageRoot);
     const packageManifest = JSON.parse(readFileSync(resolve(sourceRoot, 'package.json'), 'utf8'));
+    // The workspace compilation above already emitted dist. This temporary package has no tsconfig.
+    delete packageManifest.scripts?.prepack;
     packageManifest.main = './dist/index.js';
     packageManifest.module = './dist/index.js';
     packageManifest.types = './dist/index.d.ts';
@@ -307,6 +309,8 @@ function packCompiledPackage(repoRoot, destination, directory, label) {
     }
     copyPackageLicense(sourceRoot, packageRoot);
     const packageManifest = JSON.parse(readFileSync(resolve(sourceRoot, 'package.json'), 'utf8'));
+    // The workspace compilation above already emitted dist. This temporary package has no tsconfig.
+    delete packageManifest.scripts?.prepack;
     packageManifest.main = './dist/index.js';
     packageManifest.module = './dist/index.js';
     packageManifest.types = './dist/index.d.ts';

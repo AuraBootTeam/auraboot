@@ -411,7 +411,7 @@ export function resolveAuthoredButton(button: Record<string, any>) {
     return { ...button, action: { type, to: path + query + (hash ? '#' + hash : '') } };
   }
   if (type === 'workflow') return { ...button, action: {
-    type, workflowKey: button.workflowKey, businessKeyField: button.businessKey, variables: button.payload,
+    type, workflowKey: button.workflowKey, businessKeyField: button.businessKey, variables: button.payload, feedback: button.feedback,
   } };
   if (type === 'command') return { ...button, action: { type, command: button.command } };
   if (type === 'create' || type === 'submit') return { ...button, action: type };

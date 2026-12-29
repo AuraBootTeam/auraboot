@@ -992,7 +992,7 @@ export const DESIGNER_I18N = {
       'Page size': { 'zh-CN': '每页条数', 'en-US': 'Page size' } as L,
       'Refresh seconds': { 'zh-CN': '刷新间隔（秒）', 'en-US': 'Refresh seconds' } as L,
       'Workflow key': { 'zh-CN': '流程标识', 'en-US': 'Workflow key' } as L,
-      'Business key': { 'zh-CN': '业务标识', 'en-US': 'Business key' } as L,
+      'Business key': { 'zh-CN': '业务标识字段', 'en-US': 'Business key field' } as L,
       'Named query code': { 'zh-CN': '命名查询编码', 'en-US': 'Named query code' } as L,
       'Success message': { 'zh-CN': '成功提示', 'en-US': 'Success message' } as L,
       Assignee: { 'zh-CN': '处理人', 'en-US': 'Assignee' } as L,

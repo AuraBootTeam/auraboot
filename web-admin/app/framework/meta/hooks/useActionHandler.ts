@@ -1,3 +1,4 @@
+import { workflowInput } from '~/shared/services/workflowInput';
 import { currentFormDialogScope } from '~/framework/meta/runtime/actions/formDialogLifecycle';
 import {
   commandBusinessRejectionError,
@@ -1522,53 +1523,15 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
             }
             const { workflowKey, businessKeyField, variables: varMap } = actionDef;
             const src: Record<string, any> = record || context.data || {};
-            const businessKeyRaw = src[businessKeyField];
-            if (
-              businessKeyRaw === undefined ||
-              businessKeyRaw === null ||
-              String(businessKeyRaw).trim() === ''
-            ) {
-              throw new Error(
-                `action.type=workflow: record missing or blank businessKeyField "${businessKeyField}"`,
-              );
-            }
-            const resolvedVars: Record<string, unknown> = {};
-            if (varMap) {
-              for (const [k, expr] of Object.entries(varMap)) {
-                if (typeof expr !== 'string') continue;
-                if (!expr.startsWith('$')) {
-                  resolvedVars[k] = expr; // literal
-                  continue;
-                }
-                if (expr.includes('[')) {
-                  throw new Error(
-                    `action.type=workflow: JSONPath bracket syntax not supported: "${expr}"`,
-                  );
-                }
-                const stripped = expr.startsWith('$.') ? expr.slice(2) : expr.slice(1);
-                if (stripped === '') continue;
-                let cursor: unknown = src;
-                let resolved = true;
-                for (const part of stripped.split('.')) {
-                  if (cursor && typeof cursor === 'object' && part in (cursor as object)) {
-                    cursor = (cursor as Record<string, unknown>)[part];
-                  } else {
-                    resolved = false;
-                    break;
-                  }
-                }
-                if (resolved) resolvedVars[k] = cursor;
-              }
-            }
+            const input = workflowInput(businessKeyField, varMap, src);
             const { getKernel } = await import('~/framework/bootstrap');
             const result = (await getKernel().pluginLoader.invoke('workflow.start', {
               workflowKey,
-              businessKey: String(businessKeyRaw),
-              variables: Object.keys(resolvedVars).length > 0 ? resolvedVars : undefined,
+              ...input,
             })) as { deduped?: boolean };
             const toastMessage = result.deduped
               ? t('workflow.action.start.deduped', undefined, '该记录已有工作流在运行')
-              : t('workflow.action.start.success', undefined, '工作流已启动');
+              : actionDef.feedback || t('workflow.action.start.success', undefined, '工作流已启动');
             notifyToast(toastMessage, 'success');
             if (context.loadData) await context.loadData();
             return;
