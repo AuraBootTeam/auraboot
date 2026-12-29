@@ -157,13 +157,18 @@
   & .studio-tile-hint {
     display: none;
   }
-  & .studio-tiles button:hover:enabled .studio-tile-hint {
+  & .studio-filters {display:flex; gap:4px; margin-bottom:14px}
+  & .studio-filters button {color:#52637a;padding:5px 8px;font-size:12px;border-radius:7px}
+  & .studio-filters button[aria-pressed=true]{background:var(--studio-soft);color:var(--studio-blue);font-weight:600}
+  & .studio-tiles button:is(:hover,:focus-visible):enabled svg {visibility:hidden}
+  & .studio-tiles button:is(:hover,:focus-visible):enabled .studio-tile-hint {
     display: block;
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    padding: 4px 1px;
+    top: 8px;
+    left: 4px;
+    right: 4px;
+    padding: 3px 0;
+    border:1px solid #c8dafc;
     background: #f1f6ff;
     color: var(--studio-blue);
     font-size: 10px;
@@ -399,7 +404,7 @@
     padding: 0;
     overflow: hidden;
   }
-  & [data-form-footer] > .rounded-t-lg:not(:focus-within) {
+  & [data-form-footer]:not([data-authored-title]) > .rounded-t-lg:not(:focus-within) {
     padding: 0;
     background: transparent;
     border: 0;
@@ -407,7 +412,7 @@
     left: -6px;
     top: 16px;
   }
-  & [data-form-footer] > .rounded-t-lg .min-w-0 > div {
+  & [data-form-footer]:not([data-authored-title]) > .rounded-t-lg .min-w-0 > div {
     display: none;
   }
   & [data-form-footer] [data-studio-block='action']:not([data-selected='true']) {

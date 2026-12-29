@@ -32,7 +32,9 @@ type UseFormValidationArgs = Pick<
   Pick<ReturnType<typeof useFormMetadata>, 'modelFields'>;
 
 // Cache module code only. Validation remains synchronous for wizard and submit.
-let structuredModule: Promise<typeof import('~/framework/smart/schema/structured-json')> | undefined;
+let structuredModule:
+  | Promise<typeof import('~/framework/smart/schema/structured-json')>
+  | undefined;
 
 type ValidateForm = (stepBlocks?: readonly unknown[]) => FormValidationResult;
 
@@ -50,10 +52,15 @@ export function useFormValidation({
   kindCapabilities,
   showErrorToast,
 }: UseFormValidationArgs) {
-  const needsStructured = useMemo(() => collectFormSections(schema?.blocks)
-    .some(section => section.fields.some(field => field.props?.mode === 'structured')), [schema?.blocks]);
+  const needsStructured = useMemo(
+    () =>
+      collectFormSections(schema?.blocks).some((section) =>
+        section.fields.some((field) => field.props?.mode === 'structured'),
+      ),
+    [schema?.blocks],
+  );
   const structured = needsStructured
-    ? use(structuredModule ??= import('~/framework/smart/schema/structured-json'))
+    ? use((structuredModule ??= import('~/framework/smart/schema/structured-json')))
     : undefined;
   const validateFormBeforeSubmit = useCallback<ValidateForm>(
     (stepBlocks) => {
@@ -63,9 +70,10 @@ export function useFormValidation({
       const nextFieldErrors: Record<string, string> = {};
       const nextSummaryErrors: string[] = [];
       const submissionData = recordPid ? { ...(initialFormData || {}), ...formData } : formData;
-      const isVisible = (rule: unknown) => typeof rule === 'string'
-        ? evaluateCondition(rule, pageContext)
-        : evaluateRuntimeVisibleWhen(rule, submissionData);
+      const isVisible = (rule: unknown) =>
+        typeof rule === 'string'
+          ? evaluateCondition(rule, pageContext)
+          : evaluateRuntimeVisibleWhen(rule, submissionData);
       const blocks = stepBlocks ?? schema.blocks;
       const formSectionBlocks = collectFormSections(blocks, (condition) =>
         evaluateCondition(condition, pageContext),
@@ -146,11 +154,13 @@ export function useFormValidation({
               Number.isFinite(rule.maxLength)
             ) {
               if (value.length > Number(rule.maxLength)) {
-                nextFieldErrors[rawField.field] = buildConstraintFieldMessage(
-                  label,
-                  { type: 'maxLength', maxLength: Number(rule.maxLength) },
-                  { locale, t },
-                );
+                nextFieldErrors[rawField.field] =
+                  rule.message ||
+                  buildConstraintFieldMessage(
+                    label,
+                    { type: 'maxLength', maxLength: Number(rule.maxLength) },
+                    { locale, t },
+                  );
                 break;
               }
             }
@@ -161,7 +171,12 @@ export function useFormValidation({
             ) {
               if (value.length < Number(rule.minLength)) {
                 nextFieldErrors[rawField.field] =
-                  `${label} is shorter than min length ${rule.minLength}`;
+                  rule.message ||
+                  buildConstraintFieldMessage(
+                    label,
+                    { type: 'minLength', minLength: Number(rule.minLength) },
+                    { locale, t },
+                  );
                 break;
               }
             }
@@ -169,11 +184,9 @@ export function useFormValidation({
               try {
                 const regex = new RegExp(rule.pattern);
                 if (!regex.test(value)) {
-                  nextFieldErrors[rawField.field] = buildConstraintFieldMessage(
-                    label,
-                    { type: 'pattern' },
-                    { locale, t },
-                  );
+                  nextFieldErrors[rawField.field] =
+                    rule.message ||
+                    buildConstraintFieldMessage(label, { type: 'pattern' }, { locale, t });
                   break;
                 }
               } catch (error) {
@@ -184,22 +197,26 @@ export function useFormValidation({
             if (rule.type === 'minValue' && Number.isFinite(rule.minValue)) {
               const num = Number(value);
               if (Number.isFinite(num) && num < rule.minValue!) {
-                nextFieldErrors[rawField.field] = buildConstraintFieldMessage(
-                  label,
-                  { type: 'minValue', minValue: rule.minValue },
-                  { locale, t },
-                );
+                nextFieldErrors[rawField.field] =
+                  rule.message ||
+                  buildConstraintFieldMessage(
+                    label,
+                    { type: 'minValue', minValue: rule.minValue },
+                    { locale, t },
+                  );
                 break;
               }
             }
             if (rule.type === 'maxValue' && Number.isFinite(rule.maxValue)) {
               const num = Number(value);
               if (Number.isFinite(num) && num > rule.maxValue!) {
-                nextFieldErrors[rawField.field] = buildConstraintFieldMessage(
-                  label,
-                  { type: 'maxValue', maxValue: rule.maxValue },
-                  { locale, t },
-                );
+                nextFieldErrors[rawField.field] =
+                  rule.message ||
+                  buildConstraintFieldMessage(
+                    label,
+                    { type: 'maxValue', maxValue: rule.maxValue },
+                    { locale, t },
+                  );
                 break;
               }
             }
@@ -276,12 +293,18 @@ export function useFormValidation({
       if (toastMessage) {
         // Only suppress the transient duplicate once the persistent error is visible.
         requestAnimationFrame(() => {
-          const visible = Array.from(document.querySelectorAll('[data-testid="form-error-summary"]'))
-            .some(node => {
-              const rect = node.getBoundingClientRect();
-              return node.textContent?.includes(toastMessage) && rect.width > 0 && rect.height > 0 &&
-                rect.top >= 0 && rect.bottom <= window.innerHeight;
-            });
+          const visible = Array.from(
+            document.querySelectorAll('[data-testid="form-error-summary"]'),
+          ).some((node) => {
+            const rect = node.getBoundingClientRect();
+            return (
+              node.textContent?.includes(toastMessage) &&
+              rect.width > 0 &&
+              rect.height > 0 &&
+              rect.top >= 0 &&
+              rect.bottom <= window.innerHeight
+            );
+          });
           if (!visible) showErrorToast(toastMessage);
         });
       }

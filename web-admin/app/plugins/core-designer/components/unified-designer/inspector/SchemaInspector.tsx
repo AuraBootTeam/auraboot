@@ -935,7 +935,7 @@ function InspectorField({
   if (type === 'json') {
     const driver = (value as {field?:string}|undefined)?.field;
     return (<>
-      {formPage && <FieldConfigEditor path={path} value={value} locale={locale}
+      {formPage && <FieldConfigEditor component={String(block.props?.component ?? "")} path={path} value={value} locale={locale}
         fields={createModelFieldOptions(modelFields,typeof driver==='string'?driver:'',locale).filter(f=>f.value!==block.field||driver===f.value)}
         onChange={next=>onChange(path,next)} />}
       <details

@@ -667,6 +667,9 @@ export function renderFormPageView({
                               fields={aiFields}
                               t={t}
                               onUndo={aiFill.undo}
+                              locale={locale}
+                              currentValues={formData}
+                              onReview={aiFill.reviewField}
                             />
                           </Suspense>
                         )}

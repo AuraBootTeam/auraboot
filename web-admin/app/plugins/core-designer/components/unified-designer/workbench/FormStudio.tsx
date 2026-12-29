@@ -120,6 +120,62 @@ export function matchesControl(value: string, label: string, locale: string, que
     .every((term) => text.includes(term));
 }
 
+const usageKey = 'auraboot:studio:control-usage:v1';
+type Usage = { key: string; count: number }[];
+function readUsage(): Usage {
+  try {
+    const saved: Usage = JSON.parse(localStorage.getItem(usageKey) || '[]');
+    return saved.filter(
+      (item) =>
+        formComponentOptions.some((c) => c.value === item.key) && Number.isSafeInteger(item.count),
+    );
+  } catch {
+    return [];
+  }
+}
+export function rememberControl(key: string) {
+  const usage = readUsage();
+  try {
+    localStorage.setItem(
+      usageKey,
+      JSON.stringify([
+        { key, count: 1 + (usage.find((item) => item.key === key)?.count ?? 0) },
+        ...usage.filter((item) => item.key !== key),
+      ]),
+    );
+    window.dispatchEvent(new Event(usageKey));
+  } catch {
+    /* Private browsing can disable local storage. */
+  }
+}
+function controlExample(key: string, zh: boolean) {
+  if (
+    [
+      'select',
+      'multiselect',
+      'treeselect',
+      'picker',
+      'organizationselect',
+      'userselect',
+      'memberpicker',
+      'cascadeselect',
+    ].includes(key)
+  )
+    return zh ? '请选择　⌄' : 'Select ⌄';
+  if (['date', 'daterange'].includes(key)) return '2026/12/30';
+  if (key.includes('time')) return '09:30';
+  if (key === 'moneyinput') return '¥ 1,280.00';
+  if (key === 'number') return '−  12  +';
+  if (key === 'rating') return '★★★☆☆';
+  if (key === 'progress') return '▰▰▰▱ 75%';
+  if (key === 'radio') return '◉ A　○ B';
+  if (key === 'switch') return '◉ ON';
+  if (key === 'checkbox') return '☑ A　☐ B';
+  if (key === 'colorpicker') return '■ #285ded';
+  if (['upload', 'fileattachment'].includes(key)) return zh ? '+ 添加附件' : '+ File';
+  return zh ? '请输入…' : 'Type…';
+}
+
 function Tile({ component }: { component: string }) {
   const { locale } = useI18n();
   const studio = useContext(StudioContext);
@@ -142,7 +198,7 @@ function Tile({ component }: { component: string }) {
       <Icon aria-hidden="true" size={21} strokeWidth={1.7} />
       {componentName(component, locale)}
       <span className="studio-tile-hint" aria-hidden="true">
-        {locale.startsWith('zh') ? '点击或拖入' : 'Add or drag'}
+        {controlExample(component, locale.startsWith('zh'))}
       </span>
     </button>
   );
@@ -182,6 +238,30 @@ export function ComponentLibrary({
     return () => document.removeEventListener('keydown', focus);
   }, [quick]);
   const [query, setQuery] = useState('');
+  const [usage, setUsage] = useState<Usage>(readUsage);
+  const [filter, setFilter] = useState<'all' | 'common' | 'recent'>('all');
+  React.useEffect(() => {
+    const sync = () => setUsage(readUsage());
+    window.addEventListener(usageKey, sync);
+    return () => window.removeEventListener(usageKey, sync);
+  }, []);
+  const shortcuts =
+    filter === 'recent'
+      ? usage.slice(0, 6).map((x) => x.key)
+      : Array.from(
+          new Set([
+            ...usage
+              .slice()
+              .sort((a, b) => b.count - a.count)
+              .map((x) => x.key),
+            'input',
+            'textarea',
+            'number',
+            'select',
+            'date',
+            'upload',
+          ]),
+        ).slice(0, 6);
   const matches = formComponentOptions.filter(({ value, label }) =>
     matchesControl(value, label, locale, query),
   );
@@ -214,6 +294,21 @@ export function ComponentLibrary({
         />
         {!quick && <kbd>/</kbd>}
       </label>
+      {!quick && !query && (
+        <div className="studio-filters">
+          {(['all', 'common', 'recent'] as const).map((key, index) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={filter === key}
+              data-testid={'studio-filter-' + key}
+              onClick={() => setFilter(key)}
+            >
+              {(zh ? ['全部', '常用', '最近使用'] : ['All', 'Frequent', 'Recent'])[index]}
+            </button>
+          ))}
+        </div>
+      )}
       {!matches.length && quick && <p>{zh ? '没有匹配的组件' : 'No matching controls'}</p>}
       {quick ? (
         <div className="studio-results">
@@ -224,6 +319,16 @@ export function ComponentLibrary({
             </button>
           ))}
         </div>
+      ) : !query && filter !== 'all' ? (
+        shortcuts.length ? (
+          <div className="studio-tiles">
+            {shortcuts.map((key) => (
+              <Tile component={key} key={key} />
+            ))}
+          </div>
+        ) : (
+          <p role="status">{zh ? '添加组件后会显示在这里' : 'Insert a control to see it here'}</p>
+        )
       ) : (
         [
           [

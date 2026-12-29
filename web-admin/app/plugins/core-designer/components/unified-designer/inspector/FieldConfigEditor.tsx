@@ -10,12 +10,14 @@ const simple = (item: unknown, keys: string[]): item is Entry =>
 // Preserve typed values, localized labels, compound conditions and custom
 // rules verbatim. Those stay in the full editor until explicitly replaced.
 export function FieldConfigEditor({
+  component,
   path,
   value,
   locale,
   fields,
   onChange,
 }: {
+  component?: string;
   path: string;
   value: unknown;
   locale: string;
@@ -92,38 +94,104 @@ export function FieldConfigEditor({
   }
   if (path === 'props.validationRules') {
     const rules = value ?? [];
+    const types = ['required'];
+    if (component === 'input' || component === 'textarea') types.push('minLength', 'maxLength');
     if (
       !Array.isArray(rules) ||
-      rules.length > 1 ||
-      (rules.length && (!simple(rules[0], ['type', 'message']) || rules[0].type !== 'required'))
+      rules.some((rule, index) => {
+        if (
+          !rule ||
+          !types.includes(rule.type) ||
+          rules.findIndex((r) => r?.type === rule.type) !== index
+        )
+          return true;
+        const { value: limit, ...rest } = rule;
+        return (
+          !simple(rest, ['type', 'message']) ||
+          (rule.type === 'required'
+            ? limit !== undefined
+            : !Number.isSafeInteger(limit) || limit < 1)
+        );
+      })
     )
       return null;
     return (
-      <div className="space-y-2">
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            data-testid={prefix + '-required'}
-            checked={!!rules.length}
-            onChange={(e) =>
-              onChange(
-                e.target.checked
-                  ? [{ type: 'required', message: zh ? '请填写此项' : 'Required' }]
-                  : undefined,
-              )
-            }
-          />
-          {zh ? '自定义必填校验' : 'Custom required rule'}
-        </label>
-        {!!rules.length && (
-          <input
-            className={control}
-            data-testid={prefix + '-message'}
-            aria-label={zh ? '错误提示' : 'Error message'}
-            value={String(rules[0].message ?? '')}
-            onChange={(e) => onChange([{ type: 'required', message: e.target.value }])}
-          />
-        )}
+      <div className="space-y-3">
+        {types.map((type) => {
+          const rule = rules.find((r) => r.type === type);
+          const required = type === 'required';
+          const label = required
+            ? zh
+              ? '自定义必填校验'
+              : 'Custom required rule'
+            : type === 'minLength'
+              ? zh
+                ? '最少字符数'
+                : 'Minimum length'
+              : zh
+                ? '最多字符数'
+                : 'Maximum length';
+          const update = (patch: Entry) =>
+            onChange(rules.map((r) => (r === rule ? { ...r, ...patch } : r)));
+          return (
+            <div className="space-y-2" key={type}>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  data-testid={prefix + '-' + type}
+                  checked={!!rule}
+                  onChange={(e) => {
+                    const next = e.target.checked
+                      ? [
+                          ...rules,
+                          required
+                            ? { type, message: zh ? '请填写此项' : 'Required' }
+                            : {
+                                type,
+                                value:
+                                  type === 'minLength'
+                                    ? 1
+                                    : Math.max(
+                                        100,
+                                        rules.find((r) => r.type === 'minLength')?.value ?? 1,
+                                      ),
+                              },
+                        ]
+                      : rules.filter((r) => r !== rule);
+                    onChange(next.length ? next : undefined);
+                  }}
+                />
+                {label}
+              </label>
+              {rule && (
+                <>
+                  {!required && (
+                    <input
+                      type="number"
+                      className={control}
+                      aria-label={label}
+                      data-testid={prefix + '-' + type + '-limit'}
+                      min={1}
+                      value={rule.value}
+                      onChange={(e) => {
+                        const n = e.target.valueAsNumber;
+                        if (Number.isSafeInteger(n) && n > 0) update({ value: n });
+                      }}
+                    />
+                  )}
+                  <input
+                    className={control}
+                    data-testid={prefix + (required ? '' : '-' + type) + '-message'}
+                    aria-label={label + (zh ? '错误提示' : ' error message')}
+                    placeholder={zh ? '错误提示' : 'Error message'}
+                    value={rule.message ?? ''}
+                    onChange={(e) => update({ message: e.target.value })}
+                  />
+                </>
+              )}
+            </div>
+          );
+        })}
       </div>
     );
   }
@@ -131,7 +199,8 @@ export function FieldConfigEditor({
   const condition = value ?? {};
   if (
     !simple(condition, ['field', 'operator', 'value']) ||
-    (condition.operator && !['equals', 'notEquals'].includes(String(condition.operator)))
+    (condition.operator &&
+      !['equals', 'notEquals', 'empty', 'notEmpty'].includes(String(condition.operator)))
   )
     return null;
   const disabled = path === 'props.disabledWhen';
@@ -166,18 +235,29 @@ export function FieldConfigEditor({
             className={control}
             aria-label={zh ? '比较方式' : 'Operator'}
             value={String(condition.operator ?? 'equals')}
-            onChange={(e) => onChange({ ...condition, operator: e.target.value })}
+            data-testid={prefix + '-operator'}
+            onChange={(e) =>
+              onChange(
+                ['empty', 'notEmpty'].includes(e.target.value)
+                  ? { field: condition.field, operator: e.target.value }
+                  : { value: '', ...condition, operator: e.target.value },
+              )
+            }
           >
             <option value="equals">{zh ? '等于' : 'Equals'}</option>
             <option value="notEquals">{zh ? '不等于' : 'Does not equal'}</option>
+            <option value="empty">{zh ? '为空' : 'Is empty'}</option>
+            <option value="notEmpty">{zh ? '不为空' : 'Is not empty'}</option>
           </select>
-          <input
-            aria-label={zh ? '比较值' : 'Compare value'}
-            className={control}
-            data-testid={prefix + '-value'}
-            value={String(condition.value ?? '')}
-            onChange={(e) => onChange({ ...condition, value: e.target.value })}
-          />
+          {!['empty', 'notEmpty'].includes(String(condition.operator)) && (
+            <input
+              aria-label={zh ? '比较值' : 'Compare value'}
+              className={control}
+              data-testid={prefix + '-value'}
+              value={String(condition.value ?? '')}
+              onChange={(e) => onChange({ ...condition, value: e.target.value })}
+            />
+          )}
         </div>
       )}
     </div>

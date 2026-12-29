@@ -530,6 +530,7 @@ function BlockFrame(props: BlockFrameProps) {
       ref={setRefs}
       data-testid={`canvas-block-${block.id}`}
       data-studio-block={studio ? block.blockType : undefined}
+      data-authored-title={block.title ? 'true' : undefined}
       data-form-footer={block.blockType === 'form-buttons' ||
         (block.blockType === 'action-bar' && block.region === 'footer') || undefined}
       onDoubleClick={event => {
@@ -769,6 +770,7 @@ function BlockFrame(props: BlockFrameProps) {
 type BlockContentProps = Omit<BlockFrameProps, 'siblingBlocks' | 'dashboardSiblings'>;
 
 function BlockContent(props: BlockContentProps) {
+  const activeStudio = React.useContext(StudioContext);
   const { block } = props;
   if (block.blockType === 'form' || block.blockType === 'form-section') {
     return <FormBlockContent {...props} />;
@@ -795,7 +797,7 @@ function BlockContent(props: BlockContentProps) {
     return <NestedBlocks {...props} />;
   }
   if (block.blockType === 'field') {
-    return <CanvasFieldLeaf block={block} locale={props.locale} />;
+    return <CanvasFieldLeaf studio={!!activeStudio} block={block} locale={props.locale} />;
   }
   if (block.blockType === 'column') {
     return <CanvasColumnLeaf block={block} locale={props.locale} />;
@@ -977,8 +979,7 @@ function CanvasContentPreview({ block, locale }: { block: DslBlockV3; locale: st
  * field, render the real platform control (true WYSIWYG, non-interactive) via
  * {@link EditCanvasFieldPreview}; otherwise fall back to the field-code placeholder.
  */
-function CanvasFieldLeaf({ block, locale }: { block: DslBlockV3; locale: string }) {
-  const studio = React.useContext(StudioContext);
+const CanvasFieldLeaf=React.memo(function CanvasFieldLeaf({ block, locale, studio }: { block: DslBlockV3; locale: string;studio:boolean }) {
   const modelFields = React.useContext(DesignerModelFieldsContext);
   const modelField = block.field
     ? modelFields.find((candidate) => candidate.code === block.field)
@@ -987,7 +988,7 @@ function CanvasFieldLeaf({ block, locale }: { block: DslBlockV3; locale: string 
     return <EditCanvasFieldPreview block={block} modelField={modelField} locale={locale} />;
   }
   return <LeafBlock block={block} locale={locale} />;
-}
+});
 
 function resolveModelFieldLabel(
   modelField: ModelFieldDefinition | undefined,

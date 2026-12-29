@@ -1,4 +1,5 @@
-import { StudioContext, componentName, StudioDevices } from './FormStudio';
+import { businessForms, TemplateBinding } from '../templates/BusinessFormTemplate';
+import { StudioContext, componentName, StudioDevices, rememberControl } from './FormStudio';
 import { resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
 import { useApplicationCapabilities } from '~/contexts/ApplicationCapabilitiesContext';
 import React, { useMemo, useRef, useState } from 'react';
@@ -45,6 +46,7 @@ import {
   getDevicePreviewPreset,
 } from '../preview/devicePreviewPresets';
 import {
+  type PageTemplate as BusinessTemplate,
   getPageTemplate,
   getPageTemplates,
   instantiatePageTemplate,
@@ -655,9 +657,16 @@ export function UnifiedDesignerWorkbench({
 
   // D6 — apply a scenario template: replace the page's blocks (and title) with a
   // fresh tree built by the registered template, then clear the selection.
-  const applyTemplate = (templateId: string) => {
+  const [scenario,setScenario]=useState<(typeof businessForms)[number]>();
+  const applyTemplate = (templateId: string, bound?:BusinessTemplate) => {
+    if(bound && contextualRestricted)return;
+    const preset=businessForms.find(item=>'studio_'+item.id===templateId);
+    if(!bound && preset && document.kind==='form' && !contextualRestricted && !contextualReadOnly){
+      setScenario(preset);
+      return;
+    }
     if (contextualReadOnly) return;
-    const template = availablePageTemplates.find((candidate) => candidate.id === templateId)
+    const template = bound ?? availablePageTemplates.find((candidate) => candidate.id === templateId)
       ?? getPageTemplate(templateId);
     if (!template) return;
     const built = instantiatePageTemplate(template, document.blocks);
@@ -937,6 +946,7 @@ export function UnifiedDesignerWorkbench({
     if (!block || !component || blockType !== 'field' || document.kind !== 'form') return block;
     const label = componentName(component, locale);
     if (!label || contextualRestricted) return null;
+    rememberControl(component);
     return { ...block, field: block.id, props: { ...block.props, component, label: { [locale]: label } } };
   };
 
@@ -1618,6 +1628,8 @@ export function UnifiedDesignerWorkbench({
                 className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 outline-none focus:border-blue-500"
               >
                 <option value="">应用模板…</option>
+                {document.kind==='form' && !contextualRestricted && businessForms.map(item=>
+                  <option key={item.id} value={'studio_'+item.id}>{locale.startsWith('zh')?item.name:item.english}</option>)}
                 {availablePageTemplates.map((template) => (
                   <option key={template.id} value={template.id}>
                     {template.label}
@@ -1637,6 +1649,9 @@ export function UnifiedDesignerWorkbench({
       data-studio={document.kind === 'form' ? (embedded ? 'embedded' : 'standalone') : undefined}
       data-mode={mode}
     >
+      {scenario && !contextualRestricted && !contextualReadOnly && document.kind==='form' && <TemplateBinding
+        scenario={scenario} fields={modelFieldsByModel[document.modelCode??'']??[]} locale={locale}
+        onCancel={()=>setScenario(undefined)} onApply={template=>{applyTemplate(template.id,template);setScenario(undefined)}}/>}
       <WorkbenchToolbar
         templatePicker={document.kind === 'form' && mode !== 'preview' ? templatePicker : undefined}
         focusMode={!embedded && document.kind === 'form' ? focusMode : undefined}

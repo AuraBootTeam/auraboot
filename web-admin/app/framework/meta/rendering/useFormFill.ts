@@ -33,6 +33,65 @@ export function useFormFill(
     receiptRef.current = null;
     setReceipt(null);
   }, []);
+  // Revalidate every suggestion against the latest writable schema. The
+  // original extraction must never clobber a subsequent manual edit.
+  const reviewField = useCallback((code: string, decision: 'accept' | 'keep' | 'revert') => {
+    const current = latest.current;
+    const previous = receiptRef.current;
+    if (
+      !previous ||
+      previous.identity !== current.identity ||
+      !current.ready ||
+      previous.placement === 'chat'
+    )
+      return;
+    const original = previous.result;
+    const applied = { ...original.applied };
+    const suggestions = { ...original.suggestions };
+    let values = current.values;
+    if (decision === 'revert') {
+      if (
+        !Object.hasOwn(applied, code) ||
+        !current.fields.some((f) => f.code === code && !f.locked)
+      )
+        return;
+      values = undoFormFill(values, { [code]: applied[code] });
+      delete applied[code];
+    } else {
+      if (!original.conflicts.includes(code)) return;
+      if (decision === 'accept') {
+        if (!Object.is(values[code], original.values[code])) return;
+        const verified = applyFormFill(
+          {},
+          current.fields,
+          { [code]: suggestions[code] },
+          original.reviews ? { [code]: original.reviews[code] } : undefined,
+        );
+        if (!Object.hasOwn(verified.applied, code)) return;
+        applied[code] = {
+          before: applied[code] ? applied[code].before : values[code],
+          after: suggestions[code],
+        };
+        values = { ...values, [code]: suggestions[code] };
+      }
+      delete suggestions[code];
+    }
+    if (values !== current.values) {
+      current.values = values;
+      current.setValues(values);
+    }
+    const next = {
+      ...previous,
+      result: {
+        ...original,
+        applied,
+        suggestions,
+        conflicts: original.conflicts.filter((key) => key !== code),
+      },
+    };
+    receiptRef.current = next;
+    setReceipt(next);
+  }, []);
   const target = useMemo<FormFillTarget>(() => {
     const targetId = crypto.randomUUID();
     return {
@@ -81,6 +140,7 @@ export function useFormFill(
   }, [identity, modelCode, undo]);
   return {
     target,
+    reviewField,
     receipt: receipt?.identity === identity && receipt.placement !== 'chat' ? receipt.result : null,
     undo,
   };
