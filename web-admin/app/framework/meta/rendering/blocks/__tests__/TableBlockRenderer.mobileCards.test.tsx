@@ -199,3 +199,16 @@ describe('compact single selection', () => {
     expect(schema.getContext().state.selectedPoolItem).toEqual(second);
   });
 });
+
+it.each(['pool-item-2', 'foreign', '', { pid: 'pool-item-1' }])(
+  'resolves an explicit navigation hint only against loaded authorized rows (%j)',
+  (hint) => {
+    const second = { ...row, pid: 'pool-item-2' };
+    const host = runtime([row, second]);
+    const state = host.getContext().state as Record<string, unknown>;
+    state.routeContext = { item: hint };
+    const linked = { ...block, selection: { ...block.selection, initialRouteKey: 'item' } };
+    render(<TableBlockRenderer block={linked} runtime={host} />);
+    expect(state.selectedPoolItem).toBe(hint === second.pid ? second : undefined);
+  },
+);

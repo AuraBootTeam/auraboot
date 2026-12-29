@@ -359,6 +359,9 @@
     "LayoutConfig": {
       "type": "object",
       "properties": {
+        "span": {
+          "type": "number"
+        },
         "type": {
           "type": "string",
           "enum": [
@@ -908,6 +911,15 @@
     "BlockLayoutConfig": {
       "type": "object",
       "properties": {
+        "width": {
+          "type": "number"
+        },
+        "span": {
+          "type": "number"
+        },
+        "gap": {
+          "type": "number"
+        },
         "col": {
           "type": "number"
         },
@@ -1037,6 +1049,10 @@
         },
         "pagination": {
           "type": "boolean"
+        },
+        "refreshOnReconnect": {
+          "type": "boolean",
+          "description": "Opt in a read-only list command when its page refreshes after an SSE gap."
         },
         "paginationRequest": {
           "$ref": "#/definitions/PaginationRequestConfig",
@@ -2740,6 +2756,9 @@
         "defaultFirst": {
           "type": "boolean"
         },
+        "initialRouteKey": {
+          "type": "string"
+        },
         "keyField": {
           "type": "string",
           "minLength": 1
@@ -2749,9 +2768,14 @@
           "enum": [
             "table",
             "grouped-radio",
-            "navigation"
+            "navigation",
+            "select",
+            "tabs"
           ],
           "description": "Renders exclusive multiple-selection rows as one decision card per group. The bound value remains an array containing at most one row per group."
+        },
+        "descriptionField": {
+          "type": "string"
         },
         "labelField": {
           "type": "string"
@@ -3690,6 +3714,9 @@
     "DetailTabConfig": {
       "type": "object",
       "properties": {
+        "region": {
+          "type": "string"
+        },
         "key": {
           "type": "string"
         },

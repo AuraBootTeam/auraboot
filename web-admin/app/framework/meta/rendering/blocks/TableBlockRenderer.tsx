@@ -437,6 +437,11 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
   const selectionConfig = block.table?.selection || (block as any).selection;
   const selectionMode = selectionConfig?.mode || 'single';
   const isMultipleSelection = selectionMode === 'multiple';
+  // Treat a navigation hint as an identity, never as row data or authorization.
+  const routeField = !isMultipleSelection && selectionConfig?.initialRouteKey;
+  const routeContext = (runtime.getContext().state as Record<string, any> | undefined)?.routeContext;
+  const routeHint = routeField && routeContext && Object.prototype.hasOwnProperty.call(routeContext, routeField)
+    ? routeContext[routeField] : undefined;
   const defaultFirstSelection = Boolean((selectionConfig as any)?.defaultFirst);
   const exclusiveBy = String((selectionConfig as any)?.exclusiveBy || '').trim();
   const selectionPresentation = String((selectionConfig as any)?.presentation || 'table');
@@ -575,6 +580,15 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
       return;
     }
 
+    if (routeHint !== undefined) {
+      // A missing or unauthorized deep link must not open an unrelated first row.
+      const match = typeof routeHint === 'string' && routeHint.length > 0
+        ? data.find((row: any) => getRowIdentity(row) === routeHint) : undefined;
+      if (current || match) writeRuntimeState(runtime, focusBind, match ?? null);
+      setLocalSelectedRowKey(match ? routeHint : '');
+      return;
+    }
+
     if (defaultFirstSelection && data.length > 0) {
       const firstRow = data[0];
       writeRuntimeState(runtime, focusBind, firstRow);
@@ -586,7 +600,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
       writeRuntimeState(runtime, focusBind, null);
       setLocalSelectedRowKey('');
     }
-  }, [data, runtime, focusBind, isMultipleSelection, defaultFirstSelection, rowKeyField]);
+  }, [data, runtime, focusBind, isMultipleSelection, defaultFirstSelection, rowKeyField, routeHint]);
 
   useEffect(() => {
     if (

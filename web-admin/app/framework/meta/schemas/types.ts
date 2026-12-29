@@ -839,6 +839,7 @@ export interface SelectionConfig {
   mode: 'single' | 'multiple';
   bind: string;
   defaultFirst?: boolean;
+  initialRouteKey?: string;
   keyField?: string;
   /**
    * Renders exclusive multiple-selection rows as one decision card per group.

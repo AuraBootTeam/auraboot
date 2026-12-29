@@ -443,7 +443,8 @@ describe('DSL Generated Schema', () => {
   it('SelectionConfig should publish the grouped-radio contract', () => {
     const selectionDefinition = defs.SelectionConfig;
     const selection = selectionDefinition.properties;
-    expect(selection?.presentation?.enum).toEqual(['table', 'grouped-radio', 'navigation']);
+    expect(selection?.presentation?.enum).toEqual(['table', 'grouped-radio', 'navigation', 'select', 'tabs']);
+    expect(selection?.initialRouteKey?.type).toBe('string');
     expect(selection?.exclusiveBy?.type).toBe('string');
     expect(selection?.optionLabelField?.type).toBe('string');
     expect(selection?.recommendedField?.type).toBe('string');
