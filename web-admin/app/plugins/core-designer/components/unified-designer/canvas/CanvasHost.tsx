@@ -1,3 +1,4 @@
+import { StudioContext, FieldTools, PanelToggle } from '../workbench/FormStudio';
 import { resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
 import { withSectionSpan } from '../utils/formLayout';
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
@@ -149,12 +150,14 @@ export function CanvasHost({
       <div className="mx-auto min-w-0 max-w-7xl space-y-4">
         <RootDropZone rootAccepts={rootAccepts}>
           <div className="flex items-center gap-3 text-xs">
+            <PanelToggle side="left" />
             <span className="shrink-0 font-semibold text-slate-800">{kindLabel}</span>
             <span className="min-w-0 flex-1 truncate text-slate-500" title={canvasSubject}>{canvasSubject}</span>
             <span className="shrink-0 rounded bg-blue-50 px-2 py-1 font-medium text-blue-700">
               {resolveDesignerText(DESIGNER_I18N.unified.mode, locale)}:{' '}
               {resolveDesignerText(DESIGNER_I18N.unified[mode], locale)}
             </span>
+            <PanelToggle side="right" />
           </div>
         </RootDropZone>
         <div className="grid grid-cols-12 gap-4">
@@ -437,9 +440,13 @@ function BlockFrame(props: BlockFrameProps) {
   } = props;
   const frameModelFields = React.useContext(DesignerModelFieldsContext);
   const selected = selectedBlockId === block.id;
-  const hasFieldPreview = block.blockType === 'field' && frameModelFields.some(
+  const studio = React.useContext(StudioContext);
+  const dragWidth = React.useRef<{ x: number; unit: number; start: number } | null>(null);
+  const [liveSpan, setLiveSpan] = React.useState<number>();
+  const [renaming, setRenaming] = React.useState(false);
+  const hasFieldPreview = block.blockType === 'field' && (Boolean(studio && block.props?.component && block.field === block.id) || frameModelFields.some(
     (field) => field.code === block.field,
-  );
+  ));
   const multiSelected = multiSelectedIds?.has(block.id) ?? false;
   const reorderAllowed = canReorderBlock
     ? canReorderBlock(block.id)
@@ -462,7 +469,7 @@ function BlockFrame(props: BlockFrameProps) {
     typeof block.layout?.span === 'number' ? block.layout.span : 3,
   );
   const widgetH = getGridNumber(block.layout?.h, 2);
-  const columnSpan = Math.max(1, Math.min(12, isDashboardWidget ? widgetW : span));
+  const columnSpan = liveSpan ?? Math.max(1, Math.min(12, isDashboardWidget ? widgetW : span));
   const maxWidgetX = Math.max(0, 12 - columnSpan);
   const gridColumn = isDashboardWidget
     ? `${Math.max(0, Math.min(maxWidgetX, widgetX)) + 1} / span ${columnSpan}`
@@ -502,6 +509,12 @@ function BlockFrame(props: BlockFrameProps) {
     <section
       ref={setRefs}
       data-testid={`canvas-block-${block.id}`}
+      data-studio-block={studio ? block.blockType : undefined}
+      onDoubleClick={event => {
+        if (!studio?.rename || block.blockType !== 'field' || !selected || isInteractivePointerTarget(event.target)) return;
+        event.stopPropagation();
+        setRenaming(true);
+      }}
       data-selected={selected ? 'true' : 'false'}
       data-multi-selected={multiSelected ? 'true' : 'false'}
       data-layout-x={isDashboardWidget ? widgetX : undefined}
@@ -561,6 +574,58 @@ function BlockFrame(props: BlockFrameProps) {
           className="pointer-events-none absolute inset-1 z-10 rounded-lg border-2 border-dashed border-blue-400"
         />
       ) : null}
+      {studio && selected && block.blockType === 'field' && mode === 'edit' && (
+        <>
+          <FieldTools span={columnSpan} />
+          {spanResizeAllowed && (
+            <button type="button" className="studio-grip" data-testid="studio-resize"
+              data-no-block-drag="true" aria-label={locale.startsWith('zh') ? '调整字段宽度' : 'Resize field'}
+              onPointerDown={e => {
+                if (!e.isPrimary || e.button !== 0) return;
+                const frame = e.currentTarget.parentElement!;
+                const gap = parseFloat(getComputedStyle(frame.parentElement!).columnGap) || 0;
+                const unit = (frame.getBoundingClientRect().width + gap) / columnSpan;
+                dragWidth.current = { x: e.clientX, unit, start: columnSpan };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={e => {
+                const origin = dragWidth.current;
+                if (!origin || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const delta = Math.round((e.clientX - origin.x) / origin.unit);
+                setLiveSpan(Math.max(1, Math.min(12, origin.start + delta)));
+              }}
+              onPointerUp={() => {
+                if (dragWidth.current && liveSpan && liveSpan !== dragWidth.current.start) onResizeSpan(block.id, liveSpan);
+                dragWidth.current = null;
+                setLiveSpan(undefined);
+              }}
+              onLostPointerCapture={() => { dragWidth.current = null; setLiveSpan(undefined); }}
+              onKeyDown={e => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onResizeSpan(block.id, Math.max(1, Math.min(12, span + (e.key === 'ArrowRight' ? 1 : -1))));
+                }
+              }} />
+          )}
+        </>
+      )}
+      {renaming && selected && studio?.rename && (
+        <input autoFocus data-no-block-drag="true" data-testid="studio-rename" className="studio-rename"
+          defaultValue={getBlockLabel(block, locale, t, frameModelFields)}
+          onFocus={e => e.target.select()}
+          onBlur={e => {
+            const name = e.currentTarget.value.trim();
+            if (name && name !== e.currentTarget.defaultValue) studio.rename?.(name);
+            setRenaming(false);
+          }}
+          onKeyDown={e => {
+            e.stopPropagation();
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') { e.currentTarget.value = e.currentTarget.defaultValue; e.currentTarget.blur(); }
+          }} />
+      )}
       <div className={`rounded-t-lg border-b py-2 pl-3 pr-9 ${
         selected ? 'border-blue-100 bg-blue-50/70' : 'border-slate-100'
       }`}>
@@ -800,11 +865,12 @@ function LeafBlock({ block, locale }: { block: DslBlockV3; locale: string }) {
  * {@link EditCanvasFieldPreview}; otherwise fall back to the field-code placeholder.
  */
 function CanvasFieldLeaf({ block, locale }: { block: DslBlockV3; locale: string }) {
+  const studio = React.useContext(StudioContext);
   const modelFields = React.useContext(DesignerModelFieldsContext);
   const modelField = block.field
     ? modelFields.find((candidate) => candidate.code === block.field)
     : undefined;
-  if (modelField) {
+  if (modelField || (studio && block.props?.component && block.field === block.id)) {
     return <EditCanvasFieldPreview block={block} modelField={modelField} locale={locale} />;
   }
   return <LeafBlock block={block} locale={locale} />;
