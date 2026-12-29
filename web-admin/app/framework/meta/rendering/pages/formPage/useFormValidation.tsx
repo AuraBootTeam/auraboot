@@ -273,7 +273,18 @@ export function useFormValidation({
     (validationResult: FormValidationResult) => {
       const firstFieldCode = Object.keys(validationResult.fieldErrors)[0];
       const toastMessage = resolveValidationToastMessage(validationResult);
-      if (toastMessage) showErrorToast(toastMessage);
+      if (toastMessage) {
+        // Only suppress the transient duplicate once the persistent error is visible.
+        requestAnimationFrame(() => {
+          const visible = Array.from(document.querySelectorAll('[data-testid="form-error-summary"]'))
+            .some(node => {
+              const rect = node.getBoundingClientRect();
+              return node.textContent?.includes(toastMessage) && rect.width > 0 && rect.height > 0 &&
+                rect.top >= 0 && rect.bottom <= window.innerHeight;
+            });
+          if (!visible) showErrorToast(toastMessage);
+        });
+      }
       // §4: scroll to + focus the first invalid field on submit (mixed-timing
       // validation — field-level errors render, and the page jumps to the first one).
       if (firstFieldCode && typeof document !== 'undefined') {

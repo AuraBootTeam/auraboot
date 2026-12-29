@@ -44,3 +44,8 @@ describe('getDirectionLabels', () => {
     expect(getDirectionLabels('time')).toEqual({ asc: 'Old-New', desc: 'New-Old' });
   });
 });
+
+it('localizes temporal sort directions while retaining numeric labels', () => {
+  expect(getDirectionLabels('datetime', true)).toEqual({ asc: '从早到晚', desc: '从晚到早' });
+  expect(getDirectionLabels('number', true)).toEqual({ asc: '1-9', desc: '9-1' });
+});

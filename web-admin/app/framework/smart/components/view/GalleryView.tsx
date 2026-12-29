@@ -6,6 +6,7 @@
  * and renders image cards in a responsive grid.
  */
 
+import { coverRuns } from './coverRuns';
 import React, { useCallback, useState, useEffect, useRef } from 'react';
 import type { ViewConfig } from '~/framework/smart/types/savedView';
 import type { FilterConfig } from '~/framework/smart/types/chart';
@@ -224,12 +225,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   return (
     <div
       data-testid="gallery-view"
-      className={cn('rounded-lg border border-gray-200 bg-white p-4', className)}
+      className={cn('rounded-lg border border-border bg-panel p-4', className)}
     >
       {loading && (
         <div className="mb-2 flex items-center justify-center py-2">
           <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />
-          <span className="text-sm text-gray-500">Loading...</span>
+          <span className="text-sm text-text-2">Loading...</span>
         </div>
       )}
 
@@ -249,15 +250,44 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
       />
 
       {/* Gallery Grid */}
-      <div className={cn('grid gap-4', gridClass)}>
-        {items.map((item) => (
+      <div className={cn('grid gap-4 max-sm:grid-cols-1', gridClass)}>
+        {coverRuns(items, showTitle).map((run) => run.length > 1 ? (
+          <section key={run[0].id} className="shared-cover">
+            <button type="button" className={cn('relative block w-full overflow-hidden', aspectClass)}
+              onClick={event => handleImageClick(event, run[0])}>
+              <img src={run[0].imageUrl} alt={run[0].title} loading="lazy" className="size-full object-cover" />
+              <span className="absolute end-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-xs text-white tabular-nums">{run.length}</span>
+            </button>
+            <ol>
+              {run.map((entry, index) => (
+                <li key={entry.id}>
+                  <button type="button" disabled={!onCardClick} onClick={() => handleCardClick(entry)}>
+                    <span className="text-xs tabular-nums text-accent" aria-hidden>{String(index + 1).padStart(2, '0')}</span>
+                    <span className="min-w-0 text-start">
+                      <strong className="block wrap-anywhere text-sm font-medium text-text">{entry.title}</strong>
+                      {showDescription && entry.description && <span className="mt-1 line-clamp-2 text-xs text-text-2">{entry.description}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : run.map((item) => (
           <div
             key={item.id}
             onClick={() => handleCardClick(item)}
+            role={onCardClick ? 'button' : undefined}
+            tabIndex={onCardClick ? 0 : undefined}
+            onKeyDown={(event) => {
+              if (onCardClick && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
+                handleCardClick(item);
+              }
+            }}
             className={cn(
-              'group relative overflow-hidden rounded-lg border border-gray-200',
-              'bg-white transition-shadow duration-200 hover:shadow-md',
-              onCardClick && 'cursor-pointer',
+              'group relative overflow-hidden rounded-lg border border-border',
+              'bg-panel transition-shadow duration-200 hover:shadow-md',
+              onCardClick && 'cursor-pointer focus-visible:shadow-focus',
             )}
           >
             {/* Image */}
@@ -280,7 +310,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   if (parent && !parent.querySelector('.gallery-placeholder')) {
                     const placeholder = document.createElement('div');
                     placeholder.className =
-                      'gallery-placeholder absolute inset-0 flex items-center justify-center text-gray-400';
+                      'gallery-placeholder absolute inset-0 flex items-center justify-center text-text-2';
                     placeholder.innerHTML =
                       '<svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>';
                     parent.appendChild(placeholder);
@@ -309,15 +339,15 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             {(showTitle || showDescription) && (
               <div className="p-3">
                 {showTitle && (
-                  <h3 className="truncate text-sm font-medium text-gray-900">{item.title}</h3>
+                  <h3 className="truncate text-sm font-semibold text-text">{item.title}</h3>
                 )}
                 {showDescription && item.description && (
-                  <p className="mt-1 line-clamp-2 text-xs text-gray-500">{item.description}</p>
+                  <p className="mt-1 line-clamp-2 text-xs text-text-2">{item.description}</p>
                 )}
               </div>
             )}
           </div>
-        ))}
+        )))}
       </div>
 
       {/* Lightbox */}

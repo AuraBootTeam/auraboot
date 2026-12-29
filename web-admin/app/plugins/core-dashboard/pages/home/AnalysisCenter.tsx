@@ -1,3 +1,25 @@
+import './analysis-hub.css';
+import { AnalysisHighlights } from './AnalysisHighlights';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  BookOpen,
+  ChartColumn,
+  Database,
+  FilePenLine,
+  RefreshCw,
+  Search,
+  Star,
+  Layers,
+  Clock3,
+  SlidersHorizontal,
+  ListChecks,
+  Compass,
+  PanelsTopLeft,
+  Settings2,
+  Plus,
+  X,
+} from 'lucide-react';
 import { ReportDateInput } from '~/plugins/core-designer/components/report-designer/contract/ReportDateInput';
 import { CatalogPager } from './CatalogPager';
 import {
@@ -9,17 +31,6 @@ import { SourceStatus } from '~/plugins/core-designer/components/report-designer
 import { MyResponsibilities, AssetStewards, FollowUpRecord } from './AnalysisActions';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  BookOpen,
-  ChartColumn,
-  Database,
-  FilePenLine,
-  RefreshCw,
-  Search,
-  Star,
-} from 'lucide-react';
 import { useAuth } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { TaskCenter } from '~/plugins/core-designer/components/report-designer/contract/TaskCenter';
@@ -41,13 +52,6 @@ const home = '/home?workspace=analysis';
 const button =
   'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm hover:bg-slate-50 disabled:opacity-50';
 const icons = { report: BookOpen, dashboard: ChartColumn, design: FilePenLine, dataset: Database };
-const accents = {
-  report: 'bg-blue-50 text-blue-700',
-  dashboard: 'bg-teal-50 text-teal-700',
-  design: 'bg-violet-50 text-violet-700',
-  dataset: 'bg-amber-50 text-amber-800',
-};
-
 export default function AnalysisCenter() {
   const { user, impersonation, hasPermission } = useAuth();
   const { locale, t } = useI18n();
@@ -101,38 +105,25 @@ export default function AnalysisCenter() {
   if (author) tabs.quick = label('快速制表', 'Quick report');
   if (explore) tabs.explore = label('自助分析', 'Explore');
   const section = (hash.slice(1) || (reports || boards ? 'all' : 'explore')) as Section;
-  const primaryAction = manage
-    ? [
-        'manage',
-        label('检查发布与责任', 'Review publications and owners'),
-        label('核对资产责任人、发布范围和运行状态', 'Check owners, audience and job status'),
-      ]
-    : author
-      ? [
-          'quick',
-          label('从业务数据制表', 'Build from business data'),
-          label('选数据、排版并提交审核', 'Choose a source, design and submit for review'),
-        ]
-      : explore
-        ? [
-            'business',
-            label('选择数据开始分析', 'Choose data to analyze'),
-            label(
-              '查看数据口径、时效和认证状态',
-              'Review definitions, freshness and certification',
-            ),
-          ]
-        : reports
-          ? [
-              'recent',
-              label('接着上次阅读', 'Continue reading'),
-              label('重新打开最近查看的报表', 'Reopen recently viewed reports'),
-            ]
-          : [
-              'favorite',
-              label('打开常用看板', 'Open saved dashboards'),
-              label('浏览收藏的看板', 'Browse your favorites'),
-            ];
+  const primaryAction = author
+    ? ['quick', label('从业务数据制表', 'Build from business data')]
+    : explore
+      ? ['business', label('选择数据开始分析', 'Choose data to analyze')]
+      : reports
+        ? ['recent', label('接着上次阅读', 'Continue reading')]
+        : ['favorite', label('打开常用看板', 'Open saved dashboards')];
+  const navIcons = {
+    all: Layers,
+    favorite: Star,
+    recent: Clock3,
+    views: BookOpen,
+    business: Database,
+    explore: Compass,
+    quick: FilePenLine,
+    dataset: Database,
+    tasks: ListChecks,
+    manage: Settings2,
+  };
   const allowed = Object.hasOwn(tabs, section);
   const scope = JSON.stringify([
     user?.tenantId,
@@ -143,108 +134,93 @@ export default function AnalysisCenter() {
     section,
   ]);
   return (
-    <main
-      data-testid="analysis-center"
-      className="min-h-full bg-slate-50 px-4 py-3 text-slate-900 sm:px-8 sm:py-6"
-    >
-      <div className="mx-auto max-w-6xl space-y-3 sm:space-y-5">
-        <Link
-          className="inline-flex items-center gap-1 text-sm text-slate-600 hover:underline"
-          to="/home"
-        >
-          <ArrowLeft size={15} />
+    <main data-testid="analysis-center" className="analysis-hub">
+      <nav aria-label={label('分析中心导航', 'Analysis navigation')}>
+        <Link className="hub-return" to="/home">
+          <ArrowLeft size={16} />
           {label('工作台', 'Workbench')}
         </Link>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold">{label('分析中心', 'Analysis center')}</h1>
-          {allowed && (
-            <span
-              data-testid="workspace-role"
-              className="mr-auto rounded-full bg-blue-100 px-3 py-1 text-sm text-blue-900"
-            >
-              {role}
-            </span>
-          )}
-          <div className="flex flex-wrap gap-2">
+        {(
+          [
+            [label('找数', 'Find'), ['all', 'favorite', 'recent', 'views']],
+            [label('分析与制作', 'Create'), ['business', 'explore', 'quick', 'dataset']],
+            [label('工作', 'Work'), ['tasks', 'manage']],
+          ] as [string, Section[]][]
+        ).map(([name, keys]) => {
+          const entries = keys.filter((k) => tabs[k]);
+          return (
+            entries.length > 0 && (
+              <div key={name}>
+                <small>{name}</small>
+                {entries.map((k) => {
+                  const Icon = navIcons[k];
+                  return (
+                    <Link
+                      key={k}
+                      data-testid={'center-' + k}
+                      aria-current={section === k ? 'page' : undefined}
+                      to={home + '#' + k}
+                    >
+                      <Icon size={17} />
+                      {tabs[k]}
+                    </Link>
+                  );
+                })}
+              </div>
+            )
+          );
+        })}
+        {(reports || boards) && (
+          <div>
+            <small>{label('更多入口', 'More')}</small>
             {boards && (
-              <Link className={button} to="/dashboards">
+              <Link to="/dashboards">
+                <ChartColumn size={17} />
                 {label('看板', 'Dashboards')}
-                <ArrowUpRight size={15} />
               </Link>
             )}
             {reports && (
-              <Link className={button} to="/report-designer">
+              <Link to="/report-designer">
+                <PanelsTopLeft size={17} />
                 {label('报表目录', 'Report library')}
-                <ArrowUpRight size={15} />
               </Link>
             )}
             {manage && (
-              <Link
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-blue-700 px-4 text-sm text-white hover:bg-blue-800"
-                to="/report-designer?workspace=datasets"
-              >
-                <Database size={16} />
+              <Link to="/report-designer?workspace=datasets">
+                <Database size={17} />
                 {label('数据集设计器', 'Dataset designer')}
               </Link>
             )}
           </div>
-        </div>
-        <nav className="flex flex-wrap gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-2 text-sm">
-          {[
-            [label('找数', 'Find'), ['all', 'favorite', 'recent', 'views']],
-            [label('分析与制作', 'Create'), ['business', 'explore', 'quick', 'dataset']],
-            [label('工作', 'Work'), ['tasks', 'manage']],
-          ].map(([name, keys]) => {
-            const entries = (keys as Section[]).filter((k) => tabs[k]);
-            return (
-              entries.length > 0 && (
-                <div key={String(name)} className="flex flex-wrap items-center gap-1">
-                  <span className="px-2 text-xs font-medium text-slate-500">{name}</span>
-                  {entries.map((key) => (
-                    <Link
-                      key={key}
-                      data-testid={'center-' + key}
-                      aria-current={section === key ? 'page' : undefined}
-                      className="rounded-lg px-2 py-2 font-medium text-slate-700 hover:bg-slate-100 aria-[current=page]:bg-blue-700 aria-[current=page]:text-white"
-                      to={home + '#' + key}
-                    >
-                      {tabs[key]}
-                    </Link>
-                  ))}
-                </div>
-              )
-            );
-          })}
-        </nav>
-        {section === 'all' && allowed && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-blue-50 to-slate-100 px-4 py-3">
-            <Link
-              data-testid="workspace-action"
-              to={home + '#' + primaryAction[0]}
-              className="block text-sm text-slate-600"
-            >
-              <span className="flex items-center gap-2 text-base font-semibold text-blue-800">
-                {primaryAction[1]} <ArrowUpRight size={16} />
-              </span>
-              {primaryAction[2]}
-            </Link>
-            {quickTasks.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-medium text-slate-600">{label('我的任务', 'My tasks')}</span>
-                {quickTasks.map(([id, name]) => (
-                  <Link
-                    key={id}
-                    className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-blue-700 hover:bg-blue-50"
-                    to={home + '&task=' + id + '#tasks'}
-                  >
-                    {name}
-                    <ArrowUpRight size={14} />
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
         )}
+      </nav>
+      <div className="hub-body">
+        <header>
+          <h1>{label('分析中心', 'Analysis center')}</h1>
+          {allowed && (
+            <span className="hub-role" data-testid="workspace-role">
+              {role}
+            </span>
+          )}
+          {section === 'all' && allowed && (
+            <>
+              {quickTasks.map(([id, name]) => (
+                <Link key={id} className="hub-task" to={home + '&task=' + id + '#tasks'}>
+                  {name}
+                  <ArrowUpRight size={14} />
+                </Link>
+              ))}
+              <Link
+                data-testid="workspace-action"
+                to={home + '#' + primaryAction[0]}
+                className="report-action"
+              >
+                {author ? <Plus size={17} /> : <ArrowUpRight size={17} />}
+                {primaryAction[1]}
+              </Link>
+            </>
+          )}
+        </header>
         {reports && !manage && new URLSearchParams(search).get('steward') === 'mine' ? (
           <MyResponsibilities key={scope} scope={scope} />
         ) : !allowed ? (
@@ -570,227 +546,294 @@ function Catalog({
       folder,
     });
   }
+  const discover =
+    section === 'all' &&
+    explore &&
+    !offline &&
+    !folder &&
+    !kind &&
+    !period.anchor &&
+    !currentOnly &&
+    !!query.trim() &&
+    trail.length === 1;
+  const noMatches =
+    data &&
+    !visible.length &&
+    !data.failed.length &&
+    !failed &&
+    !offline &&
+    !data.reportNext &&
+    trail.length === 1;
+  const empty = noMatches ? (
+    <div className="hub-empty">
+      <Search size={22} />
+      <strong role="status">{l('没有匹配的资产', 'No matching assets')}</strong>
+      {period.anchor ? (
+        <>
+          <span>
+            {l(
+              '当前业务期间仅显示支持期间查询的报表。',
+              'Only reports that support period queries are shown.',
+            )}
+          </span>
+          <button
+            className="report-action"
+            onClick={() => {
+              change({ ...period, anchor: '', today: false });
+              setFiltersOpen(false);
+            }}
+          >
+            {l('忽略期间重搜', 'Search without period')}
+          </button>
+        </>
+      ) : kind || folder || query || currentOnly ? (
+        <button className="report-action" onClick={clearFilters}>
+          {l('清除条件并查看全部', 'Clear search and filters')}
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+  function clearFilters() {
+    change({ ...period, anchor: '', today: false });
+    trust(false);
+    search('');
+    filter('');
+    setFiltersOpen(false);
+  }
   return (
-    <section className="space-y-2 sm:space-y-4" aria-busy={!data && !failed && !offline}>
-      {section === 'all' && (
-        <div className="flex flex-wrap gap-2" data-testid="center-shortcuts">
-          {shortcuts.map(({ key: k, name, icon: Icon }) => (
-            <button
-              key={k}
-              aria-pressed={kind === k}
-              className="flex min-h-10 grow items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-medium hover:border-blue-400 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
-              onClick={() => {
-                filter(kind === k ? '' : k);
+    <section className="hub-catalog" aria-busy={!data && !failed && !offline}>
+      {data &&
+        !data.personalFailed &&
+        section === 'all' &&
+        !folder &&
+        !query &&
+        !kind &&
+        !period.anchor &&
+        !currentOnly &&
+        trail.length === 1 && (
+          <AnalysisHighlights
+            rows={visible}
+            label={l}
+            remember={remember}
+            centerKey={key}
+            period={period}
+          />
+        )}
+      <div className="hub-tools">
+        {section === 'all' && (
+          <div className="hub-kinds" data-testid="center-shortcuts">
+            {shortcuts.map(({ key: k, name, icon: Icon }) => (
+              <button
+                key={k}
+                aria-pressed={kind === k}
+                onClick={() => {
+                  filter(kind === k ? '' : k);
+                  resetPages();
+                }}
+              >
+                <Icon size={18} />
+                {name}
+                <span className="ml-auto text-slate-600 tabular-nums">
+                  {data &&
+                  !data.failed.some((x) => x === k) &&
+                  ((!kind && k !== 'design') || kind === k)
+                    ? String(visible.filter((r) => r.kind === k).length) +
+                      (k === 'report' && data.reportMore ? '+' : '')
+                    : '—'}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {data?.personalFailed && (
+          <p role="alert">
+            {l(
+              '暂时无法读取报表收藏和最近访问，请刷新。',
+              'Report favorites and recent visits are unavailable. Refresh to retry.',
+            )}
+          </p>
+        )}
+        <div className="hub-search">
+          <label>
+            <Search className="text-slate-400" size={17} />
+            <input
+              id="asset-search"
+              maxLength={512}
+              type="search"
+              aria-label={placeholder}
+              placeholder={placeholder}
+              value={query}
+              className="min-w-0 flex-1 bg-transparent outline-none"
+              onChange={(e) => {
+                search(e.target.value);
                 resetPages();
               }}
-            >
-              <Icon size={18} className="text-blue-700" />
-              {name}
-              <span className="ml-auto text-slate-600 tabular-nums">
-                {data &&
-                !data.failed.some((x) => x === k) &&
-                ((!kind && k !== 'design') || kind === k)
-                  ? String(visible.filter((r) => r.kind === k).length) +
-                    (k === 'report' && data.reportMore ? '+' : '')
-                  : '—'}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      {data?.personalFailed && (
-        <p role="alert">
-          {l(
-            '暂时无法读取报表收藏和最近访问，请刷新。',
-            'Report favorites and recent visits are unavailable. Refresh to retry.',
-          )}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex min-h-12 min-w-0 grow basis-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm focus-within:ring-2 focus-within:ring-blue-500">
-          <Search className="text-slate-400" size={17} />
-          <input
-            id="asset-search"
-            maxLength={512}
-            type="search"
-            aria-label={placeholder}
-            placeholder={placeholder}
-            value={query}
-            className="min-w-0 flex-1 bg-transparent outline-none"
-            onChange={(e) => {
-              search(e.target.value);
-              resetPages();
-            }}
-          />
-        </label>
-        {reports && !resources && (!kind || kind === 'report') && (
-          <>
-            <button
-              type="button"
-              className={button + ' md:hidden'}
-              aria-expanded={filtersOpen}
-              onClick={() => setFiltersOpen(!filtersOpen)}
-            >
-              {l('期间与认证', 'Period and certification')}
-              {period.anchor && ' · ' + period.anchor}
-              {currentOnly && l(' · 已认证且在时效内', ' · Certified and current')}
-              {filtersOpen ? ' ▴' : ' ▾'}
-            </button>
-            <div className={filtersOpen ? 'contents' : 'hidden md:contents'}>
-              <label className="flex flex-wrap items-center gap-2 text-sm">
-                {l('期间类型', 'Period type')}
-                <select
-                  className={button}
-                  value={period.unit}
-                  onChange={(e) =>
-                    change({ ...period, unit: e.target.value as BusinessPeriod['unit'] })
-                  }
-                >
-                  {Object.entries({
-                    month: l('自然月', 'Month'),
-                    day: l('单日', 'Day'),
-                    quarter: l('自然季度', 'Quarter'),
-                    year: l('自然年', 'Year'),
-                    fiscalMonth: l('财务月', 'Fiscal month'),
-                    fiscalQuarter: l('财务季度', 'Fiscal quarter'),
-                    fiscalYear: l('财年', 'Fiscal year'),
-                    fiscal445: '4-4-5',
-                  }).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {period.unit.startsWith('fiscal') && (
-                <label>
-                  {l('财年起始月', 'Fiscal start month')}
+            />
+          </label>
+          {reports && !resources && (!kind || kind === 'report') && (
+            <>
+              <button
+                type="button"
+                className={button}
+                aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen(!filtersOpen)}
+              >
+                <SlidersHorizontal size={16} />
+                {l('期间与认证', 'Period and certification')}
+                {period.anchor && ' · ' + period.anchor}
+                {currentOnly && l(' · 已认证且在时效内', ' · Certified and current')}
+                {filtersOpen ? ' ▴' : ' ▾'}
+              </button>
+              <div className="hub-filters" hidden={!filtersOpen}>
+                <label className="flex flex-wrap items-center gap-2 text-sm">
+                  {l('期间类型', 'Period type')}
                   <select
                     className={button}
-                    value={period.firstMonth}
-                    onChange={(e) => change({ ...period, firstMonth: Number(e.target.value) })}
+                    value={period.unit}
+                    onChange={(e) =>
+                      change({ ...period, unit: e.target.value as BusinessPeriod['unit'] })
+                    }
                   >
-                    {Array.from({ length: 12 }, (_, i) => (
-                      <option key={i} value={i + 1}>
-                        {i + 1}
+                    {Object.entries({
+                      month: l('自然月', 'Month'),
+                      day: l('单日', 'Day'),
+                      quarter: l('自然季度', 'Quarter'),
+                      year: l('自然年', 'Year'),
+                      fiscalMonth: l('财务月', 'Fiscal month'),
+                      fiscalQuarter: l('财务季度', 'Fiscal quarter'),
+                      fiscalYear: l('财年', 'Fiscal year'),
+                      fiscal445: '4-4-5',
+                    }).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
                       </option>
                     ))}
                   </select>
                 </label>
-              )}
-              <label className="flex flex-wrap items-center gap-2 text-sm">
-                {period.unit === 'month'
-                  ? l('业务月份', 'Business month')
-                  : l('业务日期', 'Business date')}
-                <ReportDateInput
+                {period.unit.startsWith('fiscal') && (
+                  <label>
+                    {l('财年起始月', 'Fiscal start month')}
+                    <select
+                      className={button}
+                      value={period.firstMonth}
+                      onChange={(e) => change({ ...period, firstMonth: Number(e.target.value) })}
+                    >
+                      {Array.from({ length: 12 }, (_, i) => (
+                        <option key={i} value={i + 1}>
+                          {i + 1}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label className="flex flex-wrap items-center gap-2 text-sm">
+                  {period.unit === 'month'
+                    ? l('业务月份', 'Business month')
+                    : l('业务日期', 'Business date')}
+                  <ReportDateInput
+                    className={button}
+                    type={period.unit === 'month' ? 'month' : 'date'}
+                    min={period.unit === 'month' ? '0001-01' : '0001-01-01'}
+                    max={period.unit === 'month' ? '9999-12' : '9999-12-31'}
+                    value={period.unit === 'month' ? period.anchor.slice(0, 7) : period.anchor}
+                    onChange={(e) =>
+                      change({
+                        ...period,
+                        today: false,
+                        anchor:
+                          e.target.value && e.target.value + (period.unit === 'month' ? '-01' : ''),
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  {l('业务时区', 'Business time zone')}
+                  <select
+                    className={button + ' max-w-48'}
+                    value={period.zone}
+                    onChange={(e) =>
+                      change({
+                        ...period,
+                        zone: e.target.value,
+                        anchor: period.today ? businessDay(e.target.value) : period.anchor,
+                      })
+                    }
+                  >
+                    {Array.from(
+                      new Set([
+                        period.zone,
+                        'UTC',
+                        'Asia/Shanghai',
+                        'America/New_York',
+                        'Europe/London',
+                        ...(Intl.supportedValuesOf?.('timeZone') ?? []),
+                      ]),
+                    ).map((z) => (
+                      <option key={z}>{z}</option>
+                    ))}
+                  </select>
+                </label>
+                <button
                   className={button}
-                  type={period.unit === 'month' ? 'month' : 'date'}
-                  min={period.unit === 'month' ? '0001-01' : '0001-01-01'}
-                  max={period.unit === 'month' ? '9999-12' : '9999-12-31'}
-                  value={period.unit === 'month' ? period.anchor.slice(0, 7) : period.anchor}
-                  onChange={(e) =>
-                    change({
-                      ...period,
-                      today: false,
-                      anchor:
-                        e.target.value && e.target.value + (period.unit === 'month' ? '-01' : ''),
-                    })
-                  }
-                />
-              </label>
-              <label>
-                {l('业务时区', 'Business time zone')}
-                <select
-                  className={button + ' max-w-48'}
-                  value={period.zone}
-                  onChange={(e) =>
-                    change({
-                      ...period,
-                      zone: e.target.value,
-                      anchor: period.today ? businessDay(e.target.value) : period.anchor,
-                    })
+                  onClick={() =>
+                    change({ ...period, anchor: businessDay(period.zone), today: true })
                   }
                 >
-                  {Array.from(
-                    new Set([
-                      period.zone,
-                      'UTC',
-                      'Asia/Shanghai',
-                      'America/New_York',
-                      'Europe/London',
-                      ...(Intl.supportedValuesOf?.('timeZone') ?? []),
-                    ]),
-                  ).map((z) => (
-                    <option key={z}>{z}</option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className={button}
-                onClick={() => change({ ...period, anchor: businessDay(period.zone), today: true })}
-              >
-                {l('当地今天', 'Today in zone')}
-              </button>
-              <label className="flex items-center gap-1 text-sm">
-                <input
-                  type="checkbox"
-                  checked={currentOnly}
-                  onChange={(e) => {
-                    trust(e.target.checked);
-                    resetPages();
-                  }}
-                />
-                {l('仅已认证且在时效内', 'Certified and current only')}
-              </label>
-            </div>
-          </>
-        )}
-        {(folder || query || kind || period.anchor || currentOnly) && (
+                  {l('当地今天', 'Today in zone')}
+                </button>
+                <label className="flex items-center gap-1 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={currentOnly}
+                    onChange={(e) => {
+                      trust(e.target.checked);
+                      resetPages();
+                    }}
+                  />
+                  {l('仅已认证且在时效内', 'Certified and current only')}
+                </label>
+              </div>
+            </>
+          )}
+          {(folder || query || kind || period.anchor || currentOnly) && (
+            <button className={button} onClick={clearFilters}>
+              <X size={15} />
+              {l('重置筛选', 'Clear filters')}
+            </button>
+          )}
+          {section === 'favorite' && types.length > 1 && (
+            <select
+              aria-label={l('资产类型', 'Asset type')}
+              className={button}
+              value={kind}
+              onChange={(e) => {
+                filter(e.target.value);
+                resetPages();
+              }}
+            >
+              <option value="">{l('全部类型', 'All types')}</option>
+              {types.map((k) => (
+                <option key={k} value={k}>
+                  {names[k]}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             className={button}
+            aria-label={l('刷新资产', 'Refresh assets')}
+            data-testid="center-refresh"
             onClick={() => {
-              change({ ...period, anchor: '', today: false });
-              trust(false);
-              search('');
-              filter('');
-              resetPages();
+              warn(false);
+              reload((n) => n + 1);
             }}
           >
-            {l('重置筛选', 'Clear filters')}
+            <RefreshCw size={16} />
           </button>
-        )}
-        {section === 'favorite' && types.length > 1 && (
-          <select
-            aria-label={l('资产类型', 'Asset type')}
-            className={button}
-            value={kind}
-            onChange={(e) => {
-              filter(e.target.value);
-              resetPages();
-            }}
-          >
-            <option value="">{l('全部类型', 'All types')}</option>
-            {types.map((k) => (
-              <option key={k} value={k}>
-                {names[k]}
-              </option>
-            ))}
-          </select>
-        )}
-        <button
-          className={button}
-          aria-label={l('刷新资产', 'Refresh assets')}
-          data-testid="center-refresh"
-          onClick={() => {
-            warn(false);
-            reload((n) => n + 1);
-          }}
-        >
-          <RefreshCw size={16} />
-        </button>
+        </div>
       </div>
       {section === 'all' && reports && (folder || topics.length > 0) && (
-        <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="topics">
+        <div className="hub-topics" data-testid="topics">
           <b>{l('业务目录', 'Business folders')}</b>
           {folder ? (
             <button
@@ -818,24 +861,6 @@ function Catalog({
           )}
         </div>
       )}
-      {section === 'all' &&
-        explore &&
-        !offline &&
-        !folder &&
-        !kind &&
-        !period.anchor &&
-        !currentOnly &&
-        query.trim() &&
-        trail.length === 1 && (
-          <Suspense fallback={<p>{l('搜索中…', 'Searching…')}</p>}>
-            <Discovery
-              key={query + ':' + nonce}
-              query={query.trim()}
-              manage={manage}
-              remember={() => remember('asset-search')}
-            />
-          </Suspense>
-        )}
       {failed && (
         <p role="alert">{l('操作未完成，请刷新后重试。', 'Action failed. Refresh and retry.')}</p>
       )}
@@ -845,22 +870,17 @@ function Catalog({
           {l('暂不可用，请刷新或检查权限。', 'unavailable. Refresh or check access.')}
         </p>
       )}
-      <p role="status" className="text-sm text-slate-500">
-        {offline
-          ? l('连接中断，恢复后将重新加载。', 'Offline. The catalog will reload when connected.')
-          : failed && !data
-            ? l('未能读取资产', 'Could not load assets')
-            : !data
-              ? l('正在读取…', 'Loading…')
-              : visible.length
-                ? l('本页 ' + visible.length + ' 项', visible.length + ' items on this page')
-                : section === 'all' && explore && query.trim() && !kind
-                  ? l(
-                      '本页没有匹配的报表、看板或设计稿',
-                      'No matching reports, dashboards or designs on this page',
-                    )
-                  : l('没有匹配的资产', 'No matching assets')}
-      </p>
+      {!noMatches && (
+        <p role="status" className="hub-count">
+          {offline
+            ? l('连接中断，恢复后将重新加载。', 'Offline. The catalog will reload when connected.')
+            : failed && !data
+              ? l('未能读取资产', 'Could not load assets')
+              : !data
+                ? l('正在读取…', 'Loading…')
+                : l('本页 ' + visible.length + ' 项', visible.length + ' items on this page')}
+        </p>
+      )}
       {period.anchor && (
         <p className="text-sm text-slate-600">
           {selection ? (
@@ -876,23 +896,12 @@ function Catalog({
           )}
         </p>
       )}
-      {data &&
-        section === 'all' &&
-        !period.anchor &&
-        !currentOnly &&
-        !query &&
-        !kind &&
-        rows.some((r) => r.favorite || r.seen) && (
-          <p className="text-sm text-slate-600">
-            {l('收藏与最近查看的报表优先显示', 'Favorites and recent reports shown first')}
-          </p>
-        )}
       {data && !visible.length && !query && !kind && ['favorite', 'recent'].includes(section) && (
         <Link className="text-sm text-blue-700 underline" to={home + '#all'}>
           {l('去全部资产浏览', 'Browse all assets')}
         </Link>
       )}
-      <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <ul className="hub-results">
         {visible.slice(0, limit).map((row) => {
           const Icon = icons[row.kind];
           const target = 'center-link-' + row.kind + '-' + assetKey(row);
@@ -900,10 +909,9 @@ function Catalog({
             <li
               key={row.kind + '-' + assetKey(row)}
               data-testid={'asset-' + row.kind + '-' + assetKey(row)}
-              className="flex min-w-0 items-start gap-1 rounded-xl border border-slate-200 bg-white p-4 hover:border-blue-300"
             >
               <Link
-                className="min-w-0 flex-1 space-y-2"
+                className="hub-result"
                 to={row.href}
                 id={target}
                 state={{
@@ -913,13 +921,13 @@ function Catalog({
                 }}
                 onClick={() => remember(target)}
               >
-                <div className="flex items-center gap-2 text-xs text-slate-600">
-                  <span className={'rounded-md p-2 ' + accents[row.kind]}>
-                    <Icon size={17} />
-                  </span>
+                <span className={'hub-icon hub-' + row.kind}>
+                  <Icon size={17} />
+                </span>
+                <div className="hub-type">
                   {names[row.kind]}
                   {row.seen && (
-                    <span className="ml-auto text-xs">
+                    <span className="text-xs">
                       {l('最近查看', 'Viewed')} {new Date(row.seen).toLocaleDateString()}
                     </span>
                   )}
@@ -945,7 +953,7 @@ function Catalog({
                     </span>
                   )}
                 {row.kind === 'report' && <SourceStatus value={row} />}
-                <div className="truncate text-xs text-slate-500">
+                <div className="hub-meta">
                   {[
                     row.folder,
                     row.version ? 'v' + row.version : '',
@@ -974,6 +982,19 @@ function Catalog({
           );
         })}
       </ul>
+      {discover ? (
+        <Suspense fallback={<p>{l('搜索中…', 'Searching…')}</p>}>
+          <Discovery
+            key={query + ':' + nonce}
+            query={query.trim()}
+            manage={manage}
+            remember={() => remember('asset-search')}
+            empty={empty}
+          />
+        </Suspense>
+      ) : (
+        empty
+      )}
       <CatalogPager
         changed={changed}
         page={trail.length}

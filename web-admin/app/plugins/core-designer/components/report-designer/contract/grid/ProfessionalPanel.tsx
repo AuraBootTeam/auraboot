@@ -33,8 +33,7 @@ type Props = Context & {
   insert: (text: string, back?: number) => void;
   lock: () => void;
 };
-const primary =
-  'rounded-md bg-blue-700 px-3 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-40';
+const primary = 'report-action';
 function Templates({
   doc,
   run,
@@ -636,9 +635,7 @@ export function ProfessionalPanel(props: Props) {
             disabled={props.editing && key !== 'formula'}
             className={
               'flex items-center gap-2 rounded-md px-3 py-1.5 disabled:opacity-40 ' +
-              (tab === key
-                ? 'bg-blue-700 text-white'
-                : 'bg-slate-100 text-slate-800 hover:bg-blue-50')
+              (tab === key ? 'report-action' : 'bg-slate-100 text-slate-800 hover:bg-blue-50')
             }
             onClick={() => {
               props.setPick();

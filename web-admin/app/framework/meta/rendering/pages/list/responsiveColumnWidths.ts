@@ -11,8 +11,9 @@ function hasFixedWidth(column: ColumnConfig, saved: Record<string, number>): boo
 /** Readable floors assume compact cell padding. Explicit author/user widths remain authoritative. */
 export function defaultColumnFloor(column: ColumnConfig): number {
   if (column.presentation?.kind === 'object') return 176;
+  if (typeof column.label === 'string' && /[（(][^()（）]+[）)]$/.test(column.label)) return 144;
   if (column.valueType === 'currency' || column.format === 'currency') return 128;
-  if (column.valueType === 'datetime') return 152;
+  if (column.valueType === 'datetime') return 166;
   if (column.valueType === 'date') return 120;
   if (column.valueType === 'boolean') return 72;
   if (column.valueType === 'tag' || column.dictCode) return 80;
@@ -46,6 +47,16 @@ export function fitDefaultColumnWidths(
       Math.min(widths[column.field], defaultColumnFloor(column)),
       Math.floor(widths[column.field] - (reduction * capacity(column)) / totalCapacity),
     );
+  }
+  // Spend residual space on the identity before widening secondary columns.
+  const identity = flexible.find(c => c.presentation?.kind === 'object');
+  if (identity) {
+    for (const other of flexible) {
+      if (other === identity) continue;
+      const transfer = Math.min(capacity(other), Math.max(0, Math.min(260, baseWidths[identity.field]) - widths[identity.field]));
+      widths[identity.field] += transfer;
+      widths[other.field] -= transfer;
+    }
   }
   return widths;
 }

@@ -132,7 +132,7 @@ function Paper({
   return (
     <section className="space-y-3" data-testid="studio-preview">
       <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-lg border bg-white p-3 shadow-sm">
-        <button autoFocus className="rounded bg-blue-700 px-3 py-2 text-white" onClick={close}>
+        <button autoFocus className="report-action" onClick={close}>
           {t('返回设计', 'Back to design')}
         </button>
         {host?.runtime && (

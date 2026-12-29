@@ -140,30 +140,30 @@ function catalogArtifact({ type, id, version, path, output, repository, commit }
   };
 }
 
+// The isolated pack directory contains distribution files only. Run the package's
+// compiler with its locked workspace dependencies before copying those files.
+function compileForStaging(sourceRoot) {
+  const manifest = JSON.parse(readFileSync(resolve(sourceRoot, 'package.json'), 'utf8'));
+  if (!manifest.scripts?.prepack) throw new Error(`missing prepack for ${manifest.name}`);
+  run('pnpm', ['run', 'prepack'], { cwd: sourceRoot, capture: false });
+  for (const file of ['index.js', 'index.d.ts']) {
+    requirePath(resolve(sourceRoot, 'dist', file), `${manifest.name} compiled entry`);
+  }
+  // Do not execute the same hook again outside the workspace.
+  delete manifest.scripts.prepack;
+  return manifest;
+}
+
 function packPluginSdk(repoRoot, destination) {
   mkdirSync(destination, { recursive: true });
   const packageRoot = mkdtempSync(resolve(tmpdir(), 'auraboot-plugin-sdk-pack-'));
   try {
-    run(
-      'pnpm',
-      [
-        'exec',
-        'tsc',
-        '-p',
-        'packages/plugin-sdk/tsconfig.json',
-        '--tsBuildInfoFile',
-        resolve(packageRoot, 'tsconfig.tsbuildinfo'),
-      ],
-      { cwd: repoRoot, capture: false },
-    );
     const sourceRoot = resolve(repoRoot, 'packages/plugin-sdk');
+    const packageManifest = compileForStaging(sourceRoot);
     cpSync(resolve(sourceRoot, 'dist'), resolve(packageRoot, 'dist'), { recursive: true });
     cpSync(resolve(sourceRoot, 'src'), resolve(packageRoot, 'src'), { recursive: true });
     copyFileSync(resolve(sourceRoot, 'README.md'), resolve(packageRoot, 'README.md'));
     copyPackageLicense(sourceRoot, packageRoot);
-    const packageManifest = JSON.parse(readFileSync(resolve(sourceRoot, 'package.json'), 'utf8'));
-    // The workspace compilation above already emitted dist. This temporary package has no tsconfig.
-    delete packageManifest.scripts?.prepack;
     packageManifest.main = './dist/index.js';
     packageManifest.module = './dist/index.js';
     packageManifest.types = './dist/index.d.ts';
@@ -290,27 +290,13 @@ function packCompiledPackage(repoRoot, destination, directory, label) {
   const sourceRoot = resolve(repoRoot, 'packages', directory);
   const packageRoot = mkdtempSync(resolve(tmpdir(), `auraboot-${directory}-pack-`));
   try {
-    run(
-      'pnpm',
-      [
-        'exec',
-        'tsc',
-        '-p',
-        `packages/${directory}/tsconfig.json`,
-        '--tsBuildInfoFile',
-        resolve(packageRoot, 'tsconfig.tsbuildinfo'),
-      ],
-      { cwd: repoRoot, capture: false },
-    );
+    const packageManifest = compileForStaging(sourceRoot);
     cpSync(resolve(sourceRoot, 'dist'), resolve(packageRoot, 'dist'), { recursive: true });
     cpSync(resolve(sourceRoot, 'src'), resolve(packageRoot, 'src'), { recursive: true });
     if (existsSync(resolve(sourceRoot, 'README.md'))) {
       copyFileSync(resolve(sourceRoot, 'README.md'), resolve(packageRoot, 'README.md'));
     }
     copyPackageLicense(sourceRoot, packageRoot);
-    const packageManifest = JSON.parse(readFileSync(resolve(sourceRoot, 'package.json'), 'utf8'));
-    // The workspace compilation above already emitted dist. This temporary package has no tsconfig.
-    delete packageManifest.scripts?.prepack;
     packageManifest.main = './dist/index.js';
     packageManifest.module = './dist/index.js';
     packageManifest.types = './dist/index.d.ts';

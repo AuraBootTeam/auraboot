@@ -15,7 +15,8 @@
     "commands": "config/commands.json",
     "pages": "config/pages",
     "permissions": "config/permissions.json",
-    "menus": "config/menus.json"
+    "menus": "config/menus.json",
+    "dicts": "config/dicts.json"
   },
   "importOptions": {
     "conflictStrategy": "error",

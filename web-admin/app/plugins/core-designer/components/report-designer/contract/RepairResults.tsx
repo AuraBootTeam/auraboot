@@ -366,7 +366,7 @@ export function VerifyRepair({
         type="button"
         disabled={busy}
         data-testid="repair-confirm"
-        className="rounded-md bg-blue-700 px-4 py-2 text-white disabled:opacity-40"
+        className="report-action"
         onClick={async () => {
           const controller = new AbortController();
           active.current = controller;

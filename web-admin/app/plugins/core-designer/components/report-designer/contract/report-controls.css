@@ -1,15 +1,3 @@
-/* Keep selected filters and file actions legible even without a theme utility. */
-button.report-reader-primary {
-  background-color: #1d4ed8;
-  color: #fff;
-}
-button.report-reader-primary:hover:not(:disabled) {
-  background-color: #1e40af;
-}
-button.report-reader-primary:focus-visible {
-  outline: 2px solid #1e40af;
-  outline-offset: 2px;
-}
 .report-local-date {
   position: relative;
   display: inline-flex;

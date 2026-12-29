@@ -34,7 +34,7 @@ export function useNames() {
     unpivot: t('逆透视', 'Unpivot'),
   };
 }
-const primary = 'rounded-md bg-blue-700 px-4 py-2 text-white disabled:opacity-40';
+const primary = 'report-action';
 type Props = {
   diagnostic: string;
   onEditing: (v: boolean) => void;

@@ -4,16 +4,12 @@ import com.auraboot.framework.auth.dto.CustomUserDetails;
 import com.auraboot.framework.auth.dto.SessionTokenContext;
 import com.auraboot.framework.auth.constant.ExecutionScope;
 import com.auraboot.framework.auth.constant.SessionStage;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Collections;
-import java.util.Date;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -187,7 +183,7 @@ class JwtUtilKeyRotationTest {
         JwtUtil utilFinal = createUtil(SECRET_B, KID_B, null, null);
 
         assertThatThrownBy(() -> utilFinal.extractUserPid(oldToken))
-                .isInstanceOf(io.jsonwebtoken.security.SignatureException.class);
+                .isInstanceOf(JwtUtil.InvalidSignature.class);
     }
 
     // --- Backward compatibility: tokens without kid ---
@@ -195,14 +191,8 @@ class JwtUtilKeyRotationTest {
     @Test
     void legacyTokenWithoutKidVerifiesWithCurrentKey() {
         // Simulate a pre-rotation token (no kid header) signed with current secret
-        SecretKey key = Keys.hmacShaKeyFor(SECRET_A.getBytes(StandardCharsets.UTF_8));
-        String legacyToken = Jwts.builder()
-                .subject("pid-legacy")
-                .claim("tenantId", 1L)
-                .issuedAt(Date.from(Instant.now()))
-                .expiration(Date.from(Instant.now().plusSeconds(3600)))
-                .signWith(key)
-                .compact();
+        // Issued by JJWT 0.13.0 with SECRET_A, no kid and expiration in 2100.
+        String legacyToken = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJwaWQtbGVnYWN5IiwidGVuYW50SWQiOjEsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.ZZgrczqwIzvAQEH_Pg_4iQKOqDrkY2lzrxGU29BCXto";
 
         JwtUtil util = createUtil(SECRET_A, KID_A, null, null);
         assertThat(JwtUtil.parseKidFromHeader(legacyToken)).isNull();
@@ -210,24 +200,38 @@ class JwtUtilKeyRotationTest {
         assertThat(util.extractTenantId(legacyToken)).isEqualTo(1L);
     }
 
+    // Fixed test-only JJWT 0.13.0 fixtures, signed before rotation with 32, 48 and 64 byte keys.
+    @Test
+    void existingSessionsSurviveProviderChangeAndKeyRotation() {
+        String[] tokens = {
+            "eyJraWQiOiJrZXktYSIsImFsZyI6IkhTMjU2In0.eyJzdWIiOiJwaWQtbGVnYWN5Iiwic2lkIjoiZXhpc3Rpbmctc2Vzc2lvbiIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAzNjAwfQ.fCWShDzb9eFFQnoAghHQ5z0c23Iy71Ed2OMyBipEKmc",
+            "eyJraWQiOiJrZXktYSIsImFsZyI6IkhTMzg0In0.eyJzdWIiOiJwaWQtbGVnYWN5Iiwic2lkIjoiZXhpc3Rpbmctc2Vzc2lvbiIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAzNjAwfQ.0vWxNJfCX107c6a2dK9GLbGJ8BUlD-_BrpFmKYKUAhnXnCfPQjHNZiAVhcpXuL0M",
+            "eyJraWQiOiJrZXktYSIsImFsZyI6IkhTNTEyIn0.eyJzdWIiOiJwaWQtbGVnYWN5Iiwic2lkIjoiZXhpc3Rpbmctc2Vzc2lvbiIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAzNjAwfQ.vkXAJsGqP7QCzhQN1byS6DI5bWhniMxJiPXCLifILaUcR-SxAaOugnjfTV5LIQ-0X9-7LtOoNjO7H3lQki3m2w"
+        };
+        for (int i = 0; i < tokens.length; i++) {
+            JwtUtil util = createUtil(SECRET_B, KID_B, "a".repeat(32 + 16 * i), KID_A);
+            ReflectionTestUtils.setField(util, "clock", java.time.Clock.fixed(
+                    Instant.ofEpochSecond(1700000010L), java.time.ZoneOffset.UTC));
+            assertThat(util.extractSessionId(tokens[i])).isEqualTo("existing-session");
+            String renewed = util.renewSessionToken(tokens[i], "existing-session");
+            assertThat(JwtUtil.parseKidFromHeader(renewed)).isEqualTo(KID_B);
+            assertThat(util.extractUserPid(renewed)).isEqualTo("pid-legacy");
+            assertThat(util.extractSessionId(renewed)).isEqualTo("existing-session");
+        }
+    }
+
     // --- Unknown kid is rejected ---
 
     @Test
     void unknownKidIsRejected() {
         // Sign with a completely different key/kid
-        SecretKey rogueKey = Keys.hmacShaKeyFor("rogue-key-must-be-at-least-32-bytes-long!!!".getBytes(StandardCharsets.UTF_8));
-        String rogueToken = Jwts.builder()
-                .header().keyId("rogue-kid").and()
-                .subject("pid-rogue")
-                .issuedAt(Date.from(Instant.now()))
-                .expiration(Date.from(Instant.now().plusSeconds(3600)))
-                .signWith(rogueKey)
-                .compact();
+        String rogueToken = createUtil("rogue-key-must-be-at-least-32-bytes-long!!!", "rogue-kid", null, null)
+                .generateTokenWithTenantId(mockUser("pid-rogue"), "pid-rogue", 1L);
 
         JwtUtil util = createUtil(SECRET_A, KID_A, null, null);
 
         assertThatThrownBy(() -> util.extractUserPid(rogueToken))
-                .isInstanceOf(io.jsonwebtoken.security.SignatureException.class)
+                .isInstanceOf(JwtUtil.InvalidSignature.class)
                 .hasMessageContaining("Unknown kid");
     }
 
@@ -250,7 +254,7 @@ class JwtUtilKeyRotationTest {
         String tamperedToken = newHeader + "." + parts[1] + "." + parts[2];
 
         assertThatThrownBy(() -> util.extractUserPid(tamperedToken))
-                .isInstanceOf(io.jsonwebtoken.security.SecurityException.class);
+                .isInstanceOf(JwtUtil.InvalidSignature.class);
     }
 
     // --- parseKidFromHeader edge cases ---

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
+import { hasDetailApiDataSource, shouldSkipDetailModelFieldMeta } from './detailRecordRequests';
 import type { useDetailPageState } from './useDetailPageState';
 
 type UseDetailSharingArgs = Pick<
@@ -17,8 +18,12 @@ export function useDetailSharing({
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [canManageRecordShares, setCanManageRecordShares] = useState(false);
 
+  // API-only DTOs do not necessarily have a shareable model. Explicit opt-in wins.
+  const shareEnabled = schema != null && (schema.extension?.showShare ??
+    !(hasDetailApiDataSource(schema) && shouldSkipDetailModelFieldMeta(schema)));
+
   useEffect(() => {
-    if (schema?.extension?.showShare === false || !recordModelCode || !routeRecordPid) {
+    if (!shareEnabled || !recordModelCode || !routeRecordPid) {
       setCanManageRecordShares(false);
       return;
     }
@@ -44,6 +49,6 @@ export function useDetailSharing({
     return () => {
       cancelled = true;
     };
-  }, [recordModelCode, routeRecordPid, schema?.extension?.showShare, token]);
+  }, [recordModelCode, routeRecordPid, shareEnabled, token]);
   return { shareDialogOpen, setShareDialogOpen, canManageRecordShares };
 }

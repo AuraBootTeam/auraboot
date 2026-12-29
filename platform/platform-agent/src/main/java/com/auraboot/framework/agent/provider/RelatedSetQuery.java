@@ -59,6 +59,28 @@ public class RelatedSetQuery {
         if (input.get("metric") instanceof String action) return discovery.catalog(root, action);
         if (input.get("report") instanceof String title) return discovery.report(root, scope, title);
         if (!scope.keySet().equals(Set.of("filters", "selected", "excluded", "keyword"))) throw unavailable();
+        if (Boolean.TRUE.equals(input.get("overview"))) {
+            var graph = guide.neighborhood(model, true);
+            if (graph == null) throw unavailable();
+            var children = new LinkedHashMap<String,Object>();
+            var options = RelatedRecordQuery.options(model, graph.links(), Set.of(model));
+            if (options.size() > 16) return MetricDiscovery.notice("关联对象过多，请选择更具体的业务页面或口径。");
+            for (var option : options) {
+                var link = route(tenant, root, List.of(option));
+                if (link.edges().size() == 1 && link.edges().getFirst().reverse())
+                    children.put(option, SetCriterion.definitions(link.nodes().getLast()));
+            }
+            return Map.of("outcome","definitions","object",root.label(),"fields",SetCriterion.definitions(root),
+                    "children",children,"next",List.copyOf(children.keySet()));
+        }
+        if (input.get("projection") instanceof Map<?,?> projection) {
+            if (!(projection.get("days") instanceof Number days)
+                    || !(scope.get("keyword") instanceof String keyword) || keyword.length()>128) throw unavailable();
+            var spec = new LinkedHashMap<>(projection);
+            spec.remove("days");
+            return new ProjectionPlan(this,root,spec).execute(read(model,scopeConditions(root,scope),keyword),
+                    days.intValue(),java.time.Instant.now());
+        }
         if (input.containsKey("inspect")) {
             var path = list(input.get("inspect"), 3);
             Route route;

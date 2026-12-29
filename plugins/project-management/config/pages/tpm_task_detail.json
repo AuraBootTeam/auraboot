@@ -5,6 +5,11 @@
   "modelCode": "tpm_task",
   "kind": "detail",
   "schemaVersion": 4,
+  "extension": {
+    "headerTitleField": "tpm_ts_title",
+    "headerSubtitleFields": ["tpm_ts_code"],
+    "headerStatusField": "tpm_ts_status"
+  },
   "title": {
     "zh-CN": "任务详情",
     "en": "Task Detail"

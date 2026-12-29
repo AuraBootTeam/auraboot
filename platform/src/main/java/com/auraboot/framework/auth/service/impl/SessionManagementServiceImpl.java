@@ -10,7 +10,7 @@ import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.exception.RootUnCheckedException;
 import com.auraboot.framework.common.util.UlidGenerator;
-import io.jsonwebtoken.JwtException;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -160,7 +160,7 @@ public class SessionManagementServiceImpl implements SessionManagementService, c
         }
         try {
             return jwtUtil.extractSessionId(token);
-        } catch (JwtException | IllegalArgumentException e) {
+        } catch (JwtUtil.TokenException | IllegalArgumentException e) {
             return null;
         }
     }

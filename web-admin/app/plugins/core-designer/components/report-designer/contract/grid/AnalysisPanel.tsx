@@ -608,10 +608,7 @@ export function LiveAnalysis<Plan>({
                   </button>
                 )}
                 {target && (
-                  <button
-                    className="rounded bg-blue-700 px-3 py-1.5 text-white"
-                    onClick={() => jump(target)}
-                  >
+                  <button className="report-action" onClick={() => jump(target)}>
                     {t('打开报表', 'Open report')} · {target.title} ↗
                   </button>
                 )}

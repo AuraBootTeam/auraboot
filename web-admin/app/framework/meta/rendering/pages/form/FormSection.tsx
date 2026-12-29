@@ -34,11 +34,11 @@ export function FormSection({
   const [expanded, setExpanded] = useState(!defaultCollapsed);
   const [visited, setVisited] = useState(!defaultCollapsed || !deferInitialMount);
   const surfaceClass =
-    surface === 'plain' ? '' : 'border-border bg-panel rounded-card border shadow-sm';
-  const padding = density === 'compact' ? 'p-4' : 'p-5';
+    surface === 'plain' ? '' : 'record-surface border-border bg-panel border';
+  const padding = density === 'compact' ? 'p-4' : 'p-4 sm:p-6';
   const heading = (
     <>
-      <span className="text-text text-sm font-semibold">{title}</span>
+      <span className="text-text text-base font-semibold">{title}</span>
       {description && <span className="text-text-2 mt-1 block text-xs">{description}</span>}
     </>
   );
@@ -53,9 +53,9 @@ export function FormSection({
           if (open) setVisited(true);
           setExpanded(open);
         }}
-        className={`form-section @container/form ${surfaceClass}`}
+        className={`form-section scroll-mt-20 @container/form ${surfaceClass}`}
       >
-        <summary className="text-text marker:text-text-3 cursor-pointer px-5 py-4">
+        <summary className="text-text marker:text-accent hover:bg-hover cursor-pointer rounded-card px-5 py-4 focus-visible:shadow-focus">
           {heading}
         </summary>
         {(!deferInitialMount || visited || expanded || hasError) && (
@@ -68,12 +68,12 @@ export function FormSection({
     <section
       data-testid={testId}
       style={style}
-      className={`form-section @container/form ${surfaceClass} ${padding}`}
+      className={`form-section scroll-mt-20 @container/form ${surfaceClass} ${padding}`}
     >
       {title && (
-        <div className="mb-5 flex items-start justify-between">
+        <div className="record-heading">
           <div>{heading}</div>
-          {index && <span className="text-text-3 text-[11px]">{index}</span>}
+          {index && <span className="text-text-2 ms-auto text-xs">{index}</span>}
         </div>
       )}
       {children}
