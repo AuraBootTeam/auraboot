@@ -74,6 +74,25 @@ public final class KnowledgeScope {
         return result;
     }
 
+    static boolean allowTableProjection(String text) {
+        return !text.contains("@scope ") && !WITHDRAWN.matcher(text).find();
+    }
+
+    boolean parameterRequest() {
+        return question.length()<=300 && !trace && factory.isEmpty() && machine==null && !CONTROLLED_LOOKUP.matcher(question).find()
+                && !SpecificationTable.subjects(question).isEmpty();
+    }
+
+    String parameterPattern() {
+        return parameterRequest() ? SpecificationTable.lookupPattern(question) : null;
+    }
+
+    List<RetrievalResult> parameterRows(List<RetrievalResult> rows) {
+        if (!parameterRequest()) return List.of();
+        return SpecificationTable.matchingRows(question,rows.stream().filter(r -> r.getContent()!=null
+                && r.getContent().startsWith(SpecificationTable.PREFIX) && applicable(r.getContent())).toList());
+    }
+
     public boolean constrained() {
         return !codes.isEmpty() || !factory.isEmpty() || question.contains("开封前") || question.contains("开封后");
     }
@@ -165,7 +184,7 @@ public final class KnowledgeScope {
 
         for (RetrievalResult row : candidates) {
             String text = row.getContent();
-            if (text == null || !applicable(text)) continue;
+            if (text == null || text.startsWith(SpecificationTable.PREFIX) || !applicable(text)) continue;
             if (codes.isEmpty()) {
                 accepted.add(row);
                 continue;
@@ -237,6 +256,10 @@ public final class KnowledgeScope {
     /** For exact controlled lookups, display source text without synthesizing values across records. */
     public String sourceExcerpt(List<RetrievalResult> rows) {
         if (rows.isEmpty()) return null;
+        if (parameterRequest()) {
+            String table = SpecificationTable.quote(question,rows);
+            if (table != null) return table;
+        }
         if (!shipmentLookup() && factory.isEmpty() && !trace && !CONTROLLED_LOOKUP.matcher(question).find()) {
             String technical = TechnicalPassage.quote(question,rows);
             if (technical != null) return technical;

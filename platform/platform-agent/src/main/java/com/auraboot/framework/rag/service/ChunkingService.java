@@ -50,6 +50,15 @@ public class ChunkingService {
             return scoped;
         }
 
+        var tables = SpecificationTable.blocks(text,markdown,chunkSize);
+        int appendix = text.indexOf(SpecificationTable.APPENDIX);
+        String body = appendix<0 || tables.isEmpty() ? text : text.substring(0,appendix);
+        var parts = sections(body,chunkSize,overlap,markdown);
+        for (String table : tables) parts.add(buildChunk(table,parts.size()));
+        return parts;
+    }
+
+    private List<ChunkResult> sections(String text,int chunkSize,int overlap,boolean markdown) {
         if (!markdown) return plain(text,chunkSize,overlap);
         var sections = ManualSections.split(text,chunkSize,overlap,this);
         if (sections.isEmpty()) return plain(text,chunkSize,overlap);

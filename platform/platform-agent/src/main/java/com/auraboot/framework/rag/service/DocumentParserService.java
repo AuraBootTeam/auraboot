@@ -155,7 +155,11 @@ public class DocumentParserService {
 
     private String parsePdf(InputStream content) throws IOException {
         try (PDDocument doc = PDDocument.load(content)) {
-            return new PDFTextStripper().getText(doc);
+            var stripper = new PdfParameterTables();
+            String text = stripper.getText(doc);
+            var tables = stripper.tables();
+            if (tables.isEmpty() || !KnowledgeScope.allowTableProjection(text) || text.contains(SpecificationTable.APPENDIX)) return text;
+            return text + SpecificationTable.APPENDIX + String.join("\n\n", tables);
         }
     }
 

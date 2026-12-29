@@ -163,6 +163,19 @@ public class RagRetrievalService {
                 if (eligible.size() != 2) eligible = List.of();
             }
         }
+        String pattern = scope.parameterPattern();
+        var tableCandidates = pattern==null ? List.<RetrievalResult>of()
+                : keywordSearch(tenantId, searchQuery, targetKbs, 51, List.of(pattern));
+        var tableRows = scope.parameterRows(tableCandidates);
+        if (!tableRows.isEmpty()) {
+            // Do not truncate conflicting versions before checking completeness.
+            if (tableRows.size()>k || tableCandidates.size()>50) {
+                warnings.add("Too many matching specification records. Narrow the model or revision.");
+                metrics.recordRetrieval(path,System.currentTimeMillis()-startedAt,0);
+                return new RetrievalOutcome(List.of(),warnings,path);
+            }
+            eligible = tableRows;
+        }
         results = terms == null ? queryRewriteService.rerank(eligible, query, k)
                 : queryRewriteService.rerank(eligible, query, k, terms);
         // G10: drop results below the relevance floor so off-topic queries return empty.
@@ -426,7 +439,7 @@ public class RagRetrievalService {
                     : KeywordCoverage.coverage(query, r.getContent()) >= minCov || scope.supported(r.getContent());
         });
         // A unique cell has explicit row and column evidence even with low prose coverage.
-        if (anyRelevant || (results.stream().allMatch(row -> row.getDistance() >= 1.0)
+        if (anyRelevant || !scope.parameterRows(results).isEmpty() || (results.stream().allMatch(row -> row.getDistance() >= 1.0)
                 && scope.supportsCell(results))) {
             return results;
         }
