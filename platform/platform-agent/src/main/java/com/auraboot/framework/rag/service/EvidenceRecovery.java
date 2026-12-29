@@ -10,7 +10,7 @@ public final class EvidenceRecovery {
     private EvidenceRecovery() {}
 
     private static final Pattern ABSTAIN = Pattern.compile(
-            "未找到|无法|不确定|没有提供|抱歉|没有明确|未提及|未说明|暂无|(?i:cannot|sorry|insufficient|not found)");
+            "未找到|无法(?![^，。；！？\\n]{1,16}时[，,])|不确定|没有提供|抱歉|没有明确|未提及|未说明|暂无|(?i:cannot|sorry|insufficient|not found)");
     public static Optional<String> find(String question, String answer, List<String> sources) {
         if (answer == null || answer.length()<6 || answer.length()>1500 || ABSTAIN.matcher(answer).find()
                 || question.contains("\n")) return Optional.empty();

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 /** Deterministic applicability checks on already authorized candidates, before top-k truncation. */
 public final class KnowledgeScope {
-    private static final Pattern TOKEN = Pattern.compile("[A-Z0-9]+(?:[-_./][A-Z0-9]+)*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOKEN = Pattern.compile("[A-Z0-9]+(?:,[0-9]{1,5}(?=[-_/]))?(?:[-_./][A-Z0-9]+)*", Pattern.CASE_INSENSITIVE);
     private static final Pattern FACTORY = Pattern.compile("([\\p{IsHan}]{2,8}(?:工厂|厂))");
     private static final Pattern WITHDRAWN = Pattern.compile(
             "(?:作废|失效版|已失效|废止|草稿|未批准|未生效|非现行|status=(?:withdrawn|obsolete|expired|draft)\\b)", Pattern.CASE_INSENSITIVE);

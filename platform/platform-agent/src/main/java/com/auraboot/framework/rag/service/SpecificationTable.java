@@ -10,7 +10,7 @@ final class SpecificationTable {
     static final String PREFIX = "# Specification: ";
     static final String APPENDIX = "\n\n\u001eKB-TABLES\u001e\n";
     private static final Pattern MODEL = Pattern.compile(
-            "(?i)(?<![a-z0-9_./-])(?:(?-i:[A-Z]{2,6}[a-z]{2,10} [A-Z][a-z]{2,9})|[a-z]{2,24}(?:[-_][a-z]{1,12}){0,2}[-_ ]?\\d{1,10}[a-z0-9]*(?:[-./_][a-z0-9]+)*(?: +[a-z]\\d+)?)(?![a-z0-9_./-])");
+            "(?i)(?<![a-z0-9_./-])(?:(?-i:[A-Z]{2,6}[a-z]{2,10} [A-Z][a-z]{2,9})|[a-z]{2,24}(?:[-_][a-z]{1,12}){0,2}[-_ ]?\\d{1,10}[a-z0-9]*(?:,[0-9]{1,5}(?=[-_/]))?(?:[-./_][a-z0-9]+)*(?: +[a-z]\\d+)?)(?![a-z0-9_./-])");
     private static final Pattern HEADER = Pattern.compile("(?i)指标|项目|参数名称|参数项|参数|规格|属性|关键|关节|名称|parameter|specifications?|item|model|型号");
     private static final Pattern LABEL = Pattern.compile("(?i)产品型号|设备型号|型号|model(?: no[.]?)?");
     private static final Map<String,Pattern> DIMENSIONS = Map.of(
@@ -83,7 +83,10 @@ final class SpecificationTable {
             if (lines.size()<2 || !lines.getFirst().startsWith(PREFIX)) continue;
             String title = lines.getFirst();
             StringBuilder block = new StringBuilder(title);
-            for (String line : lines.subList(1,lines.size())) {
+            for (int index=1;index<lines.size();index++) {
+                String line=lines.get(index);
+                if (index+1<lines.size() && lines.get(index+1).startsWith("@cell "))
+                    line+="\n"+lines.get(++index);
                 if (block.length()>title.length() && block.length()+line.length()+1>size) {
                     chunks.add(block.toString());
                     block=new StringBuilder(title);
@@ -134,6 +137,15 @@ final class SpecificationTable {
         return entries(question,rows).stream().map(Entry::hit).distinct().toList();
     }
 
+    // A layout engine and the native layer may report the same measurement with
+    // different spacing. Preserve adjacent digits, case-sensitive prefixes and conditions.
+    static String comparisonValue(String raw) {
+        return raw.replaceAll("(?<=[<>≤≥±]) +(?=[+−0-9-])","")
+                .replaceAll("(?<=[0-9]) +(?=[a-zA-ZμµΩ℃°%])","")
+                .replaceAll("(?<=[0-9℃%]) *[～~–—] *(?=[+−0-9-])","~")
+                .replace("°C","℃");
+    }
+
     static String quote(String question,List<RetrievalResult> rows) {
         var matches=entries(question,rows);
         var ids=subjects(question);
@@ -181,7 +193,7 @@ final class SpecificationTable {
             var candidates=matches.stream().filter(m -> key(m.model).equals(id) && compact(m.label).equals(field)).toList();
             if (candidates.isEmpty()) return missing;
             Entry entry=candidates.getFirst();
-            if (candidates.stream().anyMatch(m -> !m.value.equals(entry.value)
+            if (candidates.stream().anyMatch(m -> !comparisonValue(m.value).equals(comparisonValue(entry.value))
                     || !Objects.equals(m.hit.getDocumentVersionPid(),entry.hit.getDocumentVersionPid())
                     || !Objects.equals(m.hit.getIndexReleasePid(),entry.hit.getIndexReleasePid())
                     || !Objects.equals(m.hit.getKbPid(),entry.hit.getKbPid())
@@ -189,7 +201,7 @@ final class SpecificationTable {
                 return "暂未找到唯一依据，参数来源或数值不一致，请核对文件版本。"+candidates.stream()
                         .map(m -> Objects.toString(m.hit.getDocName(),"")+" "+m.location)
                         .distinct().limit(5).toList();
-            if (entry.value.matches("(?i)-+|—+|N/?A|未知|无数据|待定") || LIMIT.matcher(entry.value).find() || KnowledgeFactGuard.unitMismatch(question,entry.value)) return missing;
+            if (entry.value.matches("(?i)-+|—+|N/?A|未知|无数据|待定") || LIMIT.matcher(condition.isEmpty()?entry.value:entry.value.replace("(@"+condition+")","")).find() || KnowledgeFactGuard.unitMismatch(question,entry.value)) return missing;
             quotes.add("`"+entry.model+" · "+entry.location+" · "+entry.label+" "+entry.value+"`");
         }
         return "匹配到以下原文，请核对适用条件。\n\n"+String.join("\n",quotes);

@@ -387,7 +387,8 @@ public class RagRetrievalService {
      * {@link com.auraboot.framework.rag.util.CjkBigramSegmenter}.
      */
     static String buildTsQuery(String query) {
-        List<String> terms = CjkBigramSegmenter.tsQueryTerms(query);
+        List<String> terms = new java.util.ArrayList<>(CjkBigramSegmenter.tsQueryTerms(query));
+        terms.addAll(CjkBigramSegmenter.compoundTerms(query));
         if (terms.isEmpty()) return "";
         return String.join(" | ", terms);
     }

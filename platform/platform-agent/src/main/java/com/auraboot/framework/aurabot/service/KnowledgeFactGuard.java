@@ -144,8 +144,8 @@ public final class KnowledgeFactGuard {
     private record Scalar(String model,String location,String axis,String field,String value,String condition,String source) {}
     private static final String QUANTITY_VALUE="[≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *(?:[a-zA-ZμµΩ℃°%/]+(?: *[AD]C)?|小时|分钟|秒|片|个)?";
     private static final Pattern SCALAR=Pattern.compile(
-            "`([A-Za-z][A-Za-z0-9_./-]+(?: [A-Za-z0-9_./-]+)?) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
-            +"([a-zA-Z/\\p{IsHan}]{2,24})[ \\t]+(("+QUANTITY_VALUE+"(?: *[~～—–×*] *"+QUANTITY_VALUE+")?)"
+            "`([A-Za-z][A-Za-z0-9_.,/-]+(?: [A-Za-z0-9_./-]+)?) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
+            +"([a-zA-Z0-9/\\p{IsHan}]{2,32})[ \\t]+(("+QUANTITY_VALUE+"(?: *[~～—–×*] *"+QUANTITY_VALUE+")?)"
             +"(?:[（(] *@ *([^（）()]{1,36})[）)]| · ([\\p{IsHan}]{2,12}))?)`");
 
     private static String surface(String text) {
@@ -211,7 +211,7 @@ public final class KnowledgeFactGuard {
         body=body.replaceFirst("^根据(?:提供的)?(?:知识库信息|资料|信息|原文|检索结果)[，,]","");
         if (!first.condition.isEmpty() && facts.size()==1)
             body=body.replaceFirst("^在"+Pattern.quote(first.condition)+"下[，,]","在"+java.util.regex.Matcher.quoteReplacement(first.condition)+"下");
-        String[] claims=body.split("[。；;，,\\n]+");
+        String[] claims=body.split("(?:[。；;，\\n]|(?<![0-9]),|,(?![0-9]))+");
         if (claims.length!=facts.size()) return false;
         for (String claim:claims) {
             Scalar bound=null;
@@ -227,8 +227,17 @@ public final class KnowledgeFactGuard {
                 String field=Pattern.quote(fact.field);
                 String value=Pattern.quote(fact.value);
                 String predicate=field+"(?:是|为|[:：])"+value;
+                if (fact.value.matches("[≤≥<>][0-9].+")) {
+                    String boundWord=switch(fact.value.charAt(0)) {
+                        case '<' -> "小于";
+                        case '>' -> "大于";
+                        case '≤' -> "(?:不大于|不超过)";
+                        default -> "(?:不低于|不少于)";
+                    };
+                    predicate="(?:"+predicate+"|"+field+"(?:是|为)?"+boundWord+Pattern.quote(fact.value.substring(1))+")";
+                }
                 if (fact.value.matches("[0-9]{1,6}") && fact.field.matches(".*(?:通道|接口|端口|个数|数量)$"))
-                    predicate="(?:"+predicate+"个?|(?:有|包含|具有)"+value+"个"+field+")";
+                    predicate="(?:"+predicate+"个?|"+field+"数量(?:是|为)"+value+"个?|(?:有|包含|具有)"+value+"个"+field+")";
                 if (!claim.matches(prefix+predicate+"[.]?")) continue;
                 boolean verified=evidence.stream().anyMatch(source -> source.lines().findFirst().orElse("")
                         .equals("# Specification: "+fact.model+"\t"+fact.location) && source.lines()

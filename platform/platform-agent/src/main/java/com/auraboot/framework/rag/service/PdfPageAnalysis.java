@@ -35,7 +35,7 @@ final class PdfPageAnalysis {
                 if (COMMON.indexOf(c)>=0) common++;
             }
         }
-        if (visible<5) return Quality.EMPTY;
+        if (visible<5 && (han<3 || common==0)) return Quality.EMPTY;
         if (bad>=3 && bad*25>=visible || han>=60 && common*14<han || text.contains("(cid:") && text.split("[(]cid:",6).length>=5)
             return Quality.BROKEN;
         return Quality.NATIVE;
@@ -69,8 +69,17 @@ final class PdfPageAnalysis {
                     && !next.projected && priorities.get(next.number)>=10)
                 priorities.merge(next.number,score-1,Math::max);
         }
-        return pages.stream().filter(p->priorities.get(p.number)>0)
-                .sorted(Comparator.comparingInt((Page p)->priorities.get(p.number)).reversed()).limit(6).toList();
+        long unresolved=priorities.values().stream().filter(n->n>=10).count();
+        int budget=pages.size()<32?6:(int)Math.min(24,Math.max(6,unresolved));
+        var ranked=pages.stream().filter(p->priorities.get(p.number)>0)
+                .sorted(Comparator.comparingInt((Page p)->priorities.get(p.number)).reversed()).toList();
+        if (pages.size()<32 || ranked.size()<=budget) return ranked.stream().limit(budget).toList();
+        // A run of scans must not consume every slot before later digital specifications.
+        Set<Page> chosen=new LinkedHashSet<>();
+        ranked.stream().filter(p->p.quality==Quality.NATIVE && priorities.get(p.number)>=10)
+                .limit(budget/2).forEach(chosen::add);
+        for (Page page:ranked) if (chosen.size()<budget) chosen.add(page);
+        return ranked.stream().filter(chosen::contains).toList();
     }
 
     static String apply(PDDocument doc,String text,List<Page> pages,List<String> tables) {
@@ -85,6 +94,18 @@ final class PdfPageAnalysis {
             LOG.warn("PDF analysis capacity exhausted, keeping native layer");
             return merge(text,pages,Map.of(),tables);
         }
+        var accepted=new HashMap<Integer,Result>();
+        try {
+            for (int i=0;i<selected.size();i+=6) {
+                if (!batch(doc,executable,selected.subList(i,Math.min(i+6,selected.size())),accepted)) break;
+            }
+        } finally {
+            SLOT.release();
+        }
+        return merge(text,pages,accepted,tables);
+    }
+
+    private static boolean batch(PDDocument doc,String executable,List<Page> selected,Map<Integer,Result> accepted) {
         Path dir=null;
         Process process=null;
         try {
@@ -103,9 +124,9 @@ final class PdfPageAnalysis {
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
             if (!process.waitFor(100,TimeUnit.SECONDS) || process.exitValue()!=0) {
                 LOG.warn("PDF analysis failed or timed out, keeping native layer");
-                return merge(text,pages,Map.of(),tables);
+                return false;
             }
-            var accepted=new HashMap<Integer,Result>();
+
             for (var p:selected) {
                 Path file=dir.resolve(p.number+".json");
                 if (!Files.isRegularFile(file) || Files.size(file)>512000) continue;
@@ -115,13 +136,13 @@ final class PdfPageAnalysis {
                 accepted.put(p.number,r);
                 LOG.info("PDF page {} quality={} regions={} grids={} confidence={}",p.number,p.quality,r.regions,r.tables.size(),r.confidence);
             }
-            return merge(text,pages,accepted,tables);
+            return true;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return merge(text,pages,Map.of(),tables);
+            return false;
         } catch (IOException | RuntimeException error) {
             LOG.warn("PDF analysis unavailable ({})",error.getClass().getSimpleName());
-            return merge(text,pages,Map.of(),tables);
+            return false;
         } finally {
             if (process!=null && process.isAlive()) process.destroyForcibly();
             if (dir!=null) {
@@ -130,7 +151,7 @@ final class PdfPageAnalysis {
                     Files.deleteIfExists(dir);
                 } catch (IOException error) { LOG.warn("Cannot remove temporary PDF pages"); }
             }
-            SLOT.release();
+
         }
     }
 
@@ -148,6 +169,9 @@ final class PdfPageAnalysis {
                 tables.removeIf(t->t.lines().findFirst().orElse("").endsWith("\tPDF p."+p.number));
             }
             if (r!=null || p.quality==Quality.NATIVE) relations.page(p.number,layer,tables);
+            var previous=results.get(p.number-1);
+            if (r!=null && previous!=null && p.quality==Quality.BROKEN && previous.confidence>=0.9 && r.confidence>=0.9)
+                RatedSeries.project(previous.text,layer,p.number,r.tables,tables);
             body.append(layer);
             if (!p.projected && (r!=null || p.technical && p.quality==Quality.NATIVE))
                 grids.page(p.number,layer,r==null?List.of():r.tables,tables);

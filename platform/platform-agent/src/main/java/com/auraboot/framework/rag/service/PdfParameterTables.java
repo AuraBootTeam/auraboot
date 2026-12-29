@@ -15,6 +15,7 @@ final class PdfParameterTables extends PDFTextStripper {
 
     private final List<PdfPageAnalysis.Page> pages=new ArrayList<>();
     private int offset;
+    private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(PdfParameterTables.class);
     String analyze(org.apache.pdfbox.pdmodel.PDDocument doc) throws IOException {
         var buffer=new java.io.StringWriter();
         writeText(doc,buffer);
@@ -27,7 +28,7 @@ final class PdfParameterTables extends PDFTextStripper {
     protected void writeString(String text, List<TextPosition> positions) throws IOException {
         super.writeString(text,positions);
         columns.add(positions);
-        if (!positions.isEmpty() && cells.size()<=3000 && !text.isBlank()) {
+        if (!positions.isEmpty() && positions.getFirst().getDir()==0 && cells.size()<=3000 && !text.isBlank()) {
             var first = positions.getFirst();
             cells.add(new Cell(first.getXDirAdj(),first.getYDirAdj(),text.strip()));
         }
@@ -37,10 +38,11 @@ final class PdfParameterTables extends PDFTextStripper {
     protected void endPage(PDPage page) throws IOException {
         super.endPage(page);
         int count=tables.size();
-        if (cells.size()<=3000 && tables.size()<500) extract();
+        if (cells.size()<=3000 && tables.size()<500) extract(page);
         columns.finish(getCurrentPageNo(),tables);
         if (output instanceof java.io.StringWriter writer) {
             String layer=writer.getBuffer().substring(offset);
+            if (tables.size()>count) LOG.debug("Native PDF page {} projected {} blocks",getCurrentPageNo(),tables.size()-count);
             pages.add(PdfPageAnalysis.describe(getCurrentPageNo(),offset,layer,tables.size()>count));
             offset+=layer.length();
         }
@@ -98,7 +100,7 @@ final class PdfParameterTables extends PDFTextStripper {
         }
     }
 
-    private void extract() {
+    private void extract(PDPage page) {
         cells.sort(Comparator.comparingDouble(Cell::y));
         extractSpanningLabels();
         List<List<Cell>> lines = new ArrayList<>();
@@ -107,6 +109,7 @@ final class PdfParameterTables extends PDFTextStripper {
             lines.getLast().add(cell);
         }
         for (var line : lines) line.sort(Comparator.comparingDouble(Cell::x));
+        NativeFactGrid.project(page,getCurrentPageNo(),lines,tables);
         ChannelGrid.extract(lines,getCurrentPageNo(),tables);
         PageSpecs.extract(lines,getCurrentPageNo(),tables);
         for (int i=0;i<lines.size();i++) {

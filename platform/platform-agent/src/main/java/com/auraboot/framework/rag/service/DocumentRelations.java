@@ -102,6 +102,20 @@ final class DocumentRelations {
                 continue;
             }
             if (columns && line.matches("^[0-9.]+ *[a-zA-Z/]{1,8} .+") && !line.matches(".*(?:例外|仅|条件|适用|模式).*")) continue;
+            if (family && condition.isBlank()) {
+                line=line.replaceFirst("^([一-龥]{2,20})\\[([A-Za-z]{1,6})\\]，带[一-龥]{1,10}保护 +","$1 ");
+                line=line.replaceFirst("^([一-龥]{2,20}) +[0-9.]+ *× *[A-Za-z]+（最高 *("+VAL+")）$","$1上限 $2");
+                var conditional=Pattern.compile("^([一-龥]{2,20}) +([一-龥]{2,12} *[<>≤≥] *"+VAL+") +("+VAL+")$").matcher(line);
+                if (conditional.matches()) {
+                    for (String id:ids) add(rows,id,conditional.group(1),conditional.group(3),conditional.group(2));
+                    if (i+1<lines.size()) {
+                        var variant=Pattern.compile("^([一-龥]{2,12})（("+ID+")） *("+VAL+")$").matcher(lines.get(i+1));
+                        if (variant.matches() && ids.contains(variant.group(2)))
+                            add(rows,variant.group(2),conditional.group(1),variant.group(3),variant.group(1));
+                    }
+                    continue;
+                }
+            }
             var m=ROW.matcher(line);
             if (!m.matches() || line.startsWith("型号 ") || line.startsWith("产品型号 ")) {
                 if (!family || line.matches(".*(?:型号|版本|工况|系列).*")) ids=List.of();
@@ -118,7 +132,23 @@ final class DocumentRelations {
                 continue;
             }
             if (columns && !common) continue;
+            // Preserve a complete wrapped qualifier. A truncated note must not become a bare range.
+            int mark=value.indexOf('（');
+            if (mark>0 && condition.isEmpty() && VALUE.matcher(value.substring(0,mark).strip()).matches()) {
+                String note=value.substring(mark+1);
+                int end=i;
+                while (!note.contains("）") && end+1<lines.size() && end-i<3) note+=lines.get(++end);
+                if (note.matches("[^（）()@`]{2,140}）") && !WARNING.matcher(note).find()
+                        && !note.matches(".*(?:型号|条件变更|另计|另有规定).*")) {
+                    for (String id:ids) add(rows,id,field,value.substring(0,mark).replace('至','~').strip(),
+                            note.substring(0,note.length()-1));
+                    i=end;
+                    count++;
+                }
+                continue;
+            }
             if (VALUE.matcher(value).matches()) {
+                value=value.replace('至','~');
                 for (var id:ids) add(rows,id,field,value,condition);
                 count++;
             } else if (condition.isEmpty()) {
@@ -135,12 +165,36 @@ final class DocumentRelations {
             }
         }
         if (explicit && ids.size()==1 && count>=2) tail=new Tail(number,ids.getFirst(),title,condition);
+        collectCatalog(lines,rows);
         rows.forEach((model,facts)->{
-            if (out.size()<500 && facts.size()>=2 && facts.size()<=100) {
+            if (out.size()<500 && !facts.isEmpty() && facts.size()<=100) {
                 String encoded=SpecificationTable.encode(model,"PDF p."+number,List.copyOf(facts));
                 if (!out.contains(encoded)) out.add(encoded);
             }
         });
+    }
+
+    private static final Pattern CATALOG=Pattern.compile("^("+ID+") +("+NUM+" *[a-zA-ZμµΩ℃%/]{1,8}) +([一-龥]{2,14})(?:[，,].*)?$");
+    private static final Pattern ATTRIBUTE=Pattern.compile("[，,] *("+NUM+" *[a-zA-Z]{2,8}) +([一-龥]{2,15})$");
+    private static void collectCatalog(List<String> lines,Map<String,Set<String>> rows) {
+        boolean catalog=false;
+        for (String line:lines) {
+            if (line.matches("(?:型号|选项|订货号|[一-龥]{2,10}) +(?:说明|描述|规格)")) {
+                catalog=true;
+                continue;
+            }
+            if (!catalog || rows.size()>60) continue;
+            var item=CATALOG.matcher(line);
+            if (item.matches() && SpecificationTable.validModel(item.group(1))) {
+                add(rows,item.group(1),item.group(3),item.group(2),"");
+                continue;
+            }
+            String id=line.split(" ",2)[0];
+            if (!SpecificationTable.validModel(id)) { catalog=false; continue; }
+            var attr=ATTRIBUTE.matcher(line);
+            if (line.contains("：") && attr.find() && !line.matches(".*(?:条件|仅|不同|可选|最大|最小|适用).*"))
+                add(rows,id,attr.group(2),attr.group(1),"");
+        }
     }
 
     private static void add(Map<String,Set<String>> rows,String id,String field,String value,String condition) {

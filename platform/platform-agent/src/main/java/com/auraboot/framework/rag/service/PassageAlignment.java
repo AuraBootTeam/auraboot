@@ -12,7 +12,7 @@ final class PassageAlignment {
     private static final Pattern TOKEN = Pattern.compile(
             "(?i)[a-z][a-z0-9_]*(?:[-.][a-z0-9_]+)*|[+-]?[0-9]+(?:[.][0-9]+)?");
     private static final Pattern CODE = Pattern.compile("[a-z][a-z0-9_-]*[0-9][a-z0-9_-]*");
-    private static final Pattern END = Pattern.compile("[。！？.!?]$");
+    private static final Pattern END = Pattern.compile("[。！？.!?][）)”]?$");
     private static final Pattern LIST = Pattern.compile("(?m)^\\s*[0-9]{1,2}[.)、]\\s+");
     private static final Pattern NUMERIC = Pattern.compile("[+-]?[0-9]+(?:[.][0-9]+)?");
 
@@ -75,10 +75,46 @@ final class PassageAlignment {
         }
         var best = scores.entrySet().stream().sorted(Map.Entry.<String,Integer>comparingByValue().reversed())
                 .limit(2).toList();
-        if (best.isEmpty() || (best.size()==2 && best.getFirst().getValue()-best.getLast().getValue()<3))
+        if (best.isEmpty()) return contextWindow(question,sources,query,claim,required,bindings);
+        if (best.size()==2 && best.getFirst().getValue()-best.getLast().getValue()<3)
             return Optional.empty();
         String span = best.getFirst().getKey();
         if (!tokens(span).containsAll(bindings)) return Optional.empty();
         return Optional.of(span);
+    }
+
+    /** Recover the original paragraph, including adjacent qualifiers. Never promote a paraphrase. */
+    private static Optional<String> contextWindow(String question,List<String> sources,Set<String> query,
+                                                   Set<String> claim,Set<String> required,Set<String> bindings) {
+        if (sources.size()>8 || query.size()<5 || claim.size()<4) return Optional.empty();
+        Map<String,Integer> scores=new HashMap<>();
+        for (String text:sources) {
+            if (text.length()>1600 || text.contains("\t") || text.contains("`") || text.contains("@scope ")
+                    || text.startsWith("# Specification:") || !text.contains("\n")) continue;
+            // Manuals frequently put one complete instruction per line. Never split wrapped
+            // clauses or labels from their continuation.
+            String[] parts=text.split("(?<=[。！？])\\n+|\\n\\s*\\n");
+            if (parts.length>30) continue;
+            for (int i=0;i<parts.length;i++) {
+                String span=RelatedConditions.complete(parts,i);
+                if (span.length()<18 || span.length()>540 || !END.matcher(span).find()
+                        || KnowledgeFactGuard.unitMismatch(question,span)) continue;
+                var words=terms(span);
+                if (!words.containsAll(required) || !words.containsAll(bindings)) continue;
+                int q=overlap(query,words),a=overlap(claim,words);
+                long distinct=claim.stream().filter(w->!query.contains(w) && words.contains(w)).count();
+                // A pair of distinct bound measurements and a common noun can locate an
+                // abbreviated example. Never allow less lexical context for a lone number.
+                boolean measured=bindings.size()>=2 && q>=2 && distinct>=3 && a>=5;
+                boolean closeQuote=a>=8 && distinct>=5 && a*2>=claim.size() && q>=3;
+                if ((!measured && !closeQuote && (q<3 || q*4<query.size()))
+                        || a<4 || distinct<2 || a*4<claim.size()) continue;
+                if (bindings.isEmpty() && (q<4 || distinct<3)) continue;
+                scores.put(span,3*q+a);
+            }
+        }
+        var best=scores.entrySet().stream().sorted(Map.Entry.<String,Integer>comparingByValue().reversed()).limit(2).toList();
+        return best.isEmpty() || best.size()==2 && best.getFirst().getValue()-best.getLast().getValue()<4
+                ? Optional.empty():Optional.of(best.getFirst().getKey());
     }
 }

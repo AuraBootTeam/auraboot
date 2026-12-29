@@ -201,6 +201,8 @@ public class KnowledgeEvaluationService {
         var detail = new GenerationScore(output.model(),output.answer(),rawPass,quoted ? direct : null,
                 quotePass,preferred || direct == null ? delivery.text() : direct,route,passed,reason,judgment);
         List<String> notes=new ArrayList<>(row.warnings());
+        if (judgment!=null && !judgment.model().isBlank())
+            notes.add("judge.independent="+!judgment.model().equalsIgnoreCase(output.model()));
         if (relation) {
             notes.add("semantic.raw="+SemanticFactScore.matches(expected,output.answer()));
             notes.add("semantic.delivered="+SemanticFactScore.matches(expected,preferred || direct==null ? delivery.text() : direct));
