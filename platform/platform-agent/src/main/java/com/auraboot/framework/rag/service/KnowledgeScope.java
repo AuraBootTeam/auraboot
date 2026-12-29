@@ -241,6 +241,10 @@ public final class KnowledgeScope {
             String passage = StructuredPassage.select(question,codes.iterator().next(),rows);
             if (passage != null) return passage;
         }
+        if (codes.isEmpty() && !shipmentLookup() && !multiple) {
+            String prose = StructuredPassage.prose(question,rows);
+            if (prose != null) return prose;
+        }
         boolean shipment = shipmentLookup();
         if (shipment) {
             rows = filter(rows);

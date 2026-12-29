@@ -1,5 +1,6 @@
 package com.auraboot.framework.aurabot.service;
 
+import com.auraboot.framework.rag.service.EvidenceRecovery;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Set;
@@ -13,12 +14,12 @@ public final class KnowledgeFactGuard {
             + "|\\d+(?:[.]\\d+)?(?:kg|mg|mm|cm|ml|MPa|kPa|rpm|°C|Hz|kW|ms|g|m|h|s)\\b"
             + "|[零〇一二三四五六七八九十百千万两半]+(?:点[零一二三四五六七八九]+)?(?:个|工作日|小时|分钟|秒|天|日|周|月|年|件|次|套|包|箱|批|米|克|公斤|度|人|倍|成)|百分之");
     private static final Pattern POLICY = Pattern.compile(
-            "不得|不许|不准|禁止|严禁|不可|不能|无需|不必|不应|不用|不允许|不可以|无须|未获|未通过|"
+            "不要|不建议|不得|不许|不准|禁止|严禁|不可|不能|无需|不必|不应|不用|不允许|不可以|无须|未获|未通过|"
             + "允许|可以|必须|应当|需要|须|许可|获准|准许|可(?:以|在|从|直接|正常|执行|使用|出|入|放|发|计|转)|"
             + "不须|能否|是否|能不能|可否|禁止|无权|不准|不得|不需|不得不|吗$|吗？|吗\\?|"
             + "(?i:\\b(?:not|no|never|must|mustn't|may|shall|cannot|can't|allowed|prohibited|forbidden|required|permitted)\\b)");
     private static final Pattern QUANTITY = Pattern.compile("多少|多久|多长|多重|多高|几[个件次台天小时分钟包套米克箱]|上限|下限|阈值|公差|周期|时限|间隔|频率|温度|速度|压力值|扭矩");
-    private static final String UNITS = "个工作日|工作日|自然日|小时|分钟|毫秒|个月|毫米|厘米|千克|公斤|毫升|"
+    private static final String UNITS = "个工作日|工作日|自然日|个小时|小时|分钟|毫秒|个月|毫米|厘米|千克|公斤|毫升|"
             + "千米|微米|摄氏度|升|米|克|秒|日|天|周|月|年|件|次|套|包|箱|批|个|人|倍|度|台|吨|"
             + "N·m|MPa|kPa|Pa|rpm|kg|mg|mm|cm|ml|kW|Hz|ms|°C|℃|%|％|g|m|h|s";
     private static final Pattern REQUESTED = Pattern.compile("(?:多少|几)\\s*(" + UNITS + ")");
@@ -26,13 +27,14 @@ public final class KnowledgeFactGuard {
             "(?<![A-Za-z0-9])(?:[<>≤≥±]=?\\s*)?[+−-]?(?:[0-9]+(?:[.,][0-9]+)*|[零〇一二三四五六七八九十百千万两半]+)"
                     + "\\s*(" + UNITS + ")");
     private static final Pattern NEGATIVE = Pattern.compile(
-            "不得|禁止|不准|不许|不应|不能|不可以|不可|不允许|严禁|不必|无需|未获|无须|不需|无权|"
+            "不要|不建议|不得|禁止|不准|不许|不应|不能|不可以|不可|不允许|严禁|不必|无需|未获|无须|不需|无权|"
                     + "(?i:\\b(?:not|no|never|cannot|can't|mustn't|prohibited|forbidden)\\b)");
 
     enum Verdict { FREE_TEXT, EXACT_SOURCE, EQUIVALENT, UNSUPPORTED_MEASURE, POLARITY_CHANGE, UNVERIFIED_CONTEXT }
 
     static String unit(String name) {
         return switch (name) {
+            case "个小时" -> "小时";
             case "毫米" -> "mm";
             case "厘米" -> "cm";
             case "千克", "公斤" -> "kg";
@@ -102,6 +104,10 @@ public final class KnowledgeFactGuard {
         return Verdict.UNVERIFIED_CONTEXT;
     }
 
+    public static boolean containsFact(String text, String expected) {
+        return text.contains(expected) || StatementEquivalence.contains(text, expected);
+    }
+
     public static boolean supportedCandidate(String question, String answer, String source) {
         if (answer == null || answer.isBlank()) return false;
         return switch (check(question, answer, List.of(source))) {
@@ -111,10 +117,18 @@ public final class KnowledgeFactGuard {
         };
     }
 
+    public record Delivery(String text, String route) {}
+
     public static String verify(String question, String answer, List<String> evidence) {
+        return deliver(question,answer,evidence).text();
+    }
+
+    public static Delivery deliver(String question, String answer, List<String> evidence) {
         return switch (check(question, answer, evidence)) {
-            case FREE_TEXT, EXACT_SOURCE, EQUIVALENT -> answer;
-            default -> decline(question);
+            case FREE_TEXT, EXACT_SOURCE, EQUIVALENT -> new Delivery(answer,"model");
+            default -> EvidenceRecovery.find(question,answer,evidence)
+                    .map(text -> new Delivery(text,"recovered"))
+                    .orElseGet(() -> new Delivery(decline(question),"blocked"));
         };
     }
 

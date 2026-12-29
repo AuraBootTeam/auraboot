@@ -1,6 +1,8 @@
 package com.auraboot.framework.rag.service;
 
 import com.auraboot.framework.aurabot.service.KnowledgeFactGuard;
+import com.auraboot.framework.aurabot.service.KnowledgeEvaluationModel;
+import com.auraboot.framework.rag.dto.RetrievalOutcome;
 import com.auraboot.framework.exception.BusinessException;
 import com.auraboot.framework.rag.dto.RetrievalResult;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -21,11 +23,16 @@ public class KnowledgeEvaluationService {
     private final TenantVocabulary vocabulary;
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
+    private final KnowledgeEvaluationModel model;
 
     public record EvaluationCase(String question, String expected, String candidate) {}
-    public record EvaluationSuite(String name, List<EvaluationCase> cases) {}
+    public record EvaluationSuite(String name, List<EvaluationCase> cases, Boolean generate) {
+        public EvaluationSuite(String name, List<EvaluationCase> cases) { this(name,cases,false); }
+    }
+    public record GenerationScore(String model, String raw, boolean modelPassed, String excerpt,
+                                  Boolean excerptPassed, String delivered, String route, boolean deliveredPassed) {}
     public record EvaluationRow(EvaluationCase input, String path, List<String> warnings, List<String> documents,
-                                int rank, boolean retrievalPassed, String verification, boolean passed) {}
+                                int rank, boolean retrievalPassed, String verification, boolean passed, GenerationScore generation) {}
     public record EvaluationRun(String id, String name, String time, String author, int revision,
                                 String release, int passed, List<EvaluationRow> rows) {}
 
@@ -60,7 +67,8 @@ public class KnowledgeEvaluationService {
             var found = retrieval.retrieveWithDiagnostics(tenant,item.question().strip(),List.of(kb),5,null);
             if (!Set.of("keyword","hybrid").contains(found.getPath()))
                 throw new BusinessException("Retrieval unavailable");
-            rows.add(score(item,found.getPath(),found.getWarnings(),found.getResults()));
+            var base = score(item,found.getPath(),found.getWarnings(),found.getResults());
+            rows.add(Boolean.TRUE.equals(suite.generate()) ? generate(tenant,kb,found,base) : base);
         }
         access.requireActiveManage(tenant,kb);
         if (!Objects.equals(release,release(tenant,kb)) || revision != vocabulary.current(tenant).revision())
@@ -83,13 +91,53 @@ public class KnowledgeEvaluationService {
         if (suite == null || suite.name()==null || suite.name().isBlank() || suite.name().length()>80
                 || suite.cases()==null || suite.cases().isEmpty() || suite.cases().size()>20)
             throw new BusinessException("Provide a suite name and 1–20 queries.");
+        boolean generate = Boolean.TRUE.equals(suite.generate());
+        if (generate && suite.cases().size() > 5) throw new BusinessException("Use at most five model calls per run.");
         var names = new HashSet<String>();
         for (var item:suite.cases()) {
             if (item==null || item.question()==null || item.question().isBlank() || item.question().length()>512
                     || !names.add(item.question().strip()) || item.expected()==null || item.expected().isBlank()
-                    || item.expected().length()>256 || (item.candidate()!=null && item.candidate().length()>1000))
+                    || item.expected().length()>256 || (item.candidate()!=null && (item.candidate().length()>1000 || (generate && !item.candidate().isBlank()))))
                 throw new BusinessException("Invalid or duplicate evaluation query.");
         }
+    }
+
+    private EvaluationRow generate(long tenant, String kb, RetrievalOutcome found, EvaluationRow row) {
+        var question = row.input().question().strip();
+        var hits = found.getResults();
+        var scope = retrieval.scope(tenant,question);
+        String excerpt = scope.sourceExcerpt(hits);
+        KnowledgeEvaluationModel.Output output;
+        try {
+            output = model.generate(tenant,kb,question,hits,excerpt);
+        } catch (Exception error) {
+            // Provider exceptions may contain credentials. Fail the run without saving a partial score.
+            throw new BusinessException("Generation unavailable. Check tenant provider and model configuration.");
+        }
+        boolean refusal = "-".equals(row.input().expected().strip());
+        String expected = row.input().expected().strip();
+        String direct = output.direct();
+        boolean quoted = direct != null && direct.contains("匹配到以下原文");
+        boolean rawPass = row.retrievalPassed() && (refusal
+                ? output.answer().matches("(?is)^(?:抱歉[，, ]*)?(?:未找到|没有找到|暂未找到|暂无|没有|无法提供|no (?:applicable )?(?:knowledge|information|evidence))[^。！？.!?，,；;0-9]{0,60}[。.!]?$")
+                : output.evidence().stream().anyMatch(text -> text.contains(expected)
+                    && KnowledgeFactGuard.containsFact(output.answer(),expected)
+                    && KnowledgeFactGuard.supportedCandidate(question,output.answer(),text)));
+        var delivery = KnowledgeFactGuard.deliver(question,output.answer(),output.evidence());
+        boolean recovered = direct == null && "recovered".equals(delivery.route());
+        if (recovered) {
+            direct = delivery.text();
+            quoted = true;
+        }
+        Boolean quotePass = quoted ? Boolean.valueOf(!refusal && row.retrievalPassed() && direct.contains(expected)
+                && !direct.contains("单位与原文不一致")) : null;
+        boolean passed = direct == null ? rawPass && "model".equals(delivery.route())
+                : quoted ? Boolean.TRUE.equals(quotePass) : refusal && row.retrievalPassed();
+        String route = direct == null ? delivery.route() : recovered ? "recovered" : quoted ? "excerpt" : "decline";
+        var detail = new GenerationScore(output.model(),output.answer(),rawPass,quoted ? direct : null,
+                quotePass,direct == null ? delivery.text() : direct,route,passed);
+        return new EvaluationRow(row.input(),row.path(),row.warnings(),row.documents(),row.rank(),
+                row.retrievalPassed(),rawPass ? "accepted" : "rejected",passed,detail);
     }
 
     static EvaluationRow score(EvaluationCase item, String path, List<String> warnings, List<RetrievalResult> hits) {
@@ -102,12 +150,12 @@ public class KnowledgeEvaluationService {
         boolean retrievalPassed="-".equals(expected) ? hits.isEmpty() : rank>0;
         String verification="not_requested";
         if (item.candidate()!=null && !item.candidate().isBlank()) {
-            boolean ok=!"-".equals(expected) && rank>0 && item.candidate().contains(expected)
+            boolean ok=!"-".equals(expected) && rank>0 && KnowledgeFactGuard.containsFact(item.candidate(),expected)
                     && KnowledgeFactGuard.supportedCandidate(item.question(),item.candidate(),texts.get(rank-1));
             verification=ok?"accepted":"rejected";
         }
         var docs=hits.stream().map(h -> h.getDocName()+" #"+h.getChunkIndex()).toList();
         return new EvaluationRow(item,path,warnings,docs,rank,retrievalPassed,verification,
-                retrievalPassed && !"rejected".equals(verification));
+                retrievalPassed && !"rejected".equals(verification),null);
     }
 }

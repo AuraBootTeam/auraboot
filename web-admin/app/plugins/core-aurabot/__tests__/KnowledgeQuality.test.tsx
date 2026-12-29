@@ -40,3 +40,22 @@ describe('Knowledge quality', () => {
     expect(post).toHaveBeenLastCalledWith('/api/ai/knowledge/process/evaluations',{name:'工艺',cases:[input]});
   });
 });
+
+it('keeps model scores separate from direct delivery and drops manual answers when generating', async () => {
+  const input = {question:'检验周期',expected:'两天',candidate:''};
+  const generation = {model:'local',raw:'三天',modelPassed:false,route:'excerpt',excerptPassed:true,delivered:'两天',deliveredPassed:true};
+  get.mockResolvedValueOnce({data:[]});
+  post.mockResolvedValueOnce({data:{id:'r3',name:'周期',time:new Date().toISOString(),passed:1,rows:[{input,generation,passed:true}]}});
+  render(<EvaluationTab kbPid="kb"/>);
+  const toggle = screen.getByLabelText('自动调用大模型评测');
+  await waitFor(()=>expect(toggle).toBeEnabled());
+  for (const [label,value] of [['题集名称','周期'],['问题 1',input.question],['预期原文 1',input.expected],['候选回答（可选） 1','old candidate']]){
+    fireEvent.change(screen.getByLabelText(label),{target:{value}});
+  }
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByText('调用模型并评测'));
+  expect(await screen.findByText('三天')).toBeVisible();
+  expect(screen.getByText('0/1')).toBeVisible();
+  expect(screen.getByText('模型独立回答')).toBeVisible();
+  expect(post).toHaveBeenLastCalledWith('/api/ai/knowledge/kb/evaluations',{name:'周期',cases:[input],generate:true},{timeout:180000});
+});

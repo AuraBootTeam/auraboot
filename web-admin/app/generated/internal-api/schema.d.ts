@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 3e0d9e93fea1d6e6b5670e18d211e503596faf82872cc559c530639ba7c7094a
+ * Contract SHA-256: 7feb4aa575579ad20255f909517d3b68d68d36b7f4a739b9dbdea55e6f68df0e
  */
 export interface paths {
     "/api/activities": {
@@ -36420,6 +36420,7 @@ export interface components {
         };
         EvaluationRow: {
             documents?: string[];
+            generation?: components["schemas"]["GenerationScore"];
             input?: components["schemas"]["EvaluationCase"];
             passed?: boolean;
             path?: string;
@@ -36452,6 +36453,7 @@ export interface components {
         };
         EvaluationSuite: {
             cases?: components["schemas"]["EvaluationCase"][];
+            generate?: boolean;
             name?: string;
         };
         EventDescriptor: {
@@ -37502,6 +37504,16 @@ export interface components {
             /** Format: int32 */
             models?: number;
             outputDir?: string;
+        };
+        GenerationScore: {
+            delivered?: string;
+            deliveredPassed?: boolean;
+            excerpt?: string;
+            excerptPassed?: boolean;
+            model?: string;
+            modelPassed?: boolean;
+            raw?: string;
+            route?: string;
         };
         GlobalSearchCandidates: {
             models?: components["schemas"]["ModelCandidate"][];

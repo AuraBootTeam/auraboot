@@ -226,6 +226,7 @@ export function VocabularyTab() {
 export function EvaluationTab({ kbPid }: { kbPid: string }) {
   const l = useLabel();
   const url = '/api/ai/knowledge/' + kbPid + '/evaluations';
+  const [generate, setGenerate] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
   const [current, setCurrent] = useState(0);
   const [name, setName] = useState('');
@@ -250,8 +251,15 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
     };
   }, [url]);
   const run = runs[current];
-  const previous = run && runs.slice(current + 1).find((v) => v.name === run.name);
+  const previous =
+    run &&
+    runs
+      .slice(current + 1)
+      .find(
+        (v) => v.name === run.name && !!v.rows?.[0]?.generation === !!run.rows?.[0]?.generation,
+      );
   const valid =
+    (!generate || items.length <= 5) &&
     name.trim() &&
     items.every((i) => i.question.trim() && i.expected.trim()) &&
     new Set(items.map((i) => i.question.trim())).size === items.length;
@@ -261,7 +269,13 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
     setError(false);
     try {
       const payload: Schema['EvaluationSuite'] = { name, cases: items };
-      const res = await post<Run>(url, payload);
+      if (generate) {
+        payload.generate = true;
+        payload.cases = items.map((item) => ({ ...item, candidate: '' }));
+      }
+      const res = generate
+        ? await post<Run>(url, payload, { timeout: 180000 })
+        : await post<Run>(url, payload);
       if (!res.data?.id) throw new Error();
       setRuns([res.data, ...runs].slice(0, 20));
       setCurrent(0);
@@ -276,15 +290,15 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
       <h2 className="text-lg font-semibold">{l('评测中心', 'Evaluation center')}</h2>
       <p className="text-sm text-gray-500">
         {l(
-          '每次最多 20 题。前五条证据中须包含预期原文，填 - 表示预期无命中。可选校验已有回答，不调用生成模型。结果对本库管理员可见。',
-          'Up to 20 questions. Match a literal phrase in the first five hits or use - for no hits. Optional candidate checks do not call a generation model. Results are visible to KB managers.',
+          '前五条证据中须包含预期原文，填 - 表示预期无命中。普通模式最多 20 题，可校验已有回答。结果对本库管理员可见。',
+          'Up to 20 questions. Match a literal phrase in the first five hits or use - for no hits. Manual checks accept existing answers. Results are visible to KB managers.',
         )}
       </p>
       {error && (
         <p role="alert">
           {l(
-            '操作失败，请检查管理权限、索引状态与输入内容。',
-            'Check management access, active index and inputs.',
+            '操作失败，请检查权限、索引、输入和租户模型配置。',
+            'Check management access, active index, provider and inputs.',
           )}
         </p>
       )}
@@ -298,30 +312,48 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
             onChange={(e) => setName(e.target.value)}
           />
         </label>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={generate}
+            onChange={(e) => setGenerate(e.target.checked)}
+          />
+          {l('自动调用大模型评测', 'Generate and score model answers')}
+        </label>
+        {generate && (
+          <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-950">
+            {l(
+              '每次最多 5 题。运行时将问题和检索原文发送给租户默认模型，可能产生费用。仅评测无工具的原始知识库问答。按预期原文和证据一致性计分，未触发直引的题目不计入直引分母。',
+              'Up to 5 questions. Sends questions and evidence to the tenant default model. Charges may apply. Tool-free raw KB only. Scores use expected phrases and evidence. Only actual quotes count toward excerpt scores.',
+            )}
+          </p>
+        )}
         {items.map((it, i) => (
           <div key={i} className="grid items-end gap-2 md:grid-cols-[2fr_1fr_2fr_auto]">
-            {(['question', 'expected', 'candidate'] as const).map((key, j) => (
-              <label key={key} className="text-sm">
-                {
-                  [
-                    l('问题', 'Question'),
-                    l('预期原文', 'Expected phrase'),
-                    l('候选回答（可选）', 'Candidate (optional)'),
-                  ][j]
-                }{' '}
-                {i + 1}
-                <input
-                  className={field + ' mt-1 w-full'}
-                  maxLength={[512, 256, 1000][j]}
-                  value={it[key]}
-                  onChange={(e) =>
-                    setItems(
-                      items.map((row, k) => (k === i ? { ...row, [key]: e.target.value } : row)),
-                    )
-                  }
-                />
-              </label>
-            ))}
+            {(['question', 'expected', 'candidate'] as const)
+              .filter((key) => !generate || key !== 'candidate')
+              .map((key, j) => (
+                <label key={key} className="text-sm">
+                  {
+                    [
+                      l('问题', 'Question'),
+                      l('预期原文', 'Expected phrase'),
+                      l('候选回答（可选）', 'Candidate (optional)'),
+                    ][j]
+                  }{' '}
+                  {i + 1}
+                  <input
+                    className={field + ' mt-1 w-full'}
+                    maxLength={[512, 256, 1000][j]}
+                    value={it[key]}
+                    onChange={(e) =>
+                      setItems(
+                        items.map((row, k) => (k === i ? { ...row, [key]: e.target.value } : row)),
+                      )
+                    }
+                  />
+                </label>
+              ))}
             <button
               className={button}
               disabled={items.length === 1}
@@ -334,13 +366,17 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
         <div className="flex flex-wrap gap-3">
           <button
             className={button}
-            disabled={items.length >= 20}
+            disabled={items.length >= (generate ? 5 : 20)}
             onClick={() => setItems([...items, blank()])}
           >
             {l('添加问题', 'Add question')}
           </button>
           <button className={primary} disabled={!valid} onClick={execute}>
-            {busy ? l('评测中…', 'Running…') : l('运行评测', 'Run evaluation')}
+            {busy
+              ? l('评测中…', 'Running…')
+              : generate
+                ? l('调用模型并评测', 'Run with model')
+                : l('运行评测', 'Run evaluation')}
           </button>
         </div>
       </fieldset>
@@ -364,6 +400,7 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
               disabled={busy}
               onClick={() => {
                 setName(run.name!);
+                setGenerate(!!run.rows?.[0]?.generation);
                 setItems(run.rows!.map((r) => ({ ...blank(), ...r.input })));
               }}
             >
@@ -377,6 +414,27 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
             {l('通过', 'passed')} · {l('词库', 'Vocabulary')} v{run.revision} · {l('索引', 'Index')}{' '}
             {run.release || '—'}
           </p>
+          {run.rows?.[0]?.generation && (
+            <div className="grid gap-2 sm:grid-cols-3">
+              {[
+                [l('模型独立回答', 'Model alone'), run.rows.map((r) => r.generation?.modelPassed)],
+                [
+                  l('原文直引', 'Quoted evidence'),
+                  run.rows.map((r) => r.generation?.excerptPassed).filter((v) => v != null),
+                ],
+                [l('最终交付', 'Delivered'), run.rows.map((r) => r.generation?.deliveredPassed)],
+              ].map(([title, values]) => (
+                <div key={String(title)} className="rounded-lg border p-3 text-sm">
+                  {String(title)}
+                  <strong className="mt-1 block text-lg">
+                    {Array.isArray(values) && values.length
+                      ? values.filter(Boolean).length + '/' + values.length
+                      : '—'}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          )}
           {run.rows?.map((row, i) => {
             const old = previous?.rows?.find(
               (r) =>
@@ -416,6 +474,28 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
                 <p>
                   {l('预期原文', 'Expected phrase')} · {row.input?.expected}
                 </p>
+                {row.generation && (
+                  <div className="space-y-2 whitespace-pre-wrap">
+                    <p>
+                      {l('模型', 'Model')} · {row.generation.model} ·{' '}
+                      {row.generation.modelPassed ? l('通过', 'Pass') : l('失败', 'Fail')}
+                    </p>
+                    <p>{row.generation.raw}</p>
+                    <p className="font-medium">
+                      {l('最终交付', 'Delivered')} ·{' '}
+                      {row.generation.route === 'recovered'
+                        ? l('校验后回退到原文', 'Recovered excerpt')
+                        : row.generation.route === 'excerpt'
+                          ? l('原文直引', 'Excerpt')
+                          : row.generation.route === 'model'
+                            ? l('模型回答', 'Model')
+                            : row.generation.route === 'blocked'
+                              ? l('校验拦截', 'Blocked')
+                              : l('直接拒答', 'Declined')}
+                    </p>
+                    <p>{row.generation.delivered}</p>
+                  </div>
+                )}
                 <p className="text-gray-500">{row.documents?.join(' · ')}</p>
                 {row.warnings?.map((w) => (
                   <p key={w} className="text-amber-700">

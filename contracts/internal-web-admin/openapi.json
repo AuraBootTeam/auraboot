@@ -31309,6 +31309,9 @@
             },
             "type": "array"
           },
+          "generation": {
+            "$ref": "#/components/schemas/GenerationScore"
+          },
           "input": {
             "$ref": "#/components/schemas/EvaluationCase"
           },
@@ -31401,6 +31404,9 @@
               "$ref": "#/components/schemas/EvaluationCase"
             },
             "type": "array"
+          },
+          "generate": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -34330,6 +34336,35 @@
             "type": "integer"
           },
           "outputDir": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "GenerationScore": {
+        "properties": {
+          "delivered": {
+            "type": "string"
+          },
+          "deliveredPassed": {
+            "type": "boolean"
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "excerptPassed": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelPassed": {
+            "type": "boolean"
+          },
+          "raw": {
+            "type": "string"
+          },
+          "route": {
             "type": "string"
           }
         },

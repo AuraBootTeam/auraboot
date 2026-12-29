@@ -160,6 +160,7 @@ public class RagRetrievalService {
                 : queryRewriteService.rerank(eligible, query, k, terms);
         // G10: drop results below the relevance floor so off-topic queries return empty.
         results = applyRejectionFloor(results, query, scope);
+        RelatedConditions.attach(jdbcTemplate, tenantId, results);
         metrics.recordRetrieval(path, System.currentTimeMillis() - startedAt, results.size());
         return new RetrievalOutcome(results, warnings, path);
     }

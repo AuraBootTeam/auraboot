@@ -11,6 +11,34 @@ final class StructuredPassage {
     private static final Pattern COLUMN = Pattern.compile("^(.+?)(?:[(（]([^()（）]+)[)）])?$");
     private static final String UNCERTAIN = "暂未找到唯一、完整的依据，请核对版本、工作表和适用条件。";
 
+    /** Require a clear lead and multiple lexical anchors before quoting a prose block. */
+    static String prose(String question, List<RetrievalResult> hits) {
+        var terms = new HashSet<>(CjkBigramSegmenter.tsQueryTerms(question));
+        terms.removeIf(s -> s.length() < 2);
+        if (terms.size() < 4) return null;
+        var scores = new HashMap<String,Integer>();
+        for (var hit : hits) {
+            String raw = hit.getContent();
+            if (raw.startsWith("@scope ") || raw.contains("\t") || !raw.contains("\n")) continue;
+            String[] parts = raw.split("\\n\\s*\\n");
+            for (int i=0; i<parts.length; i++) {
+                String block = RelatedConditions.complete(parts,i);
+                if (block.length() > 650 || block.length() < 12 || block.contains("`")
+                        || !block.matches("(?s).*[。！？.!?]$")) continue;
+                var present = new HashSet<>(CjkBigramSegmenter.tsQueryTerms(block));
+                present.retainAll(terms);
+                scores.put(block,present.size());
+            }
+        }
+        var best = scores.entrySet().stream().sorted(Map.Entry.<String,Integer>comparingByValue().reversed())
+                .limit(2).toList();
+        if (best.isEmpty() || best.getFirst().getValue() < Math.max(4,terms.size()*0.55)
+                || (best.size()>1 && best.getFirst().getValue()-best.getLast().getValue()<2)) return null;
+        String block = best.getFirst().getKey();
+        if (KnowledgeFactGuard.unitMismatch(question,block)) return null;
+        return "匹配到以下原文，请核对适用条件。\n\n`"+block+"`";
+    }
+
     static boolean supportsCell(String question, String id, List<RetrievalResult> rows) {
         var sheets = rows.stream().filter(row -> row.getContent().startsWith("# Sheet: ")).toList();
         if (sheets.isEmpty()) return false;
@@ -41,14 +69,16 @@ final class StructuredPassage {
                         matches.add(lines.getFirst()+" · "+cells[0]+" · "+id+" · "+headers[i]+" = "+cells[i]+unit);
                     }
                 }
-            } else if (content.startsWith("@scope ") && content.contains("\n")) {
-                String body = content.substring(content.indexOf('\n')+1);
+            } else if (content.contains("\n") && !content.contains("\t")) {
+                String body = !content.startsWith("@scope ") ? content : content.substring(content.indexOf('\n')+1);
                 Set<String> focus = new HashSet<>(CjkBigramSegmenter.tsQueryTerms(question));
                 focus.removeIf(s -> s.length()<2 || !s.codePoints().allMatch(cp->Character.UnicodeScript.of(cp)==Character.UnicodeScript.HAN));
-                for (String part : body.split("\\n\\s*\\n")) {
+                String[] parts = body.split("\\n\\s*\\n");
+                for (int i = 0; i < parts.length; i++) {
+                    String part = parts[i];
                     if (!KnowledgeScope.codes(part).contains(id) || part.length()>500 || part.isBlank()) continue;
                     if (focus.stream().noneMatch(part::contains)) continue;
-                    matches.add(part.strip());
+                    matches.add(RelatedConditions.complete(parts, i));
                 }
             } else if (rows.size() == 1 && content.length() <= 500 && !content.contains("\n")
                     && !content.contains("\t") && KnowledgeScope.codes(content).equals(Set.of(id))

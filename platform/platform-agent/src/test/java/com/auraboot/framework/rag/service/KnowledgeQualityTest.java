@@ -90,7 +90,7 @@ class KnowledgeQualityTest {
         var retrieval = mock(RagRetrievalService.class);
         var vocabulary = mock(TenantVocabulary.class);
         var jdbc = mock(JdbcTemplate.class);
-        var service = new KnowledgeEvaluationService(access,retrieval,vocabulary,jdbc,new ObjectMapper());
+        var service = new KnowledgeEvaluationService(access,retrieval,vocabulary,jdbc,new ObjectMapper(),null);
         var suite = new EvaluationSuite("s",List.of(new EvaluationCase("巡检","-",null)));
         doThrow(new BusinessException("denied")).when(access).requireActiveManage(1L,"kb");
         assertThatThrownBy(() -> service.history(1,"kb")).hasMessageContaining("denied");
