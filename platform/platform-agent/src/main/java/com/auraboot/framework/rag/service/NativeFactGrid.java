@@ -96,7 +96,9 @@ final class NativeFactGrid {
                     field=h.text;
                     while (j>0 && path.get(j-1).firstColumn<=h.firstColumn
                             && path.get(j-1).lastColumn>=h.lastColumn && FIELD.matcher(path.get(j-1).text).matches()
-                            && h.line-path.get(j-1).line==1) {
+                            && (h.line-path.get(j-1).line==1 || h.line-path.get(j-1).line==2
+                            && path.get(j-1).firstColumn==h.firstColumn && path.get(j-1).lastColumn==h.lastColumn
+                            && inside(lines.get(h.line-1),stops.get(h.firstColumn),stops.get(h.lastColumn+1)).isEmpty())) {
                         Header parent=path.get(j-1);
                         if ((parent.firstColumn!=h.firstColumn || parent.lastColumn!=h.lastColumn)
                                 && !QUALIFIER.matcher(field).matches()) break;

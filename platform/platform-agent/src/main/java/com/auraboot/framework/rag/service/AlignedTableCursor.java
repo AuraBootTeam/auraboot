@@ -14,6 +14,11 @@ final class AlignedTableCursor {
     private static final Pattern NUMBER=Pattern.compile("[≤≥<>±+−-]?[0-9]{1,10}(?:[.][0-9]{1,9})?");
     private static final Pattern STOP=Pattern.compile("除外|例外|除非|仅限|不适用|禁止|[*†＊]|(?i:\\bexcept|unless|only if)");
     private Layout tail;
+    private Set<String> previous=Set.of();
+
+    private static boolean footer(List<Cell> cells) {
+        return cells.size()==1 && cells.getFirst().text().matches("(?i)(?:page *|第 *)?[0-9]{1,4}(?: */ *[0-9]{1,4}| *页)?");
+    }
 
     private static Layout layout(int page,int index,List<Cell> line) {
         if (line.size()<3 || line.size()>24 || !KEY.matcher(line.getFirst().text()).matches()) return null;
@@ -65,6 +70,8 @@ final class AlignedTableCursor {
     void page(int number,List<List<Cell>> lines,List<String> out) {
         Layout inherited=tail;
         tail=null;
+        Set<String> prior=previous;
+        previous=Set.of();
         if (lines.isEmpty() || lines.size()>600 || out.size()>=500 || lines.stream().flatMap(Collection::stream)
                 .anyMatch(c->STOP.matcher(c.text()).find() || !KnowledgeScope.allowTableProjection(c.text()))) return;
         for (int i=0;i<lines.size() && out.size()<500;i++) {
@@ -73,9 +80,21 @@ final class AlignedTableCursor {
             boolean continuation=i<3 && inherited!=null && line.size()==1
                     && line.getFirst().text().matches("(?i)续表|表格续页|table continued|continued");
             if (layout==null && !continuation) continue;
-            if (continuation) layout=inherited;
+            if (continuation) {
+                layout=inherited;
+                // Some exporters repeat the column headings after the continuation marker.
+                if (i+1<lines.size()) {
+                    Layout repeat=layout(number,i+1,lines.get(i+1));
+                    if (repeat!=null) {
+                        if (!repeat.columns.equals(layout.columns)) continue;
+                        layout=repeat;
+                        i++;
+                    }
+                }
+            }
             var batch=new ArrayList<Entry>();
             var identities=new HashSet<String>();
+            if (continuation) identities.addAll(prior);
             int j=i+1;
             for (;j<lines.size() && batch.size()<300;j++) {
                 if (lines.get(j).getFirst().y()-lines.get(j-1).getFirst().y()>48) break;
@@ -89,7 +108,10 @@ final class AlignedTableCursor {
                 if (out.size()>=500) return;
                 out.add(SpecificationTable.encode(row.id,"PDF p."+number,row.facts));
             }
-            if (j==lines.size()) tail=layout;
+            if (j==lines.size() || j==lines.size()-1 && footer(lines.get(j))) {
+                tail=layout;
+                previous=Set.copyOf(identities);
+            }
             i=j-1;
         }
     }

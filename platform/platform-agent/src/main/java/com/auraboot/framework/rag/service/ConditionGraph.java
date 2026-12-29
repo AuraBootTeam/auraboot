@@ -32,6 +32,7 @@ final class ConditionGraph<T> {
         var matcher=QUERY.matcher(query.replace(" ",""));
         if (!matcher.find()) return "";
         String part=matcher.group(1);
+        if (matcher.group().contains("条件下") && part.matches("[一-龥]{2,10}")) part+="条件";
         return matcher.find()?"":normalized(part);
     }
 

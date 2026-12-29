@@ -155,6 +155,19 @@ public final class KnowledgeFactGuard {
                 .replace("<=","≤").replace(">=","≥").replaceAll("(?<=[0-9℃])至(?=[+−0-9-])","~").replace('～','~').replace('—','~').replace('–','~');
     }
 
+    /** Build a whole-value predicate. Decimal padding and unit names do not change a quantity. */
+    private static String quantityPattern(String text) {
+        var m=Pattern.compile("([+±<>≤≥-]?[0-9]{1,12}(?:[.][0-9]{1,8})?)(mm|kg|mV|mA|V|A|Hz|℃|MPa|kPa|W|N)").matcher(text);
+        if (!m.matches()) return Pattern.quote(text);
+        String alias=switch(m.group(2)) {
+            case "mm" -> "毫米"; case "kg" -> "千克"; case "mV" -> "毫伏"; case "mA" -> "毫安";
+            case "V" -> "伏特"; case "A" -> "安培"; case "Hz" -> "赫兹"; case "℃" -> "摄氏度";
+            case "MPa" -> "兆帕"; case "kPa" -> "千帕"; case "W" -> "瓦"; default -> "牛顿";
+        };
+        String n=m.group(1).replaceFirst("([.][0-9]*?)0+$","$1").replaceFirst("[.]$","");
+        return Pattern.quote(n)+(n.contains(".")?"0{0,8}":"(?:[.]0{1,8})?")+"(?:"+m.group(2)+"|"+alias+")";
+    }
+
     /** Align a printed space with a hyphen before a numeric suffix. Never remove a separator. */
     private static String spelledModel(String model,String question) {
         if (question.contains(model)) return model;
@@ -279,8 +292,15 @@ public final class KnowledgeFactGuard {
                     prefix="(?:"+Pattern.quote(surface(fact.model))+"在"+Pattern.quote(fact.condition)+"下的?"
                             +"|在"+Pattern.quote(fact.condition)+"下"+Pattern.quote(surface(fact.model))+"的?)"+Pattern.quote(fact.axis);
                 String field=Pattern.quote(fact.field);
-                String value=Pattern.quote(fact.value);
+                String value=quantityPattern(fact.value);
                 String predicate=field+"(?:是|为|[:：])"+value;
+                if (fact.value.contains("~")) {
+                    // Normalize connectors only inside an already bound two-endpoint claim.
+                    String[] limits=fact.value.split("~",-1);
+                    if (limits.length==2 && !limits[0].isEmpty() && !limits[1].isEmpty())
+                        predicate=field+"(?:的?范围)?(?:是|为|[:：])"+quantityPattern(limits[0])
+                                +"(?:~|至|到)"+quantityPattern(limits[1]);
+                }
                 if (fact.value.matches("[≤≥<>][0-9].+")) {
                     String boundWord=switch(fact.value.charAt(0)) {
                         case '<' -> "小于";

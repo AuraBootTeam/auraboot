@@ -109,6 +109,18 @@ public class QueryRewriteService {
 
         boolean manual=query.length()<=300 && SpecificationTable.subjects(query).size()==1
                 && results.stream().anyMatch(r -> r.getContent().matches("(?s).*(?:指南|手册|规格书|说明书).*"));
+        // Bind a field and its operating point before the top-k cut, within eligible hits only.
+        Set<RetrievalResult> exact=Collections.newSetFromMap(new IdentityHashMap<>());
+        if (query.length()<=300 && !SpecificationTable.subjects(query).isEmpty()) {
+            String condition=ConditionGraph.requested(query);
+            for (var hit:SpecificationTable.matchingRows(query,results)) {
+                if (hit.getContent().startsWith(SpecificationTable.PREFIX)
+                        && hit.getContent().lines().skip(1).anyMatch(line -> {
+                    var kv=line.split("\t",2);
+                    return kv.length==2 && query.contains(kv[0]) && condition.equals(ConditionGraph.condition(kv[1]));
+                })) exact.add(hit);
+            }
+        }
         // Score each result by term overlap
         List<ScoredResult> scored = results.stream()
                 .map(r -> {
@@ -127,6 +139,7 @@ public class QueryRewriteService {
                     // Combined score: 60% hybrid (vector+bm25) + 40% term overlap
                     double rerankedScore = 0.6 * r.getHybridScore() + 0.4 * overlapScore;
 
+                    if (exact.contains(r)) rerankedScore+=0.65;
                     if (manual) rerankedScore+=0.45*TechnicalPassage.lineCoverage(query,r.getContent());
                     return new ScoredResult(r, rerankedScore);
                 })

@@ -30,6 +30,18 @@ final class PdfParameterTables extends PDFTextStripper {
         super.writeString(text,positions);
         columns.add(positions);
         if (!positions.isEmpty() && positions.getFirst().getDir()==0 && cells.size()<=3000 && !text.isBlank()) {
+            // A PDF content stream may concatenate the rightmost unit and the next model.
+            if (positions.size()==text.length()) {
+                for(int i=1;i<positions.size();i++) {
+                    var part=positions.get(i);
+                    if (part.getXDirAdj()+30<positions.get(i-1).getXDirAdj()) {
+                        var start=positions.getFirst();
+                        cells.add(new Cell(start.getXDirAdj(),start.getYDirAdj(),text.substring(0,i).strip()));
+                        cells.add(new Cell(part.getXDirAdj(),part.getYDirAdj(),text.substring(i).strip()));
+                        return;
+                    }
+                }
+            }
             var first = positions.getFirst();
             cells.add(new Cell(first.getXDirAdj(),first.getYDirAdj(),text.strip()));
         }
@@ -111,6 +123,7 @@ final class PdfParameterTables extends PDFTextStripper {
             lines.getLast().add(cell);
         }
         for (var line : lines) line.sort(Comparator.comparingDouble(Cell::x));
+        RangeMatrix.project(getCurrentPageNo(),lines,tables);
         aligned.page(getCurrentPageNo(),lines,tables);
         NativeFactGrid.project(page,getCurrentPageNo(),lines,tables);
         ChannelGrid.extract(lines,getCurrentPageNo(),tables);
