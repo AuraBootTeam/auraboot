@@ -1,0 +1,48 @@
+package com.auraboot.framework.rag.service;
+
+import java.util.*;
+import java.util.regex.Pattern;
+
+/** Local adjacency index. A binding belongs to a subject/axis/field and a single evidence row. */
+final class ConditionGraph<T> {
+    private record Node(String model,String field) {}
+    private final Map<Node,Map<String,List<T>>> edges=new LinkedHashMap<>();
+    private static final Pattern AT=Pattern.compile("^(.+?)[（(] *@ *([^()（）]{1,50})[）)]$");
+    private static final Pattern QUERY=Pattern.compile("在([^，,。？?]{1,50}?)(?:条件下|工况下|下|时)(?:的)?");
+    private static final Pattern SIMPLE=Pattern.compile("[+−-]?[0-9]+(?:[.][0-9]+)?[a-zA-ZμµΩ℃%]{1,10}|[\\p{IsHan}]{2,12}");
+
+    static String condition(String value) {
+        var m=AT.matcher(value);
+        String part=m.matches()?m.group(2):value.contains(" · ")?value.substring(value.indexOf(" · ")+3):"";
+        part=part.replace(" ","");
+        return SIMPLE.matcher(part).matches()?part:"";
+    }
+
+    static String requested(String query) {
+        var matcher=QUERY.matcher(query.replace(" ",""));
+        if (!matcher.find()) return "";
+        String part=matcher.group(1);
+        return SIMPLE.matcher(part).matches() && !matcher.find() ? part : "";
+    }
+
+    static String withoutCondition(String query,String condition) {
+        if (condition.isEmpty()) return query;
+        return QUERY.matcher(query.replace(" ","")).replaceFirst("");
+    }
+
+    void add(String model,String field,String value,T source) {
+        edges.computeIfAbsent(new Node(model,field),k->new LinkedHashMap<>())
+                .computeIfAbsent(condition(value),k->new ArrayList<>()).add(source);
+    }
+
+    List<T> select(String query) {
+        String requested=requested(query);
+        List<T> result=new ArrayList<>();
+        for (var branches:edges.values()) {
+            if (!requested.isEmpty() && !branches.containsKey("") && branches.containsKey(requested))
+                result.addAll(branches.get(requested));
+            else branches.values().forEach(result::addAll);
+        }
+        return result;
+    }
+}

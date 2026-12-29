@@ -88,6 +88,8 @@ final class UnitGrid {
     }
 
     private static final Pattern PROPERTY=Pattern.compile("^([a-zA-Z\\p{IsHan}]{2,22})[：: ]+([+−-]?[0-9][^。；;`]{0,64})$");
+    private static final Pattern CLASSIFICATION=Pattern.compile(
+            "^([A-Z]{1,5}[0-9]{1,4}[A-Z]?)([\\p{IsHan}]{1,10}(?:等级|类别|级别|标准|级))(?=，|,|。|$)");
     private static void properties(List<List<Cell>> lines,int page,List<String> tables) {
         if (lines.size()<6 || tables.size()>=500) return;
         var ids=new LinkedHashSet<String>();
@@ -100,15 +102,31 @@ final class UnitGrid {
         boolean active=false;
         List<String> rows=new ArrayList<>();
         float x=-1;
+        var paired=new ArrayList<String>();
+        float labelX=-1,valueX=-1;
         for (var line:lines) {
             if (line.size()==1 && radicals(line.getFirst().text()).matches("(?:技术|硬件|产品|物理|电气)(?:参数|规格|指标)")) {
                 active=true;
                 continue;
             }
             if (!active) continue;
+            if (line.size()==2 && line.getLast().x()-line.getFirst().x()>30) {
+                var label=line.getFirst();
+                var value=line.getLast();
+                if (FIELD.matcher(label.text()).matches() && value.text().matches("[+±≤≥−0-9-][0-9.,~～±×+/%μµΩ℃°a-zA-Z -]{0,55}")) {
+                    if (labelX<0) { labelX=label.x(); valueX=value.x(); }
+                    if (Math.abs(labelX-label.x())<8 && Math.abs(valueX-value.x())<10)
+                        paired.add(radicals(label.text())+"\t"+value.text());
+                }
+            }
             for (Cell c:line) {
                 String text=radicals(c.text());
                 if (text.matches(".*(?:例外|除外|另见|仅限|[†＊]).*")) return;
+                var rating=CLASSIFICATION.matcher(text);
+                if (rating.find() && x>=0 && Math.abs(x-c.x())<6) {
+                    rows.add(rating.group(2)+"\t"+rating.group(1));
+                    continue;
+                }
                 var prop=PROPERTY.matcher(text);
                 if (!prop.matches()) continue;
                 if (x<0) x=c.x();
@@ -116,6 +134,7 @@ final class UnitGrid {
                 rows.add(prop.group(1)+"\t"+prop.group(2));
             }
         }
+        if (paired.size()>=3) rows.addAll(paired);
         if (rows.size()>=3) tables.add(SpecificationTable.encode(id,"PDF p."+page,rows));
     }
 }

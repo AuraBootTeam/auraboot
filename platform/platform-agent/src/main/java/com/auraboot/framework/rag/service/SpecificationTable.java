@@ -125,7 +125,9 @@ final class SpecificationTable {
                 matches.add(new Entry(title[0],title[1],pair[0],pair[1],hit));
             }
         }
-        return matches;
+        var graph=new ConditionGraph<Entry>();
+        for (var m:matches) graph.add(key(m.model),compact(m.label),m.value,m);
+        return graph.select(query);
     }
 
     static List<RetrievalResult> matchingRows(String question,List<RetrievalResult> rows) {
@@ -138,6 +140,11 @@ final class SpecificationTable {
         var axes=ParameterAxis.requested(question);
         if (matches.isEmpty()) return axes.isEmpty() || ids.isEmpty() ? null : "暂未找到与型号、通道和参数类型一致的依据，请核对原表。";
         String missing="暂未找到全部型号和字段的完整依据，请核对原表。";
+        String condition=ConditionGraph.requested(question);
+        if (!condition.isEmpty()) {
+            if (matches.stream().anyMatch(m->!condition.equals(ConditionGraph.condition(m.value)))) return missing;
+            question=ConditionGraph.withoutCondition(question,condition);
+        } else if (question.matches(".*在.+(?:下|时).*")) return missing;
         if (LIMIT.matcher(question).find() || question.matches(".*(?:为什么|能否|是否|如何|可否|换算|差多少|哪个更).*")) return missing;
         Set<String> fields=new LinkedHashSet<>();
         for (var m:matches) fields.add(compact(m.label));
@@ -145,6 +152,8 @@ final class SpecificationTable {
             if (axes.size()!=fields.size() || question.matches(".*(?:条件下|温度|例外|除外|可以|同时|误差|纹波|精度|调节率|分辨率|持续|脉冲|\\d+\\s*(?:℃|°C)).*")) return missing;
             if (question.matches(".*(?:额定|保护).*") && fields.stream().noneMatch(f->f.contains("额定") || f.contains("保护"))) return missing;
         }
+        if (condition.isEmpty() && matches.stream().anyMatch(m->!ConditionGraph.condition(m.value).isEmpty()
+                && m.value.contains("@")) && question.matches(".*[工况冷热温度].*")) return missing;
         String rest=compact(MODEL.matcher(ParameterAxis.withoutAxes(question)).replaceAll(""));
         if (matches.stream().anyMatch(m->m.location.equals("Text") && m.value.contains(" · "))) {
             String[] parts=matches.getFirst().value.split(" · ",2);

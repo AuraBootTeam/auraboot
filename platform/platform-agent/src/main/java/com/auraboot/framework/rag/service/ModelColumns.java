@@ -49,6 +49,7 @@ final class ModelColumns {
             extract(lines,page,tables);
             TableHierarchy.extract(lines,page,tables);
             UnitGrid.extract(lines,page,tables);
+            AnchoredGrid.extract(lines,page,tables);
         }
         cells.clear();
     }

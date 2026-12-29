@@ -25,7 +25,7 @@ public final class RelationGrade {
     static boolean valid(String expected) { return !parse(expected).isEmpty(); }
 
     private static String norm(String s) {
-        return s.replaceAll("\\s+","").replace('−','-').replace('～','~').replace('＜','<')
+        return s.replaceAll("\\s+","").replaceAll("(?<=[0-9℃°a-zA-Z%])[—–](?=[+−0-9-])","~").replace('−','-').replace('～','~').replace('＜','<')
                 .replace('＞','>').replace("<=","≤").replace(">=","≥").replace("°C","℃");
     }
 
@@ -54,11 +54,17 @@ public final class RelationGrade {
             if (!line.contains(field) || !line.contains(norm(fact.condition))) continue;
             if (!fact.condition.isEmpty()) {
                 String condition=norm(fact.condition);
+                if (!Pattern.compile("(?<![a-zA-Z0-9.+−-])"+Pattern.quote(condition)
+                        +"(?![a-zA-Z0-9.%℃Ω/])").matcher(line).find()) continue;
                 if (Pattern.compile("(?:非|不在|除|不适用于)"+Pattern.quote(condition)
                         +"|"+Pattern.quote(condition)+"(?:除外|不适用)").matcher(line).find()) return false;
             }
             if (line.matches(".*(?:错误|并非|不是|非此|不等于|不能确定|无法确认).*")) return false;
-            var subjects=SpecificationTable.subjects(original);
+            // An alphanumeric classification can lexically resemble a model identifier.
+            String identities=original;
+            if (value.matches("[A-Z]{1,5}[0-9]{1,4}[A-Z]?") && !value.equals(fact.subject))
+                identities=original.replaceAll("(?<![A-Za-z0-9_-])"+Pattern.quote(value)+"(?![A-Za-z0-9_-])"," ");
+            var subjects=SpecificationTable.subjects(identities);
             if (subjects.size()>1 || (!subjects.isEmpty() && !subjects.contains(fact.subject.toUpperCase(Locale.ROOT).replace(' ','-'))
                     && SpecificationTable.validModel(fact.subject))) return false;
             String before=line.substring(0,line.indexOf(field));
