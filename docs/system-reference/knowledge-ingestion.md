@@ -209,3 +209,9 @@ The native PDF path also checks aligned text without grid lines. It requires a m
 For a uniquely identified record, a standalone measurement or disposition can survive verification when the question selects that fact unambiguously. Preserve qualifications and exceptions. Sensitive action requests require a complete literal single source for model acceptance. The action vocabulary is limited and does not certify operational safety.
 
 Use the [P15 fixtures](../../platform/platform-agent/src/test/resources/rag/p15/README.md) for regression. Track delivered routes, independent model answers, strict answer and evidence agreement, and refusals separately. A value match in a different column is insufficient to establish correctness.
+
+### P16 range tables and semantic checks
+
+Native parsing detects explicit minimum, maximum and unit columns with centered field labels and aligned variant names. Preserve the operating section in the projected value. The parser requires two ordered numeric bounds and a model group for each projected row. A page number after a borderless matrix can precede an explicit continuation. Repeated operating points in continued groups are rejected. The retrieval service can promote an eligible specification block when subject, field and condition agree before the top-k cut. Numeric verification supports padded decimals, unit names and alternate range connectors within individually bound claims. A changed endpoint or unmatched fact still fails.
+
+See the [P16 frozen evaluation inputs](../../platform/platform-agent/src/test/resources/rag/p16/README.md). Expanded contexts and gold evidence are offline diagnostic arms. The normal retrieval and chat budgets are unchanged.

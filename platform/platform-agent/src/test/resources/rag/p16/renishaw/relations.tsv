@@ -1,0 +1,5 @@
+01	@fact OMP40||XY触发力|0.5N|50mm测针低力方向
+02	@fact OMP40||XY触发力|0.9N|50mm测针高力方向
+03	@fact OMP40||Z向超行程|6mm|
+04	@fact OMP40||密封等级|IPX8|
+05	-
