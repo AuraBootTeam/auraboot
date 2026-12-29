@@ -68,8 +68,9 @@ test('customer delivery from menu through milestone completion @smoke', async ({
     await expect(page.getByTestId('tab-acceptance')).toContainText('1');
     await expect(page.getByTestId('tab-completed')).toContainText('2');
     await expect(page.getByTestId('workspace-breadcrumb')).toContainText('项目管理');
-    const sidebarBounds = await page.getByTestId('sidebar').boundingBox();
-    expect(sidebarBounds?.width).toBe(216);
+    // The workspace shell transitions from the global width after navigation.
+    const sidebar = page.getByTestId('sidebar');
+    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(216);
     await shot('P01');
     const downloadEvent = page.waitForEvent('download');
     await page.getByTestId('workspace-export').click();
