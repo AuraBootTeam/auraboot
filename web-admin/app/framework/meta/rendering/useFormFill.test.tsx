@@ -6,7 +6,7 @@ import { useFormFill } from './useFormFill';
 
 function setup() {
   const hook = renderHook(
-    ({ locked, identity }) => {
+    ({ locked, identity }: { locked: boolean; identity: string }) => {
       const [values, set] = useState<Record<string, unknown>>({ name: 'manual' });
       const fill = useFormFill(
         identity,
