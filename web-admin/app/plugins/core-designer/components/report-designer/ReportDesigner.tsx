@@ -1,3 +1,5 @@
+import './contract/reader.css';
+import { ArrowLeft, ChartColumn, FileSpreadsheet } from 'lucide-react';
 import { ReaderReview } from '~/plugins/core-dashboard/pages/home/ReaderReview';
 import { PersonalQueries } from './contract/panel/PersonalQueries';
 import { resolvePeriod } from './contract/businessPeriod';
@@ -100,6 +102,8 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
     publication: r.generation,
   });
   const { state } = useLocation();
+  const reading = !route && !r.fill && !r.analysis;
+  const SymbolIcon = r.panel?.dashboard ? ChartColumn : FileSpreadsheet;
   const selection = !route && r.monthQuery ? resolvePeriod(state?.businessPeriod) : undefined;
   const targets = r.parameters.filter(
     (p) => p.kind === 'dateRange' && p.input === 'user' && !p.readOnly,
@@ -130,6 +134,8 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
   return (
     <PanelContext.Provider value={r.panel ? ctx : null}>
       <main
+        data-reader={reading ? (r.panel?.dashboard ? 'dashboard' : 'report') : undefined}
+        data-from-center={(reading && !!state?.fromCenter) || undefined}
         className={
           route
             ? 'h-full min-w-0 overflow-auto bg-slate-50 p-2 text-slate-800'
@@ -137,74 +143,102 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
         }
       >
         <div className="mx-auto max-w-screen-xl space-y-5 max-md:space-y-2">
-          {!route && <ReaderBack />}
-          <h1 className="text-2xl font-semibold">
-            {r.title} · v{r.revision}
-          </h1>
-          <SourceStatus value={r} />
-          {!route && !r.fill && !r.analysis && <ReaderReview key={axis} />}
-          {selection && (
-            <div className="flex flex-wrap gap-2 text-sm">
-              {targets.length > 1 && (
-                <label>
-                  {t('业务日期字段', 'Business date field')}
-                  <select
-                    value={axis}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      chooseAxis(id);
-                      const next = { ...plain };
-                      delete next[axis];
-                      if (id) next[id] = { start: selection.start, end: selection.end };
-                      setParams(next);
-                    }}
-                  >
-                    <option value="">{t('请选择', 'Select')}</option>
-                    {targets.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {t('目录期间', 'Catalog period')} · {selection.name} {selection.start} –{' '}
-              {selection.end} · {selection.zone}
-            </div>
-          )}
-          {r.panel ? (
-            <PanelFields ctx={ctx} scope={r.pid + '.' + r.revision} />
+          {reading ? (
+            <header className="reader-head">
+              <div className="reader-back">
+                <ArrowLeft size={15} aria-hidden />
+                <ReaderBack />
+              </div>
+              <div className="reader-title">
+                <SymbolIcon aria-hidden size={22} />
+                <h1>
+                  {r.title} <small>· v{r.revision}</small>
+                </h1>
+              </div>
+              <SourceStatus value={r} />
+              <ReaderReview key={axis} />
+            </header>
           ) : (
-            <ParameterFields
-              available={r.parameters.filter((p) => p.input === 'user')}
-              params={plain}
-              setParams={setParams}
-            />
+            <>
+              {!route && <ReaderBack />}
+              <h1 className="text-2xl font-semibold">
+                {r.title} · v{r.revision}
+              </h1>
+              <SourceStatus value={r} />
+            </>
           )}
-          {!route && !r.panel && !r.fill && !r.analysis && writable.length > 0 && !requiresAxis && (
-            <PersonalQueries
-              scope={[r.pid, r.revision, r.generation].join('.')}
-              ctx={{
-                ...ctx,
-                invalid: readerQuery(r.parameters, plain) !== 'ready',
-                parameters: writable,
-                state: { ...ctx.state, values: displayed },
-                restore: (values) => {
-                  const next: Params = {};
-                  for (const p of writable) {
-                    const v = values[p.id];
-                    if (v !== undefined && !Array.isArray(v)) next[p.id] = v;
-                  }
-                  setParams(next);
-                },
-              }}
-            />
-          )}
-          {!route && !r.panel && Object.keys(plain).length > 0 && (
-            <button className="text-sm text-blue-700 hover:underline" onClick={() => setParams({})}>
-              {t('恢复默认条件', 'Reset filters')}
-            </button>
-          )}
+          <div className={reading ? 'reader-filters' : 'contents'}>
+            {selection && (
+              <div className="flex flex-wrap gap-2 text-sm">
+                {targets.length > 1 && (
+                  <label>
+                    {t('业务日期字段', 'Business date field')}
+                    <select
+                      value={axis}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        chooseAxis(id);
+                        const next = { ...plain };
+                        delete next[axis];
+                        if (id) next[id] = { start: selection.start, end: selection.end };
+                        setParams(next);
+                      }}
+                    >
+                      <option value="">{t('请选择', 'Select')}</option>
+                      {targets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {t('目录期间', 'Catalog period')} · {selection.name} {selection.start} –{' '}
+                {selection.end} · {selection.zone}
+              </div>
+            )}
+            {r.panel ? (
+              <PanelFields ctx={ctx} scope={r.pid + '.' + r.revision} />
+            ) : (
+              <ParameterFields
+                available={r.parameters.filter((p) => p.input === 'user')}
+                params={plain}
+                setParams={setParams}
+              />
+            )}
+            {!route &&
+              !r.panel &&
+              !r.fill &&
+              !r.analysis &&
+              writable.length > 0 &&
+              !requiresAxis && (
+                <PersonalQueries
+                  scope={[r.pid, r.revision, r.generation].join('.')}
+                  ctx={{
+                    ...ctx,
+                    invalid: readerQuery(r.parameters, plain) !== 'ready',
+                    parameters: writable,
+                    state: { ...ctx.state, values: displayed },
+                    restore: (values) => {
+                      const next: Params = {};
+                      for (const p of writable) {
+                        const v = values[p.id];
+                        if (v !== undefined && !Array.isArray(v)) next[p.id] = v;
+                      }
+                      setParams(next);
+                    },
+                  }}
+                />
+              )}
+            {!route && !r.panel && Object.keys(plain).length > 0 && (
+              <button
+                className="text-sm text-blue-700 hover:underline"
+                onClick={() => setParams({})}
+              >
+                {t('恢复默认条件', 'Reset filters')}
+              </button>
+            )}
+          </div>
           {r.fill && r.place.entry && (
             <EntryPanel
               target={r}

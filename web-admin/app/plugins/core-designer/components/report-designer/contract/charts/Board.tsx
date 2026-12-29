@@ -94,7 +94,13 @@ function useBoard(id: string, initial?: InitialBoard) {
   return { state, paused, pause, refresh: () => reload((n) => n + 1) };
 }
 
-function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number } & Link) {
+function Tile({
+  chart,
+  selection,
+  choose,
+  reset,
+  glance,
+}: { chart: Chart; reset: number; glance?: boolean } & Link) {
   const bus = useBus(),
     t = useLabel();
   const { spec, labels } = chart;
@@ -349,6 +355,16 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
           </button>
         </div>
       )}
+      {glance && slice.length > 0 && slice.length <= 4 && !geo && !matrix && (
+        <dl className="reader-legend">
+          {slice.map(({ value }, i) => (
+            <div key={i}>
+              <dt>{itemLabel(i)}</dt>
+              <dd>{value ?? '—'}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <details className="text-xs text-slate-600">
         <summary className="cursor-pointer">{t('查看数值', 'Show values')}</summary>
         <div className="mt-2 grid max-h-44 gap-1 overflow-auto">
@@ -382,12 +398,14 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
 
 export function ChartArea({
   initial,
+  glance,
   scope,
   id,
   children,
   rotation,
 }: {
   initial?: InitialBoard;
+  glance?: boolean;
   scope: string;
   rotation: Rotation;
   id: string;
@@ -477,6 +495,7 @@ export function ChartArea({
                   <Tile
                     key={c.spec.id}
                     chart={c}
+                    glance={glance && !board.stage}
                     reset={reset}
                     selection={links[group] ?? external}
                     choose={(s) => set((old) => ({ ...old, [group]: s }))}

@@ -308,6 +308,14 @@ export function PanelFields({
       .map((p) => ({ parameter: p.id, widget: 'auto', span: 1 }) as PanelControl),
   ];
   const dash = panel.dashboard;
+  const single =
+    !!scope &&
+    dash &&
+    controls.length === 1 &&
+    controls[0].widget === 'chips' &&
+    controls[0].parameter === dash.parameter &&
+    !invalid &&
+    !state.error;
   const linked = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // A table pick can originate several screens below its linked filter.
@@ -330,9 +338,48 @@ export function PanelFields({
     )
       dashboard.scrollIntoView({ block: 'center', inline: 'nearest' });
   }, [scope, dash, state.error, state.steps]);
+  const fields = (
+    <div
+      className={compact ? 'grid min-w-0 flex-1 basis-48 gap-3' : 'grid gap-3'}
+      style={{ gridTemplateColumns: 'repeat(' + panel.columns + ',minmax(0,1fr))' }}
+    >
+      {controls.map((c, i) => {
+        const p = parameters.find((p) => p.input === 'user' && p.id === c.parameter);
+        if (
+          !p ||
+          state.hidden[p.id] ||
+          (p.visibleWhen && !matchesInput(p.visibleWhen, state.values))
+        )
+          return null;
+        return (
+          <fieldset
+            key={p.id}
+            disabled={locked(p, state.values) || state.disabled[p.id]}
+            className="min-w-0 space-y-1"
+            style={{ gridColumn: 'span ' + c.span }}
+          >
+            {c.section && c.section !== controls[i - 1]?.section && (
+              <div className="mb-1 font-semibold text-blue-800">{c.section}</div>
+            )}
+            <div className="text-xs text-slate-600">
+              {p.label}
+              {required(p, state.values) ? ' *' : ''}
+            </div>
+            <Control p={p} c={c} ctx={ctx} />
+            {invalidRule(p, state.values) && (
+              <p role="alert" className="text-xs text-red-700">
+                {p.validationMessage || t('未通过参数校验', 'Validation failed')}
+              </p>
+            )}
+          </fieldset>
+        );
+      })}
+    </div>
+  );
   return (
     <section
       data-testid="global-panel"
+      data-single={single || undefined}
       className={
         compact
           ? 'flex flex-wrap items-center gap-3 rounded-lg bg-white p-3 text-sm'
@@ -354,7 +401,7 @@ export function PanelFields({
             r.event === 'click' &&
             r.enabled !== false && (
               <button
-                className="report-reader-primary rounded-md px-3 py-1.5"
+                className={scope && dash ? button : 'report-reader-primary rounded-md px-3 py-1.5'}
                 key={i}
                 onClick={() => send({ event: 'click', index: i })}
               >
@@ -363,42 +410,16 @@ export function PanelFields({
             ),
         )}
       </div>
-      <div
-        className={compact ? 'grid min-w-0 flex-1 basis-48 gap-3' : 'grid gap-3'}
-        style={{ gridTemplateColumns: 'repeat(' + panel.columns + ',minmax(0,1fr))' }}
-      >
-        {controls.map((c, i) => {
-          const p = parameters.find((p) => p.input === 'user' && p.id === c.parameter);
-          if (
-            !p ||
-            state.hidden[p.id] ||
-            (p.visibleWhen && !matchesInput(p.visibleWhen, state.values))
-          )
-            return null;
-          return (
-            <fieldset
-              key={p.id}
-              disabled={locked(p, state.values) || state.disabled[p.id]}
-              className="min-w-0 space-y-1"
-              style={{ gridColumn: 'span ' + c.span }}
-            >
-              {c.section && c.section !== controls[i - 1]?.section && (
-                <div className="mb-1 font-semibold text-blue-800">{c.section}</div>
-              )}
-              <div className="text-xs text-slate-600">
-                {p.label}
-                {required(p, state.values) ? ' *' : ''}
-              </div>
-              <Control p={p} c={c} ctx={ctx} />
-              {invalidRule(p, state.values) && (
-                <p role="alert" className="text-xs text-red-700">
-                  {p.validationMessage || t('未通过参数校验', 'Validation failed')}
-                </p>
-              )}
-            </fieldset>
-          );
-        })}
-      </div>
+      {single ? (
+        <details className="reader-single">
+          <summary>
+            {parameters.find((p) => p.id === dash.parameter)?.label} · {t('单选', 'Single choice')}
+          </summary>
+          {fields}
+        </details>
+      ) : (
+        fields
+      )}
       {state.error ? (
         <p role="alert" className="text-red-700">
           {state.error === 'CYCLE'
@@ -418,7 +439,7 @@ export function PanelFields({
         </p>
       ) : (
         state.trace.length > 0 && (
-          <p data-testid="event-trace" className="text-xs text-teal-800">
+          <p data-testid="event-trace" className={single ? 'sr-only' : 'text-xs text-teal-800'}>
             {t('已执行规则', 'Executed rules')} {state.trace.join(' → ')}
           </p>
         )
