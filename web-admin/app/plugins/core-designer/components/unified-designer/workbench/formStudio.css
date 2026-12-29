@@ -36,16 +36,21 @@
     &:checked { background:#3478f6 }
     &:checked::before { transform:translateX(13px) }
   }
-  & section:has(> [data-setting="props.required"]) {
+  & section:not([hidden]):has(> [data-setting="props.required"]) {
     display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:22px;
     & > * { grid-column:span 2; min-width:0 }
     & > :is([data-setting="props.required"],[data-setting="props.readOnly"]) { grid-column:span 1 }
+  }
+  & section[data-group=propertyData]:not([hidden]):has(> [data-setting="props.precision"]) {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;
+    & > * { min-width:0; margin:0 }
+    & > h3 { grid-column:span 2 }
   }
   & .studio-widths { display:flex; gap:6px; margin:8px 0 }
 }
 .studio-widths { display:none }
 .studio-widths button {
-  flex:1; padding:7px; border:1px solid #e2e8f0; border-radius:7px; font-size:11px; color:#52657e;
+  flex:1; min-width:0; padding:6px 2px; border:1px solid #e2e8f0; border-radius:7px; font-size:11px; color:#52657e;
   & span { display:flex; height:14px; gap:2px; margin-bottom:4px }
   & i { flex:1; border-radius:2px; background:#e3e9f1 }
   & i:first-child { background:#99abc5 }
@@ -86,16 +91,18 @@
   & > .grid { padding:16px 22px 30px; gap:20px }
 }
 [data-studio-block=form-section] {
+  container: form / inline-size;
   & > .rounded-t-lg { padding-block:10px }
+  & > p { padding-left:33px; margin-bottom:6px }
   & > .rounded-t-lg span.truncate { font-size:15px; font-weight:600; padding-left:10px; border-left:3px solid #397bf4 }
-  & > .grid { gap:6px 8px }
 }
 [data-studio-block=field] {
   &:hover { border-color:#b1cdfb }
   &[data-selected=true] { background:#f4f8ff; border-color:#397bf4; z-index:2 }
   & > .rounded-t-lg { position:absolute; top:-2px; left:-7px; padding:0; z-index:3 }
   & > .rounded-t-lg span.truncate { display:none }
-  & > [data-wysiwyg] { padding:11px 12px }
+  & > [data-wysiwyg] { padding:0 }
+  &[data-selected=true]:has(> [data-wysiwyg]) { outline:1px solid #397bf4; outline-offset:4px; border-color:transparent }
   & > button[data-testid^=block-delete] { top:-16px; right:3px; border:1px solid #e2e8f0; background:white }
 }
 [data-studio][data-mode=layout] [data-studio-block=field] > .rounded-t-lg { position:relative; left:auto; padding:6px }
@@ -131,4 +138,16 @@
 .studio-pop .studio-results button:focus-visible,
 [data-studio] :is(.studio-tools,.studio-tiles,.studio-widths) button:focus-visible {
   outline:2px solid #2563eb; outline-offset:-2px;
+}
+
+/* Pin inside the scrollable designer, keeping the inspector and toolbox accessible. */
+[data-form-actions]:is([data-form-actions="fixed"], [data-form-actions="sticky"])
+  :is([data-form-span]:has(> [data-form-footer]), [data-form-footer]:not([data-form-span] > *)) {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background-color: var(--color-panel, white);
+}
+[data-form-actions="fixed"] [data-form-footer] {
+  box-shadow: 0 -4px 12px rgb(15 23 42 / 6%);
 }

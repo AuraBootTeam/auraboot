@@ -4,15 +4,6 @@ import type { DslBlockV3 } from '../../types';
 import type { RuntimeValidationRule } from './runtimeContexts';
 import { getStringProp, isRecord, isRuntimeBlockPermissionAllowed } from './runtimePresentation';
 
-
-
-
-
-function collectRuntimeFormFields(block: DslBlockV3): DslBlockV3[] {
-  const childFields = block.blocks?.flatMap(collectRuntimeFormFields) ?? [];
-  return block.blockType === 'field' ? [block, ...childFields] : childFields;
-}
-
 export function collectRuntimeFilterFields(
   block: DslBlockV3,
   hasPermission?: (permissionCode: string) => boolean,
@@ -129,9 +120,13 @@ export function getRuntimeNestedFieldErrorKey(
 }
 
 export function validateRuntimeFormField(block: DslBlockV3, value: unknown): string | null {
-  if (block.props?.required && isRuntimeFieldValueEmpty(value)) return 'Required';
+  if (block.props?.readOnly) return null;
+  const rules = getRuntimeValidationRules(block.props?.validationRules);
+  if (block.props?.required && isRuntimeFieldValueEmpty(value)) {
+    return rules.find(rule => rule.type.toLowerCase() === 'required')?.message || 'Required';
+  }
 
-  for (const rule of getRuntimeValidationRules(block.props?.validationRules)) {
+  for (const rule of rules) {
     const error = validateRuntimeRule(rule, value);
     if (error) return error;
   }

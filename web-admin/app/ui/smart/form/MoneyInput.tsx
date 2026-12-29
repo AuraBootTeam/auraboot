@@ -80,7 +80,7 @@ const MoneyInput: React.FC<MoneyInputProps> = ({
   readOnly = false,
   min,
   max,
-  precision = 2,
+  precision: requestedPrecision = 2,
   size = 'medium',
   currency,
   currencySymbol = currency ? designerCurrencySymbols.get(currency) ?? '' : '',
@@ -96,6 +96,7 @@ const MoneyInput: React.FC<MoneyInputProps> = ({
   onBlur,
   onFocus,
 }) => {
+  const precision = Number.isFinite(requestedPrecision) ? Math.max(0, Math.min(20, Math.trunc(requestedPrecision))) : 2;
   const st = useSmartText();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isFocused, setIsFocused] = useState(false);
@@ -311,7 +312,7 @@ const MoneyInput: React.FC<MoneyInputProps> = ({
           type="text"
           inputMode="decimal"
           value={displayValue}
-          placeholder={placeholderText || '0.00'}
+          placeholder={placeholderText || formatDisplay(0)}
           disabled={disabledValue}
           className={`text-text placeholder:text-text-3 h-full w-full border-none bg-transparent text-right tabular-nums outline-none ${sizeConfig.input} ${sizeConfig.text}`}
           onChange={handleChange}

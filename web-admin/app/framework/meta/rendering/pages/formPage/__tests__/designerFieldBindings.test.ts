@@ -7,6 +7,11 @@ import { evaluateRuntimeVisibleWhen } from '~/shared/designer/formVisibility';
 
 describe('published form inspector bindings', () => {
   const resolve = createFormFieldResolver({ name: { dataType: 'string' } }, 'customer', key => key, 'en-US');
+  it.each(['name', 'standalone'])('clears the required marker and rule for read-only %s', field => {
+    const result = resolve({ field, readOnly: true, required: true, validation: [{ type: 'required' }] });
+    expect(result.required).toBe(false);
+    expect(result.validation).toEqual([]);
+  });
   it.each([
     ['textarea', { rows: 5 }, { rows: 5 }],
     ['number', { min: 2, max: 80, precision: 2 }, { min: 2, max: 80, precision: 2 }],

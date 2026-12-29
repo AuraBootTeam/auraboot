@@ -1,4 +1,5 @@
-import type { DslBlockV3 } from '../../types';
+import { migrateFormBlocks } from '../../migration/migrateToV3';
+import type { DslBlockV3, LegacyDslBlockV2 } from '../../types';
 import { DESIGNER_I18N } from '~/shared/designer';
 import React from 'react';
 import { useI18n } from '~/contexts/I18nContext';
@@ -458,6 +459,7 @@ export function RuntimeToolbarPreview({
   return (
     <section
       className="rounded-lg border border-slate-200 bg-white p-4"
+      data-form-footer={variant === 'form-buttons' || undefined}
       data-testid={`${testId}-${block.id}`}
       style={getSpanGridStyle(block)}
     >
@@ -563,12 +565,25 @@ export function RuntimeFiltersPreview({ block }: { block: DslBlockV3 }) {
   );
 }
 
-export function RuntimeFormWizardPreview({ block }: { block: DslBlockV3 }) {
+export function RuntimeFormWizardPreview({
+  block,
+  renderChild,
+}: {
+  block: DslBlockV3;
+  renderChild: (child: DslBlockV3) => React.ReactNode;
+}) {
   const locale = React.useContext(RuntimeLocaleContext);
   const t = useRuntimeText();
-  // FormWizardBlockRenderer reads bare block.steps ({ key, label, description?,
-  // blocks[] }). The preview shows the step rail; child blocks render per step live.
+  const [selected, setSelected] = React.useState(0);
   const steps = getRawArray(block, 'steps');
+  const active = selected < steps.length ? selected : 0;
+  const raw = steps[active]?.blocks;
+  const children = React.useMemo(() => {
+    if (!Array.isArray(raw)) return [];
+    return migrateFormBlocks(raw.filter((item): item is LegacyDslBlockV2 =>
+      isRecord(item) && typeof item.blockType === 'string',
+    ));
+  }, [raw]);
 
   return (
     <section
@@ -586,19 +601,23 @@ export function RuntimeFormWizardPreview({ block }: { block: DslBlockV3 }) {
             const key = getStringProp(step.key) || String(index);
             const label = readLocalizedLabel(step.label, locale) || key;
             return (
-              <li
-                key={key}
-                data-testid={`runtime-form-wizard-step-${key}`}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-                  index === 0
-                    ? 'bg-indigo-500 text-white'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/30 text-[10px]">
-                  {index + 1}
-                </span>
-                {label}
+              <li key={key}>
+                <button
+                  type="button"
+                  aria-pressed={index === active}
+                  onClick={() => setSelected(index)}
+                  data-testid={`runtime-form-wizard-step-${key}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                    index === active
+                      ? 'bg-indigo-500 text-white'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/30 text-[10px]">
+                    {index + 1}
+                  </span>
+                  {label}
+                </button>
               </li>
             );
           })}
@@ -611,12 +630,11 @@ export function RuntimeFormWizardPreview({ block }: { block: DslBlockV3 }) {
           {t(DESIGNER_I18N.unified.runtime.formWizardNoSteps)}
         </div>
       )}
-      <div
-        className="mt-2 text-xs text-slate-400"
-        data-testid={`runtime-form-wizard-hint-${block.id}`}
-      >
-        {t(DESIGNER_I18N.unified.runtime.workbenchPreviewHint)}
-      </div>
+      {children.length > 0 && (
+        <div key={active} className="mt-3 grid grid-cols-12 gap-3">
+          {children.map(renderChild)}
+        </div>
+      )}
     </section>
   );
 }
@@ -725,7 +743,6 @@ export function RuntimeSelectionInfoPreview({ block }: { block: DslBlockV3 }) {
 }
 
 export function RuntimeGerberViewerPreview({ block }: { block: DslBlockV3 }) {
-  const locale = React.useContext(RuntimeLocaleContext);
   const t = useRuntimeText();
   // GerberViewerBlockRenderer reads bare block.title|label / block.dataSource /
   // block.inspection / block.inspectionUrl / block.lineContext /

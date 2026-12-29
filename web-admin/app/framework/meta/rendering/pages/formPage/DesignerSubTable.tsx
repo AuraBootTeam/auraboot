@@ -19,9 +19,6 @@ export default function DesignerSubTable({ block, source, record, recordPid, has
   const children: BlockConfig[] = Array.isArray(block.blocks) ? block.blocks : [];
   const columns = children.filter(col => col.blockType === 'column' && col.field &&
     (!col.props?.permissionCode || hasPermission(col.props.permissionCode)));
-  const { getDictLabel } = useDictCache({
-    dictCodes: columns.flatMap(col => col.props?.dictCode ? [col.props.dictCode] : []), token,
-  });
   const { model, parentField = 'pid', childField } = source;
   const value = parentField === 'pid' ? recordPid : record[String(parentField)];
   const pageSize = Math.max(1, Math.min(200, Number(source.pageSize) || 50));
@@ -50,6 +47,27 @@ export default function DesignerSubTable({ block, source, record, recordPid, has
   if (!ready) return <p>{zh ? '请先设置关联字段并保存主记录' : 'Configure the relation and save the parent record first.'}</p>;
   if (result === null) return <p role="alert">{zh ? '明细加载失败' : 'Unable to load details'}</p>;
   if (!result) return <p role="status">{zh ? '加载中…' : 'Loading…'}</p>;
+  return <div className="overflow-auto rounded-card border" data-testid={`designer-subtable-${block.id}`}>
+    <DesignerSubTableRows columns={columns} rows={result.rows} locale={locale} token={token} />
+    {!result.rows.length && <p className="p-3">{zh ? '暂无明细' : 'No records'}</p>}
+    {result.total > pageSize && <div className="flex justify-end gap-3 p-2">
+      <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>{zh ? '上一页' : 'Previous'}</button>
+      {page}
+      <button type="button" disabled={page * pageSize >= result.total} onClick={() => setPage(page + 1)}>{zh ? '下一页' : 'Next'}</button>
+    </div>}
+  </div>;
+}
+
+export function DesignerSubTableRows({ columns, rows, locale, token, previewId }: {
+  columns: BlockConfig[];
+  rows: Row[];
+  locale: string;
+  token?: string;
+  previewId?: string;
+}) {
+  const { getDictLabel } = useDictCache({
+    dictCodes: columns.flatMap(col => col.props?.dictCode ? [col.props.dictCode] : []), token,
+  });
   const format = (col: BlockConfig, raw: unknown) => {
     if (raw == null) return '—';
     if (col.props?.dictCode) return getDictLabel(col.props.dictCode, String(raw)) ?? String(raw);
@@ -59,23 +77,18 @@ export default function DesignerSubTable({ block, source, record, recordPid, has
     return String(raw);
   };
   const align = (col: BlockConfig) => col.props?.align === 'right' ? 'right' : col.props?.align === 'center' ? 'center' : 'left';
-  return <div className="overflow-auto rounded-card border" data-testid={`designer-subtable-${block.id}`}>
-    <table className="table-fixed text-sm">
+  const width = (col: BlockConfig) => Number(col.layout?.width) || 160;
+  return (
+    <table data-testid={previewId && `runtime-table-${previewId}`} className="table-fixed text-sm" style={{ width: columns.reduce((sum, col) => sum + width(col), 0) }}>
       <thead className="bg-muted"><tr>{columns.map(col =>
-        <th key={col.id} className="p-2" style={{ minWidth: Number(col.layout?.width) || 160, textAlign: align(col) }}>
+        <th data-testid={previewId && `runtime-column-${col.id}`} key={col.id} className="break-words p-2" style={{ width: width(col), textAlign: align(col) }}>
           {getLocalizedText(col.props?.label, locale) || col.field}
         </th>)}</tr></thead>
-      <tbody>{result.rows.map((row, index) => <tr className="border-t" key={index}>
-        {columns.map(col => <td key={col.id} className="p-2" style={{ textAlign: align(col) }}>
+      <tbody>{rows.map((row, index) => <tr className="border-t" key={index}>
+        {columns.map(col => <td data-testid={previewId && `runtime-table-cell-${previewId}-${index}-${col.field}`} key={col.id} className="break-words p-2" style={{ textAlign: align(col) }}>
           {format(col, row[col.field!])}
         </td>)}
       </tr>)}</tbody>
     </table>
-    {!result.rows.length && <p className="p-3">{zh ? '暂无明细' : 'No records'}</p>}
-    {result.total > pageSize && <div className="flex justify-end gap-3 p-2">
-      <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>{zh ? '上一页' : 'Previous'}</button>
-      {page}
-      <button type="button" disabled={page * pageSize >= result.total} onClick={() => setPage(page + 1)}>{zh ? '下一页' : 'Next'}</button>
-    </div>}
-  </div>;
+  );
 }
