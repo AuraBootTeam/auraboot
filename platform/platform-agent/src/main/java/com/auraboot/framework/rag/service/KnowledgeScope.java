@@ -116,7 +116,7 @@ public final class KnowledgeScope {
     }
 
     String searchText(String query) {
-        return terms.expand(query);
+        return terms.expand(parameterRequest() ? EngineeringLexicon.expand(query) : query);
     }
 
     boolean supportsCell(List<RetrievalResult> rows) {

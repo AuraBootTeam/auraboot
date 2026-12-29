@@ -15,7 +15,7 @@ final class ConditionGraph<T> {
 
     private static String normalized(String part) {
         part=part.replace("°C","℃").replace("−","-").replace(">=","≥").replace("<=","≤");
-        if (SIMPLE.matcher(part).matches() || part.matches("[A-Za-z]{1,10}[=≤≥<>][+−-]?[0-9]{1,9}(?:[.][0-9]{1,6})?[a-zA-ZμµΩ℃%/]{1,8}")
+        if (SIMPLE.matcher(part).matches() || part.matches("[A-Z]{2,8}") || part.matches("[A-Za-z]{1,10}[=≤≥<>][+−-]?[0-9]{1,9}(?:[.][0-9]{1,6})?[a-zA-ZμµΩ℃%/]{1,8}")
                 || part.matches("[0-9]{1,6}(?:[.][0-9]+)?[a-zA-Z]{1,5}[A-Z]{2,4}-[0-9]{1,3}")) return part;
         String[] points=part.split("[、和及与]",-1);
         if (points.length<2 || points.length>3 || !Arrays.stream(points).allMatch(s->POINT.matcher(s).matches()))

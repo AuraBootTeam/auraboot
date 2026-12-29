@@ -176,6 +176,8 @@ final class PdfPageAnalysis {
             if (r!=null || p.quality==Quality.NATIVE) relations.page(p.number,layer,tables);
             if (p.quality==Quality.NATIVE || r!=null && r.confidence>=0.90)
                 cards.project(p.number,layer,r!=null && r.confidence>=0.90 ? r.tables : List.of(),tables);
+            if(r!=null && r.confidence>=0.90 && KnowledgeScope.allowTableProjection(layer))
+                for(var grid:r.tables) RoleTable.visual(p.number,grid,tables);
             var previous=results.get(p.number-1);
             if (r!=null && previous!=null && p.quality==Quality.BROKEN && previous.confidence>=0.9 && r.confidence>=0.9)
                 RatedSeries.project(previous.text,layer,p.number,r.tables,tables);

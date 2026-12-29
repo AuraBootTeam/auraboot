@@ -146,7 +146,7 @@ public final class KnowledgeFactGuard {
     private record Scalar(String model,String location,String axis,String field,String value,String condition,String source) {}
     private static final String QUANTITY_VALUE="[≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *(?:[a-zA-ZμµΩ℃°%/]+(?: *[AD]C)?|小时|分钟|秒|片|个)?";
     private static final Pattern SCALAR=Pattern.compile(
-            "`([A-Za-z][A-Za-z0-9_.,/-]+(?: [A-Za-z0-9_./-]+){0,2}) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
+            "`([A-Za-z0-9][A-Za-z0-9_.,/-]+(?: [A-Za-z0-9_./-]+){0,2}) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
             +"([a-zA-Z0-9/\\p{IsHan}]{2,32})[ \\t]+(("+QUANTITY_VALUE+"(?: *[~～—–×*] *"+QUANTITY_VALUE+")?)"
             +"(?:[（(] *@ *([^（）()]{1,36})[）)]| · ([\\p{IsHan}]{2,12}))?)`");
 
@@ -181,6 +181,9 @@ public final class KnowledgeFactGuard {
     /** Exact SI rescaling only for bound scalar claims without an explicit target unit. */
     private static String equivalentQuantity(String question,String source) {
         String literal=quantityPattern(source);
+        if (source.matches("[0-9]+(?:[.][0-9]+)?[μµ]A"))
+            literal="(?:"+literal+"|"+quantityPattern(source.replace('μ','µ').equals(source)
+                    ? source.replace('µ','μ') : source.replace('μ','µ'))+")";
         var m=EXACT.matcher(source);
         if (!m.matches() || !SCALE.containsKey(m.group(2)) || REQUESTED.matcher(question).find()) return literal;
         String unit=m.group(2);
@@ -214,6 +217,7 @@ public final class KnowledgeFactGuard {
         for (String row:rows) {
             var m=SCALAR.matcher(row);
             if (!m.matches()) return List.of();
+            if (!m.group(1).matches(".*[A-Za-z].*")) return List.of();
             String model=spelledModel(m.group(1),question);
             if (model.isEmpty()) return List.of();
             String axis=m.group(3)==null ? "" : m.group(3);
@@ -293,6 +297,8 @@ public final class KnowledgeFactGuard {
         Scalar first=facts.getFirst();
         boolean shared=!first.axis.isEmpty() && facts.stream().allMatch(f->
                 f.model.equals(first.model) && f.axis.equals(first.axis));
+        boolean sameSubject=facts.size()>1 && facts.stream().allMatch(f->f.model.equals(first.model)
+                && f.axis.isEmpty() && f.condition.isEmpty());
         String body=surface(answer.strip());
         body=body.replaceFirst("^根据(?:提供的)?(?:知识库信息|资料|信息|原文|检索结果|检索到的信息|表格数据)[，,]","");
         if (!first.condition.isEmpty() && facts.size()==1)
@@ -312,7 +318,7 @@ public final class KnowledgeFactGuard {
                         literal="(?:"+literal+"|"+Pattern.quote(surface(printed))+")";
                 }
                 String prefix=literal+"的?"+Pattern.quote(fact.axis);
-                if (shared && remaining.size()<facts.size()) prefix="(?:"+prefix+")?";
+                if ((shared || sameSubject) && remaining.size()<facts.size()) prefix="(?:"+prefix+")?";
                 if (shared && remaining.size()==facts.size()) prefix="(?:"+Pattern.quote(surface(fact.model))+"的?)?"+Pattern.quote(fact.axis)+"的?";
                 if (facts.size()==1 && fact.axis.isEmpty()) prefix="(?:"+prefix+")?";
                 if (!fact.condition.isEmpty())
@@ -330,6 +336,16 @@ public final class KnowledgeFactGuard {
                     value="(?:"+value+"|"+Pattern.quote(grouped)+")";
                 }
                 String predicate=field+"(?:的?数值)?(?:是|为|[:：])"+value;
+                if (fact.field.matches(".{2,}(最大|最小|典型|最低|最高)值")) {
+                    String base=Pattern.quote(fact.field.substring(0,fact.field.length()-3));
+                    String modifier=Pattern.quote(fact.field.substring(fact.field.length()-3,fact.field.length()-1));
+                    predicate="(?:"+predicate+"|"+modifier+base+"(?:是|为|[:：])"+value+")";
+                }
+                if (fact.field.matches("(?:最小|最大|最低|最高|典型).{2,}")) {
+                    String base=Pattern.quote(fact.field.substring(2));
+                    String modifier=Pattern.quote(fact.field.substring(0,2));
+                    predicate="(?:"+predicate+"|"+base+"的?"+modifier+"(?:是|为|[:：])"+value+")";
+                }
                 if (fact.value.contains("~")) {
                     // Normalize connectors only inside an already bound two-endpoint claim.
                     String[] limits=fact.value.split("~",-1);

@@ -53,6 +53,7 @@ final class CoordinateTable {
                 if(j-i<=500) rows.add(line(glyphs.subList(i,j)));
                 i=j;
             }
+            RoleTable.project(page,rows,tables);
             project(page,rows,tables);
         } finally { glyphs.clear(); }
     }
@@ -136,7 +137,12 @@ final class CoordinateTable {
                     String key=vertical?label:field;
                     String suffix=unit;
                     var u=UNIT.matcher(key);
-                    if(u.matches()) { key=u.group(1); suffix=u.group(2); }
+                    if(u.matches()) {
+                        // Parentheses may denote a symbol. Never override a dedicated unit column.
+                        if (!suffix.isEmpty() && !suffix.equals(u.group(2))) continue;
+                        key=u.group(1);
+                        suffix=u.group(2);
+                    }
                     if(!FIELD.matcher(key).matches()) continue;
                     if(stats && key.endsWith("范围") && key.length()>4) key=key.substring(0,key.length()-2);
                     if(stats) key=statistic(label)+key;
