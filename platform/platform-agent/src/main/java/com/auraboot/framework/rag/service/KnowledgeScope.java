@@ -1,6 +1,8 @@
 package com.auraboot.framework.rag.service;
 
 import com.auraboot.framework.rag.dto.RetrievalResult;
+import com.auraboot.framework.rag.util.CjkBigramSegmenter;
+import com.auraboot.framework.aurabot.service.KnowledgeFactGuard;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -35,6 +37,10 @@ public final class KnowledgeScope {
     private final Pattern machine;
 
     public KnowledgeScope(String query) {
+        this(query, null);
+    }
+
+    KnowledgeScope(String query, ManufacturingTerms configured) {
         String current = query == null ? "" : query.strip();
         question = current.substring(current.lastIndexOf('\n') + 1).strip();
         codes = codes(question);
@@ -43,7 +49,7 @@ public final class KnowledgeScope {
         multiple = question.contains("分别") || question.contains("和") || question.contains("与")
                 || question.contains("、") || question.contains("对比");
         trace = TRACE.matcher(question).find();
-        terms = ManufacturingTerms.from(question);
+        terms = configured == null ? ManufacturingTerms.from(question) : configured;
         Matcher numbered = MACHINE.matcher(question);
         if (numbered.find()) {
             String label = numbered.group(1);
@@ -90,7 +96,10 @@ public final class KnowledgeScope {
     }
 
     boolean supported(String text) {
-        return terms.supportedBy(text) || (shipmentLookup() && codes(text).containsAll(codes)
+        return terms.supportedBy(text)
+                || (terms.anchors().size() == 1 && terms.coverage(text) == 1 && !codes.isEmpty()
+                    && codes(text).containsAll(codes))
+                || (shipmentLookup() && codes(text).containsAll(codes)
                 && order(text) != null);
     }
 
@@ -193,6 +202,24 @@ public final class KnowledgeScope {
         return value.replaceFirst("[0-9].*$", "");
     }
 
+    // An identifier alone does not prove that the requested attribute is present.
+    private boolean attributeMatch(String text) {
+        if (codes.isEmpty() || !KnowledgeFactGuard.sensitive(text)) return false;
+        Matcher identifiers = TOKEN.matcher(question);
+        int end = 0;
+        while (identifiers.find()) {
+            if (codes.contains(identifiers.group().toUpperCase(Locale.ROOT))) end = identifiers.end();
+        }
+        String focus = question.substring(end).strip();
+        if (focus.length() < 2) focus = question;
+        Set<String> grams = new LinkedHashSet<>(CjkBigramSegmenter.tsQueryTerms(focus));
+        grams.removeIf(term -> term.length() < 2 || !term.codePoints().allMatch(
+                cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN));
+        grams.retainAll(CjkBigramSegmenter.tsQueryTerms(text));
+        return codes(text).containsAll(codes) && (!grams.isEmpty()
+                || (!terms.anchors().isEmpty() && terms.coverage(text) == 1));
+    }
+
     /** For exact controlled lookups, display source text without synthesizing values across records. */
     public String sourceExcerpt(List<RetrievalResult> rows) {
         if (rows.isEmpty()) return null;
@@ -204,21 +231,24 @@ public final class KnowledgeScope {
                     || rows.stream().anyMatch(row -> row.getContent().matches("(?s).*(?:未发|取消|撤销|待发|计划发|拟发|未交付).*"))) {
                 return "暂未找到唯一且完整的工单发货依据，请核对批次与客户。";
             }
-        } else if (terms.anchors().size() >= 2) {
-            List<RetrievalResult> matches = rows.stream().filter(row -> terms.supportedBy(row.getContent())).toList();
+        } else {
+            List<RetrievalResult> matches = rows.stream()
+                    .filter(row -> terms.supportedBy(row.getContent()) || attributeMatch(row.getContent())).toList();
             if (matches.size() > 1 && !multiple) return "暂未找到唯一适用的记录，请补充型号、工厂或版次。";
             if (matches.size() == 1) rows = matches;
             else if (codes.isEmpty() || !CONTROLLED_LOOKUP.matcher(question).find()) return null;
-        } else if (codes.isEmpty() || !CONTROLLED_LOOKUP.matcher(question).find()) return null;
+        }
         if (rows.size() > 1 && !multiple && !shipment) return "暂未找到唯一适用的记录，请补充型号、工厂或版次。";
         Set<String> covered = new LinkedHashSet<>();
         List<String> quotes = new ArrayList<>();
+        boolean differentUnit = false;
         for (RetrievalResult row : rows) {
             String body = row.getContent();
             if (body.startsWith("@scope ")) body = body.substring(body.indexOf('\n') + 1);
             if (body.isBlank() || body.length() > 500 || body.contains("\n") || body.contains("`")) {
                 return shipment ? "暂未找到可核验的简短发货记录，请查询业务系统。" : null;
             }
+            differentUnit |= KnowledgeFactGuard.unitMismatch(question, body);
             if (question.contains("替代料") && !body.contains("替代料")) {
                 return "暂未找到该物料的替代料记录，请核对料号或联系人工客服。";
             }
@@ -226,6 +256,9 @@ public final class KnowledgeScope {
             quotes.add("`" + body + "`");
         }
         if (!covered.containsAll(codes)) return null;
+        if (differentUnit) {
+            return "所问单位与原文不一致，不能直接换算。匹配到以下原文，请人工核对。\n\n" + String.join("\n\n", quotes);
+        }
         return "匹配到以下原文，请核对适用条件。\n\n" + String.join("\n\n", quotes);
     }
 }

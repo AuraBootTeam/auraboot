@@ -352,6 +352,16 @@ public class ChatTurnRuntime {
                                               String baseUrl,
                                               ResponseSink sink,
                                               String traceId) throws Exception {
+        return streamProviderResponse(provider, request, apiKey, baseUrl, sink, traceId, null);
+    }
+
+    /** Guarded turns withhold all deltas until the complete visible response is checked. */
+    public TurnOutcome streamProviderResponse(LlmProvider provider,
+                                              LlmChatRequest request,
+                                              String apiKey,
+                                              String baseUrl,
+                                              ResponseSink sink,
+                                              String traceId, java.util.function.UnaryOperator<String> guard) throws Exception {
         if (provider == null) {
             String msg = "LLM provider not available";
             sink.onError(msg, traceId);
@@ -388,7 +398,7 @@ public class ChatTurnRuntime {
                 String visible = textSanitizer.filterChunk(chunk.delta());
                 if (!visible.isEmpty()) {
                     accumulated.append(visible);
-                    sink.onTextChunk(visible);
+                    if (guard == null) sink.onTextChunk(visible);
                 }
             }
             if (chunk.done()) {
@@ -398,13 +408,13 @@ public class ChatTurnRuntime {
         String tail = textSanitizer.finish();
         if (!tail.isEmpty()) {
             accumulated.append(tail);
-            sink.onTextChunk(tail);
+            if (guard == null) sink.onTextChunk(tail);
         }
 
         if (aggregate != null && aggregate.getWarnings() != null && !aggregate.getWarnings().isEmpty()) {
             sink.onWarnings(aggregate.getWarnings());
         }
-        emitThinkingBlocks(aggregate, thinkingFallback, sink);
+        if (guard == null) emitThinkingBlocks(aggregate, thinkingFallback, sink);
         try {
             budgetGuard.record(aggregate);
         } catch (RuntimeBudgetGuard.RuntimeBudgetExceededException e) {
@@ -419,7 +429,8 @@ public class ChatTurnRuntime {
             sink.onError(msg, traceId);
             return new TurnOutcome.Failed(msg, null);
         }
-        if (accumulated.isEmpty() && !finalText.isEmpty()) {
+        if (guard != null) finalText = guard.apply(finalText);
+        if ((guard != null || accumulated.isEmpty()) && !finalText.isEmpty()) {
             sink.onTextChunk(finalText);
         }
         sink.onDone(finalText, traceId);

@@ -133,7 +133,7 @@ public class RagRetrievalService {
 
         List<RetrievalResult> results;
         String path;
-        KnowledgeScope scope = new KnowledgeScope(query);
+        KnowledgeScope scope = scope(query);
         searchQuery = scope.searchText(searchQuery);
         int candidateLimit = scope.constrained() || !searchQuery.equals(query) ? Math.max(50, k) : k;
         List<String> identifiers = scope.requiredPatterns();
@@ -358,6 +358,11 @@ public class RagRetrievalService {
         List<String> terms = CjkBigramSegmenter.tsQueryTerms(query);
         if (terms.isEmpty()) return "";
         return String.join(" | ", terms);
+    }
+
+    KnowledgeScope scope(String query) {
+        String current = query.strip();
+        return new KnowledgeScope(query, queryRewriteService.terms(current.substring(current.lastIndexOf('\n') + 1)));
     }
 
     private List<RetrievalResult> rerankedResults(List<RetrievalResult> results, String query, int maxK) {

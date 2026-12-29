@@ -125,6 +125,24 @@ class ChatTurnRuntimeTest {
     }
 
     @Test
+    void holdsAllDeltasUntilTheVerifierHasApprovedTheFinalPayload() throws Exception {
+        LlmProvider provider = mock(LlmProvider.class);
+        LlmChatRequest request = LlmChatRequest.builder().model("test-model").build();
+        RecordingSink sink = new RecordingSink();
+        when(provider.streamChat(request, "key", "url")).thenReturn(Flux.just(
+                LlmChunk.delta(0, "wrong "), LlmChunk.delta(1, "value"),
+                LlmChunk.done(2, LlmChatResponse.builder().stopReason("end_turn").build())));
+        TurnOutcome result = runtime.streamProviderResponse(provider, request, "key", "url", sink, "t", text -> {
+            assertThat(sink.textChunks).isEmpty();
+            assertThat(text).isEqualTo("wrong value");
+            return "verified";
+        });
+        assertThat(sink.textChunks).containsExactly("verified");
+        assertThat(sink.donePayloads).containsExactly("verified");
+        assertThat(((TurnOutcome.Success) result).finalResponse()).isEqualTo("verified");
+    }
+
+    @Test
     @DisplayName("streamProviderResponse filters reasoning tags and emits aggregate metadata")
     void streamProviderResponse_filtersReasoningTagsAndEmitsAggregateMetadata() throws Exception {
         LlmProvider provider = mock(LlmProvider.class);

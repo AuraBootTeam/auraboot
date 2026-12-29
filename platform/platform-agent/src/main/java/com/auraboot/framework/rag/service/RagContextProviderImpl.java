@@ -89,7 +89,8 @@ public class RagContextProviderImpl implements RagContextProvider {
                     context,
                     diagnostics(outcome),
                     evidence(outcome, rawResults, query),
-                    new KnowledgeScope(query).sourceExcerpt(rawResults));
+                    scopeFor(query).sourceExcerpt(rawResults),
+                    sourceTexts(context, rawResults));
         }
 
         int rawTopK = d7KnowledgeProperties.getRawTopK() > 0
@@ -113,7 +114,18 @@ public class RagContextProviderImpl implements RagContextProvider {
                 context,
                 diagnostics(outcome, compiledMatches.size()),
                 evidence(outcome, rawResults, query),
-                compiledMatches.isEmpty() ? new KnowledgeScope(query).sourceExcerpt(rawResults) : null);
+                compiledMatches.isEmpty() ? scopeFor(query).sourceExcerpt(rawResults) : null,
+                sourceTexts(context, rawResults));
+    }
+
+    private KnowledgeScope scopeFor(String query) {
+        KnowledgeScope scope = ragRetrievalService.scope(query);
+        return scope == null ? new KnowledgeScope(query) : scope;
+    }
+
+    private static List<String> sourceTexts(String context, List<RetrievalResult> rows) {
+        return rows.stream().map(RetrievalResult::getContent)
+                .filter(text -> text != null && !text.isBlank() && context.contains(text)).toList();
     }
 
     private List<D7CompiledKnowledgeMatch> compiledCandidates(Long tenantId, String query, int limit) {

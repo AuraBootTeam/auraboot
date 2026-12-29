@@ -69,12 +69,19 @@ public interface RagContextProvider {
     record RetrievedContext(String context,
                             RetrievalDiagnostics diagnostics,
                             List<RetrievalEvidence> evidence,
-                            String sourceExcerpt) {
+                            String sourceExcerpt,
+                            List<String> sourceTexts) {
+        public RetrievedContext(String context, RetrievalDiagnostics diagnostics, List<RetrievalEvidence> evidence,
+                                String sourceExcerpt) {
+            this(context, diagnostics, evidence, sourceExcerpt, List.of());
+        }
+
         public RetrievedContext(String context, RetrievalDiagnostics diagnostics, List<RetrievalEvidence> evidence) {
             this(context, diagnostics, evidence, null);
         }
 
         public RetrievedContext {
+            sourceTexts = sourceTexts == null ? List.of() : List.copyOf(sourceTexts);
             context = context == null ? "" : context;
             evidence = evidence == null ? List.of() : List.copyOf(evidence);
         }

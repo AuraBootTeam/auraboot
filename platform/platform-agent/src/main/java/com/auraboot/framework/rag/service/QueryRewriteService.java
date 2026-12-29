@@ -23,6 +23,10 @@ public class QueryRewriteService {
 
     private final SynonymConfig synonymConfig;
 
+    ManufacturingTerms terms(String question) {
+        return ManufacturingTerms.from(question, synonymConfig.getIndustry());
+    }
+
     /**
      * Expand a query by adding related terms for short or domain-specific queries.
      *
@@ -84,7 +88,7 @@ public class QueryRewriteService {
 
         if (queryTerms.isEmpty()) return results;
 
-        ManufacturingTerms terms = ManufacturingTerms.from(query);
+        ManufacturingTerms terms = terms(query);
         // Score each result by term overlap
         List<ScoredResult> scored = results.stream()
                 .map(r -> {
@@ -94,7 +98,11 @@ public class QueryRewriteService {
                         if (contentLower.contains(term)) termHits++;
                     }
                     // Overlap ratio (0..1)
-                    double overlapScore = terms.supportedBy(r.getContent()) ? 1.0 : termHits / queryTerms.size();
+                    double overlapScore = termHits / queryTerms.size();
+                    if (!terms.anchors().isEmpty()) {
+                        double lexical = com.auraboot.framework.rag.util.KeywordCoverage.coverage(query, r.getContent());
+                        overlapScore = 0.7 * terms.coverage(r.getContent()) + 0.3 * lexical;
+                    }
 
                     // Combined score: 60% hybrid (vector+bm25) + 40% term overlap
                     double rerankedScore = 0.6 * r.getHybridScore() + 0.4 * overlapScore;

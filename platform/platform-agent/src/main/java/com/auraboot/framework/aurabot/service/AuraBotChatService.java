@@ -631,7 +631,10 @@ public class AuraBotChatService {
             } else {
                 streamOutcome = streamProvider(providerCode, config, model, systemPrompt,
                         request.getHistory(), request.getMessage(), maxTokens, sink,
-                        trace != null ? trace.getTraceId() : null);
+                        trace != null ? trace.getTraceId() : null,
+                        formSkill == null && request.getKnowledgeBaseIds() != null && !request.getKnowledgeBaseIds().isEmpty()
+                                ? text -> KnowledgeFactGuard.verify(request.getMessage(), text, contextAssembly.sourceTexts())
+                                : null);
             }
             endTraceForStreamOutcome(trace, streamOutcome);
             return streamOutcome;
@@ -808,7 +811,7 @@ public class AuraBotChatService {
         return new ContextAssembly(
                 contextBundle,
                 retrieved.diagnostics(),
-                retrieved.evidence(), retrieved.sourceExcerpt(), retrieved.context().isBlank());
+                retrieved.evidence(), retrieved.sourceExcerpt(), retrieved.context().isBlank(), retrieved.sourceTexts());
     }
 
     private record ContextAssembly(
@@ -816,7 +819,7 @@ public class AuraBotChatService {
             RagContextProvider.RetrievalDiagnostics retrievalDiagnostics,
             List<RagContextProvider.RetrievalEvidence> retrievalEvidence,
             String sourceExcerpt,
-            boolean emptyKnowledge) {
+            boolean emptyKnowledge, List<String> sourceTexts) {
         private ContextAssembly {
             retrievalEvidence = retrievalEvidence == null
                     ? List.of()
@@ -980,7 +983,7 @@ public class AuraBotChatService {
 
     private TurnOutcome streamProvider(String providerCode, ProviderConfig config, String model, String systemPrompt,
                                        List<ChatMessage> history, String userMessage,
-                                       int maxTokens, ResponseSink sink, String traceId) throws Exception {
+                                       int maxTokens, ResponseSink sink, String traceId, java.util.function.UnaryOperator<String> guard) throws Exception {
         LlmProvider provider = llmProviderFactory.getProvider(providerCode);
         if (provider == null) {
             String msg = "LLM provider not available: " + providerCode;
@@ -1000,6 +1003,10 @@ public class AuraBotChatService {
                 .maxTokens(maxTokens)
                 .build();
 
+        if (guard != null) {
+            return chatTurnRuntime.streamProviderResponse(provider, request, config.getApiKey(), config.getBaseUrl(),
+                    sink, traceId, guard);
+        }
         return chatTurnRuntime.streamProviderResponse(
                 provider,
                 request,
