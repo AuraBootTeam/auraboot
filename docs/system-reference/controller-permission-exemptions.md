@@ -4,7 +4,7 @@ status: active
 ---
 
 # Controller Permission-Annotation Exemption Registry
-Regenerated 2026-12-28 (CI-anchored by scripts/check-controller-authz.mjs — the counts below now fail the controller-authz gate when they drift). 284 `@RestController` classes; 157 carry `@RequirePermission`; the controllers listed below do not and rely on `SecurityConfig` (`anyRequest().authenticated()` / explicit `PermitAll`) plus service-layer scoping.
+Regenerated 2026-12-30 (CI-anchored by scripts/check-controller-authz.mjs — the counts below now fail the controller-authz gate when they drift). 286 `@RestController` classes; 159 carry `@RequirePermission`. The controllers listed below do not and rely on `SecurityConfig` (`anyRequest().authenticated()` / explicit `PermitAll`) plus service-layer scoping.
 Policy: this registry is the year-reviewable record of WHY each controller has no `@RequirePermission`. New controllers default to annotated; removals from annotation need an entry here.
 
 ## agent (6)

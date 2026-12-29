@@ -1,3 +1,8 @@
+---
+type: system-reference
+status: active
+---
+
 # Knowledge ingestion and controlled lookups
 
 ## Check a file before indexing
@@ -143,7 +148,7 @@ Reprocess source documents and rebuild the index to apply table extraction to pr
 
 Simple scalar excerpts can trigger a model call to compare up to four field and value pairs. This can increase latency. The answer must match the source bindings including the sign and unit. Coordinated fields may share an explicit channel under a single model. Conditional rows and ambiguous qualifiers are outside this shortcut.
 
-In the evaluation center, put `@fact XM88|CH2|压力|≤8kPa|冷态` in the expected text field for strict scoring. The five positions are subject, axis, field, value with unit and condition. Leave unused axis and condition positions empty. Join up to five tuples with `;;` after a single `@fact ` prefix, within 256 characters. For example, `@fact XM88||功率|42W|;;XM89||功率|24W|` requires both pairs in any order. Ordinary expected text and the abstention marker retain their previous meaning.
+In the evaluation center, put `@fact XM88|CH2|压力|≤8kPa|冷态` in the expected text field for strict scoring. The five positions are subject, axis, field, value with unit and condition. Leave unused axis and condition positions empty. Join up to five tuples with `;;` after a single `@fact` prefix followed by a space, within 256 characters. For example, `@fact XM88||功率|42W|;;XM89||功率|24W|` requires both pairs in any order. Ordinary expected text and the abstention marker retain their previous meaning.
 
 A tuple requires a matching row with its own subject or a structured model heading. Distinct tuples can be in different hits. Rank is the last of their first matching positions. The same strict check applies separately to model text and excerpts. This is a lexical check with limited symbol normalization. It can reject equivalent paraphrases or omitted subjects and does not prove every additional statement in the answer. Keep a separate review queue for disagreements.
 
