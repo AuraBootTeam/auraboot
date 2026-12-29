@@ -168,6 +168,32 @@ public final class KnowledgeFactGuard {
         return Pattern.quote(n)+(n.contains(".")?"0{0,8}":"(?:[.]0{1,8})?")+"(?:"+m.group(2)+"|"+alias+")";
     }
 
+    private static final java.util.Map<String,Integer> SCALE=java.util.Map.ofEntries(
+            java.util.Map.entry("mV",-3),java.util.Map.entry("V",0),java.util.Map.entry("kV",3),
+            java.util.Map.entry("mA",-3),java.util.Map.entry("A",0),java.util.Map.entry("mW",-3),
+            java.util.Map.entry("W",0),java.util.Map.entry("kW",3),java.util.Map.entry("Hz",0),
+            java.util.Map.entry("kHz",3),java.util.Map.entry("MHz",6),java.util.Map.entry("Pa",0),
+            java.util.Map.entry("kPa",3),java.util.Map.entry("MPa",6),java.util.Map.entry("mm",-3),
+            java.util.Map.entry("cm",-2),java.util.Map.entry("m",0));
+    private static final Pattern EXACT=Pattern.compile("(-?[0-9]{1,12}(?:[.][0-9]{1,8})?)([a-zA-Z]{1,3})");
+
+    /** Exact SI rescaling only for bound scalar claims without an explicit target unit. */
+    private static String equivalentQuantity(String question,String source) {
+        String literal=quantityPattern(source);
+        var m=EXACT.matcher(source);
+        if (!m.matches() || !SCALE.containsKey(m.group(2)) || REQUESTED.matcher(question).find()) return literal;
+        String unit=m.group(2);
+        String dimension=unit.replaceFirst("^[mkMc](?=.)","");
+        var variants=new java.util.StringJoiner("|","(?:",")").add(literal);
+        for (var target:SCALE.entrySet()) {
+            String suffix=target.getKey();
+            if (unit.equals(suffix) || !suffix.replaceFirst("^[mkMc](?=.)","").equals(dimension)) continue;
+            var n=new java.math.BigDecimal(m.group(1)).scaleByPowerOfTen(SCALE.get(unit)-target.getValue());
+            variants.add(quantityPattern(n.stripTrailingZeros().toPlainString()+suffix));
+        }
+        return variants.toString();
+    }
+
     /** Align a printed space with a hyphen before a numeric suffix. Never remove a separator. */
     private static String spelledModel(String model,String question) {
         if (question.contains(model)) return model;
@@ -292,8 +318,8 @@ public final class KnowledgeFactGuard {
                     prefix="(?:"+Pattern.quote(surface(fact.model))+"在"+Pattern.quote(fact.condition)+"下的?"
                             +"|在"+Pattern.quote(fact.condition)+"下"+Pattern.quote(surface(fact.model))+"的?)"+Pattern.quote(fact.axis);
                 String field=Pattern.quote(fact.field);
-                String value=quantityPattern(fact.value);
-                String predicate=field+"(?:是|为|[:：])"+value;
+                String value=equivalentQuantity(question,fact.value);
+                String predicate=field+"(?:的?数值)?(?:是|为|[:：])"+value;
                 if (fact.value.contains("~")) {
                     // Normalize connectors only inside an already bound two-endpoint claim.
                     String[] limits=fact.value.split("~",-1);
@@ -312,7 +338,13 @@ public final class KnowledgeFactGuard {
                 }
                 if (fact.value.matches("[0-9]{1,6}") && fact.field.matches(".*(?:通道|接口|端口|个数|数量|自由度)$"))
                     predicate="(?:"+predicate+"个?|"+field+"数量(?:是|为)"+value+"个?|(?:有|包含|具有)"+value+"个"+field+")";
-                if (!claim.matches(prefix+predicate+"[.]?")) continue;
+                boolean matched=claim.matches(prefix+predicate+"[.]?");
+                if (!matched && !fact.condition.isEmpty() && fact.axis.isEmpty()) {
+                    // A trailing condition must be explicit and cover the whole predicate.
+                    String point=Pattern.quote(fact.condition);
+                    matched=claim.matches(literal+"的?"+predicate+"(?:（@?"+point+"）|[(]@?"+point+"[)])[.]?");
+                }
+                if (!matched) continue;
                 boolean verified=evidence.stream().anyMatch(source -> source.lines().findFirst().orElse("")
                         .equals("# Specification: "+fact.model+"\t"+fact.location) && source.lines()
                         .anyMatch(s->s.replace(" ","").equals((fact.axis.isEmpty() ? "" : fact.axis+"·")+fact.field+"\t"+fact.source)));

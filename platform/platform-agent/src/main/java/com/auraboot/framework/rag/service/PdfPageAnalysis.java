@@ -158,6 +158,7 @@ final class PdfPageAnalysis {
     static String merge(String text,List<Page> pages,Map<Integer,Result> results,List<String> tables) {
         StringBuilder body=new StringBuilder();
         var grids=new GridEvidence();
+        var cards=new ParameterCard();
         var relations=new DocumentRelations();
         int start=0;
         for (var p:pages) {
@@ -169,6 +170,8 @@ final class PdfPageAnalysis {
                 tables.removeIf(t->t.lines().findFirst().orElse("").endsWith("\tPDF p."+p.number));
             }
             if (r!=null || p.quality==Quality.NATIVE) relations.page(p.number,layer,tables);
+            if (p.quality==Quality.NATIVE || r!=null && r.confidence>=0.90)
+                cards.project(p.number,layer,r!=null && r.confidence>=0.90 ? r.tables : List.of(),tables);
             var previous=results.get(p.number-1);
             if (r!=null && previous!=null && p.quality==Quality.BROKEN && previous.confidence>=0.9 && r.confidence>=0.9)
                 RatedSeries.project(previous.text,layer,p.number,r.tables,tables);

@@ -64,9 +64,10 @@ public final class KnowledgeScope {
 
     static Set<String> codes(String text) {
         Set<String> result = new LinkedHashSet<>();
-        Matcher matcher = TOKEN.matcher(text.toUpperCase(Locale.ROOT));
+        Matcher matcher = TOKEN.matcher(text);
         while (matcher.find()) {
-            String token = matcher.group();
+            if (QuantityToken.isMeasure(text,matcher.start(),matcher.end())) continue;
+            String token = matcher.group().toUpperCase(Locale.ROOT);
             if (token.chars().anyMatch(Character::isDigit) && token.chars().anyMatch(Character::isLetter)) {
                 result.add(token);
             }
