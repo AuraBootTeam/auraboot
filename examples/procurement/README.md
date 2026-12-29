@@ -132,7 +132,7 @@ linked or mismatched package. Unset both to resume source development.
 
 ```bash
 export AURA_CLI_PROJECT=/absolute/path/to/consumer
-export AURA_CLI_VERSION=2.0.0
+export AURA_CLI_VERSION=2.0.1
 node examples/procurement/check-changes.mjs
 ```
 
