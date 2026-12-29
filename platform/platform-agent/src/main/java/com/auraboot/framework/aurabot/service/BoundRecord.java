@@ -10,7 +10,7 @@ final class BoundRecord {
             +"([一-龥]{2,12})为([0-9]{1,8}(?:[.][0-9]{1,6})?[一-龥A-Za-z℃%]{1,6})。"
             +"([一-龥]{1,12}时)(允许|禁止)([一-龥]{2,10})$");
     private static final Pattern QUALIFIER=Pattern.compile("除|若|但|仅|否则|特别|条件|前提|超出|以上|以下|达到|不足|不满|适用|超过|例外");
-    private static final Pattern ID=Pattern.compile("(?i)(?<![a-z0-9_/-])[a-z][a-z0-9_/-]*[0-9][a-z0-9_/-]*(?![a-z0-9_/-])");
+    private static final Pattern ID=Pattern.compile("(?i)(?<![a-z0-9_/-])[a-z][a-z_/-]{0,298}[0-9][a-z0-9_/-]{0,298}(?![a-z0-9_/-])");
 
     static boolean supported(String question,String answer,String body) {
         if (question.length()>300 || QUALIFIER.matcher(body).find() || QUALIFIER.matcher(question).find()) return false;

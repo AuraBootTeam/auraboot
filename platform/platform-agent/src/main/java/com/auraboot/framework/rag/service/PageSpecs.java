@@ -94,7 +94,7 @@ final class PageSpecs {
             if (!rest.contains(bound)) return false;
             rest=rest.replace(bound,"").replace("频段","").replaceFirst("^在","");
         }
-        if (rest.length()<2 || rest.matches(".*(?:如何|为什么|是否|建议|能否|换算|[0-9]).*")) return false;
+        if (rest.length()<2 || Pattern.compile("(?:如何|为什么|是否|建议|能否|换算|[0-9])").matcher(rest).find()) return false;
 
         if (!found.isEmpty() && !compact.matches(".*(?:系数|误差|效应|精度|精确度|纹波|分辨率).*") && compact.contains("输出") && !compact.contains("保护")) {
             if (compact.matches(".*[0-9]V(?![a-zA-Z]).*")) rest=rest.replace("电压","");

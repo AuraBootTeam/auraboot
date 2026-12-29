@@ -24,7 +24,7 @@ public final class KnowledgeScope {
             "替代料|替代品|首查|先查|峰值温度|传送速度|炉温|阻值公差|工艺参数|故障码|报警代码");
     private static final Pattern PROCESS = Pattern.compile("峰值温度|传送速度|炉温|工艺参数|工艺设定");
     private static final Pattern CURRENT = Pattern.compile("现行版|当前有效|已批准|已生效");
-    private static final Pattern TRACE = Pattern.compile("追溯|最终客户|发给|收货客户|涉及.*客户|traceability", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRACE = Pattern.compile("追溯|最终客户|发给|收货客户|traceability", Pattern.CASE_INSENSITIVE);
     private final String question;
     private final Set<String> codes;
     private final String factory;
@@ -48,15 +48,16 @@ public final class KnowledgeScope {
         factory = location.find() ? location.group(1).replaceFirst("^(?:请问|查询|按照|按|在|查看|根据)", "") : "";
         multiple = question.contains("分别") || question.contains("和") || question.contains("与")
                 || question.contains("、") || question.contains("对比");
-        trace = TRACE.matcher(question).find();
+        int involves=question.indexOf("涉及");
+        trace = TRACE.matcher(question).find() || (involves>=0 && question.indexOf("客户",involves+2)>=0);
         terms = configured == null ? ManufacturingTerms.from(question) : configured;
         Matcher numbered = MACHINE.matcher(question);
         if (numbered.find()) {
             String label = numbered.group(1);
             int digit = "零一二三四五六七八九十".indexOf(label);
             int number = digit >= 0 ? digit : Integer.parseInt(label);
-            machine = Pattern.compile("(?i)(?<![A-Z0-9])SMT[-_ ]?0*" + number
-                    + "(?![A-Z0-9_-])|(?<![0-9一二三四五六七八九十])" + label + "号(?:贴片机|贴装机)");
+            machine = Pattern.compile("(?i)(?<![A-Z0-9])SMT[-_ ]?0*" + Pattern.quote(Integer.toString(number))
+                    + "(?![A-Z0-9_-])|(?<![0-9一二三四五六七八九十])" + Pattern.quote(label) + "号(?:贴片机|贴装机)");
         } else {
             machine = null;
         }
@@ -228,7 +229,10 @@ public final class KnowledgeScope {
     }
 
     private static String family(String value) {
-        return value.replaceFirst("[0-9].*$", "");
+        for (int i=0;i<value.length();i++) {
+            if (value.charAt(i)>='0' && value.charAt(i)<='9') return value.substring(0,i);
+        }
+        return value;
     }
 
     // An identifier alone does not prove that the requested attribute is present.

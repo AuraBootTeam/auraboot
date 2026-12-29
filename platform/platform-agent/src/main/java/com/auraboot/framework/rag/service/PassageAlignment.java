@@ -40,7 +40,7 @@ final class PassageAlignment {
         return (int) left.stream().filter(right::contains).count();
     }
 
-    private static final Pattern SETTING=Pattern.compile("(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]+_[A-Za-z0-9_]{2,42}(?![A-Za-z0-9_])");
+    private static final Pattern SETTING=Pattern.compile("(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]{1,128}_[A-Za-z0-9_]{2,42}(?![A-Za-z0-9_])");
 
     /** Return a complete, uniquely documented assignment, including its unit and adjacent warnings. */
     private static Optional<String> documentedSetting(String question,String answer,List<String> sources) {

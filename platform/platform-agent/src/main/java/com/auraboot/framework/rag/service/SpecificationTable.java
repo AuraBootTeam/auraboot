@@ -23,6 +23,11 @@ final class SpecificationTable {
     private static final Pattern LIMIT = Pattern.compile("不适用|禁止|除外|例外|仅限|仅在|除非|条件|若|如果|不得|(?i:\\b(?:unless|except|only|if)\\b)");
     private SpecificationTable() {}
 
+    private static boolean hasTimingClause(String text) {
+        int start=text.indexOf('在');
+        return start>=0 && Math.max(text.lastIndexOf('下'),text.lastIndexOf('时'))>start+1;
+    }
+
     static boolean header(String s) { return HEADER.matcher(s).matches(); }
     static boolean modelLabel(String s) { return LABEL.matcher(s).matches(); }
     static boolean validModel(String s) { return MODEL.matcher(s).matches(); }
@@ -170,16 +175,16 @@ final class SpecificationTable {
         if (!condition.isEmpty()) {
             if (matches.stream().anyMatch(m->!condition.equals(ConditionGraph.condition(m.value)))) return missing;
             question=ConditionGraph.withoutCondition(question,condition);
-        } else if (question.matches(".*在.+(?:下|时).*")) return missing;
-        if (LIMIT.matcher(question).find() || question.matches(".*(?:为什么|能否|是否|如何|可否|换算|差多少|哪个更).*")) return missing;
+        } else if (hasTimingClause(question)) return missing;
+        if (LIMIT.matcher(question).find() || Pattern.compile("(?:为什么|能否|是否|如何|可否|换算|差多少|哪个更)").matcher(question).find()) return missing;
         Set<String> fields=new LinkedHashSet<>();
         for (var m:matches) fields.add(compact(m.label));
         if (!axes.isEmpty()) {
-            if (axes.size()!=fields.size() || question.matches(".*(?:条件下|温度|例外|除外|可以|同时|误差|纹波|精度|调节率|分辨率|持续|脉冲|\\d+\\s*(?:℃|°C)).*")) return missing;
-            if (question.matches(".*(?:额定|保护).*") && fields.stream().noneMatch(f->f.contains("额定") || f.contains("保护"))) return missing;
+            if (axes.size()!=fields.size() || Pattern.compile("(?:条件下|温度|例外|除外|可以|同时|误差|纹波|精度|调节率|分辨率|持续|脉冲|[0-9]\\s{0,32}(?:℃|°C))").matcher(question).find()) return missing;
+            if (Pattern.compile("(?:额定|保护)").matcher(question).find() && fields.stream().noneMatch(f->f.contains("额定") || f.contains("保护"))) return missing;
         }
         if (condition.isEmpty() && matches.stream().anyMatch(m->!ConditionGraph.condition(m.value).isEmpty()
-                && m.value.contains("@")) && question.matches(".*(?:工况|冷态|热态|在.+|模式).*")) return missing;
+                && m.value.contains("@")) && Pattern.compile("(?:工况|冷态|热态|在.|模式)").matcher(question).find()) return missing;
         String rest=compact(MODEL.matcher(ParameterAxis.withoutAxes(question)).replaceAll(""));
         if (matches.stream().anyMatch(m->m.location.equals("Text") && m.value.contains(" · "))) {
             String[] parts=matches.getFirst().value.split(" · ",2);
@@ -198,7 +203,7 @@ final class SpecificationTable {
             if (matches.stream().allMatch(m -> dimension.getValue().matcher(m.value).find()))
                 rest=rest.replace(dimension.getKey(),"");
         }
-        if (rest.matches(".*(?:额定|最大|最小|峰值|典型|默认|极限|空载|过载|满载|工况|模式|版本|上限|下限|[0-9]).*")) return missing;
+        if (Pattern.compile("(?:额定|最大|最小|峰值|典型|默认|极限|空载|过载|满载|工况|模式|版本|上限|下限|[0-9])").matcher(rest).find()) return missing;
         // A substring match must not answer a different physical dimension.
         for (String dimension:DIMENSIONS.keySet()) if (rest.contains(dimension)) return missing;
         if (JOIN.matcher(rest).find() && !rest.replaceAll("分别|对比|以及|[和与及、的为是各有是多少几什么哪些参数？?，,]","").isBlank())

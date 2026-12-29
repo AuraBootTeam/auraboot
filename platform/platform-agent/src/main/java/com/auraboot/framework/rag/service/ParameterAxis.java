@@ -74,11 +74,11 @@ final class ParameterAxis {
             String unit=fields.group().endsWith("电压") ? "V" : fields.group().endsWith("电流") ? "A" : "W";
             String dimension=fields.group().substring(role.length());
             // Coordinated quantities can share a role within one clause. Never cross a new role or sentence.
-            String coordinated=role+"(?:频率|电压|电流|功率)(?:为|是|[:：])?"
-                    +"[0-9a-zA-Zμµ./~～至−-]{1,40}[，,、和及]"+dimension
+            String coordinated=Pattern.quote(role)+"(?:频率|电压|电流|功率)(?:为|是|[:：])?"
+                    +"[0-9a-zA-Zμµ./~～至−-]{1,40}[，,、和及]"+Pattern.quote(dimension)
                     +"(?:为|是|[:：])?[+−-]?[0-9]+(?:[.][0-9]+)?[mµμkM]?"+unit+"(?![a-zA-Z])";
             if (Pattern.compile(coordinated).matcher(flat).find()) continue;
-            var cell=Pattern.compile("·(?:电源)?"+role+"([0-9.,，/ +−~至µμkMmVAW-]+)`").matcher(flat);
+            var cell=Pattern.compile("·(?:电源)?"+Pattern.quote(role)+"([0-9.,，/ +−~至µμkMmVAW-]+)`").matcher(flat);
             boolean supported=false;
             while (cell.find()) {
                 if (Pattern.compile("[0-9][mµμkM]?"+unit+"(?=[,，/]|$)").matcher(cell.group(1)).find()) supported=true;

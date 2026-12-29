@@ -9,10 +9,12 @@ import java.util.regex.Pattern;
 
 /** Conservative extractive contract for tool-free KB turns. Never infer equivalence by unit conversion. */
 public final class KnowledgeFactGuard {
+    // A standalone integer part also detects decimals and grouped numbers.
+    // Require verification for unusually long runs even when surrounded by letters.
     private static final Pattern NUMBER = Pattern.compile(
-            "(?<![A-Za-z0-9])[-+−]?\\d+(?:[.,]\\d+)*(?![a-zA-Z0-9])"
-            + "|\\d+(?:[.]\\d+)?(?:kg|mg|mm|cm|ml|MPa|kPa|rpm|°C|Hz|kW|ms|g|m|h|s)\\b"
-            + "|[零〇一二三四五六七八九十百千万两半]+(?:点[零一二三四五六七八九]+)?(?:个|工作日|小时|分钟|秒|天|日|周|月|年|件|次|套|包|箱|批|米|克|公斤|度|人|倍|成)|百分之");
+            "(?<![A-Za-z0-9])[-+−]?[0-9]{1,32}(?![a-zA-Z0-9])|[0-9]{33}"
+            + "|[0-9](?:kg|mg|mm|cm|ml|MPa|kPa|rpm|°C|Hz|kW|ms|g|m|h|s)\\b"
+            + "|[零〇一二三四五六七八九十百千万两半](?:个|工作日|小时|分钟|秒|天|日|周|月|年|件|次|套|包|箱|批|米|克|公斤|度|人|倍|成)|百分之");
     private static final Pattern POLICY = Pattern.compile(
             "不要|不建议|不得|不许|不准|禁止|严禁|不可|不能|无需|不必|不应|不用|不允许|不可以|无须|未获|未通过|"
             + "允许|可以|必须|应当|需要|须|许可|获准|准许|可(?:以|在|从|直接|正常|执行|使用|出|入|放|发|计|转)|"
@@ -24,8 +26,8 @@ public final class KnowledgeFactGuard {
             + "毫安|毫伏|兆赫兹|欧姆|mA|mV|MHz|kHz|Ω|Ω|μF|µF|V|A|mil|N·m|MPa|kPa|Pa|rpm|kg|mg|mm|cm|ml|kW|Hz|ms|°C|℃|%|％|g|m|h|s";
     private static final Pattern REQUESTED = Pattern.compile("(?:多少|几)\\s*(" + UNITS + ")");
     private static final Pattern MEASURE = Pattern.compile(
-            "(?<![A-Za-z0-9])(?:[<>≤≥±]=?\\s*)?[+−-]?(?:[0-9]+(?:[.,][0-9]+)*|[零〇一二三四五六七八九十百千万两半]+)"
-                    + "\\s*(" + UNITS + ")");
+            "(?<![A-Za-z0-9])(?:[<>≤≥±]=?\\s{0,128})?[+−-]?(?:[0-9]{1,32}+(?:[.,][0-9]{1,32}+){0,12}+|[零〇一二三四五六七八九十百千万两半]{1,32})"
+                    + "\\s{0,128}(" + UNITS + ")");
     private static final Pattern NEGATIVE = Pattern.compile(
             "不要|不建议|不得|禁止|不准|不许|不应|不能|不可以|不可|不允许|严禁|不必|无需|未获|无须|不需|无权|"
                     + "(?i:\\b(?:not|no|never|cannot|can't|mustn't|prohibited|forbidden)\\b)");
@@ -165,8 +167,8 @@ public final class KnowledgeFactGuard {
             case "V" -> "伏特"; case "A" -> "安培"; case "Hz" -> "赫兹"; case "℃" -> "摄氏度";
             case "MPa" -> "兆帕"; case "kPa" -> "千帕"; case "W" -> "瓦"; default -> "牛顿";
         };
-        String n=m.group(1).replaceFirst("([.][0-9]*?)0+$","$1").replaceFirst("[.]$","");
-        return Pattern.quote(n)+(n.contains(".")?"0{0,8}":"(?:[.]0{1,8})?")+"(?:"+m.group(2)+"|"+alias+")";
+        String n=m.group(1).replaceFirst("([.][0-9]{0,8}?)0{1,8}$","$1").replaceFirst("[.]$","");
+        return Pattern.quote(n)+(n.contains(".")?"0{0,8}":"(?:[.]0{1,8})?")+"(?:"+Pattern.quote(m.group(2))+"|"+alias+")";
     }
 
     private static final java.util.Map<String,Integer> SCALE=java.util.Map.ofEntries(
@@ -217,7 +219,7 @@ public final class KnowledgeFactGuard {
         for (String row:rows) {
             var m=SCALAR.matcher(row);
             if (!m.matches()) return List.of();
-            if (!m.group(1).matches(".*[A-Za-z].*")) return List.of();
+            if (!Pattern.compile("[A-Za-z]").matcher(m.group(1)).find()) return List.of();
             String model=spelledModel(m.group(1),question);
             if (model.isEmpty()) return List.of();
             String axis=m.group(3)==null ? "" : m.group(3);
@@ -326,7 +328,7 @@ public final class KnowledgeFactGuard {
                             +"|在"+Pattern.quote(fact.condition)+"下"+Pattern.quote(surface(fact.model))+"的?)"+Pattern.quote(fact.axis);
                 String field=Pattern.quote(fact.field);
                 if (fact.field.matches("(?:最小|最大|最低|最高|典型).{2,}")) {
-                    String qualifier=fact.field.substring(0,2);
+                    String qualifier=Pattern.quote(fact.field.substring(0,2));
                     String subject=Pattern.quote(fact.field.substring(2));
                     field="(?:"+field+"|"+subject+"的?"+qualifier+"值)";
                 }

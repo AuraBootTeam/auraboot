@@ -25,7 +25,7 @@ final class FactLanguage {
                     + (i + 1 == value.length() ? 0 : DIGITS.indexOf(value.charAt(i + 1))));
         });
         s = s.replaceAll("(?<=[0-9])个(?=小时)", "")
-                .replaceAll("(?<=[0-9])\\s+(?=mm|kg|cm|MPa|℃|%|小时|分钟|天|件)", "");
+                .replaceAll("(?<=[0-9])\\s{1,256}(?=mm|kg|cm|MPa|℃|%|小时|分钟|天|件)", "");
         s = BEFORE.matcher(s).replaceAll("$1$2完成前禁止");
         s = FOR_DURATION.matcher(s).replaceAll("$1时长为");
         s = s.replaceAll("(最长|最多)(?:可)?(?:存放|存储|放置|放)(?=[0-9]+(?:天|小时|个月|分钟))", "存放至多")

@@ -38,8 +38,8 @@ final class StatementEquivalence {
     static String canonical(String text) {
         String s = INTRO.matcher(Normalizer.normalize(text.strip(), Normalizer.Form.NFC)).replaceFirst("");
         s = s.replaceAll("[。；，]\\s*(?=但(?:是|若|在|有|不|仅|如))", "。");
-        s = s.replaceAll("[。.]$", "").replaceAll("(?<=[\\p{IsHan}])\\s+|\\s+(?=[\\p{IsHan}])", "")
-                .replaceAll("(?<=[0-9]) +(?=mm|cm|kg|ml|ms|MPa|kPa|mA|mV|MHz|kHz|Hz|V|A|Ω|Ω|µF|μF|℃|°C|%)","")
+        s = s.replaceAll("[。.]$", "").replaceAll("(?<=[\\p{IsHan}])\\s{1,256}|\\s{1,256}(?=[\\p{IsHan}])", "")
+                .replaceAll("(?<=[0-9]) {1,256}(?=mm|cm|kg|ml|ms|MPa|kPa|mA|mV|MHz|kHz|Hz|V|A|Ω|Ω|µF|μF|℃|°C|%)","")
                 .replace("不允许","禁止").replace("不得","禁止").replace("严禁","禁止")
                 .replace("°C","℃").replace("摄氏度","℃").replace('％','%').replace('−','-');
         s = s.replace('Ω','Ω').replace("µF","μF")
