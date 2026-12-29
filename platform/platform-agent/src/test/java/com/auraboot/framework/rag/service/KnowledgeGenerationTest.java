@@ -96,4 +96,53 @@ class KnowledgeGenerationTest {
         assertThat(KnowledgeFactGuard.deliver(question,"暂未找到可用的粉末涂层耐磨测试依据",List.of(source)).route())
                 .isEqualTo("blocked");
     }
+
+    @Test void separateClaimsPreserveSubjectBindingsAndConditions() {
+        var source = "左缸压力为2MPa。右缸压力为3MPa。";
+        assertThat(KnowledgeFactGuard.supportedCandidate("压力","右缸压力：3MPa；左缸压力：2MPa",source)).isTrue();
+        assertThat(KnowledgeFactGuard.supportedCandidate("压力","右缸压力：2MPa；左缸压力：3MPa",source)).isFalse();
+        assertThat(KnowledgeFactGuard.supportedCandidate("压力","右缸压力：3MPa；左缸压力：2MPa",
+                source+"仅适用于冷机。")).isFalse();
+        assertThat(KnowledgeFactGuard.supportedCandidate("压力","右缸压力：3MPa；左缸压力：2MPa",
+                source+"左缸压力为4MPa。")).isFalse();
+    }
+
+    @Test void technicalListsUseEvidenceAndNeverReleaseUnsupportedClaims() {
+        String source="扩展槽说明。\n\n控制器扩展槽支持以下驱动器型号：ZX51、ZX62、ZX71。";
+        String question="控制器扩展槽支持哪些驱动器型号？";
+        String answer="控制器扩展槽支持驱动器型号如下：\n1. ZX51\n2. ZX62\n3. ZX71";
+        assertThat(PassageAlignment.locate(question,answer,List.of(source))).isPresent();
+        assertThat(PassageAlignment.locate(question,answer+"、ZX81",List.of(source))).isEmpty();
+    }
+
+    @Test void judgmentRequiresVerbatimEvidenceAndDoesNotOverrideTheScore() throws Exception {
+        var json = new ObjectMapper();
+        var data = json.writeValueAsString(Map.of("verdict","supported","reason","Evidence matches","citation","三天"));
+        assertThat(EvaluationJudgment.parse(json,"model",data,List.of("五天")).verdict()).isEqualTo("unavailable");
+        assertThat(EvaluationJudgment.parse(json,"model",data,List.of("有效期为三天")).verdict()).isEqualTo("supported");
+        String excerpt=prepare();
+        when(model.generate(1L,"kb",q,hits,excerpt)).thenReturn(new KnowledgeEvaluationModel.Output(
+                "local","错误结论",null,List.of(raw)));
+        when(model.judge(eq(1L),anyString())).thenReturn(new KnowledgeEvaluationModel.JudgmentOutput("local",
+                data.replace("三天","3小时")));
+        var result=service.evaluate(1,2,"kb",new EvaluationSuite("test",suite.cases(),true,true));
+        var score=result.rows().getFirst().generation();
+        assertThat(score.judgment().verdict()).isEqualTo("supported");
+        assertThat(score.modelPassed()).isFalse();
+        assertThat(result.passed()).isZero();
+        verify(model).judge(eq(1L),argThat(s -> s.contains("错误结论") && !s.contains("expected")));
+    }
+
+    @Test void judgesRequireExplicitGenerationAndReviewsRequireManagement() {
+        assertThatThrownBy(() -> KnowledgeEvaluationService.validate(new EvaluationSuite("test",suite.cases(),false,true)))
+                .isInstanceOf(BusinessException.class);
+        var id=UUID.randomUUID();
+        doThrow(new BusinessException("denied")).when(access).requireActiveManage(2L,"kb");
+        var note=new EvaluationReviewRequest(0,0,true,"verified");
+        assertThatThrownBy(() -> service.review(2,1,"kb",id,note)).hasMessageContaining("denied");
+        assertThatThrownBy(() -> service.review(1,1,"kb",id,new EvaluationReviewRequest(0,0,false,"  ")))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(jdbc,model);
+        assertThatThrownBy(() -> service.review(1,1,"kb",id,note)).hasMessageContaining("conflict");
+    }
 }

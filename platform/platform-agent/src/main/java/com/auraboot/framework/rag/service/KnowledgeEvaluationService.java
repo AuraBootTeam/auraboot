@@ -26,15 +26,19 @@ public class KnowledgeEvaluationService {
     private final KnowledgeEvaluationModel model;
 
     public record EvaluationCase(String question, String expected, String candidate) {}
-    public record EvaluationSuite(String name, List<EvaluationCase> cases, Boolean generate) {
+    public record EvaluationSuite(String name, List<EvaluationCase> cases, Boolean generate, Boolean judge) {
+        public EvaluationSuite(String name, List<EvaluationCase> cases, Boolean generate) { this(name,cases,generate,false); }
         public EvaluationSuite(String name, List<EvaluationCase> cases) { this(name,cases,false); }
     }
     public record GenerationScore(String model, String raw, boolean modelPassed, String excerpt,
-                                  Boolean excerptPassed, String delivered, String route, boolean deliveredPassed) {}
+                                  Boolean excerptPassed, String delivered, String route, boolean deliveredPassed,
+                                  String explanation, EvaluationJudgment judgment) {}
+    public record EvaluationReviewRequest(int row, int expectedCount, Boolean passed, String note) {}
+    public record EvaluationReview(int row, boolean passed, String note, String reviewer, String time) {}
     public record EvaluationRow(EvaluationCase input, String path, List<String> warnings, List<String> documents,
                                 int rank, boolean retrievalPassed, String verification, boolean passed, GenerationScore generation) {}
     public record EvaluationRun(String id, String name, String time, String author, int revision,
-                                String release, int passed, List<EvaluationRow> rows) {}
+                                String release, int passed, List<EvaluationRow> rows, List<EvaluationReview> reviews) {}
 
     public List<EvaluationRun> history(long tenant, String kb) {
         access.requireActiveManage(tenant, kb);
@@ -68,14 +72,14 @@ public class KnowledgeEvaluationService {
             if (!Set.of("keyword","hybrid").contains(found.getPath()))
                 throw new BusinessException("Retrieval unavailable");
             var base = score(item,found.getPath(),found.getWarnings(),found.getResults());
-            rows.add(Boolean.TRUE.equals(suite.generate()) ? generate(tenant,kb,found,base) : base);
+            rows.add(Boolean.TRUE.equals(suite.generate()) ? generate(tenant,kb,found,base,Boolean.TRUE.equals(suite.judge())) : base);
         }
         access.requireActiveManage(tenant,kb);
         if (!Objects.equals(release,release(tenant,kb)) || revision != vocabulary.current(tenant).revision())
             throw new BusinessException("Vocabulary or release changed during evaluation. Retry.");
         UUID id = UUID.randomUUID();
         var report = new EvaluationRun(id.toString(),suite.name().strip(),Instant.now().toString(),Long.toString(user),
-                revision,release,(int)rows.stream().filter(EvaluationRow::passed).count(),List.copyOf(rows));
+                revision,release,(int)rows.stream().filter(EvaluationRow::passed).count(),List.copyOf(rows),List.of());
         try {
             jdbc.update("""
                     insert into ab_rag_evaluation(tenant_id,kb_pid,run_pid,created_by,report)
@@ -92,6 +96,7 @@ public class KnowledgeEvaluationService {
                 || suite.cases()==null || suite.cases().isEmpty() || suite.cases().size()>20)
             throw new BusinessException("Provide a suite name and 1–20 queries.");
         boolean generate = Boolean.TRUE.equals(suite.generate());
+        if (!generate && Boolean.TRUE.equals(suite.judge())) throw new BusinessException("Generate before judging.");
         if (generate && suite.cases().size() > 5) throw new BusinessException("Use at most five model calls per run.");
         var names = new HashSet<String>();
         for (var item:suite.cases()) {
@@ -102,7 +107,7 @@ public class KnowledgeEvaluationService {
         }
     }
 
-    private EvaluationRow generate(long tenant, String kb, RetrievalOutcome found, EvaluationRow row) {
+    private EvaluationRow generate(long tenant, String kb, RetrievalOutcome found, EvaluationRow row, boolean judge) {
         var question = row.input().question().strip();
         var hits = found.getResults();
         var scope = retrieval.scope(tenant,question);
@@ -134,10 +139,52 @@ public class KnowledgeEvaluationService {
         boolean passed = direct == null ? rawPass && "model".equals(delivery.route())
                 : quoted ? Boolean.TRUE.equals(quotePass) : refusal && row.retrievalPassed();
         String route = direct == null ? delivery.route() : recovered ? "recovered" : quoted ? "excerpt" : "decline";
+        String reason = !row.retrievalPassed() ? "retrieval_miss" : rawPass ? "supported"
+                : refusal ? "expected_abstention" : !KnowledgeFactGuard.containsFact(output.answer(),expected)
+                ? "missing_reference" : "unverified_claims";
+        EvaluationJudgment judgment = judge ? judgment(tenant,question,output) : null;
         var detail = new GenerationScore(output.model(),output.answer(),rawPass,quoted ? direct : null,
-                quotePass,direct == null ? delivery.text() : direct,route,passed);
+                quotePass,direct == null ? delivery.text() : direct,route,passed,reason,judgment);
         return new EvaluationRow(row.input(),row.path(),row.warnings(),row.documents(),row.rank(),
                 row.retrievalPassed(),rawPass ? "accepted" : "rejected",passed,detail);
+    }
+
+    private EvaluationJudgment judgment(long tenant, String question, KnowledgeEvaluationModel.Output output) {
+        try {
+            var data = json.writeValueAsString(Map.of("question",question,
+                    "answer",output.answer(),"sources",output.evidence()));
+            var result = model.judge(tenant,data);
+            return EvaluationJudgment.parse(json,result.model(),result.response(),output.evidence());
+        } catch (Exception failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            // Never expose provider exceptions or promote an unverified answer on a judge failure.
+            return EvaluationJudgment.unavailable();
+        }
+    }
+
+    public EvaluationRun review(long tenant, long user, String kb, UUID runId, EvaluationReviewRequest request) {
+        access.requireActiveManage(tenant,kb);
+        if (request==null || request.passed()==null || request.note()==null || request.note().isBlank()
+                || request.note().length()>500 || request.row()<0 || request.expectedCount()<0)
+            throw new BusinessException("Invalid review.");
+        var review = new EvaluationReview(request.row(),request.passed(),request.note().strip(),
+                Long.toString(user),Instant.now().toString());
+        try {
+            // Compare-and-append keeps previous reviews and the original automated scores immutable.
+            var reports = jdbc.query("""
+                    update ab_rag_evaluation
+                    set report=jsonb_set(report,'{reviews}',
+                        coalesce(nullif(report->'reviews','null'::jsonb),'[]'::jsonb) || ?::jsonb)
+                    where tenant_id=? and kb_pid=? and run_pid=? and jsonb_array_length(report->'rows')>?
+                    and jsonb_array_length(coalesce(nullif(report->'reviews','null'::jsonb),'[]'::jsonb))=?
+                    returning report::text
+                    """,(rs,n) -> rs.getString(1),json.writeValueAsString(List.of(review)),tenant,kb,runId,
+                    request.row(),request.expectedCount());
+            if (reports.size()!=1) throw new BusinessException("Review conflict. Reload the report.");
+            return json.readValue(reports.getFirst(),EvaluationRun.class);
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("Invalid review data",failure);
+        }
     }
 
     static EvaluationRow score(EvaluationCase item, String path, List<String> warnings, List<RetrievalResult> hits) {

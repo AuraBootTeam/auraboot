@@ -88,6 +88,19 @@ final class StructuredPassage {
             }
         }
         if (matches.isEmpty()) return null;
+        // Rank competing prose by the requested attribute, never break a spreadsheet tie.
+        if (matches.size()>1 && matches.stream().noneMatch(s -> s.startsWith("# Sheet:"))) {
+            var attributes = new HashSet<>(CjkBigramSegmenter.tsQueryTerms(question));
+            attributes.removeIf(t -> t.length()<2 || t.equalsIgnoreCase(id));
+            var ranked = matches.stream().map(block -> {
+                var overlap = new HashSet<>(CjkBigramSegmenter.tsQueryTerms(block));
+                overlap.retainAll(attributes);
+                return Map.entry(block,overlap.size());
+            }).sorted(Map.Entry.<String,Integer>comparingByValue().reversed()).toList();
+            if (ranked.getFirst().getValue()>=3 && ranked.getFirst().getValue()-ranked.get(1).getValue()>=2) {
+                matches.retainAll(Set.of(ranked.getFirst().getKey()));
+            }
+        }
         if (matches.size()!=1 || matches.getFirst().contains("`") || matches.getFirst().length()>700) return UNCERTAIN;
         if (KnowledgeFactGuard.unitMismatch(question, matches.getFirst())) return UNCERTAIN;
         return "匹配到以下原文，请核对适用条件。\n\n`"+matches.getFirst()+"`";

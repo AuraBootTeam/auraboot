@@ -227,6 +227,7 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
   const l = useLabel();
   const url = '/api/ai/knowledge/' + kbPid + '/evaluations';
   const [generate, setGenerate] = useState(false);
+  const [judge, setJudge] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
   const [current, setCurrent] = useState(0);
   const [name, setName] = useState('');
@@ -271,6 +272,7 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
       const payload: Schema['EvaluationSuite'] = { name, cases: items };
       if (generate) {
         payload.generate = true;
+        if (judge) payload.judge = true;
         payload.cases = items.map((item) => ({ ...item, candidate: '' }));
       }
       const res = generate
@@ -316,17 +318,29 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
           <input
             type="checkbox"
             checked={generate}
-            onChange={(e) => setGenerate(e.target.checked)}
+            onChange={(e) => {
+              setGenerate(e.target.checked);
+              setJudge(false);
+            }}
           />
           {l('自动调用大模型评测', 'Generate and score model answers')}
         </label>
         {generate && (
-          <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-950">
-            {l(
-              '每次最多 5 题。运行时将问题和检索原文发送给租户默认模型，可能产生费用。仅评测无工具的原始知识库问答。按预期原文和证据一致性计分，未触发直引的题目不计入直引分母。',
-              'Up to 5 questions. Sends questions and evidence to the tenant default model. Charges may apply. Tool-free raw KB only. Scores use expected phrases and evidence. Only actual quotes count toward excerpt scores.',
-            )}
-          </p>
+          <>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={judge} onChange={(e) => setJudge(e.target.checked)} />
+              {l(
+                '语义裁判 · 每题额外调用一次默认模型，意见不计入自动分',
+                'Semantic judge · One extra default model call per question. Advisory only.',
+              )}
+            </label>
+            <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-950">
+              {l(
+                '每次最多 5 题。运行时将问题和检索原文发送给租户默认模型，可能产生费用。仅评测无工具的原始知识库问答。按预期原文和证据一致性计分，未触发直引的题目不计入直引分母。',
+                'Up to 5 questions. Sends questions and evidence to the tenant default model. Charges may apply. Tool-free raw KB only. Scores use expected phrases and evidence. Only actual quotes count toward excerpt scores.',
+              )}
+            </p>
+          </>
         )}
         {items.map((it, i) => (
           <div key={i} className="grid items-end gap-2 md:grid-cols-[2fr_1fr_2fr_auto]">
@@ -401,6 +415,7 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
               onClick={() => {
                 setName(run.name!);
                 setGenerate(!!run.rows?.[0]?.generation);
+                setJudge(!!run.rows?.[0]?.generation?.judgment);
                 setItems(run.rows!.map((r) => ({ ...blank(), ...r.input })));
               }}
             >
@@ -435,7 +450,28 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
               ))}
             </div>
           )}
+          {!!run.reviews?.length && (
+            <p className="text-sm">
+              {l('人工复核覆盖', 'Reviewed')} · {new Set(run.reviews.map((r) => r.row)).size}/
+              {run.rows?.length}
+            </p>
+          )}
           {run.rows?.map((row, i) => {
+            const judgment = row.generation?.judgment;
+            const reasons: Record<string, string> = {
+              retrieval_miss: l('检索结果不符合预期', 'Retrieval mismatch'),
+              supported: l('符合预期且通过校验', 'Expected and verified'),
+              expected_abstention: l('预期拒答，模型未明确拒答', 'Expected a clear abstention'),
+              missing_reference: l('回答缺少预期内容', 'Expected phrase missing'),
+              unverified_claims: l('证据不足以验证完整回答', 'Answer not fully supported'),
+            };
+            const verdicts: Record<string, string> = {
+              supported: l('有依据', 'Supported'),
+              contradiction: l('存在矛盾', 'Contradiction'),
+              incomplete: l('条件或信息不完整', 'Incomplete'),
+              insufficient: l('依据不足', 'Insufficient evidence'),
+              unavailable: l('无法判定', 'Unavailable'),
+            };
             const old = previous?.rows?.find(
               (r) =>
                 r.input?.question === row.input?.question &&
@@ -481,6 +517,25 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
                       {row.generation.modelPassed ? l('通过', 'Pass') : l('失败', 'Fail')}
                     </p>
                     <p>{row.generation.raw}</p>
+                    {row.generation.explanation && (
+                      <p>
+                        {l('模型评分依据', 'Scoring reason')} ·{' '}
+                        {reasons[row.generation.explanation]}
+                      </p>
+                    )}
+                    {judgment && (
+                      <aside className="space-y-1 rounded-lg border p-3">
+                        <strong>
+                          {l('语义裁判', 'Semantic judge')} ·{' '}
+                          {verdicts[judgment.verdict ?? 'unavailable']}
+                        </strong>
+                        {judgment.model && <span className="ml-2">{judgment.model}</span>}
+                        {judgment.reason && <p>{judgment.reason}</p>}
+                        {judgment.citation && (
+                          <blockquote className="border-l-2 pl-3">{judgment.citation}</blockquote>
+                        )}
+                      </aside>
+                    )}
                     <p className="font-medium">
                       {l('最终交付', 'Delivered')} ·{' '}
                       {row.generation.route === 'recovered'
@@ -504,11 +559,113 @@ export function EvaluationTab({ kbPid }: { kbPid: string }) {
                       : w}
                   </p>
                 ))}
+                <ReviewForm
+                  key={run.id + '-' + i}
+                  run={run}
+                  index={i}
+                  url={url}
+                  disabled={busy}
+                  onSaved={(updated) =>
+                    setRuns((list) => list.map((r) => (r.id === updated.id ? updated : r)))
+                  }
+                />
               </article>
             );
           })}
         </section>
       )}
     </div>
+  );
+}
+
+function ReviewForm({
+  run,
+  index,
+  url,
+  disabled,
+  onSaved,
+}: {
+  run: Run;
+  index: number;
+  url: string;
+  disabled: boolean;
+  onSaved: (run: Run) => void;
+}) {
+  const l = useLabel();
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  const reviews = (run.reviews ?? []).filter((r) => r.row === index);
+  async function save(passed: boolean) {
+    if (!note.trim() || saving || !run.id) return;
+    setSaving(true);
+    setError(false);
+    try {
+      const data: Schema['EvaluationReviewRequest'] = {
+        row: index,
+        expectedCount: run.reviews?.length ?? 0,
+        passed,
+        note: note.trim(),
+      };
+      const res = await post<Run>(url + '/' + run.id + '/reviews', data);
+      if (res.data?.id !== run.id) throw new Error();
+      onSaved(res.data);
+      setNote('');
+    } catch {
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <details className="pt-2">
+      <summary className="cursor-pointer font-medium">
+        {l('人工复核', 'Human review')} · {reviews.length}
+      </summary>
+      <p className="my-2">
+        {l(
+          '评价本题最终交付，保留原始自动分。复核记录对本库管理员可见。',
+          'Review delivery without changing the original scores. KB managers can see all reviews.',
+        )}
+      </p>
+      {reviews.map((r, i) => (
+        <p className="mb-2 border-l-2 pl-3" key={i}>
+          {r.passed ? l('复核通过', 'Approved') : l('复核未通过', 'Rejected')} · {r.reviewer} ·{' '}
+          {new Date(r.time!).toLocaleString()} · {r.note}
+        </p>
+      ))}
+      <textarea
+        className={field + ' w-full'}
+        aria-label={l('复核理由', 'Review reason')}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        disabled={saving || disabled}
+        maxLength={500}
+      />
+      <div className="mt-2 flex gap-2">
+        <button
+          disabled={!note.trim() || saving || disabled}
+          className={button}
+          onClick={() => save(true)}
+        >
+          {l('记录通过', 'Record pass')}
+        </button>
+        <button
+          disabled={!note.trim() || saving || disabled}
+          className={button}
+          onClick={() => save(false)}
+        >
+          {l('记录未通过', 'Record fail')}
+        </button>
+      </div>
+      {error && (
+        <p role="alert">
+          {l(
+            '保存失败，请刷新以检查其他复核记录和权限。',
+            'Save failed. Refresh to check concurrent reviews and access.',
+          )}
+        </p>
+      )}
+    </details>
   );
 }

@@ -59,3 +59,21 @@ it('keeps model scores separate from direct delivery and drops manual answers wh
   expect(screen.getByText('模型独立回答')).toBeVisible();
   expect(post).toHaveBeenLastCalledWith('/api/ai/knowledge/kb/evaluations',{name:'周期',cases:[input],generate:true},{timeout:180000});
 });
+
+it('keeps advisory judgment and manual review distinct from automated delivery',async()=>{
+ const input={question:'包装周期',expected:'月',candidate:''};
+ const generation={model:'test',modelPassed:false,judgment:{verdict:'incomplete',reason:'缺少限制',citation:'当月有效'},deliveredPassed:false};
+ const run={id:'t1',name:'包装',time:new Date().toISOString(),passed:0,rows:[{input,passed:false,generation}]};
+ get.mockResolvedValueOnce({data:[run]});
+ post.mockResolvedValueOnce({data:{...run,reviews:[{row:0,passed:true,note:'核对完成',reviewer:'9',time:new Date().toISOString()}]}});
+ render(<EvaluationTab kbPid="review"/>);
+ expect(await screen.findByText('缺少限制')).toBeVisible();
+ expect(screen.getByText('当月有效')).toBeVisible();
+ fireEvent.click(screen.getByText(/人工复核 · 0/));
+ expect(screen.getByText('记录通过')).toBeDisabled();
+ fireEvent.change(screen.getByLabelText('复核理由'),{target:{value:'核对完成'}});
+ fireEvent.click(screen.getByText('记录通过'));
+ expect(await screen.findByText(/复核通过 · 9/)).toBeVisible();
+ expect(post).toHaveBeenLastCalledWith('/api/ai/knowledge/review/evaluations/t1/reviews',{row:0,expectedCount:0,passed:true,note:'核对完成'});
+ expect(screen.getAllByText('0/1').length).toBeGreaterThan(0);
+});

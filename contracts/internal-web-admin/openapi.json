@@ -31301,6 +31301,63 @@
         },
         "type": "object"
       },
+      "EvaluationJudgment": {
+        "properties": {
+          "citation": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationReview": {
+        "properties": {
+          "note": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "row": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "time": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationReviewRequest": {
+        "properties": {
+          "expectedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "row": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "EvaluationRow": {
         "properties": {
           "documents": {
@@ -31358,6 +31415,12 @@
           "release": {
             "type": "string"
           },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationReview"
+            },
+            "type": "array"
+          },
           "revision": {
             "format": "int32",
             "type": "integer"
@@ -31406,6 +31469,9 @@
             "type": "array"
           },
           "generate": {
+            "type": "boolean"
+          },
+          "judge": {
             "type": "boolean"
           },
           "name": {
@@ -34354,6 +34420,12 @@
           },
           "excerptPassed": {
             "type": "boolean"
+          },
+          "explanation": {
+            "type": "string"
+          },
+          "judgment": {
+            "$ref": "#/components/schemas/EvaluationJudgment"
           },
           "model": {
             "type": "string"
@@ -71774,6 +71846,55 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/EvaluationSuite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEvaluationRun"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "knowledge-evaluation-controller"
+        ]
+      }
+    },
+    "/api/ai/knowledge/{kbPid}/evaluations/{runId}/reviews": {
+      "post": {
+        "operationId": "reviewKnowledgeEvaluation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kbPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationReviewRequest"
               }
             }
           },

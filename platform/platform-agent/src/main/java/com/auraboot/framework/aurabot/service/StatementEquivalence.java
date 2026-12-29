@@ -29,14 +29,13 @@ final class StatementEquivalence {
             if (canonical(body).equals(target)) return true;
             // Allow an intact independent fact, never an isolated fragment of a conditional rule.
             if (SENSITIVE_CONTEXT.matcher(body).find()) continue;
-            for (String sentence : body.split("[。！？\\n]")) {
-                if (canonical(sentence).equals(target)) return true;
-            }
+            if (StatementClaims.supported(answer,body)) return true;
+
         }
         return false;
     }
 
-    private static String canonical(String text) {
+    static String canonical(String text) {
         String s = INTRO.matcher(Normalizer.normalize(text.strip(), Normalizer.Form.NFC)).replaceFirst("");
         s = s.replaceAll("[。；，]\\s*(?=但(?:是|若|在|有|不|仅|如))", "。");
         s = s.replaceAll("[。.]$", "").replaceAll("(?<=[\\p{IsHan}])\\s+|\\s+(?=[\\p{IsHan}])", "")

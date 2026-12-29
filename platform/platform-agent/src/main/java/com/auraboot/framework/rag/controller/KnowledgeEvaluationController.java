@@ -28,4 +28,13 @@ public class KnowledgeEvaluationController {
             @PathVariable String kbPid, @RequestBody KnowledgeEvaluationService.EvaluationSuite suite) {
         return ApiResponse.success(service.evaluate(MetaContext.getCurrentTenantId(),MetaContext.getCurrentUserId(),kbPid,suite));
     }
+
+    @PostMapping("/{runId}/reviews")
+    @RequirePermission(MetaPermission.AI_KNOWLEDGE_MANAGE)
+    public ApiResponse<KnowledgeEvaluationService.EvaluationRun> reviewKnowledgeEvaluation(
+            @PathVariable String kbPid, @PathVariable java.util.UUID runId,
+            @RequestBody KnowledgeEvaluationService.EvaluationReviewRequest review) {
+        return ApiResponse.success(service.review(MetaContext.getCurrentTenantId(),MetaContext.getCurrentUserId(),
+                kbPid,runId,review));
+    }
 }

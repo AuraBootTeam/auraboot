@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 7feb4aa575579ad20255f909517d3b68d68d36b7f4a739b9dbdea55e6f68df0e
+ * Contract SHA-256: 8f9005a4b7e134270837dafdf89586c6ce24a4a548d775563f043ea32697a428
  */
 export interface paths {
     "/api/activities": {
@@ -3546,6 +3546,22 @@ export interface paths {
         get: operations["evaluationHistory"];
         put?: never;
         post: operations["evaluateKnowledge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/knowledge/{kbPid}/evaluations/{runId}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reviewKnowledgeEvaluation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -36418,6 +36434,28 @@ export interface components {
             expected?: string;
             question?: string;
         };
+        EvaluationJudgment: {
+            citation?: string;
+            model?: string;
+            reason?: string;
+            verdict?: string;
+        };
+        EvaluationReview: {
+            note?: string;
+            passed?: boolean;
+            reviewer?: string;
+            /** Format: int32 */
+            row?: number;
+            time?: string;
+        };
+        EvaluationReviewRequest: {
+            /** Format: int32 */
+            expectedCount?: number;
+            note?: string;
+            passed?: boolean;
+            /** Format: int32 */
+            row?: number;
+        };
         EvaluationRow: {
             documents?: string[];
             generation?: components["schemas"]["GenerationScore"];
@@ -36437,6 +36475,7 @@ export interface components {
             /** Format: int32 */
             passed?: number;
             release?: string;
+            reviews?: components["schemas"]["EvaluationReview"][];
             /** Format: int32 */
             revision?: number;
             rows?: components["schemas"]["EvaluationRow"][];
@@ -36454,6 +36493,7 @@ export interface components {
         EvaluationSuite: {
             cases?: components["schemas"]["EvaluationCase"][];
             generate?: boolean;
+            judge?: boolean;
             name?: string;
         };
         EventDescriptor: {
@@ -37510,6 +37550,8 @@ export interface components {
             deliveredPassed?: boolean;
             excerpt?: string;
             excerptPassed?: boolean;
+            explanation?: string;
+            judgment?: components["schemas"]["EvaluationJudgment"];
             model?: string;
             modelPassed?: boolean;
             raw?: string;
@@ -53297,6 +53339,33 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["EvaluationSuite"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseEvaluationRun"];
+                };
+            };
+        };
+    };
+    reviewKnowledgeEvaluation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kbPid: string;
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationReviewRequest"];
             };
         };
         responses: {
