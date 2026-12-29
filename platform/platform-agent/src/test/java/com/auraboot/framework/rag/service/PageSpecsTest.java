@@ -47,6 +47,13 @@ class PageSpecsTest {
         assertThat(PageSpecs.quote("QZ42 重量是多少？",List.of(rows.getLast(),rows.getLast()))).startsWith("暂未找到");
     }
 
+    @Test void aSingleSharedModifierCannotSubstantiateAnUnrelatedManualField() {
+        String text="GX45 GX46 额定功率 10W 15W\n"+"安装须知和维护说明。".repeat(24);
+        var row=RetrievalResult.builder().content(text).build();
+        var answer=new KnowledgeScope("GX45 的电机额定扭矩是多少？").sourceExcerpt(List.of(row));
+        assertThat(answer==null || !answer.contains("匹配到以下原文")).isTrue();
+    }
+
     @Test void completeEvidenceLineBeatsDispersedKeywords() {
         String query="QZ42 运行环境海拔上限是多少？";
         assertThat(TechnicalPassage.lineCoverage(query,"QZ42 手册\n运行环境海拔上限 300m"))

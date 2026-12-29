@@ -276,7 +276,16 @@ public final class KnowledgeScope {
 
     private boolean missingSubject(String excerpt) {
         var qualifier=Pattern.compile("的([\\p{IsHan}]{2,10})(?:版本|型号|编号|序列号)(?:是多少|是什么|为多少)?[？?]?$").matcher(question);
-        return qualifier.find() && !excerpt.replace(" ","").contains(qualifier.group(1));
+        if (qualifier.find() && !excerpt.replace(" ","").contains(qualifier.group(1))) return true;
+        // A matching cover page or unaligned list of models alone is not evidence for a field.
+        if (!excerpt.contains(" · PDF p.") && excerpt.length()>180
+                && SpecificationTable.subjects(excerpt).size()>1) {
+            var focus=CjkBigramSegmenter.tsQueryTerms(question.replaceAll("分别|多少|是什么|有哪些|系列|型号"," "));
+            var terms=focus.stream().filter(s->s.length()>=2 && s.chars().allMatch(Character::isIdeographic))
+                    .distinct().toList();
+            return !terms.isEmpty() && terms.stream().filter(excerpt::contains).count()<Math.min(2,terms.size());
+        }
+        return false;
     }
 
     private String selectExcerpt(List<RetrievalResult> rows) {

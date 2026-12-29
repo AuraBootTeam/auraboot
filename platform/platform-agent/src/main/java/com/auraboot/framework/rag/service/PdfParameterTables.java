@@ -9,6 +9,7 @@ import org.apache.pdfbox.text.TextPosition;
 /** Preserve the normal PDF text stream. Reconstruct only unambiguous, aligned parameter tables. */
 final class PdfParameterTables extends PDFTextStripper {
     record Cell(float x, float y, String text) {}
+    private final ModelColumns columns=new ModelColumns();
     private final List<Cell> cells = new ArrayList<>();
     private final List<String> tables = new ArrayList<>();
 
@@ -17,6 +18,7 @@ final class PdfParameterTables extends PDFTextStripper {
     @Override
     protected void writeString(String text, List<TextPosition> positions) throws IOException {
         super.writeString(text,positions);
+        columns.add(positions);
         if (!positions.isEmpty() && cells.size()<=3000 && !text.isBlank()) {
             var first = positions.getFirst();
             cells.add(new Cell(first.getXDirAdj(),first.getYDirAdj(),text.strip()));
@@ -27,6 +29,7 @@ final class PdfParameterTables extends PDFTextStripper {
     protected void endPage(PDPage page) throws IOException {
         super.endPage(page);
         if (cells.size()<=3000 && tables.size()<500) extract();
+        columns.finish(getCurrentPageNo(),tables);
         cells.clear();
     }
 

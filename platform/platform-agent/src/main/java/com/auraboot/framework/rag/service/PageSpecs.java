@@ -77,7 +77,9 @@ final class PageSpecs {
     private static boolean supports(String q,String row) {
         var asked=channels(q);
         var found=channels(row);
-        if (!asked.equals(found) && !(row.contains("独立") && !asked.isEmpty() && found.containsAll(asked))) return false;
+        boolean shared=row.contains("&") && asked.isEmpty();
+        if (shared && !row.matches(".*[（(].*[0-9].*[）)].*")) return false;
+        if (!shared && !asked.equals(found) && !((row.contains("独立") || row.contains("&")) && !asked.isEmpty() && found.containsAll(asked))) return false;
         String compact=normalized(row);
         var modes=MODE.matcher(compact);
         while (modes.find()) if (!q.contains(modes.group())) return false;
@@ -85,9 +87,16 @@ final class PageSpecs {
         while (requestedModes.find()) if (!compact.contains(requestedModes.group())) return false;
         String rest=normalized(MODE.matcher(CHANNEL.matcher(q).replaceAll("")).replaceAll(""))
                 .replaceAll("请问|是多少|分别|多少|有哪些|什么|范围|上限|下限|模式|支持|哪[一二三四五六七八九十]+档|[的？?、，,时]","");
+        var qualifier=Pattern.compile("[（(]([^()（）]{1,30})[）)]").matcher(compact);
+        if (qualifier.find() && qualifier.group(1).matches(".*[0-9].*")) {
+            String bound=qualifier.group(1).replace("～","~");
+            rest=rest.replace("到","~").replace("至","~").replace("～","~");
+            if (!rest.contains(bound)) return false;
+            rest=rest.replace(bound,"").replace("频段","").replaceFirst("^在","");
+        }
         if (rest.length()<2 || rest.matches(".*(?:如何|为什么|是否|建议|能否|换算|[0-9]).*")) return false;
-        if (!found.isEmpty() && !q.contains("输出") && !q.contains("输入")) return false;
-        if (!found.isEmpty() && compact.contains("输出") && !compact.contains("保护")) {
+
+        if (!found.isEmpty() && !compact.matches(".*(?:系数|误差|效应|精度|精确度|纹波|分辨率).*") && compact.contains("输出") && !compact.contains("保护")) {
             if (compact.matches(".*[0-9]V(?![a-zA-Z]).*")) rest=rest.replace("电压","");
             if (compact.matches(".*[0-9]A(?![a-zA-Z]).*")) rest=rest.replace("电流","");
         }
@@ -104,7 +113,7 @@ final class PageSpecs {
         var ids=SpecificationTable.subjects(q);
         if (ids.size()!=1 || q.length()>300) return List.of();
         String model=ids.iterator().next();
-        String focus=q.toUpperCase(Locale.ROOT).replace(model,"");
+        String focus=Pattern.compile(Pattern.quote(model),Pattern.CASE_INSENSITIVE).matcher(q).replaceAll("");
         var direct=single(focus,model,rows);
         return direct.isEmpty() ? paired(focus,model,rows) : direct;
     }
@@ -115,9 +124,9 @@ final class PageSpecs {
             String text=hit.getContent();
             if (text==null || text.length()>800 || !KnowledgeScope.allowTableProjection(text)) continue;
             String[] parts=text.split("\n",-1);
-            if (parts.length!=2 || !parts[0].startsWith(SpecificationTable.PREFIX+model+"\tPDF p.")
-                    || !parts[1].startsWith(MARK) || UNSAFE.matcher(text).find()) continue;
-            String[] cells=parts[1].substring(MARK.length()).split("\t",-1);
+            if (parts.length<2 || parts.length>3 || !parts[0].startsWith(SpecificationTable.PREFIX+model+"\tPDF p.")
+                    || !parts[parts.length-1].startsWith(MARK) || UNSAFE.matcher(text).find()) continue;
+            String[] cells=parts[parts.length-1].substring(MARK.length()).split("\t",-1);
             if (cells.length==2 && supports(focus,cells[0]))
                 matches.add(new Match(hit,cells[0],cells[1],parts[0].substring(SpecificationTable.PREFIX.length())));
         }
