@@ -141,6 +141,30 @@ public final class KnowledgeFactGuard {
 
     public record Delivery(String text, String route) {}
 
+    private static final Pattern SCALAR=Pattern.compile(
+            "`([A-Za-z][A-Za-z0-9_./-]+) · PDF p[.]\\d+ · ([\\p{IsHan}]{2,16})[ \\t]+"
+            +"([≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *[a-zA-ZμµΩ℃%]+)`$");
+
+    static boolean canCompare(String question,String direct) {
+        if (direct==null || !direct.startsWith("匹配到以下原文") || direct.chars().filter(c -> c=='`').count()!=2)
+            return false;
+        var field=SCALAR.matcher(direct);
+        return field.find() && question.replace(" ","").matches(Pattern.quote(field.group(1))
+                +"的?"+Pattern.quote(field.group(2))+"(?:是多少|多少|是什么)[？?]?");
+    }
+
+    /** A concise answer can replace a single unqualified scalar citation only with the same full claim. */
+    public static boolean preferModel(String question,String answer,String direct,List<String> evidence) {
+        if (answer==null || answer.length()>180 || !canCompare(question,direct) || evidence.size()!=1) return false;
+        var field=SCALAR.matcher(direct);
+        if (!field.find()) return false;
+        String model=field.group(1), label=field.group(2), value=field.group(3).replace(" ","");
+        String source=evidence.getFirst().replaceAll("\\s","");
+        if (!source.contains(model) || !source.contains(label+value) || unitMismatch(question,value)) return false;
+        return answer.replace(" ","").matches(Pattern.quote(model)+"的?"+Pattern.quote(label)
+                +"(?:是|为|[:：])"+Pattern.quote(value)+"[。.]?");
+    }
+
     public static String verify(String question, String answer, List<String> evidence) {
         return deliver(question,answer,evidence).text();
     }

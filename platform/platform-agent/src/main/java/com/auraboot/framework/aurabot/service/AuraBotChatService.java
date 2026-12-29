@@ -618,7 +618,9 @@ public class AuraBotChatService {
             TurnOutcome streamOutcome;
             String reply = knowledgeOnlyReply(request, (tools != null && !tools.isEmpty()) || formSkill != null,
                     contextAssembly.emptyKnowledge(), contextAssembly.sourceExcerpt());
-            if (reply != null) {
+            boolean compare=KnowledgeFactGuard.canCompare(request.getMessage(),reply)
+                    && contextAssembly.sourceTexts().size()==1;
+            if (reply != null && !compare) {
                 sink.onTextChunk(reply);
                 sink.onDone(reply, trace != null ? trace.getTraceId() : null);
                 streamOutcome = new TurnOutcome.Success(reply, Map.of("source", "knowledge"));
@@ -633,7 +635,9 @@ public class AuraBotChatService {
                         request.getHistory(), request.getMessage(), maxTokens, sink,
                         trace != null ? trace.getTraceId() : null,
                         formSkill == null && request.getKnowledgeBaseIds() != null && !request.getKnowledgeBaseIds().isEmpty()
-                                ? text -> KnowledgeFactGuard.verify(request.getMessage(), text, contextAssembly.sourceTexts())
+                                ? text -> compare ? (KnowledgeFactGuard.preferModel(request.getMessage(),text,reply,
+                                        contextAssembly.sourceTexts()) ? text : reply)
+                                    : KnowledgeFactGuard.verify(request.getMessage(), text, contextAssembly.sourceTexts())
                                 : null);
             }
             endTraceForStreamOutcome(trace, streamOutcome);

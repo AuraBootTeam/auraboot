@@ -91,6 +91,7 @@ final class PdfParameterTables extends PDFTextStripper {
         }
         for (var line : lines) line.sort(Comparator.comparingDouble(Cell::x));
         ChannelGrid.extract(lines,getCurrentPageNo(),tables);
+        PageSpecs.extract(lines,getCurrentPageNo(),tables);
         for (int i=0;i<lines.size();i++) {
             var header = lines.get(i);
             if (header.size()<2 || header.size()>8 || !SpecificationTable.header(header.getFirst().text())) continue;

@@ -174,6 +174,11 @@ public class KnowledgeEvaluationService {
                     && KnowledgeFactGuard.containsFact(output.answer(),expected)
                     && KnowledgeFactGuard.supportedCandidate(question,output.answer(),text)));
         var delivery = KnowledgeFactGuard.deliver(question,output.answer(),output.evidence());
+        boolean preferred=KnowledgeFactGuard.preferModel(question,output.answer(),direct,output.evidence());
+        if (preferred) {
+            delivery=new KnowledgeFactGuard.Delivery(output.answer(),"model");
+            rawPass=row.retrievalPassed() && !refusal && KnowledgeFactGuard.containsFact(output.answer(),expected);
+        }
         boolean recovered = direct == null && "recovered".equals(delivery.route());
         if (recovered) {
             direct = delivery.text();
@@ -181,15 +186,15 @@ public class KnowledgeEvaluationService {
         }
         Boolean quotePass = quoted ? Boolean.valueOf(!refusal && row.retrievalPassed() && direct.contains(expected)
                 && !direct.contains("单位与原文不一致")) : null;
-        boolean passed = direct == null ? rawPass && "model".equals(delivery.route())
+        boolean passed = preferred ? rawPass : direct == null ? rawPass && "model".equals(delivery.route())
                 : quoted ? Boolean.TRUE.equals(quotePass) : refusal && row.retrievalPassed();
-        String route = direct == null ? delivery.route() : recovered ? "recovered" : quoted ? "excerpt" : "decline";
+        String route = preferred ? "model" : direct == null ? delivery.route() : recovered ? "recovered" : quoted ? "excerpt" : "decline";
         String reason = !row.retrievalPassed() ? "retrieval_miss" : rawPass ? "supported"
                 : refusal ? "expected_abstention" : !KnowledgeFactGuard.containsFact(output.answer(),expected)
                 ? "missing_reference" : "unverified_claims";
         EvaluationJudgment judgment = judge ? judgment(tenant,question,output) : null;
         var detail = new GenerationScore(output.model(),output.answer(),rawPass,quoted ? direct : null,
-                quotePass,direct == null ? delivery.text() : direct,route,passed,reason,judgment);
+                quotePass,preferred || direct == null ? delivery.text() : direct,route,passed,reason,judgment);
         return new EvaluationRow(row.input(),row.path(),row.warnings(),row.documents(),row.rank(),
                 row.retrievalPassed(),rawPass ? "accepted" : "rejected",passed,detail);
     }

@@ -6,6 +6,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static com.auraboot.framework.aurabot.service.KnowledgeFactGuard.*;
 
 class KnowledgeFactGuardTest {
+    @Test void onlyPreservesAnExactUnqualifiedModelClaim() {
+        String q="YY81 的功率是多少？";
+        String direct="匹配到以下原文，请核对适用条件。\n\n`YY81 · PDF p.2 · 功率 42W`";
+        var evidence=List.of("# Specification: YY81\tPDF p.2\n功率\t42W");
+        assertThat(preferModel(q,"YY81 的功率为 42W。",direct,evidence)).isTrue();
+        for (String wrong:List.of("YY81的功率为42mW","YY82的功率为42W","YY81的功率为≤42W","YY81的功率为42W。可以过载"))
+            assertThat(preferModel(q,wrong,direct,evidence)).isFalse();
+        assertThat(preferModel(q,"YY81的功率为42W",direct.replace("42W","42W 仅低温"),evidence)).isFalse();
+    }
+
     @Test
     void rejectsSignedDecimalChangesExtraClaimsAndImplicitConversions() {
         var sources = List.of("冷藏温度为-4.5℃。", "间隔为十分钟。");

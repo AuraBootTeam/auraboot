@@ -107,6 +107,8 @@ public class QueryRewriteService {
         if (queryTerms.isEmpty()) return results;
 
 
+        boolean manual=query.length()<=300 && SpecificationTable.subjects(query).size()==1
+                && results.stream().anyMatch(r -> r.getContent().matches("(?s).*(?:指南|手册|规格书|说明书).*"));
         // Score each result by term overlap
         List<ScoredResult> scored = results.stream()
                 .map(r -> {
@@ -125,6 +127,7 @@ public class QueryRewriteService {
                     // Combined score: 60% hybrid (vector+bm25) + 40% term overlap
                     double rerankedScore = 0.6 * r.getHybridScore() + 0.4 * overlapScore;
 
+                    if (manual) rerankedScore+=0.45*TechnicalPassage.lineCoverage(query,r.getContent());
                     return new ScoredResult(r, rerankedScore);
                 })
                 .sorted(Comparator.comparingDouble(ScoredResult::score).reversed())

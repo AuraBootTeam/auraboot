@@ -34,6 +34,18 @@ final class TechnicalPassage {
         return terms;
     }
 
+    // Count informative Chinese bigrams on the same line, excluding boilerplate and product IDs.
+    static double lineCoverage(String question,String text) {
+        if (text.length()>8000 || !text.contains("\n")) return 0;
+        var focus=anchors(question.replaceAll("是多少|是多少个|什么|请问|分别|哪些|多少|哪个"," "));
+        if (focus.size()<2) return 0;
+        return text.lines().limit(100).mapToDouble(line -> {
+            var shared=anchors(line);
+            shared.retainAll(focus);
+            return shared.size()<2 ? 0 : (double)shared.size()/focus.size();
+        }).max().orElse(0);
+    }
+
     static String quote(String question, List<RetrievalResult> rows) {
         if (question.length()>300 || rows.stream().map(RetrievalResult::getContent)
                 .anyMatch(s -> s.startsWith("@scope ") || s.contains("\t") || s.startsWith("# Sheet:"))) return null;

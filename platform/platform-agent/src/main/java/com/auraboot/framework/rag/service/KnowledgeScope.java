@@ -89,8 +89,12 @@ public final class KnowledgeScope {
 
     List<RetrievalResult> parameterRows(List<RetrievalResult> rows) {
         if (!parameterRequest()) return List.of();
-        return SpecificationTable.matchingRows(question,rows.stream().filter(r -> r.getContent()!=null
-                && r.getContent().startsWith(SpecificationTable.PREFIX) && applicable(r.getContent())).toList());
+        var eligible=rows.stream().filter(r -> r.getContent()!=null
+                && r.getContent().startsWith(SpecificationTable.PREFIX) && applicable(r.getContent())).toList();
+        var exact=SpecificationTable.matchingRows(question,eligible);
+        var pages=PageSpecs.select(question,eligible);
+        if (pages.isEmpty()) return exact;
+        return java.util.stream.Stream.concat(exact.stream(),pages.stream()).distinct().toList();
     }
 
     public boolean constrained() {
@@ -255,11 +259,24 @@ public final class KnowledgeScope {
 
     /** For exact controlled lookups, display source text without synthesizing values across records. */
     public String sourceExcerpt(List<RetrievalResult> rows) {
+        if (parameterRequest()) {
+            var projected=PageSpecs.quote(question,rows);
+            if (projected!=null) {
+                if (!SpecificationTable.matchingRows(question,rows).isEmpty())
+                    return "暂未找到唯一的表格依据，请核对来源。";
+                return projected;
+            }
+        }
         String excerpt=selectExcerpt(rows);
         if (excerpt!=null && excerpt.contains("匹配到以下原文") && parameterRequest()
-                && !ParameterAxis.covered(question,excerpt))
+                && (!ParameterAxis.covered(question,excerpt) || missingSubject(excerpt)))
             return "暂未找到与所问参数类型一致的完整依据，请核对原表。";
         return excerpt;
+    }
+
+    private boolean missingSubject(String excerpt) {
+        var qualifier=Pattern.compile("的([\\p{IsHan}]{2,10})(?:版本|型号|编号|序列号)(?:是多少|是什么|为多少)?[？?]?$").matcher(question);
+        return qualifier.find() && !excerpt.replace(" ","").contains(qualifier.group(1));
     }
 
     private String selectExcerpt(List<RetrievalResult> rows) {
