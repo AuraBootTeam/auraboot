@@ -179,6 +179,17 @@ describe('MetricStripBlockRenderer', () => {
     record.summary.read = 4;view.rerender(<MetricStripBlockRenderer block={block} runtime={runtime} />);
     expect(screen.getByTestId('metric-strip-item-read')).toHaveTextContent('4');expect(getData).not.toHaveBeenCalled();
   });
+  it('fits four compact indicators in two columns on phones', () => {
+    const runtime = makeRuntime({ data: { summary: { count: 12 } } });
+    const block = {
+      id: 'compact-four', blockType: 'metric-strip', density: 'compact', columns: 4,
+      dataSource: 'summary',
+      metrics: ['a','b','c','d'].map(key => ({ key, label: key, valueField: 'count' })),
+    } as unknown as BlockConfig;
+    render(<MetricStripBlockRenderer block={block} runtime={runtime} />);
+    expect(screen.getByTestId('metric-strip')).toHaveClass('min-[360px]:grid-cols-2','xl:grid-cols-4');
+  });
+
   it('renders compact cards for dense operational workbenches', () => {
     const runtime = makeRuntime({ data: { summary: { availableCount: 12 } } });
     const block = {
