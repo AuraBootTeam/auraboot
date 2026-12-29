@@ -1,3 +1,4 @@
+import { PageHighlights } from '../PageHighlights';
 import { dashboardPreview, type InitialBoard } from './dashboardPreview';
 import { Discussion } from './Discussion';
 import { ReadingAnalysis } from '../ReadingAnalysis';
@@ -15,7 +16,7 @@ import { ChartArea } from '../charts/Board';
 import { useBus } from '../panel/Panel';
 import { LiveAnalysis, type Inspect } from './AnalysisPanel';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Archive, RefreshCw } from 'lucide-react';
+import { Archive, ArrowDownToLine, RefreshCw } from 'lucide-react';
 import { usePermission } from '~/contexts/AuthContext';
 import { request } from '../../services/reportDesignerService';
 import { buttonClass, useLabel } from './GridSetup';
@@ -323,6 +324,28 @@ function RuntimeContent({
     }, 0);
     return () => window.clearTimeout(timer);
   });
+  const charts = (content: ReactNode) =>
+    shown && (
+      <ChartArea
+        glance={dashboard}
+        initial={shown.board}
+        scope={input.pid + '.' + shown.job.revision}
+        rotation={rotation}
+        key={shown.job.runId}
+        id={shown.job.runId}
+      >
+        {content}
+      </ChartArea>
+    );
+  const sheet = shown && (
+    <LiveAnalysis
+      widthMm={primary ? (shown.plan.pages[0].frame?.paper ?? shown.plan).width : undefined}
+      key={shown.job.runId}
+      id={shown.job.runId}
+      plan={shown.plan}
+      render={render}
+    />
+  );
   const paperView = shown && (
     <ResultLineage
       key={'lineage:' + shown.job.runId}
@@ -331,22 +354,13 @@ function RuntimeContent({
       page={shown.plan.pages[0]}
     >
       <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
-      <ChartArea
-        initial={shown.board}
-        scope={input.pid + '.' + shown.job.revision}
-        rotation={rotation}
-        key={shown.job.runId}
-        id={shown.job.runId}
-      >
-        <LiveAnalysis
-          widthMm={primary ? (shown.plan.pages[0].frame?.paper ?? shown.plan).width : undefined}
-          key={shown.job.runId}
-          id={shown.job.runId}
-          plan={shown.plan}
-          render={render}
-        />
-      </ChartArea>
+      {dashboard ? sheet : charts(sheet)}
     </ResultLineage>
+  );
+  const reading = shown && (
+    <ReadingMode plan={shown.plan} manual={readingDetail} pick={setReadingDetail}>
+      {paperView}
+    </ReadingMode>
   );
   const previewPanel = (
     <>
@@ -373,7 +387,7 @@ function RuntimeContent({
           </a>
         </div>
       )}
-      {primary && result && !shown && (
+      {primary && !blocked && result && !shown && (
         <p role="status">
           {t('条件已修改，请重新查询。', 'Filters changed. Run the query again.')}
         </p>
@@ -388,8 +402,22 @@ function RuntimeContent({
           className="rounded bg-slate-100 p-3 max-md:flex max-md:flex-col max-md:p-1"
           data-testid="sealed-preview"
         >
+          {primary &&
+            !dashboard &&
+            !shown.plan.noData &&
+            !(shown.plan.pages[0].frame?.paper ?? shown.plan).imprint && (
+              <PageHighlights
+                key={shown.job.runId + ':' + shown.page + ':' + readingDetail}
+                page={shown.plan.pages[0]}
+              />
+            )}
+          {primary ? (dashboard ? charts(reading) : reading) : null}
           {primary && input.publication != null && (
-            <Discussion key={shown.job.jobId} job={shown.job.jobId} page={shown.page} />
+            <Discussion
+              key={'discussion:' + shown.job.jobId}
+              job={shown.job.jobId}
+              page={shown.page}
+            />
           )}
           {shown.plan.noData && (
             <p role="status" data-testid="empty-period" className="p-2 text-sm">
@@ -399,7 +427,10 @@ function RuntimeContent({
               )}
             </p>
           )}
-          <div className="mb-3 flex flex-wrap items-center gap-2 max-md:order-last max-md:mt-3">
+          <div
+            tabIndex={primary ? -1 : undefined}
+            className="reader-output mb-3 flex flex-wrap items-center gap-2 max-md:order-last max-md:mt-3"
+          >
             <b>
               {primary
                 ? shown.historical
@@ -447,13 +478,7 @@ function RuntimeContent({
                 </a>
               ))}
           </div>
-          {primary ? (
-            <ReadingMode plan={shown.plan} manual={readingDetail} pick={setReadingDetail}>
-              {paperView}
-            </ReadingMode>
-          ) : (
-            paperView
-          )}
+          {!primary && paperView}
         </section>
       )}
     </>
@@ -474,6 +499,21 @@ function RuntimeContent({
               <RefreshCw size={16} />
               {t('查询', 'Run query')}
             </button>
+            {dashboard && shown && !open && fileAccess && (permissions?.print || exportable) && (
+              <button
+                className={buttonClass + ' inline-flex items-center gap-1'}
+                onClick={(event) => {
+                  const target = event.currentTarget
+                    .closest('[data-testid="reader-query"]')
+                    ?.querySelector<HTMLElement>('.reader-output');
+                  target?.focus({ preventScroll: true });
+                  target?.scrollIntoView({ block: 'center' });
+                }}
+              >
+                <ArrowDownToLine size={15} />
+                {t('输出选项', 'Output options')}
+              </button>
+            )}
             {subscribe && (
               <button
                 disabled={blocked || busy}
@@ -490,12 +530,12 @@ function RuntimeContent({
                 {t('订阅', 'Subscribe to report')}
               </button>
             )}
-            <span className="text-sm text-slate-600">
+            <span role="status" className="text-sm text-slate-600">
               {reader === 'route'
                 ? t('请从关联业务记录打开此报表。', 'Open this report from its linked record.')
                 : blocked
                   ? t('请补全或修正查询条件。', 'Complete or correct the filters.')
-                  : shown
+                  : result || busy || err
                     ? null
                     : t('查询后可查看结果到期时间。', 'Expiry is shown after running the query.')}
             </span>

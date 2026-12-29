@@ -791,8 +791,28 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
     role: '*',
   });
   await page.goto('/reports/view/' + pid);
-  await sealBlock(page);
   const dashboard = page.getByTestId('linked-dashboard');
+  await test.step('UX03 read and filter the primary chart before opening run history', async () => {
+    const reader = page.getByTestId('reader-query');
+    const first = reader.getByTestId('native-chart').first();
+    const marks = first.locator('[data-mark] rect');
+    await expect(marks).toHaveCount(3, { timeout: 25000 });
+    await expect(first.locator('dl')).toContainText('East100');
+    await expect(first.getByTestId('native-plot')).toBeInViewport({ ratio: 0.99 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(first.locator('dl')).toBeInViewport({ ratio: 0.99 });
+    const east = dashboard.getByRole('button', { name: 'East', exact: true });
+    await east.click();
+    await expect(east).toHaveAttribute('aria-pressed', 'true');
+    await expect(marks).toHaveCount(1, { timeout: 15000 });
+    await expect(first.locator('dl')).toHaveText('East100');
+    await expect(reader.getByTestId('readable-detail')).toContainText('East');
+    await expect(reader.getByTestId('readable-detail')).not.toContainText('West');
+    await east.click();
+    await expect(marks).toHaveCount(3, { timeout: 15000 });
+    await page.setViewportSize({ width: 1660, height: 1200 });
+  });
+  await sealBlock(page);
   const charts = page.getByTestId('native-chart'),
     marks = charts.first().locator('[data-mark] rect');
   await expect(marks).toHaveCount(3, { timeout: 15000 });
@@ -825,7 +845,9 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
   await page.screenshot({ path: test.info().outputPath('native-dashboard.png') });
   await dashboard.locator('[aria-pressed=true]').first().click();
   await expect(marks).toHaveCount(3);
-  const area = page
+  const single = page.getByTestId('global-panel').locator('.reader-single');
+  await single.locator('summary').click();
+  const area = single
     .locator('fieldset')
     .filter({ hasText: /销售区域/ })
     .first();
@@ -845,7 +867,7 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
   await expect(charts.first()).toContainText('300', { timeout: 5000 });
   const selectedWest = area.getByRole('button', { name: 'West', exact: true });
   await expect(selectedWest).toHaveAttribute('aria-pressed', 'true');
-  await expect(selectedWest).toHaveCSS('background-color', /rgb\((29, 78, 216|30, 64, 175)\)/);
+  await expect(selectedWest).toHaveCSS('background-color', 'rgb(85, 69, 206)');
   await expect(selectedWest).toHaveCSS('color', 'rgb(255, 255, 255)');
   await test.step('Keep the reader’s paper view through mobile dashboard queries', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
