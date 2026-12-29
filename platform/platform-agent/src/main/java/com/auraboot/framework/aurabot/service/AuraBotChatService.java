@@ -649,12 +649,19 @@ public class AuraBotChatService {
     // System prompt
     // =========================================================================
 
+    private static final java.util.regex.Pattern LIVE_FACT = java.util.regex.Pattern.compile(
+            "(?:今天|当前|现在|本月|实时|此刻|目前).{0,30}(?:库存|报警|投诉|在制数量|产量|工单进度)"
+            + "|(?:库存|报警|投诉|在制数量|产量|工单进度).{0,20}(?:今天|当前|现在|本月|实时|此刻|目前)");
+
     static String knowledgeOnlyReply(ChatRequest request, boolean hasTools, boolean empty, String excerpt) {
         if (hasTools || request.getKnowledgeBaseIds() == null || request.getKnowledgeBaseIds().isEmpty()) {
             return null;
         }
-        if (!empty) return excerpt;
         String message = Objects.toString(request.getMessage(), "");
+        if (LIVE_FACT.matcher(message).find()) {
+            return "暂未找到可核验的实时业务数据。请查询获授权的业务系统，知识库不能确认当前状态。";
+        }
+        if (!empty) return excerpt;
         return message.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)
                 ? "抱歉，暂未找到适用的知识库依据。请补充条件或转接人工客服。"
                 : "No applicable knowledge was found. Please clarify the request or contact a human agent.";

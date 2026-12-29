@@ -71,4 +71,14 @@ class KnowledgeScopeTest {
         assertThat(scope.filter(List.of(batch, row("PO-530 客户 Y"), shipping)))
                 .containsExactly(batch, shipping);
     }
+
+    @Test
+    void rejectsUnconfirmedProcessSettingsAndMissingPrice() {
+        var query = new KnowledgeScope("MX7 当前峰值温度");
+        assertThat(query.filter(List.of(row("MX7 峰值温度 200"), row("MX7 草稿 现行版"),
+                row("@scope product=MX7\n峰值温度 200"),
+                row("@scope product=MX7;status=active;status=active\n峰值温度 200")))).isEmpty();
+        assertThat(query.matchesDocument("@scope product=MX7;status=active\n峰值温度 200")).isTrue();
+        assertThat(new KnowledgeScope("AP90 油滤采购单价").matchesDocument("AP90 每运行1200小时更换油滤")).isFalse();
+    }
 }

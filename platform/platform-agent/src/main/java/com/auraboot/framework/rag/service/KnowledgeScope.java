@@ -15,10 +15,12 @@ public final class KnowledgeScope {
     private static final Pattern TOKEN = Pattern.compile("[A-Z0-9]+(?:[-_./][A-Z0-9]+)*", Pattern.CASE_INSENSITIVE);
     private static final Pattern FACTORY = Pattern.compile("([\\p{IsHan}]{2,8}(?:工厂|厂))");
     private static final Pattern WITHDRAWN = Pattern.compile(
-            "(?:已作废|已失效|已废止|status=(?:withdrawn|obsolete|expired|draft)\\b)", Pattern.CASE_INSENSITIVE);
+            "(?:作废|失效版|已失效|废止|草稿|未批准|未生效|非现行|status=(?:withdrawn|obsolete|expired|draft)\\b)", Pattern.CASE_INSENSITIVE);
     private static final Pattern REVISION = Pattern.compile("(?i)(?:V|REV)[0-9]+(?:\\.[0-9]+)*");
     private static final Pattern CONTROLLED_LOOKUP = Pattern.compile(
             "替代料|替代品|首查|先查|峰值温度|传送速度|炉温|阻值公差|工艺参数|故障码|报警代码");
+    private static final Pattern PROCESS = Pattern.compile("峰值温度|传送速度|炉温|工艺参数|工艺设定");
+    private static final Pattern CURRENT = Pattern.compile("现行版|当前有效|已批准|已生效");
     private static final Pattern TRACE = Pattern.compile("追溯|最终客户|发给|涉及.*客户|traceability", Pattern.CASE_INSENSITIVE);
     private final String question;
     private final Set<String> codes;
@@ -71,11 +73,14 @@ public final class KnowledgeScope {
         if (!factory.isEmpty() && !text.contains(factory)) return false;
         if (question.contains("开封前") && !text.contains("开封前")) return false;
         if (question.contains("开封后") && !text.contains("开封后")) return false;
+        if (question.contains("采购单价") && !text.contains("采购单价")) return false;
         if (text.startsWith("@scope ")) {
+            Set<String> fields = new LinkedHashSet<>();
             String header = text.lines().findFirst().orElseThrow();
             for (String field : header.substring(7).split(";")) {
                 String[] pair = field.strip().split("=", 2);
                 if (pair.length != 2 || pair[1].isBlank()) return false;
+                if (!fields.add(pair[0].strip())) return false;
                 String value = pair[1].strip();
                 switch (pair[0].strip()) {
                     case "factory", "product", "equipment" -> {
@@ -96,7 +101,9 @@ public final class KnowledgeScope {
                     default -> { return false; }
                 }
             }
+            return fields.contains("status");
         }
+        if (PROCESS.matcher(question).find() && !CURRENT.matcher(text).find()) return false;
         return true;
     }
 

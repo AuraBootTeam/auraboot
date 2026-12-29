@@ -19,4 +19,15 @@ class KnowledgeOnlyReplyTest {
         request.setMessage("Which component?");
         assertThat(AuraBotChatService.knowledgeOnlyReply(request, false, true, null)).contains("No applicable");
     }
+
+    @Test
+    void liveFactsRequireBusinessDataEvenWithStaticHits() {
+        var request = new ChatRequest();
+        request.setKnowledgeBaseIds(List.of("kb"));
+        for (String message : List.of("今天库存多少", "报警现在还有吗", "本月客户投诉数量", "当前可用库存")) {
+            request.setMessage(message);
+            assertThat(AuraBotChatService.knowledgeOnlyReply(request, false, false, "old")).contains("实时业务数据");
+            assertThat(AuraBotChatService.knowledgeOnlyReply(request, true, false, "old")).isNull();
+        }
+    }
 }
