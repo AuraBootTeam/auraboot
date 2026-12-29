@@ -2,6 +2,10 @@
 
 All notable changes to `@auraboot/cli`. Format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Add an npm quickstart and expand all seven Skills with relation, approval, access, recovery and readback checks.
+
 ## 2.0.0 — Agent development and delivery
 
 ### Breaking

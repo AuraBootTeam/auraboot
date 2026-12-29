@@ -1,6 +1,6 @@
 # Purchase requests
 
-This OSS plugin links suppliers, purchase requests, lines and notification records. Start in the repository root using the [CLI setup](../../AGENTS.md). Use a disposable business tenant with permission to install plugins and create test members. Set AURA_API_URL to the API origin, AURA_TEST_TENANT to the exact decimal tenant ID and AURA_TOKEN to its installer JWT in a private environment. Use HTTPS or loopback.
+This OSS plugin links suppliers, purchase requests, lines and notification records. These fixtures require a checkout. Start at the repository root using the [source setup](../../AGENTS.md) or [an external CLI](#test-an-external-cli-installation). For your own project without a checkout, use the [business acceptance guide](../../docs/system-reference/agent/testing.md). Use a disposable business tenant with permission to install plugins and create test members. Set AURA_API_URL to the API origin, AURA_TEST_TENANT to the exact decimal tenant ID and AURA_TOKEN to its installer JWT in a private environment. Use HTTPS or loopback.
 
 ## Install and inspect
 
@@ -126,7 +126,7 @@ Cleanup uses one generated text marker per fixture, stores returned PIDs in memo
 
 ## Test an external CLI installation
 
-Install the approved CLI archive in an empty project. Set these variables in
+Follow the [npm quickstart](../../docs/system-reference/agent/README.md) in a separate directory or install the approved CLI archive in an empty project. Point AURA_CLI_PROJECT at the absolute project root containing node_modules, return to the repository root and keep the external CLI on PATH. Set these variables in
 the shell used for the rehearsals above. The example fails on a missing,
 linked or mismatched package. Unset both to resume source development.
 

@@ -41,3 +41,7 @@ Fix every reported error (`code` / `path` / `expected` / `agentInstruction`) bef
 ## Verify it renders
 
 A green validator proves the DSL is legal, **not** that the page works. After import, open the page and confirm data renders and each action button does something. If a generic renderer silently ignores your config, that is a bug — surface it, don't paper over it.
+
+## Verify a page action
+
+For a Workbench command.execute check args.command and args.reload. Inspect the table action schema separately before reusing a button. Run `aura diagnose page <code> -d .`. As a business user, submit an empty form and verify no record appeared. Submit valid data, reload, then compare the persisted ID, translated labels, relation display value and available actions. Attempt the restricted command as an ungranted user through the API even if the button is hidden.

@@ -47,3 +47,7 @@ Returns aggregated JSON `{ ok, errorCount, errors[] }`; each error carries `code
 ## Then
 
 Hand off to `auraboot-ui-builder` to build pages over the model, or `auraboot-workflow` to add commands.
+
+## Check a relation end to end
+
+Use the CLI and bundled Skills for DSL development. No SDK or repository is required. Inspect `aura schema list` and `aura schema get field --examples` before declaring a relation. Resolve both model codes, stored key and display field against the actual definitions. Check the same codes in command inputs, pages and grants with `aura plugin validate . --strict` and `aura dsl diagnose`. A JSON Schema match alone cannot prove the lookup resolves. Link two parents to separate children and verify reassignment or deletion updates only the intended total.

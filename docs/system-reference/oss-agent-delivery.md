@@ -9,6 +9,8 @@ created: 2026-12-28
 
 ## 本轮收口
 
+第三方默认走 [Agent + DSL 指南](agent/README.md)，安装 CLI 和内置七个 Skills 即可离线开发。四个 SDK 包按外部接入和代码扩展需要选用。采购经验已整理为[业务断言](agent/testing.md)、[升级交付](agent/delivery.md)与[排障步骤](agent/troubleshooting.md)。完整示例脚本仍需源码和相应运行环境。
+
 工具链发包、平台 RC 和公开制品复验见[正式发布专项](oss-toolchain-release.md)。
 
 第四阶段的 19 项中，第一批 I01–I03、K04 和第二批 J01–J04、J06 共 9 项已验收。本轮在此结束。下方[任务表](#第四阶段采购全流程)保留 10 项后续工作，未设启动时间。前面各阶段的统计反映当时版本，当前能力和限制以下方采购验收记录及[生命周期矩阵](../../plugins/cli/LIFECYCLE.md)为准。

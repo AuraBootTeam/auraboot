@@ -41,3 +41,7 @@ aura plugin validate . --agent-mode      # fix all errors, then import
 ```
 
 A validator pass proves the command is well-formed, not that the button wired to it does anything. After import, execute the command (or drive the page action) and confirm the record actually changed — check via `aura query <model>` or the detail page.
+
+## Test the approval boundary
+
+Write a table of actor, starting state, command, next state and side effects. Check `aura schema get command --examples`, then `aura diagnose command <code> -d .`. Include reject and resubmit. Test the boundary on both sides of a routing threshold. After approval retry with a stale version and read the parent, children and event IDs back. Require a single successful transition and no duplicate effect.

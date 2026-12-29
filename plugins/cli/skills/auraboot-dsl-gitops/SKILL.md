@@ -44,3 +44,7 @@ For a standalone plugin run `aura plugin plan . --expect-tenant "$AURA_TEST_TENA
 ## Existing role grants
 
 Review grantUpgrades.before and grantUpgrades.after for each role. Stop on grantDrift. Use --sync-role-grants only on plugin apply with the reviewed digest and explicit authorization for all grant additions and removals. Requires a tenant administrator with role management permission. Verify after applying. A partial import requires a fresh plan before retrying.
+
+## Hand off a release
+
+Record the CLI and platform versions, tenant, plugin version, artifact checksum, plan digest, actual changes and independent business readback. Save backup references privately. After conflicts or partial failure, read live state again and obtain approval for the revised plan. Test recovery on disposable data, comparing IDs, totals and grants. Restoring plugin definitions alone cannot undo data writes or external events.

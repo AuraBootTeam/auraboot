@@ -4,6 +4,8 @@ User-facing documentation (guides, tutorials, API reference) lives at
 [auraboot.com/docs](https://www.auraboot.com/docs) — bilingual (English / 简体中文).
 This directory holds engineering-facing material that ships with the repository.
 
+Start with the [Agent + DSL guide](system-reference/agent/README.md) for CLI-only development, testing and delivery. See the [toolchain release matrix](system-reference/oss-toolchain-release.md) for published versions.
+
 ## Directory map
 
 | Directory | Contents |
