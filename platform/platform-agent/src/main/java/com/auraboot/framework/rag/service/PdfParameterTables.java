@@ -9,6 +9,7 @@ import org.apache.pdfbox.text.TextPosition;
 /** Preserve the normal PDF text stream. Reconstruct only unambiguous, aligned parameter tables. */
 final class PdfParameterTables extends PDFTextStripper {
     record Cell(float x, float y, String text) {}
+    private final AlignedTableCursor aligned=new AlignedTableCursor();
     private final ModelColumns columns=new ModelColumns();
     private final List<Cell> cells = new ArrayList<>();
     private final List<String> tables = new ArrayList<>();
@@ -39,6 +40,7 @@ final class PdfParameterTables extends PDFTextStripper {
         super.endPage(page);
         int count=tables.size();
         if (cells.size()<=3000 && tables.size()<500) extract(page);
+        else aligned.page(getCurrentPageNo(),List.of(),tables);
         columns.finish(getCurrentPageNo(),tables);
         if (output instanceof java.io.StringWriter writer) {
             String layer=writer.getBuffer().substring(offset);
@@ -109,6 +111,7 @@ final class PdfParameterTables extends PDFTextStripper {
             lines.getLast().add(cell);
         }
         for (var line : lines) line.sort(Comparator.comparingDouble(Cell::x));
+        aligned.page(getCurrentPageNo(),lines,tables);
         NativeFactGrid.project(page,getCurrentPageNo(),lines,tables);
         ChannelGrid.extract(lines,getCurrentPageNo(),tables);
         PageSpecs.extract(lines,getCurrentPageNo(),tables);

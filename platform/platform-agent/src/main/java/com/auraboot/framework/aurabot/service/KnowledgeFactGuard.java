@@ -104,6 +104,8 @@ public final class KnowledgeFactGuard {
     static Verdict check(String question, String answer, List<String> evidence) {
         if (answer == null || answer.isBlank()) return Verdict.UNVERIFIED_CONTEXT;
         if (wrongOperatingPoint(question,answer)) return Verdict.UNSUPPORTED_MEASURE;
+        if (OperationalRisk.requiresSource(question,answer) && !OperationalRisk.supported(question,answer,evidence)
+                && !StatementEquivalence.supported(answer,evidence)) return Verdict.UNVERIFIED_CONTEXT;
         if (!sensitive(answer) && !sensitive(question) && evidence.stream().noneMatch(s -> NEGATIVE.matcher(s).find())) {
             return Verdict.FREE_TEXT;
         }
@@ -144,13 +146,23 @@ public final class KnowledgeFactGuard {
     private record Scalar(String model,String location,String axis,String field,String value,String condition,String source) {}
     private static final String QUANTITY_VALUE="[≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *(?:[a-zA-ZμµΩ℃°%/]+(?: *[AD]C)?|小时|分钟|秒|片|个)?";
     private static final Pattern SCALAR=Pattern.compile(
-            "`([A-Za-z][A-Za-z0-9_.,/-]+(?: [A-Za-z0-9_./-]+)?) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
+            "`([A-Za-z][A-Za-z0-9_.,/-]+(?: [A-Za-z0-9_./-]+){0,2}) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
             +"([a-zA-Z0-9/\\p{IsHan}]{2,32})[ \\t]+(("+QUANTITY_VALUE+"(?: *[~～—–×*] *"+QUANTITY_VALUE+")?)"
             +"(?:[（(] *@ *([^（）()]{1,36})[）)]| · ([\\p{IsHan}]{2,12}))?)`");
 
     private static String surface(String text) {
         return text.replaceAll("[ \\p{Zs}]","").replace("°C","℃").replace('−','-')
                 .replace("<=","≤").replace(">=","≥").replaceAll("(?<=[0-9℃])至(?=[+−0-9-])","~").replace('～','~').replace('—','~').replace('–','~');
+    }
+
+    /** Align a printed space with a hyphen before a numeric suffix. Never remove a separator. */
+    private static String spelledModel(String model,String question) {
+        if (question.contains(model)) return model;
+        if (model.matches("[A-Za-z]{2,24}-[0-9]{1,8}")) {
+            String spaced=model.replace('-',' ');
+            if (question.contains(spaced)) return spaced;
+        }
+        return "";
     }
 
     private static List<Scalar> scalars(String question,String direct) {
@@ -161,7 +173,9 @@ public final class KnowledgeFactGuard {
         String rest=surface(question);
         for (String row:rows) {
             var m=SCALAR.matcher(row);
-            if (!m.matches() || !question.contains(m.group(1))) return List.of();
+            if (!m.matches()) return List.of();
+            String model=spelledModel(m.group(1),question);
+            if (model.isEmpty()) return List.of();
             String axis=m.group(3)==null ? "" : m.group(3);
             String condition=m.group(7)!=null ? m.group(7) : m.group(8);
             condition=condition==null ? "" : surface(condition);
@@ -171,7 +185,7 @@ public final class KnowledgeFactGuard {
                 rest=rest.replace(phrase,"");
             }
             if (!question.contains(axis)) return List.of();
-            rest=rest.replace(surface(m.group(1)),"").replace(axis,"");
+            rest=rest.replace(surface(model),"").replace(axis,"");
             var fact=new Scalar(m.group(1),m.group(2),axis,m.group(4),surface(m.group(6)),condition,m.group(5).replace(" ",""));
             if (facts.stream().anyMatch(f->f.model.equals(fact.model) && f.axis.equals(axis)
                     && f.field.equals(fact.field))) return List.of();
@@ -190,7 +204,7 @@ public final class KnowledgeFactGuard {
             }
             rest=rest.replace(field,"");
         }
-        if (!rest.replaceAll("分别|是多少|多少|是什么|[的和与及、，,？?]","").isEmpty()) return List.of();
+        if (!rest.replaceAll("参数表里的|参数表中|分别|是多少|多少|是什么|有几个|[的和与及、，,？?]","").isEmpty()) return List.of();
         return facts;
     }
 
@@ -207,30 +221,33 @@ public final class KnowledgeFactGuard {
         return body;
     }
 
-    private static boolean completeQuote(String answer,String body,List<String> evidence) {
+    private static boolean completeQuote(String question,String answer,String body,List<String> evidence) {
         if (body.isEmpty() || evidence.size()!=1) return false;
         String source=evidence.getFirst();
         if (source.startsWith("@scope ") && source.contains("\n")) source=source.substring(source.indexOf('\n')+1);
         if (!body.equals(source.strip()) || answer.contains("`")) return false;
-        // Equality, not fragment containment. A condition or an additional assertion changes the key.
+        // Scoped records always require the entire statement, including every qualification.
         String key=StatementEquivalence.canonical(body);
-        return key.length()>=4 && key.equals(StatementEquivalence.canonical(answer));
+        return key.length()>=4 && (key.equals(StatementEquivalence.canonical(answer))
+                || !evidence.getFirst().startsWith("@scope ") && BoundRecord.supported(question,answer,body));
     }
 
     static boolean canCompare(String question,String direct,List<String> evidence) {
         if (!scalars(question,direct).isEmpty() || SheetClaim.bind(question,direct,evidence)!=null) return true;
         String body=proseQuote(question,direct);
-        return evidence!=null && evidence.size()==1 && evidence.getFirst()!=null && completeQuote(body,body,evidence);
+        return evidence!=null && evidence.size()==1 && evidence.getFirst()!=null && completeQuote(question,body,body,evidence);
     }
 
     /** Preserve order-independent complete claims. Never discard a condition, sign or duplicate a field. */
     public static boolean preferModel(String question,String answer,String direct,List<String> evidence) {
         if (answer==null || answer.length()>500 || evidence==null || evidence.isEmpty()) return false;
+        if (question==null || OperationalRisk.requiresSource(question,answer)
+                && !OperationalRisk.supported(question,answer,evidence)) return false;
         var facts=scalars(question,direct);
         if (evidence.size()>8 || evidence.stream().anyMatch(s->s==null || s.length()>16000)) return false;
         if (facts.isEmpty()) {
             var cell=SheetClaim.bind(question,direct,evidence);
-            return cell!=null ? cell.matches(answer) : completeQuote(answer,proseQuote(question,direct),evidence);
+            return cell!=null ? cell.matches(answer) : completeQuote(question,answer,proseQuote(question,direct),evidence);
         }
         var remaining=new java.util.ArrayList<>(facts);
         Scalar first=facts.getFirst();
@@ -246,7 +263,15 @@ public final class KnowledgeFactGuard {
             Scalar bound=null;
             for (var fact:remaining) {
                 if (unitMismatch(question,fact.value)) return false;
-                String prefix=Pattern.quote(surface(fact.model))+"的?"+Pattern.quote(fact.axis);
+                String literal=Pattern.quote(surface(fact.model));
+                String printed=spelledModel(fact.model,question);
+                if (!printed.equals(fact.model)) {
+                    if (evidence.stream().anyMatch(s->s.startsWith("# Specification: "+printed+"\t"))) return false;
+                    String alias=Pattern.quote(printed).replace(" ","\\E +\\Q");
+                    if (answer.matches("(?s).*"+alias+".*"))
+                        literal="(?:"+literal+"|"+Pattern.quote(surface(printed))+")";
+                }
+                String prefix=literal+"的?"+Pattern.quote(fact.axis);
                 if (shared && remaining.size()<facts.size()) prefix="(?:"+prefix+")?";
                 if (shared && remaining.size()==facts.size()) prefix="(?:"+Pattern.quote(surface(fact.model))+"的?)?"+Pattern.quote(fact.axis)+"的?";
                 if (facts.size()==1 && fact.axis.isEmpty()) prefix="(?:"+prefix+")?";
@@ -265,7 +290,7 @@ public final class KnowledgeFactGuard {
                     };
                     predicate="(?:"+predicate+"|"+field+"(?:是|为)?"+boundWord+Pattern.quote(fact.value.substring(1))+")";
                 }
-                if (fact.value.matches("[0-9]{1,6}") && fact.field.matches(".*(?:通道|接口|端口|个数|数量)$"))
+                if (fact.value.matches("[0-9]{1,6}") && fact.field.matches(".*(?:通道|接口|端口|个数|数量|自由度)$"))
                     predicate="(?:"+predicate+"个?|"+field+"数量(?:是|为)"+value+"个?|(?:有|包含|具有)"+value+"个"+field+")";
                 if (!claim.matches(prefix+predicate+"[.]?")) continue;
                 boolean verified=evidence.stream().anyMatch(source -> source.lines().findFirst().orElse("")
@@ -304,6 +329,8 @@ public final class KnowledgeFactGuard {
     }
 
     public static Delivery deliver(String question, String answer, List<String> evidence) {
+        if (OperationalRisk.requiresSource(question,answer) && !OperationalRisk.supported(question,answer,evidence))
+            return new Delivery(decline(question),"blocked");
         return switch (check(question, answer, evidence)) {
             case FREE_TEXT, EXACT_SOURCE, EQUIVALENT -> new Delivery(answer,"model");
             default -> EvidenceRecovery.find(question,answer,evidence)
