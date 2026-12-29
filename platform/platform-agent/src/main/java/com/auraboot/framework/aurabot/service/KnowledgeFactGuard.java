@@ -141,28 +141,57 @@ public final class KnowledgeFactGuard {
 
     public record Delivery(String text, String route) {}
 
+    private record Scalar(String model,String field,String value) {}
     private static final Pattern SCALAR=Pattern.compile(
-            "`([A-Za-z][A-Za-z0-9_./-]+) · PDF p[.]\\d+ · ([\\p{IsHan}]{2,16})[ \\t]+"
-            +"([≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *[a-zA-ZμµΩ℃%]+)`$");
+            "`([A-Za-z][A-Za-z0-9_./-]+) · (?:PDF p[.]\\d+|Text) · ([\\p{IsHan}]{2,24})[ \\t]+"
+            +"([≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *[a-zA-ZμµΩ℃%]+)`");
 
-    static boolean canCompare(String question,String direct) {
-        if (direct==null || !direct.startsWith("匹配到以下原文") || direct.chars().filter(c -> c=='`').count()!=2)
-            return false;
-        var field=SCALAR.matcher(direct);
-        return field.find() && question.replace(" ","").matches(Pattern.quote(field.group(1))
-                +"的?"+Pattern.quote(field.group(2))+"(?:是多少|多少|是什么)[？?]?");
+    private static List<Scalar> scalars(String question,String direct) {
+        if (question==null || direct==null || !direct.startsWith("匹配到以下原文") || direct.length()>700) return List.of();
+        String[] rows=direct.substring(direct.indexOf('\n')+1).strip().split("\\n");
+        if (rows.length>4) return List.of();
+        var facts=new java.util.ArrayList<Scalar>();
+        String rest=question.replace(" ","");
+        for (String row:rows) {
+            var m=SCALAR.matcher(row);
+            if (!m.matches() || !question.contains(m.group(1)) || !question.contains(m.group(2))) return List.of();
+            rest=rest.replace(m.group(1),"").replace(m.group(2),"");
+            facts.add(new Scalar(m.group(1),m.group(2),m.group(3).replace(" ","")));
+        }
+        if (!rest.replaceAll("分别|是多少|多少|是什么|[的和与及、，,？?]","").isEmpty()) return List.of();
+        return facts;
     }
 
-    /** A concise answer can replace a single unqualified scalar citation only with the same full claim. */
+    static boolean canCompare(String question,String direct) {
+        return !scalars(question,direct).isEmpty();
+    }
+
+    /** Preserve order-independent complete claims. Never discard a condition, sign or duplicate a field. */
     public static boolean preferModel(String question,String answer,String direct,List<String> evidence) {
-        if (answer==null || answer.length()>180 || !canCompare(question,direct) || evidence.size()!=1) return false;
-        var field=SCALAR.matcher(direct);
-        if (!field.find()) return false;
-        String model=field.group(1), label=field.group(2), value=field.group(3).replace(" ","");
-        String source=evidence.getFirst().replaceAll("\\s","");
-        if (!source.contains(model) || !source.contains(label+value) || unitMismatch(question,value)) return false;
-        return answer.replace(" ","").matches(Pattern.quote(model)+"的?"+Pattern.quote(label)
-                +"(?:是|为|[:：])"+Pattern.quote(value)+"[。.]?");
+        if (answer==null || answer.length()>500 || evidence==null || evidence.isEmpty()) return false;
+        var facts=scalars(question,direct);
+        if (facts.isEmpty() || evidence.size()>facts.size()) return false;
+        var remaining=new java.util.ArrayList<>(facts);
+        String[] claims=answer.strip().replace(" ","").split("[。；;\\n]+");
+        if (claims.length!=facts.size()) return false;
+        for (String claim:claims) {
+            Scalar bound=null;
+            for (var fact:remaining) {
+                if (unitMismatch(question,fact.value)) return false;
+                String prefix=Pattern.quote(fact.model)+"的?";
+                if (facts.size()==1) prefix="(?:"+prefix+")?";
+                if (!claim.matches(prefix+Pattern.quote(fact.field)+"(?:是|为|[:：])"+Pattern.quote(fact.value)+"[.]?")) continue;
+                boolean verified=evidence.stream().anyMatch(source -> source.lines().findFirst().orElse("")
+                        .startsWith("# Specification: "+fact.model+"\t") && source.lines()
+                        .anyMatch(s->s.replace(" ","").equals(fact.field+"\t"+fact.value)));
+                if (!verified) return false;
+                bound=fact;
+                break;
+            }
+            if (bound==null) return false;
+            remaining.remove(bound);
+        }
+        return remaining.isEmpty();
     }
 
     public static String verify(String question, String answer, List<String> evidence) {

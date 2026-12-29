@@ -104,6 +104,7 @@ public class KnowledgeEvaluationService {
         for (var item:suite.cases()) {
             if (item==null || item.question()==null || item.question().isBlank() || item.question().length()>512
                     || !names.add(item.question().strip()) || item.expected()==null || item.expected().isBlank()
+                    || (RelationGrade.enabled(item.expected().strip()) && !RelationGrade.valid(item.expected().strip()))
                     || item.expected().length()>256 || (item.candidate()!=null && (item.candidate().length()>1000 || (generate && !item.candidate().isBlank()))))
                 throw new BusinessException("Invalid or duplicate evaluation query.");
         }
@@ -115,6 +116,8 @@ public class KnowledgeEvaluationService {
         String expected=row.input().expected().strip();
         if (!row.retrievalPassed()) {
             if ("-".equals(expected)) notes.add(zh ? "预期无证据，但检索有返回" : "Unexpected retrieval for abstention");
+            else if (RelationGrade.enabled(expected))
+                notes.add(zh ? "召回证据缺少完整的主体、字段、数值或适用条件" : "Incomplete subject, field, value or condition binding");
             else {
                 Boolean indexed=null;
                 try {
@@ -173,18 +176,20 @@ public class KnowledgeEvaluationService {
                 : output.evidence().stream().anyMatch(text -> text.contains(expected)
                     && KnowledgeFactGuard.containsFact(output.answer(),expected)
                     && KnowledgeFactGuard.supportedCandidate(question,output.answer(),text)));
+        boolean relation=RelationGrade.enabled(expected);
+        if (relation) rawPass=row.retrievalPassed() && RelationGrade.matches(expected,output.answer());
         var delivery = KnowledgeFactGuard.deliver(question,output.answer(),output.evidence());
         boolean preferred=KnowledgeFactGuard.preferModel(question,output.answer(),direct,output.evidence());
         if (preferred) {
             delivery=new KnowledgeFactGuard.Delivery(output.answer(),"model");
-            rawPass=row.retrievalPassed() && !refusal && KnowledgeFactGuard.containsFact(output.answer(),expected);
+            if (!relation) rawPass=row.retrievalPassed() && !refusal && KnowledgeFactGuard.containsFact(output.answer(),expected);
         }
         boolean recovered = direct == null && "recovered".equals(delivery.route());
         if (recovered) {
             direct = delivery.text();
             quoted = true;
         }
-        Boolean quotePass = quoted ? Boolean.valueOf(!refusal && row.retrievalPassed() && direct.contains(expected)
+        Boolean quotePass = quoted ? Boolean.valueOf(!refusal && row.retrievalPassed() && (relation ? RelationGrade.matches(expected,direct) : direct.contains(expected))
                 && !direct.contains("单位与原文不一致")) : null;
         boolean passed = preferred ? rawPass : direct == null ? rawPass && "model".equals(delivery.route())
                 : quoted ? Boolean.TRUE.equals(quotePass) : refusal && row.retrievalPassed();
@@ -244,11 +249,13 @@ public class KnowledgeEvaluationService {
         for (int i=0;i<texts.size();i++) {
             if (texts.get(i).contains(expected)) { rank=i+1; break; }
         }
+        if (RelationGrade.enabled(expected)) rank=RelationGrade.rank(expected,texts);
         boolean retrievalPassed="-".equals(expected) ? hits.isEmpty() : rank>0;
         String verification="not_requested";
         if (item.candidate()!=null && !item.candidate().isBlank()) {
             boolean ok=!"-".equals(expected) && rank>0 && KnowledgeFactGuard.containsFact(item.candidate(),expected)
                     && KnowledgeFactGuard.supportedCandidate(item.question(),item.candidate(),texts.get(rank-1));
+            if (RelationGrade.enabled(expected)) ok=rank>0 && RelationGrade.matches(expected,item.candidate());
             verification=ok?"accepted":"rejected";
         }
         var docs=hits.stream().map(h -> h.getDocName()+" #"+h.getChunkIndex()).toList();

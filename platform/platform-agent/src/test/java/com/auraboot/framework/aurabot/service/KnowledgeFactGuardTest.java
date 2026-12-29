@@ -6,6 +6,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static com.auraboot.framework.aurabot.service.KnowledgeFactGuard.*;
 
 class KnowledgeFactGuardTest {
+    @Test void coordinatedClaimsCanReorderButCannotSwapValuesOrOmitModels() {
+        String q="GT55 和 GT56 重量分别是多少？";
+        String direct="匹配到以下原文，请核对适用条件。\n\n`GT55 · PDF p.8 · 重量 5kg`\n`GT56 · PDF p.8 · 重量 8kg`";
+        var evidence=List.of("# Specification: GT55\tPDF p.8\n重量\t5kg","# Specification: GT56\tPDF p.8\n重量\t8kg");
+        assertThat(preferModel(q,"GT56 重量为8kg；GT55 重量为5kg。",direct,evidence)).isTrue();
+        assertThat(preferModel(q,"GT55 重量为8kg；GT56 重量为5kg。",direct,evidence)).isFalse();
+        assertThat(preferModel(q,"GT55 重量为5kg。",direct,evidence)).isFalse();
+    }
+
     @Test void onlyPreservesAnExactUnqualifiedModelClaim() {
         String q="YY81 的功率是多少？";
         String direct="匹配到以下原文，请核对适用条件。\n\n`YY81 · PDF p.2 · 功率 42W`";

@@ -76,6 +76,7 @@ final class SpecificationTable {
         int split = text.indexOf(APPENDIX);
         var tables = split<0 ? (markdown ? textTables(text) : List.<String>of())
                 : Arrays.asList(text.substring(split+APPENDIX.length()).split("\n\n"));
+        if (split<0 && tables.isEmpty()) tables=SectionFacts.project(text);
         List<String> chunks = new ArrayList<>();
         for (String table : tables) {
             var lines = table.lines().toList();
@@ -110,6 +111,7 @@ final class SpecificationTable {
             for (String line:lines.subList(1,lines.size())) {
                 String[] pair=line.split("\t",-1);
                 if (pair.length!=2 || pair[0].isBlank() || pair[1].isBlank() || line.length()>250) continue;
+                if (pair[0].startsWith("§ ")) continue;
                 if (!requested.isEmpty() || pair[0].contains(" · ")) {
                     if (ParameterAxis.matches(pair[0],requested))
                         matches.add(new Entry(title[0],title[1],pair[0],pair[1],hit));
@@ -144,6 +146,14 @@ final class SpecificationTable {
             if (question.matches(".*(?:额定|保护).*") && fields.stream().noneMatch(f->f.contains("额定") || f.contains("保护"))) return missing;
         }
         String rest=compact(MODEL.matcher(ParameterAxis.withoutAxes(question)).replaceAll(""));
+        if (matches.stream().anyMatch(m->m.location.equals("Text") && m.value.contains(" · "))) {
+            String[] parts=matches.getFirst().value.split(" · ",2);
+            if (parts.length!=2 || matches.stream().anyMatch(m->!m.value.endsWith(" · "+parts[1]))) return missing;
+            rest=rest.replace(compact(parts[1]),"");
+            for (String field:fields) rest=rest.replace(field,"");
+            if (!rest.replaceAll("工作条件|适用条件|测试条件|情况下|工况|条件|分别|是多少|多少|什么|[在的为是各时下和与、？?，,：:]","").isBlank())
+                return missing;
+        }
         if (!axes.isEmpty()) {
             rest=rest.replaceAll("额定输入|额定输出|过压保护|过流保护|输入|输出|额定|保护|电流|电压|功率|上限|下限|范围|最低|最高|最大|最小|到|伏特?|安培|瓦特?|分别|对比|以及|[和与及、的为是各有多少几什么哪些参数？?，,]","");
             if (!rest.isEmpty()) return missing;
