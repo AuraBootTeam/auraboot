@@ -34,6 +34,9 @@ export function verifyBundle(dir, built) {
   }
   const docs = text(join(dir, 'README.md'));
   assert.ok(text(join(dir, 'CHANGELOG.md')).includes('## ' + version + ' '));
+  for (const file of ['LICENSE.txt', 'NOTICE', 'LICENSE-SCOPE.md', 'LICENSE-LEGACY-2.0.txt']) {
+    assert.equal(text(join(dir, file)), text(join(root, file)), file);
+  }
   const skills = list(join(dir, 'skills')).filter(f => f.endsWith('/SKILL.md'));
   assert.ok(skills.length > 0 && docs.includes('the ' + skills.length + ' bundled skills'));
   for (const file of skills) {
@@ -58,7 +61,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [pack] = JSON.parse(run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', temp]));
     run('tar', ['-xzf', join(temp, pack.filename), '-C', temp]);
     verifyBundle(dir, built);
-    const cases = ['templates/create.test.mjs', 'schemas/dsl-registry.json', 'skills/auraboot-testing/SKILL.md', 'dist/index.js', 'README.md', 'package.json'];
+    const cases = ['templates/create.test.mjs', 'schemas/dsl-registry.json', 'skills/auraboot-testing/SKILL.md', 'dist/index.js', 'README.md', 'package.json', 'LICENSE.txt', 'NOTICE'];
     for (const file of cases) {
       const path = join(dir, file);
       const original = text(path);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const client = process.env.AURA_SKILL_CLIENT ?? 'codex';
 assert.ok(['codex', 'claude', 'cursor'].includes(client));
@@ -22,10 +22,10 @@ const json = (...args) => JSON.parse(aura('--agent-mode', ...args));
 const read = path => readFileSync(join(root, path), 'utf8');
 
 try {
-  const [pkg] = JSON.parse(run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', root],
-    0, process.cwd()));
+  const archive = process.argv[2] ? resolve(process.argv[2]) : join(root,
+    JSON.parse(run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', root], 0, process.cwd()))[0].filename);
   writeFileSync(join(root, 'package.json'), '{"private":true}');
-  run('npm', ['install', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', './' + pkg.filename]);
+  run('npm', ['install', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', archive]);
   const skills = ['data-modeling', 'dsl-gitops', 'permissions', 'runtime-ops', 'testing', 'ui-builder', 'workflow']
     .map(name => 'auraboot-' + name);
   // Exercise the installed binary, including nested commands and help exits.
@@ -102,6 +102,10 @@ try {
   assert.deepEqual(json('dsl', 'diagnose', '--dir', 'tickets').data.messages, []);
   report(0, 'plugin', 'validate', 'tickets', '--strict');
   const procurement = join(process.cwd(), '../../examples/procurement');
+  env.AURA_CLI_PROJECT = root;
+  env.AURA_CLI_VERSION = JSON.parse(readFileSync('package.json', 'utf8')).version;
+  run(process.execPath, [join(procurement, 'check-changes.mjs')]);
+  console.log('Procurement change checks passed using the installed package');
   assert.equal(json('test','generate',procurement,'--model','pofx_request','--out','approval').files.length,3);
   assert.ok(read('approval/create.test.mjs').includes('pofx:approve_request'));
   assert.ok(read('approval/create.spec.mjs').includes('pofx:create_supplier'));

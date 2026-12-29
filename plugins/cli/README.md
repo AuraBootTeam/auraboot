@@ -22,6 +22,24 @@ AuraBoot service or login. Run the build first after changing sources.
 Use the installed aura binary or invoke node with the absolute dist/index.js
 path. For local work use the bundled schemas. Verify live capabilities before import.
 
+### Install a verified local archive
+
+From an empty project, install the CLI tarball from the release rehearsal. Use
+Node 22 LTS or newer for this workflow. Check the archive digest against the
+approved manifest first. The CLI includes all seven Skills, MCP, schemas and
+templates. Back up customized Skill files before reinstalling them.
+
+```bash
+npm install --ignore-scripts --save-dev /absolute/path/auraboot-cli-2.0.0.tgz
+./node_modules/.bin/aura skills install --client codex --root .
+./node_modules/.bin/aura skills check --client codex --root .
+./node_modules/.bin/aura schema list
+```
+
+Use `claude` or `cursor` instead of `codex` for those layouts. Updating the CLI
+does not update copies in your project. Repeat install and check after upgrades.
+Run MCP with `aura mcp serve`. See LICENSE.txt and NOTICE for distribution terms.
+
 ### Local automation
 
 Use `--agent-mode` or `--format json` with `plugin init`, `plugin validate`,

@@ -5,7 +5,8 @@ see the [External Integration Guide](../../web-admin/public/docs/open-platform-i
 A deployed Web Admin serves it at `/docs/open-platform-integration.html`; the Open Platform
 management page links to the same packaged document.
 
-Published on npm: `npm install @auraboot/open-platform-sdk`
+Published baseline: `npm install @auraboot/open-platform-sdk@0.1.0`.
+For the 0.2.0 candidate, use `npm install --ignore-scripts /path/auraboot-open-platform-sdk-0.2.0.tgz` after verifying the archive.
 
 ```ts
 import { OpenPlatformClient } from "@auraboot/open-platform-sdk";

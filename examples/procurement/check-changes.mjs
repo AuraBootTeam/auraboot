@@ -1,9 +1,9 @@
+import { cliEntry } from './cli-entry.mjs';
 // Offline edits in disposable copies. The process is an analysis fixture only.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { build } from './build-full.mjs';
 
@@ -11,7 +11,7 @@ const root = mkdtempSync(join(tmpdir(), 'purchase-impact-'));
 const run = (args, expected = 0) => {
   const result = spawnSync(
     process.execPath,
-    [fileURLToPath(new URL('../../plugins/cli/dist/index.js', import.meta.url)), '--json', 'plugin', ...args],
+    [cliEntry, '--json', 'plugin', ...args],
     { encoding: 'utf8' },
   );
   assert.equal(result.status, expected, result.stderr + result.stdout.slice(-300));

@@ -7,7 +7,8 @@
 ## Install
 
 ```bash
-pnpm add @auraboot/plugin-sdk
+npm install --ignore-scripts /path/auraboot-dsl-types-0.0.2.tgz \
+  /path/auraboot-nav-model-0.0.1.tgz /path/auraboot-plugin-sdk-0.0.1.tgz
 ```
 
 ## Usage

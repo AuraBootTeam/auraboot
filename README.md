@@ -64,6 +64,8 @@ Full positioning rationale: [auraboot.com/docs/positioning](https://auraboot.com
 
 ## Public Demo Path
 
+For CLI and Skill development, start with the [source quickstart](AGENTS.md). See the [toolchain release checklist](docs/system-reference/oss-toolchain-release.md) for package availability.
+
 - **[Follow the project walkthrough](https://auraboot.com/showcase/project-progress)** with fictional customer data. No AI provider key is required.
 - **[1.1 RC1 downloads](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.1.0-rc.1)** include a Linux amd64 Core foundation archive. For the project example, use the full source below. The archive does not include the full demo.
 - **Trust posture:** [auraboot.com/trust](https://auraboot.com/trust) documents published release licensing, trademark boundaries, security contact, and SOC 2 readiness position. AuraBoot does not claim SOC 2 Type I or Type II certification today.
