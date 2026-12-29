@@ -4,6 +4,11 @@
   "description": "Dependency-free TypeScript client for AuraBoot Open Platform",
   "license": "Apache-2.0",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AuraBootTeam/auraboot.git",
+    "directory": "packages/open-platform-sdk"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

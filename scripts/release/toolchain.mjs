@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const repo = resolve(import.meta.dirname, '../..');
 const registry = 'https://registry.npmjs.org';
-const groups = { cli: ['cli'], open: ['open-platform-sdk'], plugin: ['dsl-types', 'nav-model', 'plugin-sdk'] };
+export const groups = { cli: ['cli'], open: ['open-platform-sdk'], plugin: ['dsl-types', 'nav-model', 'plugin-sdk'] };
 const source = name => join(repo, name === 'cli' ? 'plugins' : 'packages', name);
 const manifest = name => JSON.parse(readFileSync(join(source(name), 'package.json'), 'utf8'));
 const capture = (cmd, args, cwd = repo) => execFileSync(cmd, args, { cwd, encoding: 'utf8' }).trim();
@@ -27,6 +27,8 @@ export function inspect(name, out) {
   const packed = JSON.parse(capture('tar', ['-xOzf', path, 'package/package.json']));
   assert.equal(packed.name, pkg.name);
   assert.equal(packed.version, pkg.version);
+  assert.equal(packed.repository.url.replace(/^git\+/, ''), 'https://github.com/AuraBootTeam/auraboot.git');
+  assert.equal(packed.repository.directory, name === 'cli' ? 'plugins/cli' : 'packages/' + name);
   assert.ok(!packed.private && packed.license === pkg.license && packed.license);
   assert.ok(!JSON.stringify(packed).includes('workspace:'));
   for (const entry of contents) {
@@ -63,7 +65,7 @@ export async function verifyPublic(item, request = fetch) {
   const archive = registry + '/' + item.name + '/-/' + item.file.replace(/^auraboot-/, '');
   assert.equal(dist.tarball, archive);
   const bytes = Buffer.from(await (await read(archive)).arrayBuffer());
-  assert.equal(bytes.length, item.bytes);
+  if (item.bytes !== undefined) assert.equal(bytes.length, item.bytes);
   assert.equal(integrity(bytes), item.integrity, 'download differs');
 }
 
@@ -118,7 +120,12 @@ async function main([mode, group, destination, ...extra]) {
   if (mode === 'public') for (const item of packages) await verifyPublic(item);
   if (mode === 'prepare') {
     const files = packages.map(p => join(out, p.file));
-    for (const file of files) run('npm', ['publish', '--dry-run', '--ignore-scripts', '--registry', registry,
+    // The workflow rebuilds the full SDK graph for testing. Already published
+    // dependencies must not be submitted again, even for npm's version checks.
+    const selection = process.env.AURA_RELEASE_PACKAGE;
+    if (selection) assert.ok(names.includes(selection));
+    const candidates = selection ? [files[names.indexOf(selection)]] : files;
+    for (const file of candidates) run('npm', ['publish', '--dry-run', '--ignore-scripts', '--registry', registry,
       '--access', 'public', '--tag', 'latest', file], out);
     if (group === 'open') testOpen(files[0]);
     if (group === 'plugin') run(process.execPath, ['scripts/check-plugin-sdk-consumer.mjs', ...files]);
