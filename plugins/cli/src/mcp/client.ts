@@ -171,7 +171,7 @@ export async function connectToServer(
   timeoutMs = 15_000,
 ): Promise<McpConnection> {
   const client = new Client(
-    { name: 'aura-cli', version: '2.0.0' },
+    { name: 'aura-cli', version: '2.0.1' },
     { capabilities: {} },
   );
 
