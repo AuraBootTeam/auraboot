@@ -476,7 +476,7 @@
     "web-admin/app/framework/meta/rendering/blocks/MetricStripBlockRenderer.tsx": "6ce6e311876a73fe35772e654a7bfac43fc10a900a3f881f7723c58e8656b80e",
     "web-admin/app/framework/meta/rendering/blocks/PrerequisiteTableBlockRenderer.tsx": "1b408f9b8bf8ecd81acf1c1a512bd2869cea26b1214ee046d783544490686ebb",
     "web-admin/app/framework/meta/rendering/blocks/RecordInspectorBlockRenderer.tsx": "23640af887d6e21acf21c4b7db7ffd235ca67ef19ab9088c1f7f0d454d53af3f",
-    "web-admin/app/framework/meta/rendering/blocks/RepeaterBlockRenderer.tsx": "34567eeeb739d0fcbb3168710a19fc58de9ddd6437511b6588cb38ad5b77a84c",
+    "web-admin/app/framework/meta/rendering/blocks/RepeaterBlockRenderer.tsx": "a2d24c2c8495ee614efcdbb8f63b9373c50a528b2925da61f4994462204a3016",
     "web-admin/app/framework/meta/rendering/blocks/ReviewDrawerBlockRenderer.tsx": "f509f006f6db7874f591448a3873e0a9c8458d1f142256e32f4dd130fc52bd8a",
     "web-admin/app/framework/meta/rendering/blocks/RichTextBlockRenderer.tsx": "17f3c6c1bbfc06bd44f53b2970c76a074dc8ea3ecd3d82f4ebf5c79689b77ed6",
     "web-admin/app/framework/meta/rendering/blocks/SelectionInfoBlockRenderer.tsx": "ca746630ce8d673f991de4e4fb4bb80d94056ced733d3780dfcdaab4c13fba5e",
