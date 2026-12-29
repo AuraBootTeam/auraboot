@@ -23,6 +23,20 @@ public class QueryRewriteService {
 
     private final SynonymConfig synonymConfig;
 
+    private TenantVocabulary vocabulary;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setVocabulary(TenantVocabulary vocabulary) {
+        this.vocabulary = vocabulary;
+    }
+
+    ManufacturingTerms terms(Long tenantId, String question) {
+        if (vocabulary == null) return terms(question);
+        var dictionary = new LinkedHashMap<>(synonymConfig.getIndustry());
+        dictionary.putAll(vocabulary.current(tenantId).entries());
+        return ManufacturingTerms.from(question, dictionary);
+    }
+
     ManufacturingTerms terms(String question) {
         return ManufacturingTerms.from(question, synonymConfig.getIndustry());
     }
@@ -77,6 +91,10 @@ public class QueryRewriteService {
      * @return reranked list (highest relevance first)
      */
     public List<RetrievalResult> rerank(List<RetrievalResult> results, String query, int maxResults) {
+        return rerank(results, query, maxResults, terms(query == null ? "" : query));
+    }
+
+    List<RetrievalResult> rerank(List<RetrievalResult> results, String query, int maxResults, ManufacturingTerms terms) {
         if (results == null || results.isEmpty() || query == null || query.isBlank()) {
             return results != null ? results : List.of();
         }
@@ -88,7 +106,7 @@ public class QueryRewriteService {
 
         if (queryTerms.isEmpty()) return results;
 
-        ManufacturingTerms terms = terms(query);
+
         // Score each result by term overlap
         List<ScoredResult> scored = results.stream()
                 .map(r -> {

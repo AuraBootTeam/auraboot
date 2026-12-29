@@ -62,7 +62,7 @@ public final class KnowledgeScope {
         }
     }
 
-    private static Set<String> codes(String text) {
+    static Set<String> codes(String text) {
         Set<String> result = new LinkedHashSet<>();
         Matcher matcher = TOKEN.matcher(text.toUpperCase(Locale.ROOT));
         while (matcher.find()) {
@@ -93,6 +93,11 @@ public final class KnowledgeScope {
 
     String searchText(String query) {
         return terms.expand(query);
+    }
+
+    boolean supportsCell(List<RetrievalResult> rows) {
+        return codes.size() == 1 && !shipmentLookup()
+                && StructuredPassage.supportsCell(question, codes.iterator().next(), rows);
     }
 
     boolean supported(String text) {
@@ -232,6 +237,10 @@ public final class KnowledgeScope {
     /** For exact controlled lookups, display source text without synthesizing values across records. */
     public String sourceExcerpt(List<RetrievalResult> rows) {
         if (rows.isEmpty()) return null;
+        if (codes.size() == 1 && !shipmentLookup()) {
+            String passage = StructuredPassage.select(question,codes.iterator().next(),rows);
+            if (passage != null) return passage;
+        }
         boolean shipment = shipmentLookup();
         if (shipment) {
             rows = filter(rows);

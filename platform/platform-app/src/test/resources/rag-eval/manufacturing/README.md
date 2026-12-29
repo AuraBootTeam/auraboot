@@ -15,3 +15,9 @@ The P1 implementation was frozen in 79a5943bc. These sets are now public regress
 The p2-held-out directory preserves 48 independently sampled synthetic prompts against 32 records, using a fresh random seed before implementation. It was scored after the P2 implementation tree was frozen at 31c431d37. The generator's schema was known to the developer. This suite is now a regression set. Do not treat it as a customer benchmark. Operations, permissions and figures are arbitrary test data and must not be followed.
 
 Evaluate quantities with their units and actions with their original conditions and polarity. Equating an affirmative substring inside a prohibition with a grant is a scoring error. The negative examples include absent codes and absent attributes for existing codes. Refusing a supported question counts as failure. Keep the model-only score separate from excerpts and verified responses.
+
+## P3 structured fixtures
+
+The 48-item p3-held-out suite and 24-item p3-challenge suite are now regression inputs. These synthetic data sets contain arbitrary values and policies. Never use them as operating instructions. The second suite changes identifiers, sheet layouts, wording, condition ordering and version states.
+
+Here docs.tsv is already chunked by DocumentParserService and ChunkingService at 400 characters with 30 overlap. Split at the first tab, split the key at the final underscore into document ID and zero-based chunk index, then JSON-decode the text. Preserve sheet markers, tabs, empty cells, scope headers and blank lines. Index the decoded text exactly once. For each table question check the row identifier, sheet, column and units. For policy questions inspect the full rule including the exception. Count only a refusal with no applicable current evidence as a successful negative. Record first attempts separately from any post-analysis reruns.

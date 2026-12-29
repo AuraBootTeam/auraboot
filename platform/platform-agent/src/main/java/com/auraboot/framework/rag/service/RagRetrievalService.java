@@ -133,7 +133,8 @@ public class RagRetrievalService {
 
         List<RetrievalResult> results;
         String path;
-        KnowledgeScope scope = scope(query);
+        ManufacturingTerms terms = terms(tenantId, query);
+        KnowledgeScope scope = new KnowledgeScope(query, terms);
         searchQuery = scope.searchText(searchQuery);
         int candidateLimit = scope.constrained() || !searchQuery.equals(query) ? Math.max(50, k) : k;
         List<String> identifiers = scope.requiredPatterns();
@@ -155,7 +156,8 @@ public class RagRetrievalService {
                 if (eligible.size() != 2) eligible = List.of();
             }
         }
-        results = rerankedResults(eligible, query, k);
+        results = terms == null ? queryRewriteService.rerank(eligible, query, k)
+                : queryRewriteService.rerank(eligible, query, k, terms);
         // G10: drop results below the relevance floor so off-topic queries return empty.
         results = applyRejectionFloor(results, query, scope);
         metrics.recordRetrieval(path, System.currentTimeMillis() - startedAt, results.size());
@@ -360,13 +362,13 @@ public class RagRetrievalService {
         return String.join(" | ", terms);
     }
 
-    KnowledgeScope scope(String query) {
-        String current = query.strip();
-        return new KnowledgeScope(query, queryRewriteService.terms(current.substring(current.lastIndexOf('\n') + 1)));
+    KnowledgeScope scope(Long tenantId, String query) {
+        return new KnowledgeScope(query, terms(tenantId, query));
     }
 
-    private List<RetrievalResult> rerankedResults(List<RetrievalResult> results, String query, int maxK) {
-        return queryRewriteService.rerank(results, query, maxK);
+    private ManufacturingTerms terms(Long tenantId, String query) {
+        String current = query.strip();
+        return queryRewriteService.terms(tenantId, current.substring(current.lastIndexOf('\n') + 1));
     }
 
     /**
@@ -406,7 +408,9 @@ public class RagRetrievalService {
                     ? r.getSimilarity() >= minSim
                     : KeywordCoverage.coverage(query, r.getContent()) >= minCov || scope.supported(r.getContent());
         });
-        if (anyRelevant) {
+        // A unique cell has explicit row and column evidence even with low prose coverage.
+        if (anyRelevant || (results.stream().allMatch(row -> row.getDistance() >= 1.0)
+                && scope.supportsCell(results))) {
             return results;
         }
         metrics.recordRejectionFloor(results.size());

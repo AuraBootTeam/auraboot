@@ -1,0 +1,434 @@
+import { useEffect, useState } from 'react';
+import { useI18n } from '~/contexts/I18nContext';
+import { get, post } from '~/shared/services/http-client';
+import type { components } from '~/generated/internal-api/schema';
+
+type Schema = components['schemas'];
+type Version = Schema['VocabularyVersion'];
+type Run = Schema['EvaluationRun'];
+type Item = Required<Schema['EvaluationCase']>;
+type Entry = { term: string; aliases: string };
+const vocabulary = '/api/admin/knowledge-terms';
+const field =
+  'min-w-0 rounded-md border border-gray-300 bg-transparent px-3 py-2 text-sm dark:border-gray-600';
+const button =
+  'rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50 hover:bg-gray-50 dark:hover:bg-gray-800';
+const primary =
+  'rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 hover:bg-blue-700';
+const panel = 'space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-700';
+const blank = () => ({ question: '', expected: '', candidate: '' });
+function useLabel() {
+  const { locale } = useI18n();
+  return (zh: string, en: string) => (locale.startsWith('zh') ? zh : en);
+}
+
+export function parseTerms(rows: Entry[]) {
+  const entries: Record<string, string[]> = Object.create(null);
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = row.term.trim();
+    const aliases = row.aliases
+      .split(/[,，]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!key && !aliases.length) continue;
+    for (const term of [key, ...aliases]) {
+      if (!/^[\p{L}\p{N} _-]{2,40}$/u.test(term) || seen.has(term.toLowerCase())) return null;
+      seen.add(term.toLowerCase());
+    }
+    if (aliases.length > 16) return null;
+    entries[key] = aliases;
+  }
+  return Object.keys(entries).length > 256 ? null : entries;
+}
+
+export function VocabularyTab() {
+  const l = useLabel();
+  const [versions, setVersions] = useState<Version[]>();
+  const [rows, setRows] = useState<Entry[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  function load(v?: Version) {
+    const list = Object.entries(v?.entries ?? {}).map(([term, words]) => ({
+      term,
+      aliases: words.join(', '),
+    }));
+    setRows(list.length ? list : [{ term: '', aliases: '' }]);
+    setSaved(false);
+    setConfirm(false);
+  }
+  useEffect(() => {
+    let active = true;
+    get<Version[]>(vocabulary)
+      .then((res) => {
+        if (active) {
+          setVersions(res.data ?? []);
+          load(res.data?.[0]);
+        }
+      })
+      .catch(() => {
+        if (active) setError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const revision = versions?.[0]?.revision ?? 0;
+  const entries = parseTerms(rows);
+  function change(next: Entry[]) {
+    setRows(next);
+    setSaved(false);
+    setConfirm(false);
+  }
+  async function publish() {
+    if (!entries || !versions) return;
+    setBusy(true);
+    setError(false);
+    try {
+      const payload: Schema['VocabularyPublication'] = { expectedRevision: revision, entries };
+      const res = await post<Version>(vocabulary, payload);
+      if (!res.data?.revision) throw new Error();
+      setVersions([res.data, ...versions].slice(0, 20));
+      load(res.data);
+      setSaved(true);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+      setConfirm(false);
+    }
+  }
+  if (!versions)
+    return (
+      <p role="status">
+        {error
+          ? l(
+              '无法读取词库，请检查租户管理员及知识库管理权限。',
+              'Check tenant admin and knowledge management access.',
+            )
+          : l('读取中…', 'Loading…')}
+      </p>
+    );
+  return (
+    <div className="mx-auto max-w-6xl space-y-4">
+      <h2 className="text-lg font-semibold">
+        {l('租户行业词库', 'Tenant vocabulary')} · v{revision}
+      </h2>
+      <p className="text-sm text-gray-500">
+        {l(
+          '发布后影响本租户全部知识库，无需重建索引。别名用逗号分隔。留空别名会禁用同名默认概念，删除整行可恢复默认。',
+          'Publishing affects all knowledge bases in this tenant. Separate aliases with commas. An empty alias list disables a default concept. Remove the row to restore defaults.',
+        )}
+      </p>
+      <div className="grid gap-5 lg:grid-cols-[1fr_15rem]">
+        <fieldset disabled={busy} className={panel + ' min-w-0'}>
+          {rows.map((row, i) => (
+            <div key={i} className="grid items-end gap-3 sm:grid-cols-[1fr_2fr_auto]">
+              <label className="text-sm">
+                {l('标准词', 'Concept')} {i + 1}
+                <input
+                  className={field + ' mt-1 w-full'}
+                  value={row.term}
+                  onChange={(e) =>
+                    change(rows.map((v, j) => (j === i ? { ...v, term: e.target.value } : v)))
+                  }
+                />
+              </label>
+              <label className="text-sm">
+                {l('别名', 'Aliases')} {i + 1}
+                <input
+                  className={field + ' mt-1 w-full'}
+                  value={row.aliases}
+                  onChange={(e) =>
+                    change(rows.map((v, j) => (j === i ? { ...v, aliases: e.target.value } : v)))
+                  }
+                />
+              </label>
+              <button className={button} onClick={() => change(rows.filter((_, j) => j !== i))}>
+                {l('删除', 'Remove')}
+              </button>
+            </div>
+          ))}
+          {!entries && (
+            <p role="alert">
+              {l(
+                '请检查重复词、空标准词及长度。每词 2–40 字符，每组最多 16 个别名。',
+                'Check duplicates and length. Use 2–40 characters and up to 16 aliases per group.',
+              )}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <button className={button} onClick={() => change([...rows, { term: '', aliases: '' }])}>
+              {l('添加概念', 'Add concept')}
+            </button>
+            <button
+              className={primary}
+              disabled={!entries || confirm}
+              onClick={() => setConfirm(true)}
+            >
+              {l('发布新版本', 'Publish revision')}
+            </button>
+          </div>
+          {confirm && (
+            <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+              <p>
+                {l(
+                  '将替换整个租户的配置，保留历史版本。概念组数量',
+                  'Replace tenant configuration and retain previous revisions. Concept count',
+                )}{' '}
+                · {Object.keys(entries ?? {}).length}
+              </p>
+              <button className={primary} onClick={publish}>
+                {l('确认发布', 'Confirm publication')}
+              </button>
+              <button className="ml-4" onClick={() => setConfirm(false)}>
+                {l('取消', 'Cancel')}
+              </button>
+            </div>
+          )}
+          {error && (
+            <p role="alert">
+              {l(
+                '发布失败，请检查权限或刷新页面核对最新版本。',
+                'Publish failed. Check access or refresh to see the latest revision.',
+              )}
+            </p>
+          )}
+          {saved && (
+            <p role="status" className="text-emerald-700">
+              {l('已发布', 'Published')} v{revision}
+            </p>
+          )}
+        </fieldset>
+        <aside className={panel}>
+          <h3 className="font-medium">{l('最近 20 个版本', 'Last 20 revisions')}</h3>
+          {versions.map((v) => (
+            <div className="border-t pt-3 text-sm" key={v.revision}>
+              v{v.revision} · {new Date(v.publishedAt!).toLocaleString()}
+              <div className="mt-2">
+                <button className="text-blue-600" disabled={busy} onClick={() => load(v)}>
+                  {l('载入为草稿', 'Load as draft')}
+                </button>
+              </div>
+            </div>
+          ))}
+          <button className="text-sm text-blue-600" disabled={busy} onClick={() => load()}>
+            {l('载入默认配置', 'Load defaults')}
+          </button>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+export function EvaluationTab({ kbPid }: { kbPid: string }) {
+  const l = useLabel();
+  const url = '/api/ai/knowledge/' + kbPid + '/evaluations';
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [current, setCurrent] = useState(0);
+  const [name, setName] = useState('');
+  const [items, setItems] = useState<Item[]>([blank()]);
+  const [error, setError] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    get<Run[]>(url)
+      .then((res) => {
+        if (active) {
+          setRuns(res.data ?? []);
+          setReady(true);
+        }
+      })
+      .catch(() => {
+        if (active) setError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [url]);
+  const run = runs[current];
+  const previous = run && runs.slice(current + 1).find((v) => v.name === run.name);
+  const valid =
+    name.trim() &&
+    items.every((i) => i.question.trim() && i.expected.trim()) &&
+    new Set(items.map((i) => i.question.trim())).size === items.length;
+  async function execute() {
+    if (!valid || busy) return;
+    setBusy(true);
+    setError(false);
+    try {
+      const payload: Schema['EvaluationSuite'] = { name, cases: items };
+      const res = await post<Run>(url, payload);
+      if (!res.data?.id) throw new Error();
+      setRuns([res.data, ...runs].slice(0, 20));
+      setCurrent(0);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mx-auto max-w-6xl space-y-4">
+      <h2 className="text-lg font-semibold">{l('评测中心', 'Evaluation center')}</h2>
+      <p className="text-sm text-gray-500">
+        {l(
+          '每次最多 20 题。前五条证据中须包含预期原文，填 - 表示预期无命中。可选校验已有回答，不调用生成模型。结果对本库管理员可见。',
+          'Up to 20 questions. Match a literal phrase in the first five hits or use - for no hits. Optional candidate checks do not call a generation model. Results are visible to KB managers.',
+        )}
+      </p>
+      {error && (
+        <p role="alert">
+          {l(
+            '操作失败，请检查管理权限、索引状态与输入内容。',
+            'Check management access, active index and inputs.',
+          )}
+        </p>
+      )}
+      <fieldset className={panel} disabled={!ready || busy}>
+        <label className="block text-sm">
+          {l('题集名称', 'Suite name')}
+          <input
+            className={field + ' mt-1 w-full'}
+            maxLength={80}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        {items.map((it, i) => (
+          <div key={i} className="grid items-end gap-2 md:grid-cols-[2fr_1fr_2fr_auto]">
+            {(['question', 'expected', 'candidate'] as const).map((key, j) => (
+              <label key={key} className="text-sm">
+                {
+                  [
+                    l('问题', 'Question'),
+                    l('预期原文', 'Expected phrase'),
+                    l('候选回答（可选）', 'Candidate (optional)'),
+                  ][j]
+                }{' '}
+                {i + 1}
+                <input
+                  className={field + ' mt-1 w-full'}
+                  maxLength={[512, 256, 1000][j]}
+                  value={it[key]}
+                  onChange={(e) =>
+                    setItems(
+                      items.map((row, k) => (k === i ? { ...row, [key]: e.target.value } : row)),
+                    )
+                  }
+                />
+              </label>
+            ))}
+            <button
+              className={button}
+              disabled={items.length === 1}
+              onClick={() => setItems(items.filter((_, k) => k !== i))}
+            >
+              {l('删除', 'Remove')}
+            </button>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-3">
+          <button
+            className={button}
+            disabled={items.length >= 20}
+            onClick={() => setItems([...items, blank()])}
+          >
+            {l('添加问题', 'Add question')}
+          </button>
+          <button className={primary} disabled={!valid} onClick={execute}>
+            {busy ? l('评测中…', 'Running…') : l('运行评测', 'Run evaluation')}
+          </button>
+        </div>
+      </fieldset>
+      {run && (
+        <section className={panel}>
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              aria-label={l('评测历史', 'Run history')}
+              className={field + ' max-w-full'}
+              value={current}
+              onChange={(e) => setCurrent(Number(e.target.value))}
+            >
+              {runs.map((v, i) => (
+                <option key={v.id} value={i}>
+                  {v.name} · {new Date(v.time!).toLocaleString()}
+                </option>
+              ))}
+            </select>
+            <button
+              className={button}
+              disabled={busy}
+              onClick={() => {
+                setName(run.name!);
+                setItems(run.rows!.map((r) => ({ ...blank(), ...r.input })));
+              }}
+            >
+              {l('载入题集', 'Load suite')}
+            </button>
+          </div>
+          <p className="text-sm break-all">
+            <strong className="text-xl">
+              {run.passed}/{run.rows?.length}
+            </strong>{' '}
+            {l('通过', 'passed')} · {l('词库', 'Vocabulary')} v{run.revision} · {l('索引', 'Index')}{' '}
+            {run.release || '—'}
+          </p>
+          {run.rows?.map((row, i) => {
+            const old = previous?.rows?.find(
+              (r) =>
+                r.input?.question === row.input?.question &&
+                r.input?.expected === row.input?.expected &&
+                r.input?.candidate === row.input?.candidate,
+            );
+            return (
+              <article className="space-y-1 border-t pt-3 text-sm break-words" key={i}>
+                <span
+                  className={
+                    row.passed ? 'font-medium text-emerald-700' : 'font-medium text-rose-700'
+                  }
+                >
+                  {row.passed ? l('通过', 'Pass') : l('失败', 'Fail')}
+                </span>
+                {' · '}
+                {row.input?.question}
+                {old && old.passed !== row.passed && (
+                  <strong>
+                    {row.passed
+                      ? l(' · 较上次改善', ' · Improved')
+                      : l(' · 较上次回退', ' · Regressed')}
+                  </strong>
+                )}
+                <p>
+                  {row.path === 'keyword'
+                    ? l('关键词降级', 'Keyword fallback')
+                    : l('混合检索', 'Hybrid')}{' '}
+                  · {row.rank ? '#' + row.rank : l('无匹配', 'No match')} ·{' '}
+                  {row.verification === 'not_requested'
+                    ? l('未校验回答', 'No answer checked')
+                    : row.verification === 'accepted'
+                      ? l('回答通过', 'Answer accepted')
+                      : l('回答未通过', 'Answer rejected')}
+                </p>
+                <p>
+                  {l('预期原文', 'Expected phrase')} · {row.input?.expected}
+                </p>
+                <p className="text-gray-500">{row.documents?.join(' · ')}</p>
+                {row.warnings?.map((w) => (
+                  <p key={w} className="text-amber-700">
+                    {w.startsWith('Semantic search is unavailable')
+                      ? l('当前仅使用关键词检索，语义检索不可用。', w)
+                      : w}
+                  </p>
+                ))}
+              </article>
+            );
+          })}
+        </section>
+      )}
+    </div>
+  );
+}

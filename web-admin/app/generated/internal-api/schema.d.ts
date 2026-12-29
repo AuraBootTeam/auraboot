@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 39555b8aeb28d916737ac3f27446e462500f349ca4c0292b89a68923b250c41f
+ * Contract SHA-256: 3e0d9e93fea1d6e6b5670e18d211e503596faf82872cc559c530639ba7c7094a
  */
 export interface paths {
     "/api/activities": {
@@ -1309,6 +1309,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["testStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/knowledge-terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["vocabularyHistory"];
+        put?: never;
+        post: operations["publishVocabulary"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3514,6 +3530,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["uploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/knowledge/{kbPid}/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["evaluationHistory"];
+        put?: never;
+        post: operations["evaluateKnowledge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -28132,6 +28164,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseEvaluationRun: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["EvaluationRun"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseEventPolicyActionLogDTO: {
             code?: string;
             context?: unknown;
@@ -29121,6 +29161,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["EnvironmentResponse"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListEvaluationRun: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["EvaluationRun"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -30141,6 +30189,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["View"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListVocabularyVersion: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["VocabularyVersion"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -32149,6 +32205,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ViewShareStatusResponse"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseVocabularyVersion: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["VocabularyVersion"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -36349,6 +36413,34 @@ export interface components {
             steps?: components["schemas"]["Step"][];
             unknownReasons?: string[];
         };
+        EvaluationCase: {
+            candidate?: string;
+            expected?: string;
+            question?: string;
+        };
+        EvaluationRow: {
+            documents?: string[];
+            input?: components["schemas"]["EvaluationCase"];
+            passed?: boolean;
+            path?: string;
+            /** Format: int32 */
+            rank?: number;
+            retrievalPassed?: boolean;
+            verification?: string;
+            warnings?: string[];
+        };
+        EvaluationRun: {
+            author?: string;
+            id?: string;
+            name?: string;
+            /** Format: int32 */
+            passed?: number;
+            release?: string;
+            /** Format: int32 */
+            revision?: number;
+            rows?: components["schemas"]["EvaluationRow"][];
+            time?: string;
+        };
         EvaluationStep: {
             details?: {
                 [key: string]: unknown;
@@ -36357,6 +36449,10 @@ export interface components {
             reason?: string;
             /** @enum {string} */
             verdict?: "ALLOW" | "DENY" | "NOT_APPLICABLE";
+        };
+        EvaluationSuite: {
+            cases?: components["schemas"]["EvaluationCase"][];
+            name?: string;
         };
         EventDescriptor: {
             allowedDataFields?: string[];
@@ -47106,6 +47202,22 @@ export interface components {
             message?: string;
             severity?: string;
         };
+        VocabularyPublication: {
+            entries?: {
+                [key: string]: string[];
+            };
+            /** Format: int32 */
+            expectedRevision?: number;
+        };
+        VocabularyVersion: {
+            author?: string;
+            entries?: {
+                [key: string]: string[];
+            };
+            publishedAt?: string;
+            /** Format: int32 */
+            revision?: number;
+        };
         WebClientError: {
             appVersion?: string;
             /** Format: date-time */
@@ -49552,6 +49664,50 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    vocabularyHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListVocabularyVersion"];
+                };
+            };
+        };
+    };
+    publishVocabulary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VocabularyPublication"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVocabularyVersion"];
                 };
             };
         };
@@ -53091,6 +53247,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseKbDocumentDTO"];
+                };
+            };
+        };
+    };
+    evaluationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kbPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListEvaluationRun"];
+                };
+            };
+        };
+    };
+    evaluateKnowledge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kbPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationSuite"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseEvaluationRun"];
                 };
             };
         };

@@ -89,7 +89,7 @@ public class RagContextProviderImpl implements RagContextProvider {
                     context,
                     diagnostics(outcome),
                     evidence(outcome, rawResults, query),
-                    scopeFor(query).sourceExcerpt(rawResults),
+                    scopeFor(tenantId, query).sourceExcerpt(rawResults),
                     sourceTexts(context, rawResults));
         }
 
@@ -114,12 +114,12 @@ public class RagContextProviderImpl implements RagContextProvider {
                 context,
                 diagnostics(outcome, compiledMatches.size()),
                 evidence(outcome, rawResults, query),
-                compiledMatches.isEmpty() ? scopeFor(query).sourceExcerpt(rawResults) : null,
+                compiledMatches.isEmpty() ? scopeFor(tenantId, query).sourceExcerpt(rawResults) : null,
                 sourceTexts(context, rawResults));
     }
 
-    private KnowledgeScope scopeFor(String query) {
-        KnowledgeScope scope = ragRetrievalService.scope(query);
+    private KnowledgeScope scopeFor(Long tenantId, String query) {
+        KnowledgeScope scope = ragRetrievalService.scope(tenantId, query);
         return scope == null ? new KnowledgeScope(query) : scope;
     }
 

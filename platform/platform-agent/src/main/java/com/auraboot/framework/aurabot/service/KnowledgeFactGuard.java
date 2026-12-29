@@ -29,14 +29,34 @@ public final class KnowledgeFactGuard {
             "不得|禁止|不准|不许|不应|不能|不可以|不可|不允许|严禁|不必|无需|未获|无须|不需|无权|"
                     + "(?i:\\b(?:not|no|never|cannot|can't|mustn't|prohibited|forbidden)\\b)");
 
-    enum Verdict { FREE_TEXT, EXACT_SOURCE, UNSUPPORTED_MEASURE, POLARITY_CHANGE, UNVERIFIED_CONTEXT }
+    enum Verdict { FREE_TEXT, EXACT_SOURCE, EQUIVALENT, UNSUPPORTED_MEASURE, POLARITY_CHANGE, UNVERIFIED_CONTEXT }
+
+    static String unit(String name) {
+        return switch (name) {
+            case "毫米" -> "mm";
+            case "厘米" -> "cm";
+            case "千克", "公斤" -> "kg";
+            case "毫升" -> "ml";
+            case "毫秒" -> "ms";
+            case "摄氏度", "℃" -> "°C";
+            case "％" -> "%";
+            default -> name;
+        };
+    }
 
     /** No implicit conversions. A question expressed in another unit needs explicit clarification. */
     public static boolean unitMismatch(String question, String source) {
         var requested = REQUESTED.matcher(question);
         var observed = MEASURE.matcher(source);
-        Set<String> units = observed.results().map(m -> m.group(1)).collect(Collectors.toSet());
-        return requested.results().anyMatch(m -> !units.isEmpty() && !units.contains(m.group(1)));
+        Set<String> units = observed.results().map(m -> unit(m.group(1))).collect(Collectors.toSet());
+        return requested.results().anyMatch(m -> !units.isEmpty() && !units.contains(unit(m.group(1))));
+    }
+
+    public static boolean singleRequestedMeasure(String question, String source) {
+        var requested = REQUESTED.matcher(question);
+        var observed = MEASURE.matcher(source);
+        return requested.find() && observed.find() && unit(requested.group(1)).equals(unit(observed.group(1)))
+                && !requested.find() && !observed.find();
     }
 
     private static Set<String> quantities(String text) {
@@ -67,6 +87,9 @@ public final class KnowledgeFactGuard {
         // quantities cannot prove which object, operation or threshold they describe.
         if (evidence.stream().anyMatch(source -> normalize(source).equals(normalize(answer))
                 && !unitMismatch(question, source))) return Verdict.EXACT_SOURCE;
+        if (!unitMismatch(question, answer) && StatementEquivalence.supported(answer, evidence)) {
+            return Verdict.EQUIVALENT;
+        }
         Set<String> claimed = quantities(answer);
         if (unitMismatch(question, answer) || (!claimed.isEmpty()
                 && evidence.stream().noneMatch(s -> quantities(s).containsAll(claimed)))) {
@@ -79,9 +102,18 @@ public final class KnowledgeFactGuard {
         return Verdict.UNVERIFIED_CONTEXT;
     }
 
+    public static boolean supportedCandidate(String question, String answer, String source) {
+        if (answer == null || answer.isBlank()) return false;
+        return switch (check(question, answer, List.of(source))) {
+            case EXACT_SOURCE, EQUIVALENT -> true;
+            case FREE_TEXT -> source.contains(answer.strip()) || StatementEquivalence.supported(answer, List.of(source));
+            default -> false;
+        };
+    }
+
     public static String verify(String question, String answer, List<String> evidence) {
         return switch (check(question, answer, evidence)) {
-            case FREE_TEXT, EXACT_SOURCE -> answer;
+            case FREE_TEXT, EXACT_SOURCE, EQUIVALENT -> answer;
             default -> decline(question);
         };
     }

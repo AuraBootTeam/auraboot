@@ -1,7 +1,7 @@
 /**
  * AuraBot — Knowledge Base Detail Page
  *
- * 3 tabs: Documents (upload + status), Chunks (preview), Retrieval Test.
+ * Documents, chunks, retrieval, quality, vocabulary and access.
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -19,6 +19,7 @@ import {
   ChevronRightIcon,
 } from '@heroicons/react/24/outline';
 import { get, post, del } from '~/shared/services/http-client';
+import { EvaluationTab, VocabularyTab } from './KnowledgeQuality';
 import { KnowledgePreview } from './KnowledgePreview';
 import { useToastContext } from '~/contexts/ToastContext';
 import { useI18n } from '~/contexts/I18nContext';
@@ -111,7 +112,7 @@ const STATUS_STYLES: Record<string, string> = {
   failed: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
 };
 
-const TABS = ['Documents', 'Chunks', 'Retrieval Test', 'Access'] as const;
+const TABS = ['Documents', 'Chunks', 'Retrieval Test', 'Evaluation', 'Vocabulary', 'Access'] as const;
 type Tab = (typeof TABS)[number];
 
 // ---------------------------------------------------------------------------
@@ -122,7 +123,7 @@ export default function KnowledgeBaseDetailPage() {
   const { kbPid } = useParams<{ kbPid: string }>();
   const navigate = useNavigate();
   const toast = useToastContext();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const [kb, setKb] = useState<KnowledgeBase | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('Documents');
@@ -132,6 +133,8 @@ export default function KnowledgeBaseDetailPage() {
     Documents: t('ai.knowledge.detail.tab.documents', undefined, 'Documents'),
     Chunks: t('ai.knowledge.detail.tab.chunks', undefined, 'Chunks'),
     'Retrieval Test': t('ai.knowledge.detail.tab.retrieval', undefined, 'Retrieval Test'),
+    Evaluation: locale.startsWith('zh') ? '评测中心' : 'Evaluation center',
+    Vocabulary: locale.startsWith('zh') ? '行业词库' : 'Vocabulary',
     Access: t('ai.knowledge.detail.tab.access', undefined, 'Access'),
   };
 
@@ -192,7 +195,7 @@ export default function KnowledgeBaseDetailPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-gray-200 px-6 pt-3 dark:border-gray-700">
+      <div className="flex flex-wrap gap-1 border-b border-gray-200 px-6 pt-3 dark:border-gray-700">
         {TABS.map((tab) => (
           <button
             key={tab}
@@ -213,6 +216,8 @@ export default function KnowledgeBaseDetailPage() {
         {activeTab === 'Documents' && <DocumentsTab kbPid={kbPid!} onUpdate={fetchKb} />}
         {activeTab === 'Chunks' && <ChunksTab kbPid={kbPid!} />}
         {activeTab === 'Retrieval Test' && <RetrievalTestTab kbPid={kbPid!} />}
+        {activeTab === 'Evaluation' && <EvaluationTab key={kbPid} kbPid={kbPid!} />}
+        {activeTab === 'Vocabulary' && <VocabularyTab />}
         {activeTab === 'Access' && <AccessTab kbPid={kbPid!} />}
       </div>
     </div>
