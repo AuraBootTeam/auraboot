@@ -37,6 +37,21 @@ class ChannelGridTest {
         assertThat(ParameterAxis.covered("ZX31 输入电流","输出电流 3A")).isFalse();
     }
 
+    @Test void combinedPowerCellRequiresTheSameRoleAndUnit() {
+        String cell="XYZ20 · PDF p.2 · 电源输入 12V,2A`";
+        assertThat(ParameterAxis.covered("输入电压和输入电流",cell)).isTrue();
+        assertThat(ParameterAxis.covered("输出电压",cell)).isFalse();
+        assertThat(ParameterAxis.covered("输入功率",cell)).isFalse();
+        assertThat(ParameterAxis.covered("额定输入电压",cell)).isFalse();
+    }
+
+    @Test void sharedRoleIsLimitedToCoordinatedQuantities() {
+        assertThat(ParameterAxis.covered("输出功率","输出电流为2A，功率为40W")).isTrue();
+        assertThat(ParameterAxis.covered("输入电流","输入频率60Hz，电流0.5A")).isTrue();
+        for (String text:List.of("输入频率60Hz。电流2A","输入频率60Hz，输出电流2A","输入频率60Hz，电流2V"))
+            assertThat(ParameterAxis.covered("输入电流",text)).as(text).isFalse();
+    }
+
     @Test void rejectsDriftPercentageAndMalformedUnits() {
         for (String section:List.of("温度系数（输出百分比+偏置）","输出精度","输出纹波"))
             assertThat(grid(section,"20V/3A","")).isEmpty();

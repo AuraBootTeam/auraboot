@@ -66,7 +66,25 @@ final class ParameterAxis {
     static boolean covered(String query,String text) {
         String flat=text.replaceAll("\\s","");
         var fields=Pattern.compile("(?:额定输入|额定输出|输入|输出|额定|保护)(?:电流|电压|功率)|过压保护|过流保护").matcher(query.replaceAll("\\s",""));
-        while (fields.find()) if (!flat.contains(fields.group())) return false;
+        while (fields.find()) {
+            if (flat.contains(fields.group())) continue;
+            // A single labeled power cell may carry multiple dimensions as unit-bearing values.
+            String role=fields.group().substring(0,fields.group().length()-2);
+            if (!role.matches("(?:额定)?(?:输入|输出)")) return false;
+            String unit=fields.group().endsWith("电压") ? "V" : fields.group().endsWith("电流") ? "A" : "W";
+            String dimension=fields.group().substring(role.length());
+            // Coordinated quantities can share a role within one clause. Never cross a new role or sentence.
+            String coordinated=role+"(?:频率|电压|电流|功率)(?:为|是|[:：])?"
+                    +"[0-9a-zA-Zμµ./~～至−-]{1,40}[，,、和及]"+dimension
+                    +"(?:为|是|[:：])?[+−-]?[0-9]+(?:[.][0-9]+)?[mµμkM]?"+unit+"(?![a-zA-Z])";
+            if (Pattern.compile(coordinated).matcher(flat).find()) continue;
+            var cell=Pattern.compile("·(?:电源)?"+role+"([0-9.,，/ +−~至µμkMmVAW-]+)`").matcher(flat);
+            boolean supported=false;
+            while (cell.find()) {
+                if (Pattern.compile("[0-9][mµμkM]?"+unit+"(?=[,，/]|$)").matcher(cell.group(1)).find()) supported=true;
+            }
+            if (!supported) return false;
+        }
         return true;
     }
 
