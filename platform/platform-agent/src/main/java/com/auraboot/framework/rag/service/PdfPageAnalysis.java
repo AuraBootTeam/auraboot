@@ -46,18 +46,44 @@ final class PdfPageAnalysis {
                 TECH.matcher(text).find() && text.chars().filter(Character::isDigit).limit(8).count()>=8);
     }
 
+    static List<Page> select(String text,List<Page> pages) {
+        Map<Integer,Integer> priorities=new HashMap<>();
+        for (Page p:pages) {
+            int priority=switch(p.quality) {
+                case BROKEN -> 10000;
+                case EMPTY -> 9000;
+                case NATIVE -> {
+                    String layer=text.substring(p.start,p.end);
+                    int density=DocumentRelations.density(layer);
+                    yield p.projected || !p.technical && density<9 ? 0 : 1+Math.min(1000,density);
+                }
+            };
+            priorities.put(p.number,priority);
+        }
+        for (int i=1;i<pages.size();i++) {
+            Page before=pages.get(i-1),next=pages.get(i);
+            int score=priorities.get(before.number);
+            if (before.projected && before.quality==Quality.NATIVE)
+                score=DocumentRelations.density(text.substring(before.start,before.end));
+            if (before.quality==Quality.NATIVE && score>=40 && next.quality==Quality.NATIVE
+                    && !next.projected && priorities.get(next.number)>=10)
+                priorities.merge(next.number,score-1,Math::max);
+        }
+        return pages.stream().filter(p->priorities.get(p.number)>0)
+                .sorted(Comparator.comparingInt((Page p)->priorities.get(p.number)).reversed()).limit(6).toList();
+    }
+
     static String apply(PDDocument doc,String text,List<Page> pages,List<String> tables) {
         String executable=System.getenv("AURA_RAG_PDF_WORKER");
-        var selected=pages.stream().filter(p->p.quality!=Quality.NATIVE || p.technical && !p.projected)
-                .sorted(Comparator.comparingInt(p->p.quality==Quality.BROKEN?0:p.quality==Quality.EMPTY?1:2)).limit(6).toList();
-        if (selected.isEmpty()) return text;
+        var selected=select(text,pages);
+        if (selected.isEmpty()) return merge(text,pages,Map.of(),tables);
         if (executable==null || !executable.startsWith("/") || !Files.isExecutable(Path.of(executable))) {
             if (selected.stream().anyMatch(p->p.quality==Quality.BROKEN)) LOG.warn("Damaged PDF text detected without local OCR worker");
             return merge(text,pages,Map.of(),tables);
         }
         if (!SLOT.tryAcquire()) {
             LOG.warn("PDF analysis capacity exhausted, keeping native layer");
-            return text;
+            return merge(text,pages,Map.of(),tables);
         }
         Path dir=null;
         Process process=null;
@@ -77,7 +103,7 @@ final class PdfPageAnalysis {
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
             if (!process.waitFor(100,TimeUnit.SECONDS) || process.exitValue()!=0) {
                 LOG.warn("PDF analysis failed or timed out, keeping native layer");
-                return text;
+                return merge(text,pages,Map.of(),tables);
             }
             var accepted=new HashMap<Integer,Result>();
             for (var p:selected) {
@@ -92,10 +118,10 @@ final class PdfPageAnalysis {
             return merge(text,pages,accepted,tables);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return text;
+            return merge(text,pages,Map.of(),tables);
         } catch (IOException | RuntimeException error) {
             LOG.warn("PDF analysis unavailable ({})",error.getClass().getSimpleName());
-            return text;
+            return merge(text,pages,Map.of(),tables);
         } finally {
             if (process!=null && process.isAlive()) process.destroyForcibly();
             if (dir!=null) {
@@ -111,6 +137,7 @@ final class PdfPageAnalysis {
     static String merge(String text,List<Page> pages,Map<Integer,Result> results,List<String> tables) {
         StringBuilder body=new StringBuilder();
         var grids=new GridEvidence();
+        var relations=new DocumentRelations();
         int start=0;
         for (var p:pages) {
             String layer=text.substring(p.start,p.end);
@@ -120,6 +147,7 @@ final class PdfPageAnalysis {
                 layer=r.text+"\n";
                 tables.removeIf(t->t.lines().findFirst().orElse("").endsWith("\tPDF p."+p.number));
             }
+            if (r!=null || p.quality==Quality.NATIVE) relations.page(p.number,layer,tables);
             body.append(layer);
             if (!p.projected && (r!=null || p.technical && p.quality==Quality.NATIVE))
                 grids.page(p.number,layer,r==null?List.of():r.tables,tables);

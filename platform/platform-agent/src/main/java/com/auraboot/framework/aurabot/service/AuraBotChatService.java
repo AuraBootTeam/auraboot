@@ -619,7 +619,7 @@ public class AuraBotChatService {
             String reply = knowledgeOnlyReply(request, (tools != null && !tools.isEmpty()) || formSkill != null,
                     contextAssembly.emptyKnowledge(), contextAssembly.sourceExcerpt());
             boolean compare=KnowledgeFactGuard.canCompare(request.getMessage(),reply)
-                    && !contextAssembly.sourceTexts().isEmpty() && contextAssembly.sourceTexts().size()<=4;
+                    && !contextAssembly.sourceTexts().isEmpty() && contextAssembly.sourceTexts().size()<=8;
             if (reply != null && !compare) {
                 sink.onTextChunk(reply);
                 sink.onDone(reply, trace != null ? trace.getTraceId() : null);

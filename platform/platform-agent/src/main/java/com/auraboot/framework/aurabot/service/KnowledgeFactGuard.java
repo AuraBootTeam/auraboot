@@ -142,15 +142,15 @@ public final class KnowledgeFactGuard {
     public record Delivery(String text, String route) {}
 
     private record Scalar(String model,String location,String axis,String field,String value,String condition,String source) {}
-    private static final String QUANTITY_VALUE="[≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *[a-zA-ZμµΩ℃%]*";
+    private static final String QUANTITY_VALUE="[≤≥<>±+−-]?[0-9]+(?:[.][0-9]+)? *(?:[a-zA-ZμµΩ℃°%/]+(?: *[AD]C)?|小时|分钟|秒|片|个)?";
     private static final Pattern SCALAR=Pattern.compile(
             "`([A-Za-z][A-Za-z0-9_./-]+(?: [A-Za-z0-9_./-]+)?) · (PDF p[.]\\d+|Text) · (?:(CH[0-9]{1,3}) · )?"
-            +"([a-zA-Z\\p{IsHan}]{2,24})[ \\t]+(("+QUANTITY_VALUE+"(?: *[~～—–×*] *"+QUANTITY_VALUE+")?)"
+            +"([a-zA-Z/\\p{IsHan}]{2,24})[ \\t]+(("+QUANTITY_VALUE+"(?: *[~～—–×*] *"+QUANTITY_VALUE+")?)"
             +"(?:[（(] *@ *([^（）()]{1,36})[）)]| · ([\\p{IsHan}]{2,12}))?)`");
 
     private static String surface(String text) {
         return text.replaceAll("[ \\p{Zs}]","").replace("°C","℃").replace('−','-')
-                .replace("<=","≤").replace(">=","≥").replace('～','~').replace('—','~').replace('–','~');
+                .replace("<=","≤").replace(">=","≥").replaceAll("(?<=[0-9℃])至(?=[+−0-9-])","~").replace('～','~').replace('—','~').replace('–','~');
     }
 
     private static List<Scalar> scalars(String question,String direct) {
@@ -202,13 +202,13 @@ public final class KnowledgeFactGuard {
     public static boolean preferModel(String question,String answer,String direct,List<String> evidence) {
         if (answer==null || answer.length()>500 || evidence==null || evidence.isEmpty()) return false;
         var facts=scalars(question,direct);
-        if (facts.isEmpty() || evidence.size()>facts.size()) return false;
+        if (facts.isEmpty() || evidence.size()>8 || evidence.stream().anyMatch(s->s==null || s.length()>16000)) return false;
         var remaining=new java.util.ArrayList<>(facts);
         Scalar first=facts.getFirst();
         boolean shared=!first.axis.isEmpty() && facts.stream().allMatch(f->
                 f.model.equals(first.model) && f.axis.equals(first.axis));
         String body=surface(answer.strip());
-        body=body.replaceFirst("^根据(?:提供的)?(?:资料|信息|原文|检索结果)[，,]","");
+        body=body.replaceFirst("^根据(?:提供的)?(?:知识库信息|资料|信息|原文|检索结果)[，,]","");
         if (!first.condition.isEmpty() && facts.size()==1)
             body=body.replaceFirst("^在"+Pattern.quote(first.condition)+"下[，,]","在"+java.util.regex.Matcher.quoteReplacement(first.condition)+"下");
         String[] claims=body.split("[。；;，,\\n]+");
@@ -224,11 +224,16 @@ public final class KnowledgeFactGuard {
                 if (!fact.condition.isEmpty())
                     prefix="(?:"+Pattern.quote(surface(fact.model))+"在"+Pattern.quote(fact.condition)+"下的?"
                             +"|在"+Pattern.quote(fact.condition)+"下"+Pattern.quote(surface(fact.model))+"的?)"+Pattern.quote(fact.axis);
-                if (!claim.matches(prefix+Pattern.quote(fact.field)+"(?:是|为|[:：])"+Pattern.quote(fact.value)+"[.]?")) continue;
+                String field=Pattern.quote(fact.field);
+                String value=Pattern.quote(fact.value);
+                String predicate=field+"(?:是|为|[:：])"+value;
+                if (fact.value.matches("[0-9]{1,6}") && fact.field.matches(".*(?:通道|接口|端口|个数|数量)$"))
+                    predicate="(?:"+predicate+"个?|(?:有|包含|具有)"+value+"个"+field+")";
+                if (!claim.matches(prefix+predicate+"[.]?")) continue;
                 boolean verified=evidence.stream().anyMatch(source -> source.lines().findFirst().orElse("")
                         .equals("# Specification: "+fact.model+"\t"+fact.location) && source.lines()
                         .anyMatch(s->s.replace(" ","").equals((fact.axis.isEmpty() ? "" : fact.axis+"·")+fact.field+"\t"+fact.source)));
-                if (!verified) return false;
+                if (!verified || conflicts(fact,evidence)) return false;
                 bound=fact;
                 break;
             }
@@ -236,6 +241,24 @@ public final class KnowledgeFactGuard {
             remaining.remove(bound);
         }
         return remaining.isEmpty();
+    }
+
+    private static boolean conflicts(Scalar fact,List<String> evidence) {
+        String label=(fact.axis.isEmpty() ? "" : fact.axis+"·")+fact.field;
+        for (String block:evidence) {
+            if (!block.startsWith("# Specification: "+fact.model+"\t")) continue;
+            for (String row:block.lines().skip(1).toList()) {
+                String[] parts=row.split("\t",-1);
+                if (parts.length!=2 || !surface(parts[0]).equals(label)) continue;
+                String value=surface(parts[1]);
+                if (value.equals(surface(fact.source))) continue;
+                int at=value.lastIndexOf("(@");
+                if (!fact.condition.isEmpty() && at>0 && value.endsWith(")")
+                        && !value.substring(at+2,value.length()-1).equals(fact.condition)) continue;
+                return true;
+            }
+        }
+        return false;
     }
 
     public static String verify(String question, String answer, List<String> evidence) {
