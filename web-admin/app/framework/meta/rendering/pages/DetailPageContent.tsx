@@ -2,7 +2,7 @@ import {
   useDetailPresentation,
   useDetailPresentationTitle,
 } from './detail/DetailPresentationContext';
-import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
+import { detailPageTitle } from './detailPage/detailPageTitle';
 import { useState, useMemo, useEffect } from 'react';
 import { type PageContentProps } from '@auraboot/runtime-kernel';
 import { fetchResult } from '~/shared/services/http-client';
@@ -159,7 +159,7 @@ function DetailPageContentInner(props: PageContentProps) {
       ? null
       : titleValue !== undefined && titleValue !== null && titleValue !== ''
         ? String(titleValue)
-        : getLocalizedText(schema.title, locale, t),
+        : detailPageTitle(schema, locale, t),
   );
   const {
     allBlocks,

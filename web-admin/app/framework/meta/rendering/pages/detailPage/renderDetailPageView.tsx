@@ -1,3 +1,4 @@
+import { detailPageTitle } from './detailPageTitle';
 import { createPortal } from 'react-dom';
 import { DetailActionButtons } from './DetailActionButtons';
 import type { DetailPresentation } from '../detail/DetailPresentationContext';
@@ -281,10 +282,11 @@ export function renderDetailPageView({
   const headerTitleValue = headerTitleField ? headerRecord[headerTitleField] : undefined;
   const shellTitle = !presentation && schema.extension?.mobileTitleInShell === true &&
     !headerTitleField && schema.extension?.showBack === false && !schema.extension?.headerStatusField;
+  const pageTitle = detailPageTitle(schema, locale, t);
   const headerTitle =
     headerTitleValue !== undefined && headerTitleValue !== null && headerTitleValue !== ''
       ? String(headerTitleValue)
-      : getLocalizedText(schema.title, locale, t);
+      : pageTitle;
   const headerSubtitleFields = Array.isArray(schema?.extension?.headerSubtitleFields)
     ? schema.extension.headerSubtitleFields
     : [];
@@ -364,7 +366,7 @@ export function renderDetailPageView({
       )}
       {showPrint && (
         <PrintButton
-          title={getLocalizedText(schema.title, locale, t)}
+          title={pageTitle}
           showLabel={Boolean(hasUtilityMenu)}
         />
       )}
@@ -548,7 +550,7 @@ export function renderDetailPageView({
 
         <div ref={pdfExportTargetRef} data-testid="detail-pdf-target">
           {/* Print-only header — visible only during print */}
-          <div className="print-header">{getLocalizedText(schema.title, locale, t)}</div>
+          <div className="print-header">{pageTitle}</div>
           <div className="print-meta">
             {new Date().toLocaleDateString(locale, {
               year: 'numeric',
