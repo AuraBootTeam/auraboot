@@ -1,6 +1,7 @@
 import { RelatedPreview } from '../RelatedPreview';
 import { createPortal } from 'react-dom';
 import { RecordMark } from '~/framework/meta/runtime/renderers/RecordMark';
+import { PinnedCommandInput, pinnedField } from './PinnedCommandInput';
 import { DetailActionButtons } from './DetailActionButtons';
 import type { DetailPresentation } from '../detail/DetailPresentationContext';
 import { WorkspaceTabCount } from '../detail/WorkspaceTabCount';
@@ -19,7 +20,7 @@ import { NbaSuggestionBar } from '~/framework/meta/rendering/blocks/NbaSuggestio
 import { LayoutRenderer } from '~/framework/meta/rendering/layout/LayoutRenderer';
 import { StandaloneFormDialog } from '~/framework/meta/runtime/actions/FormDialogProvider';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
-import type { BlockConfig, FieldConfig } from '~/framework/meta/schemas/types';
+import type { BlockConfig, ButtonConfig, FieldConfig } from '~/framework/meta/schemas/types';
 import { deriveTestId } from '~/framework/meta/rendering/utils/deriveTestId';
 import {
   resolveDetailMissingRecordTitle,
@@ -316,9 +317,12 @@ export function renderDetailPageView({
     </svg>
   );
 
+  const pinned = presentation ? undefined : effectiveHeaderToolbar?.buttons?.find(
+    (button: ButtonConfig) => pinnedField(button, hasPermission, evaluateVisibleWhen),
+  );
   const nativeActions = effectiveHeaderToolbar?.buttons?.length ? (
     <DetailActionButtons
-      buttons={effectiveHeaderToolbar.buttons}
+      buttons={effectiveHeaderToolbar.buttons.filter((button: ButtonConfig) => button !== pinned)}
       modelCode={schema?.modelCode || tableName}
       recordData={recordData}
       hasPermission={hasPermission}
@@ -551,6 +555,20 @@ export function renderDetailPageView({
             </div>
           </div>
         </div>
+
+        {pinned && (
+          <PinnedCommandInput
+            key={`${recordData?.pid}:${pinned.code}`}
+            button={pinned}
+            recordData={recordData}
+            label={resolveButtonLabel(pinned)}
+            actionLoading={actionLoading}
+            evaluateVisibleWhen={evaluateVisibleWhen}
+            handleAction={handleAction}
+            locale={locale}
+            t={t}
+          />
+        )}
 
         <div ref={pdfExportTargetRef} data-testid="detail-pdf-target">
           {/* Print-only header — visible only during print */}

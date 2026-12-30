@@ -458,7 +458,7 @@
     "web-admin/app/framework/meta/rendering/blocks/AiFillBannerBlockRenderer.tsx": "311176080089de85925cba069ff5b0a6119d4a3b84b6df2606fe0836038f77e0",
     "web-admin/app/framework/meta/rendering/blocks/ArtifactTimelineBlockRenderer.tsx": "45cacca3d3605fc0fd0489cf66c094a440d843e3dc6bc4eae9334fd7a4b90233",
     "web-admin/app/framework/meta/rendering/blocks/CandidateListBlockRenderer.tsx": "fcb2383235edc03dba4fa8488dc7b9026cbc44cdc4644aa8c85e3cdbf797a38e",
-    "web-admin/app/framework/meta/rendering/blocks/CardGridBlockRenderer.tsx": "c25078fbd86e88f91858fbce1bc4d3600d832deab8a97a5e65c529b2b8f3c27d",
+    "web-admin/app/framework/meta/rendering/blocks/CardGridBlockRenderer.tsx": "88299f8758b939794caed4e600b7696109eca7362211820622fb19602a2ffdca",
     "web-admin/app/framework/meta/rendering/blocks/ChartBlockRenderer.tsx": "68223d3ca68b0bbc3c4ce95ec75c7ac59572794ff1e88446ae01dae148203447",
     "web-admin/app/framework/meta/rendering/blocks/CodeSnippetBlockRenderer.tsx": "a012f98a3f3b12deaee65b63ab565d82675482340db93679b63ccdb330b09912",
     "web-admin/app/framework/meta/rendering/blocks/ConversationPanelBlockRenderer.tsx": "c24c2f02e8699b62e694d1063db526c498329355443e714cfc246aa0578ff601",
