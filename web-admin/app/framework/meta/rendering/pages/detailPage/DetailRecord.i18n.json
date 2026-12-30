@@ -1,0 +1,10 @@
+{
+  "unavailable": {
+    "zh-CN": "当前记录暂时无法刷新，请重新打开详情页。",
+    "en-US": "This record cannot be refreshed. Reopen the detail page."
+  },
+  "failed": {
+    "zh-CN": "详情刷新失败，当前仍显示上次读取的数据。",
+    "en-US": "Refresh failed. The last saved view is still displayed."
+  }
+}
