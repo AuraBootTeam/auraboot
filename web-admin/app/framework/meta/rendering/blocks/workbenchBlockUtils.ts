@@ -431,12 +431,12 @@ const KNOWN_WORKBENCH_ACTIONS = [
 export function prepareSimpleWorkbenchAction(
   runtime: SchemaRuntime,
   config: any,
-  onDispatch?: () => void,
+  onProgress?: (active: boolean) => void,
 ): () => Promise<any> {
   const resolved = config
     ? { ...config, args: snapshotActionValue(resolveRuntimeValue(runtime, config.args)) }
     : config;
-  return () => executePreparedWorkbenchAction(runtime, resolved, onDispatch);
+  return () => executePreparedWorkbenchAction(runtime, resolved, onProgress);
 }
 
 export async function executeSimpleWorkbenchAction(
@@ -446,7 +446,7 @@ export async function executeSimpleWorkbenchAction(
   return prepareSimpleWorkbenchAction(runtime, config)();
 }
 
-async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: any, onDispatch?: () => void): Promise<any> {
+async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: any, onProgress?: (active: boolean) => void): Promise<any> {
   if (!config) return;
   if (!KNOWN_WORKBENCH_ACTIONS.includes(config.action)) {
     // An unrecognized action used to fall through every branch below and return
@@ -470,7 +470,7 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
     showCommandFeedback(runtime, {}, 'unknownAction', 'error', message);
     throw new Error(message);
   }
-  if (config.action !== 'command.execute') onDispatch?.();
+  if (config.action !== 'command.execute') onProgress?.(true);
   if (config.action === 'state.set' && config.args && typeof config.args === 'object') {
     Object.entries(config.args).forEach(([key, value]) => {
       writeRuntimeState(runtime, key, value);
@@ -536,6 +536,9 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
       : runtime.getContext();
     try {
       if (remoteInput) {
+        // Fetching the authoritative form and submitting it are separate requests.
+        // Keep the action locked, but clear progress while the user edits.
+        onProgress?.(true);
         const loaded = await loadCommandInputSource(
           args.inputFieldsSource,
           commandPayload,
@@ -546,6 +549,7 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
             locale: inputContext.locale,
           },
         );
+        onProgress?.(false);
         inputFields = loaded.fields;
         commandPayload = loaded.payload;
         inputSignal = loaded.signal;
@@ -657,7 +661,7 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
           method: 'post',
           params,
         });
-      onDispatch?.();
+      onProgress?.(true);
       let result = await sendCommand();
       if (
         !isSuccessResult(result) &&
