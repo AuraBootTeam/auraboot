@@ -121,6 +121,17 @@ export function fieldMeasure(ds: Dataset, field: Dataset['fields'][number], id: 
     format: { kind: 'number', scale: 2 },
   };
 }
+// Only suggest a grouping for a new, unconfigured report. Saved plans retain their exact scope.
+export function quickStart(p: Plan, id: string): Plan {
+  const choice = starterPairs(p)[0];
+  if (!choice || p.rank || p.levels?.length || p.buckets?.length) return p;
+  return {
+    ...p,
+    rows: [choice.axis.id],
+    measures: [fieldMeasure(p.ds, choice.metric, id)],
+    view: 'table',
+  };
+}
 export function starterPairs(p: Plan) {
   if (dimensions(p).length || p.measures.length || !p.title.trim()) return [];
   const axes = p.ds.fields.filter((f) => !numeric(f)).slice(0, 2);

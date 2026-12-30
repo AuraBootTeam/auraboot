@@ -459,6 +459,8 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   await command(page, /轻量分析|Compact analysis/).click();
   await expect(page.getByTestId('field-' + area)).toHaveCount(0);
   await expect(page.getByTestId('quick-answer')).toContainText('573');
+  await expect(grouped.locator('tfoot')).toContainText('573');
+  await expect(page.getByRole('button', { name: /^保存方案$|^Save plan$/ })).toBeVisible();
   await expect(page.getByLabel(/如何分组|Group by/)).toHaveValue(area);
   await expect(grouped).toContainText('573');
   await page.screenshot({ path: info.outputPath('compact.png') });

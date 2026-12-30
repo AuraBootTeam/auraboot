@@ -47,6 +47,14 @@ for (const mode of ['block', 'cellgrid'] as const)
           await tree.getByRole('button', { name, exact: true }).click();
         await expect(live.getByTestId('analysis-details')).toContainText('125');
         await expect(live.getByTestId('analysis-details')).not.toContainText('上海店');
+        await expect(live.getByTestId('drill-path')).toContainText(/1010.*500.*325.*125/);
+        const fold = page.getByRole('button', { name: /查看封存原表|View sealed report/ });
+        await expect(fold).toHaveAttribute('aria-expanded', 'false');
+        await fold.click();
+        await expect(page.getByTestId('paper-viewport')).toBeVisible();
+        await page.getByRole('button', { name: /收起封存原表|Hide sealed report/ }).click();
+        await expect(page.getByTestId('paper-viewport')).toBeHidden();
+        await expect(live.getByTestId('analysis-total')).toContainText('125');
         await live.screenshot({ path: info.outputPath('grid.png') });
       }
       const host = mode === 'block' ? area : page.getByTestId('live-analysis');

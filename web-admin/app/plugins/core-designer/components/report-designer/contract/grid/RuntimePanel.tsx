@@ -340,6 +340,7 @@ function RuntimeContent({
     );
   const sheet = shown && (
     <LiveAnalysis
+      foldOriginal={primary && !open}
       exportable={primary && exportable}
       widthMm={primary ? (shown.plan.pages[0].frame?.paper ?? shown.plan).width : undefined}
       key={shown.job.runId}

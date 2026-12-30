@@ -2,6 +2,7 @@ import { numeric } from '~/plugins/core-designer/components/report-designer/cont
 import { DrillPath } from '~/plugins/core-designer/components/report-designer/contract/DrillPath';
 import { uid } from '~/plugins/core-designer/components/report-designer/contract/grid/commands';
 import './analysis-studio.css';
+import './quickReport.css';
 import '~/plugins/core-designer/components/report-designer/contract/businessReader.css';
 import { MAX_TOP } from './analysisOrder';
 import { DraftShelf, Reconcile, PersonalDraft, type Item, type Mode } from './ReportDrafts';
@@ -36,6 +37,7 @@ import { run, Results, recommendation } from './ExploreWidget';
 import {
   fieldMeasure,
   starterPairs,
+  quickStart,
   start,
   plan,
   dimensions,
@@ -254,11 +256,15 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
   const l = useLabel(),
     { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
+  const [draftOptions, chooseDraft] = useState(!!editing);
   const [compact, simplify] = useState(simple);
   const [mode, review] = useState<Mode>();
   const [inspected, inspect] = useState('');
 
-  const [p, update] = useState(initial),
+  const [entry] = useState(() =>
+    simple && quick && !editing ? quickStart(initial, uid()) : initial,
+  );
+  const [p, update] = useState(entry),
     [draft, saveDraft] = useState<string>(),
     [result, show] = useState<Result>(),
     [parents, back] = useState<{ plan: Plan; name: string }[]>([]),
@@ -266,6 +272,35 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
     [note, message] = useState(''),
     [error, warn] = useState(''),
     [link, to] = useState('');
+  const [previewError] = useState(() =>
+    l(
+      '未能生成预览，请检查字段与权限后重新运行。',
+      'Check fields and permissions, then run again.',
+    ),
+  );
+  const [auto] = useState(
+    () => simple && quick && !editing && dimensions(entry).length > 0 && entry.measures.length > 0,
+  );
+  useEffect(() => {
+    if (!auto) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    lock(true);
+    void Promise.resolve()
+      .then(() => {
+        if (!signal.aborted) return run(plan(entry), signal, !manage);
+      })
+      .then((value) => {
+        if (!signal.aborted) show(value);
+      })
+      .catch(() => {
+        if (!signal.aborted) warn(previewError);
+      })
+      .finally(() => {
+        if (!signal.aborted) lock(false);
+      });
+    return () => controller.abort();
+  }, [auto, entry, manage, previewError]);
   const parent = parents.at(-1)?.plan;
   const easy = quick && compact;
   const simpleFields =
@@ -303,6 +338,8 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
     update(target);
     back([]);
     show(undefined);
+    if (easy && dimensions(target).length && target.measures.length)
+      void action(async () => show(await run(plan(target), undefined, !manage)));
     review(undefined);
     saveDraft(undefined);
     to('');
@@ -415,6 +452,22 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
   }
   const source = p.ds.source,
     recommend = recommendation(p);
+  const savePlan = (
+    <button
+      className={easy ? 'report-action' : btn}
+      onClick={() =>
+        action(async () => {
+          const v = plan(p);
+          if (exists(v.title) && !window.confirm(l('覆盖同名方案？', 'Replace saved plan?')))
+            return;
+          await save(v);
+          message(l('方案已保存', 'Plan saved'));
+        })
+      }
+    >
+      {l('保存方案', 'Save plan')}
+    </button>
+  );
   return (
     <fieldset
       data-quick-mode={easy || undefined}
@@ -494,7 +547,7 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
           </p>
         </div>
       )}
-      {(result || parent) && (
+      {((result && !easy) || parent) && (
         <DrillPath
           steps={parents.map((s) => s.name)}
           root={l('返回汇总', 'Back to summary')}
@@ -505,60 +558,62 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
           }}
         />
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <button className={btn} aria-pressed={compact} onClick={() => simplify(!compact)}>
-          {compact ? l('专业设置', 'Advanced settings') : l('轻量分析', 'Compact analysis')}
-        </button>
-        {compact && !easy && (
-          <>
-            <span>
-              {l('保留已有筛选与分组', 'Existing filters and groups retained')} ·{' '}
-              {p.ds.filters.length}
-            </span>
-            <select
-              className={input}
-              aria-label={l('追加行维度', 'Add row field')}
-              value=""
-              onChange={(e) => change({ rows: [...p.rows, e.target.value] })}
-            >
-              <option disabled value="">
-                {l('追加行维度', 'Add row field')}
-              </option>
-              {p.ds.fields
-                .filter((f) => !dimensions(p).includes(f.id))
-                .map((f) => (
+      {!easy && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={btn} aria-pressed={compact} onClick={() => simplify(!compact)}>
+            {compact ? l('专业设置', 'Advanced settings') : l('轻量分析', 'Compact analysis')}
+          </button>
+          {compact && !easy && (
+            <>
+              <span>
+                {l('保留已有筛选与分组', 'Existing filters and groups retained')} ·{' '}
+                {p.ds.filters.length}
+              </span>
+              <select
+                className={input}
+                aria-label={l('追加行维度', 'Add row field')}
+                value=""
+                onChange={(e) => change({ rows: [...p.rows, e.target.value] })}
+              >
+                <option disabled value="">
+                  {l('追加行维度', 'Add row field')}
+                </option>
+                {p.ds.fields
+                  .filter((f) => !dimensions(p).includes(f.id))
+                  .map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+              </select>
+              <select
+                className={input}
+                aria-label={l('追加指标', 'Add measure')}
+                value=""
+                onChange={(e) => {
+                  const f = p.ds.fields.find((f) => f.id === e.target.value);
+                  if (f) change({ measures: [...p.measures, fieldMeasure(p.ds, f, uid())] });
+                }}
+              >
+                <option disabled value="">
+                  {l('追加指标', 'Add measure')}
+                </option>
+                {p.ds.fields.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.label}
                   </option>
                 ))}
-            </select>
-            <select
-              className={input}
-              aria-label={l('追加指标', 'Add measure')}
-              value=""
-              onChange={(e) => {
-                const f = p.ds.fields.find((f) => f.id === e.target.value);
-                if (f) change({ measures: [...p.measures, fieldMeasure(p.ds, f, uid())] });
-              }}
-            >
-              <option disabled value="">
-                {l('追加指标', 'Add measure')}
-              </option>
-              {p.ds.fields.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-            <span>
-              {dimensions(p)
-                .map((id) => p.ds.fields.find((f) => f.id === id)?.label)
-                .join(' / ')}{' '}
-              → {p.measures.map((m) => m.label).join(' / ')}
-            </span>
-          </>
-        )}
-      </div>
+              </select>
+              <span>
+                {dimensions(p)
+                  .map((id) => p.ds.fields.find((f) => f.id === id)?.label)
+                  .join(' / ')}{' '}
+                → {p.measures.map((m) => m.label).join(' / ')}
+              </span>
+            </>
+          )}
+        </div>
+      )}
       {result && !easy && (
         <div className="flex flex-wrap gap-2 text-sm" data-testid="pivot-shortcuts">
           {p.ds.fields
@@ -660,18 +715,38 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
             )}
             {p.top > 0 && <p>Top {p.top}</p>}
             <button className={btn} onClick={() => simplify(false)}>
-              {l('编辑筛选与排序', 'Edit filters and sorting')}
+              {l('专业设置', 'Advanced settings')}
             </button>
+            {result && savePlan}
+            {result && drafting && (
+              <button
+                type="button"
+                className={btn}
+                aria-expanded={draftOptions}
+                onClick={() => chooseDraft(!draftOptions)}
+              >
+                {draftOptions
+                  ? l('收起保存选项', 'Hide save options')
+                  : l('保存为个人草稿', 'Save as private draft')}
+              </button>
+            )}
           </aside>
         )}
         <section className="analysis-output">
           <div className="analysis-run flex flex-wrap items-center gap-2 border-t pt-4">
+            {easy && simpleFields && (
+              <strong className="quick-title">
+                {l('按', 'By ')}
+                {p.ds.fields.find((f) => f.id === p.rows[0])?.label} · {p.measures[0].label}
+                {l('合计', ' total')}
+              </strong>
+            )}
             <button
               disabled={!dimensions(p).length || !p.measures.length || !p.title.trim()}
               className="report-action"
               onClick={() => execute(p)}
             >
-              {l('运行分析', 'Run analysis')}
+              {easy && result ? l('刷新', 'Refresh') : l('运行分析', 'Run analysis')}
             </button>
             {!easy && (
               <>
@@ -726,11 +801,13 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
                 onClick={() => set({ ...p, view: k })}
               >
                 {k === 'table'
-                  ? l('透视表', 'Pivot')
+                  ? easy
+                    ? l('表格', 'Table')
+                    : l('透视表', 'Pivot')
                   : k === 'bar'
                     ? l('柱状图', 'Bars')
                     : l('折线图', 'Line')}
-                {recommend === k && l(' · 推荐', ' · Suggested')}
+                {!easy && recommend === k && l(' · 推荐', ' · Suggested')}
               </button>
             ))}
           </div>
@@ -788,7 +865,14 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
             </p>
           )}
 
-          {quick && drafting && <PersonalDraft initial={editing} ready={!!result} p={p} />}
+          {quick && drafting && (
+            <PersonalDraft
+              compact={easy && !draftOptions}
+              initial={editing}
+              ready={!!result}
+              p={p}
+            />
+          )}
           {result && (
             <>
               {easy && p.measures[0] && (
@@ -802,6 +886,10 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
                       maximumFractionDigits: p.measures[0].format.scale,
                     }) ?? '—'}
                   </strong>
+                  <small>
+                    {result.groups.length} {l('个分组', 'groups')} ·{' '}
+                    {l('点击数值查看明细', 'Select a value for details')}
+                  </small>
                 </div>
               )}
               {quick && !easy && (
@@ -814,6 +902,7 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
               )}
 
               <Results
+                summary={!!simpleFields}
                 shares={!!simpleFields}
                 exclude={
                   dimensions(p).length === 1 && !p.buckets?.length && !p.remainder
@@ -939,23 +1028,7 @@ function Workspace({ simple, quick, drafting, editing, initial, close, save, exi
                 )
               )}
               <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-                <button
-                  className={btn}
-                  onClick={() =>
-                    action(async () => {
-                      const v = plan(p);
-                      if (
-                        exists(v.title) &&
-                        !window.confirm(l('覆盖同名方案？', 'Replace saved plan?'))
-                      )
-                        return;
-                      await save(v);
-                      message(l('方案已保存', 'Plan saved'));
-                    })
-                  }
-                >
-                  {l('保存方案', 'Save plan')}
-                </button>
+                {!easy && savePlan}
                 {manage && !quick && (
                   <>
                     <button

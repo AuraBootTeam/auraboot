@@ -56,6 +56,7 @@ export function Results({
   onDrill,
   linkMode,
   shares,
+  summary,
 }: {
   p: DisplayPlan | Plan;
   data: Result;
@@ -64,6 +65,7 @@ export function Results({
   onDrill?: (g: Group, measure?: string) => void;
   linkMode?: boolean;
   shares?: boolean;
+  summary?: boolean;
 }) {
   const l = useLabel();
   const { hasPermission } = useAuth();
@@ -125,7 +127,11 @@ export function Results({
       {hasPermission('report.definition.manage') && 'title' in p && (
         <ResultLineage doc={execution(p)} totals={data.totals} sources={data.sources} />
       )}
-      <div className="flex flex-wrap items-center gap-3 text-slate-600">
+      <div
+        className={
+          'flex flex-wrap items-center gap-3 text-slate-600 ' + (summary ? 'quick-receipt' : '')
+        }
+      >
         <strong>{l('筛选后总计', 'Filtered totals')}</strong>
         {p.top > 0 && <span>{l('含排名外分组', 'Includes groups outside Top N')}</span>}
         {data.digest && (
@@ -172,11 +178,11 @@ export function Results({
                 </th>
                 {visible.map(([c, key]) => (
                   <th key={c} colSpan={p.measures.length} className="px-3">
-                    {text(key)}
+                    {summary ? p.measures[0].label : text(key)}
                   </th>
                 ))}
                 {compare && (
-                  <th rowSpan={2} className="px-3">
+                  <th rowSpan={summary ? 1 : 2} className="px-3">
                     {p.measures.length > 1
                       ? p.measures.find((m) => m.id === metric)?.label + ' · '
                       : ''}
@@ -184,21 +190,23 @@ export function Results({
                   </th>
                 )}
               </tr>
-              <tr>
-                <th className="p-2 text-left text-xs">
-                  {onDrill &&
-                    (linkMode
-                      ? l('点击数值联动筛选', 'Select a value to filter')
-                      : l('点击数值查看明细', 'Select a value for detail'))}
-                </th>
-                {visible.flatMap(([c]) =>
-                  p.measures.map((m) => (
-                    <th className="px-3" key={c + m.id}>
-                      {m.label}
-                    </th>
-                  )),
-                )}
-              </tr>
+              {!summary && (
+                <tr>
+                  <th className="p-2 text-left text-xs">
+                    {onDrill &&
+                      (linkMode
+                        ? l('点击数值联动筛选', 'Select a value to filter')
+                        : l('点击数值查看明细', 'Select a value for detail'))}
+                  </th>
+                  {visible.flatMap(([c]) =>
+                    p.measures.map((m) => (
+                      <th className="px-3" key={c + m.id}>
+                        {m.label}
+                      </th>
+                    )),
+                  )}
+                </tr>
+              )}
             </thead>
             <tbody>
               {rows.slice(page, page + limit).map(([r, key]) => (
@@ -259,6 +267,17 @@ export function Results({
                 </tr>
               ))}
             </tbody>
+            {summary && (
+              <tfoot>
+                <tr>
+                  <th className="text-left">
+                    {p.top ? l('全部合计', 'All groups') : l('合计', 'Total')}
+                  </th>
+                  <td>{value(data.totals, 0)}</td>
+                  {compare && <td>100%</td>}
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       )}

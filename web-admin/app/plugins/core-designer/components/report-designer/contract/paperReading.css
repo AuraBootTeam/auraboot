@@ -1,0 +1,309 @@
+@media screen {
+  [data-folded] > :is(.paper-zoom, [data-testid='paper-viewport']) {
+    display: none;
+  }
+  .sealed-switch {
+    padding: 10px 16px;
+    background: #edf3ff;
+    color: #224591;
+    border-radius: 9px;
+    font-weight: 600;
+  }
+  [data-testid='live-analysis'] {
+    border: 1px solid #dce6f4;
+    border-radius: 16px;
+    & .report-drill {
+      flex: 1 1 auto;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    & .report-drill button {
+      max-width: none;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    & .report-drill b {
+      color: #244ebc;
+      margin-left: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+    & .drill-filter {
+      padding: 8px 12px;
+      background: #f4f7fc;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    & .drill-summary {
+      gap: 12px;
+      color: #536685;
+    }
+    & [data-testid='analysis-total'] {
+      font-size: 21px;
+      font-weight: 700;
+      color: #2155de;
+    }
+    & .biz-range {
+      padding: 5px 10px;
+    }
+    & .biz-range small {
+      margin-right: auto;
+    }
+    & table {
+      font-variant-numeric: tabular-nums;
+    }
+    & tr:hover {
+      background: #f5f9ff;
+    }
+    & tfoot {
+      background: #eef4ff;
+      color: #1744ae;
+      font-weight: 650;
+    }
+    & .drill-next {
+      color: #2155de;
+      font-weight: 600;
+      margin-right: 12px;
+      padding: 7px;
+    }
+    & .drill-next:hover {
+      text-decoration: underline;
+    }
+    & :is(td, th) {
+      white-space: nowrap;
+    }
+    & [data-testid='analysis-details'] td {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      min-width: 7em;
+    }
+  }
+  [data-business-reader][data-reader='report']:has(.report-date-range):has(
+      [data-testid='paper-viewport']
+    ):not(:has([data-testid='native-board'])) {
+    & .reader-more {
+      display: inline-flex;
+    }
+    & [data-testid='reader-query'] {
+      padding: 7px 12px;
+    }
+    & [data-testid='paper-viewport'] {
+      padding-block: 12px;
+      background: #e8edf5;
+    }
+    & [data-testid='paper-viewport'] > div {
+      box-shadow: 0 3px 16px #142b5014;
+    }
+    & .reader-highlights button {
+      background: #f4f8ff;
+      border-radius: 8px;
+      padding: 7px 12px;
+    }
+    & .reader-highlights b {
+      color: #214dbb;
+    }
+    & .reader-highlights small {
+      color: #3659ad;
+    }
+    & [data-testid='sealed-preview'] {
+      gap: 6px;
+    }
+    &:not([data-reading-tools], [data-immersive]) {
+      & .reader-head > [data-testid='reader-review']:has([aria-expanded='false']),
+      & .reading-tools,
+      &
+        [data-testid='reading-analysis']:has(button[aria-expanded='false']):not(
+          :has([role='alert'])
+        ),
+      & [data-testid='personal-queries']:not([open]),
+      & [data-testid='reader-query'] > div:first-child > button:not(.report-action),
+      & .reader-output > span,
+      & .reader-output > time,
+      & [data-testid='result-lineage']:not([open]),
+      & [data-testid='run-metrics']:has(> button:only-child),
+      & [data-testid='report-discussion']:not([open]) {
+        display: none;
+      }
+    }
+  }
+}
+@media screen and (min-width: 1050px) {
+  [data-business-reader][data-reader='report']:has(.report-date-range):has(
+      [data-testid='paper-viewport']
+    ):not(:has([data-testid='native-board']), [data-reading-tools], [data-immersive]) {
+    & .reader-filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 9px;
+      padding: 4px 12px;
+    }
+    & .reader-filters[hidden] {
+      display: none;
+    }
+    & .report-date-range [role='group'] {
+      flex: 1 1 355px;
+    }
+    & .report-date-range {
+      gap: 6px;
+    }
+    & .report-date-range .report-local-date > input[type='date'] {
+      min-width: 9.8rem;
+      width: 9.8rem;
+    }
+    & .report-date-range .report-local-date > input[type='month'] {
+      min-width: 8.7rem;
+      width: 8.7rem;
+    }
+    & .reader-filters > div {
+      margin: 0;
+      padding-block: 0;
+    }
+    & [data-testid='reader-query'] > fieldset {
+      margin: 0;
+    }
+    &
+      [data-testid='sealed-preview']
+      > fieldset:has(> [data-testid='paper-viewport']):not(
+        :has([data-testid='analysis-tabs'], [data-testid='live-analysis'], [role='alert'])
+      ) {
+      display: contents;
+    }
+    & .paper-zoom {
+      margin-left: auto;
+    }
+    & [data-testid='paper-viewport'] {
+      flex-basis: 100%;
+      margin: 0;
+    }
+    & .reader-output {
+      flex: 1 1 auto;
+      gap: 5px;
+      padding-block: 0;
+      border: none;
+    }
+    & .reader-output :is(button, a) {
+      font-size: 12px;
+      padding: 5px 8px;
+    }
+    & .reader-mode {
+      order: -3;
+    }
+    & .paper-zoom {
+      order: -1;
+    }
+    & [data-testid='page-highlights'] {
+      order: 0;
+    }
+  }
+}
+@media screen {
+  [data-business-reader][data-reader] [data-testid='live-analysis'] {
+    scroll-margin-top: 76px;
+    & > div:first-child {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: white;
+      padding-block: 4px;
+    }
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    & > * {
+      grid-column: 1/-1;
+      min-width: 0;
+      margin: 0;
+    }
+    & .drill-summary {
+      grid-column: 1;
+      grid-row: 3;
+    }
+    & .biz-range {
+      grid-column: 2;
+      grid-row: 3;
+      background: none;
+    }
+    & .biz-range small {
+      max-width: 210px;
+    }
+  }
+}
+@media screen and (min-width: 1050px) {
+  [data-business-reader][data-reader='report']:has(.report-date-range):has(
+      [data-testid='paper-viewport']
+    ):not(:has([data-testid='native-board']), [data-reading-tools], [data-immersive]) {
+    & .reader-filters > div:first-child:not(:only-child) {
+      flex: 0 1 auto;
+      font-size: 12px;
+    }
+    & .reader-filters > div:has(.report-date-range:only-child) {
+      flex: 1 1 700px;
+      font-size: 13px;
+    }
+    & .reader-filters > button {
+      font-size: 12px;
+    }
+    &
+      [data-testid='reader-query']:not(
+        :has([role='alert'], [role='status']:not(:empty), [open])
+      ):has(.reader-mode) {
+      gap: 6px;
+      align-items: center;
+      & > div:first-child {
+        order: -4;
+        margin: 0;
+      }
+      & [data-testid='sealed-preview'] {
+        display: contents;
+      }
+      & .reader-output {
+        flex: 1 1 auto;
+        gap: 4px;
+      }
+      & .reader-output > b {
+        display: none;
+      }
+      & .paper-zoom {
+        margin: 0;
+      }
+      & .reader-mode {
+        margin: 0;
+      }
+      & [data-testid='paper-viewport'] {
+        margin: 0;
+        padding-block: 9px;
+      }
+    }
+  }
+}
+@media screen and (max-width: 900px) {
+  [data-business-reader][data-reader] [data-testid='reader-query'] [data-testid='live-analysis'] {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 9px;
+    & .drill-next {
+      display: none;
+    }
+    & .drill-filter {
+      gap: 6px;
+    }
+    & .drill-filter > div {
+      flex-wrap: wrap;
+    }
+    & .biz-range small {
+      max-width: none;
+    }
+    & .report-drill {
+      flex-basis: 100%;
+    }
+    & [data-testid='analysis-tree'] tfoot {
+      display: block;
+    }
+    & [data-testid='analysis-tree'] :is(th, td) {
+      white-space: normal;
+    }
+  }
+}

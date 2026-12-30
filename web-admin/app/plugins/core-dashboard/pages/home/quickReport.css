@@ -1,0 +1,140 @@
+@media screen {
+  .analysis-hub:has([data-quick-mode]) {
+    --report-accent: #275ae7;
+    --report-selected: #eef4ff;
+    & .analysis-studio {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      box-shadow: none;
+    }
+    & [data-quick-mode] {
+      color: #162645;
+      font-variant-numeric: tabular-nums;
+      & :is(button, input, select):focus-visible {
+        outline: 3px solid #6693fc;
+        outline-offset: 2px;
+      }
+      & .analysis-head {
+        background: transparent;
+        border: 0;
+        padding: 0;
+      }
+      & .analysis-head input {
+        font-size: 18px;
+        font-weight: 650;
+        background: white;
+      }
+      & .simple-fields,
+      & .analysis-output {
+        border: 1px solid #dfe6f1;
+        background: white;
+        padding: 18px;
+        border-radius: 15px;
+        box-shadow: 0 2px 12px #213e7606;
+      }
+      & .simple-fields {
+        gap: 16px;
+      }
+      & .simple-fields strong {
+        font-size: 16px;
+      }
+      & .simple-fields select {
+        height: 38px;
+        margin-top: 6px;
+        background: #f8faff;
+        color: #162645;
+      }
+      & .analysis-run {
+        border: 0;
+        padding: 0;
+        gap: 5px;
+      }
+      & .analysis-run button {
+        background: #f5f8fc;
+        border: 1px solid transparent;
+        color: #415476;
+        font-size: 13px;
+      }
+      & .analysis-run button[aria-pressed='true'] {
+        background: #275ae7;
+        color: white;
+      }
+      & .quick-title {
+        font-size: 17px;
+        margin-right: auto;
+      }
+      & .analysis-output {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      & .analysis-output > * {
+        margin: 0;
+        min-width: 0;
+      }
+      & [data-testid='personal-draft'] {
+        order: 0;
+        padding: 0;
+        background: none;
+        border: 0;
+      }
+      & [data-testid='personal-draft'] .report-action {
+        background: #275ae7;
+      }
+      & .quick-answer {
+        background: linear-gradient(115deg, #2156dc, #396ff6);
+        padding: 16px 22px;
+        color: white;
+        border-radius: 12px;
+      }
+      & .quick-answer strong {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 4px 0;
+      }
+      & .quick-answer small {
+        color: #eff5ff;
+        font-size: 13px;
+      }
+      & [data-testid='explore-result'] {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      & [data-testid='explore-result'] > * {
+        margin: 0;
+      }
+      & .quick-receipt {
+        order: 1;
+        color: #566985;
+        font-size: 12px;
+      }
+      & [data-testid='explore-result'] thead {
+        background: #f3f7fc;
+        color: #526788;
+      }
+      & [data-testid='explore-result'] tfoot {
+        background: #eef4ff;
+        color: #1d46af;
+        font-weight: 650;
+      }
+      & .drill-value {
+        font-weight: 650;
+        color: #2155de;
+      }
+    }
+  }
+  @media (max-width: 850px) {
+    .analysis-hub [data-quick-mode] .analysis-output {
+      padding: 10px;
+    }
+    .analysis-hub [data-quick-mode] .simple-fields {
+      gap: 10px;
+      padding: 12px;
+    }
+    .quick-title {
+      flex-basis: 100%;
+    }
+  }
+}

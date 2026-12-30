@@ -7,6 +7,7 @@ import { useLabel } from './grid/GridSetup';
 
 export function DrillPath({
   steps,
+  amounts,
   root,
   current,
   onGo,
@@ -14,6 +15,7 @@ export function DrillPath({
   disabled = false,
 }: {
   steps: string[];
+  amounts?: string[];
   root: string;
   current: string;
   onGo: (depth: number) => void;
@@ -29,7 +31,7 @@ export function DrillPath({
         onClick={() => onGo(0)}
       >
         <CornerLeftUp size={14} />
-        {root}
+        {root} {amounts?.[0] && <b>{amounts[0]}</b>}
       </button>
       {steps.map((name, i) => (
         <span key={i}>
@@ -40,7 +42,7 @@ export function DrillPath({
             title={name}
             onClick={() => onGo(i + 1)}
           >
-            {name}
+            {name} {amounts?.[i + 1] && <b>{amounts[i + 1]}</b>}
           </button>
         </span>
       ))}
