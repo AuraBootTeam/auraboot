@@ -1,3 +1,5 @@
+import { CatalogFields } from './CatalogFields';
+import { Database, ChevronDown } from 'lucide-react';
 import { CatalogPager, useCatalogPage, type Navigation } from './CatalogPager';
 import { useEffect, useState } from 'react';
 import {
@@ -146,14 +148,21 @@ export function BusinessCatalog({
     reset,
     pager,
   } = useCatalogPage<SourceCard>(url, 8, remember);
-  const [preview, describe] = useState<{ row: SourceCard; fields: string[] }>();
+  const [preview, describe] = useState<{
+    row: SourceCard;
+    fields: Pick<Inspection, 'fields' | 'grain'>;
+  }>();
   const failed = loadFailed || actionFailed;
   const list = data?.items;
+  useEffect(() => {
+    if (!list) describe(undefined);
+  }, [list]);
   function refresh() {
     fail(false);
     reload();
   }
   async function run(action: () => Promise<void>) {
+    describe(undefined);
     lock(true);
     fail(false);
     try {
@@ -228,8 +237,16 @@ export function BusinessCatalog({
           )}
         </p>
       )}
-      <div className="grid gap-3 xl:grid-cols-2">
-        {list?.map((row) => {
+      <div className="source-grid">
+        {list?.map((row, index) => {
+          const expanded =
+            preview &&
+            row.code === preview.row.code &&
+            row.revision === preview.row.revision &&
+            row.decision === preview.row.decision &&
+            row.freshness === preview.row.freshness
+              ? preview.fields
+              : undefined;
           const path = '/' + row.code + '/' + row.revision;
           function openSource(fast: boolean, fieldsOnly = false) {
             void run(async () => {
@@ -252,7 +269,8 @@ export function BusinessCatalog({
               );
               if (check.issues.length) throw Error();
               const ds = shared(row, check);
-              if (fieldsOnly) describe({ row, fields: ds.fields.map((f) => f.label) });
+              if (fieldsOnly)
+                describe({ row, fields: { fields: check.fields, grain: check.grain } });
               else open(start(row.title, ds), fast);
             });
           }
@@ -261,12 +279,33 @@ export function BusinessCatalog({
               key={path + ':' + row.decision}
               className="min-w-0 space-y-2 rounded-xl border bg-white p-4 break-words"
             >
-              <h3 className="text-base font-semibold">
-                {row.title} · v{row.revision}
+              <h3 className="source-name">
+                <Database size={20} />
+                <span>{row.title}</span>
+                <small>v{row.revision}</small>
               </h3>
-              <p className="text-xs break-all text-slate-600">
-                {t('数据集编号', 'Dataset ID')} · {row.code}
-              </p>
+              <button
+                className="source-detail"
+                aria-label={t('查看字段', 'View fields')}
+                aria-expanded={!!expanded}
+                onClick={() => (expanded ? describe(undefined) : openSource(quick, true))}
+              >
+                {t('查看字段', 'View fields')} · {t('指标与维度', 'Measures and dimensions')}{' '}
+                <ChevronDown size={16} aria-hidden />
+              </button>
+              <CatalogFields
+                key={row.code + ':' + row.revision + ':' + row.decision + ':' + row.freshness}
+                row={row}
+                checked={expanded}
+                automatic={
+                  !manage &&
+                  index === 0 &&
+                  (!term.trim() || (list.length === 1 && !data?.next)) &&
+                  !failed &&
+                  !busy &&
+                  !preview
+                }
+              />
               <TrustSummary row={row} states={states} />
               <div className="flex flex-wrap gap-2">
                 <button className="report-action" onClick={() => openSource(quick)}>
@@ -277,23 +316,10 @@ export function BusinessCatalog({
                     {t('用此数据制表', 'Build report')}
                   </button>
                 )}
-                <button
-                  className={btn}
-                  aria-expanded={preview?.row === row}
-                  onClick={() =>
-                    preview?.row === row ? describe(undefined) : openSource(quick, true)
-                  }
-                >
-                  {t('查看字段', 'View fields')}
-                </button>
               </div>
-              {preview?.row === row && (
-                <ul className="analysis-columns">
-                  {preview.fields.map((label, i) => (
-                    <li key={i}>{label}</li>
-                  ))}
-                </ul>
-              )}
+              <p className="source-key">
+                {t('数据集编号', 'Dataset ID')} · {row.code}
+              </p>
               {manage && (
                 <Review
                   row={row}
@@ -348,7 +374,7 @@ function TrustSummary({
     return () => window.clearInterval(timer);
   }, [expiry, state]);
   return (
-    <div data-testid="catalog-trust" className="space-y-2 text-sm">
+    <div data-testid="catalog-trust" data-state={state} className="space-y-2 text-sm">
       <div className="flex flex-wrap gap-2 font-medium">
         <span className={row.certified ? 'text-emerald-800' : 'text-slate-600'}>
           {row.certified
@@ -361,6 +387,7 @@ function TrustSummary({
           {states[state]}
         </span>
       </div>
+      {!row.certified && <p>{t('业务负责人 · 未确认', 'Steward · Unknown')}</p>}
       {row.certified && (
         <p>
           {t('业务负责人', 'Steward')} · {row.steward} · {t('每行代表', 'One row represents')}{' '}
@@ -376,7 +403,7 @@ function TrustSummary({
       ) : (
         <p>
           {t(
-            '未核实数据截至时间。发布于下方所示时间，不能据此判断数据新旧。',
+            '未核实数据截至时间 · 请向负责人确认',
             'Data coverage is unverified. Publication time does not establish freshness.',
           )}
         </p>

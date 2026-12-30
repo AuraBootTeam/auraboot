@@ -106,6 +106,7 @@ export const checkD01D02ModeFromCatalogToResults =
     }
     await center.getByRole('searchbox').fill(code);
     const link = center.getByTestId('asset-report-' + pid).getByRole('link');
+    await expect(link).toHaveCount(1);
     await expect(link).toBeVisible();
     await center.screenshot({ path: info.outputPath('center.png') });
     await link.click();
@@ -404,6 +405,9 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   const fields = card.getByRole('button', { name: /查看字段|View fields/ });
   await fields.click();
   await expect(card.locator('.analysis-columns li').first()).toBeVisible();
+  await expect(card.getByTestId('catalog-fields')).toContainText(/数值指标|Numeric measures/);
+  await expect(card.getByTestId('catalog-fields')).toContainText(/维度|Dimensions/);
+  await expect(fields).toHaveAttribute('aria-expanded', 'true');
   await fields.click();
   await expect(card.locator('.analysis-columns')).toHaveCount(0);
   await expect(card).toContainText(/未认证|Uncertified/);

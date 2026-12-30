@@ -1,3 +1,4 @@
+import { ReaderDock } from './contract/ReaderDock';
 import { ReaderRail } from './contract/ReaderRail';
 import { SharedScene, SceneActions, type Scene } from './contract/SharedScene';
 import { locked, matchesInput } from './contract/panel/bindings';
@@ -390,6 +391,14 @@ function ReaderContent({
                 )}
               />
             </div>
+            {(reading || (!route && !r.fill && r.analysis)) && (
+              <ReaderDock
+                filter={reading && canFold}
+                tools={tools}
+                expand={showTools}
+                unfold={() => fold(false)}
+              />
+            )}
           </main>
         </div>
       </PanelContext.Provider>

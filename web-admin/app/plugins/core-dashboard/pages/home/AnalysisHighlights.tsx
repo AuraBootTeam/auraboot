@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { SourceStatus } from '~/plugins/core-designer/components/report-designer/contract/ReaderTools';
 import { Clock3, Star } from 'lucide-react';
 import { Link } from 'react-router';
 import { assetKey, type Asset } from './analysisCatalog';
@@ -79,53 +81,69 @@ function Cover({ variant }: { variant: number }) {
   );
 }
 
+export function partitionAssets(rows: Asset[], landing: boolean) {
+  const seen = new Set<string>();
+  const unique = rows.filter((row) => {
+    const id = row.kind + ':' + assetKey(row);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  const recent = unique
+    .filter((r) => r.seen)
+    .sort((a, b) => Date.parse(b.seen!) - Date.parse(a.seen!));
+  const picks = landing
+    ? (recent.length ? recent : unique.filter((r) => r.favorite)).slice(0, 3)
+    : [];
+  return { picks, rest: unique.filter((row) => !picks.includes(row)) };
+}
 export function AnalysisHighlights({
   rows,
+  favorite,
   period,
   centerKey,
   remember,
   label: l,
 }: {
   rows: Asset[];
+  favorite: (row: Asset) => ReactNode;
   period: BusinessPeriod;
   centerKey: string;
   remember: (id: string) => void;
   label: (zh: string, en: string) => string;
 }) {
-  const recent = rows
-    .filter((row) => row.seen)
-    .sort((a, b) => Date.parse(b.seen!) - Date.parse(a.seen!));
-  const picks = (recent.length ? recent : rows.filter((row) => row.favorite)).slice(0, 3);
-  if (!picks.length) return null;
+  const recent = rows.some((row) => row.seen);
   return (
     <section className="hub-highlights">
       <h2>
-        {recent.length ? <Clock3 size={18} /> : <Star size={18} />}
-        {recent.length ? l('最近访问', 'Recently viewed') : l('常用收藏', 'Starred assets')}
+        {recent ? <Clock3 size={18} /> : <Star size={18} />}
+        {recent ? l('最近访问', 'Recently viewed') : l('常用收藏', 'Starred assets')}
       </h2>
       <div>
-        {picks.map((row, index) => {
-          const id = 'highlight-' + row.kind + '-' + assetKey(row);
+        {rows.map((row, index) => {
+          const id = 'center-link-' + row.kind + '-' + assetKey(row);
           return (
-            <Link
-              key={id}
-              id={id}
-              to={row.href}
-              state={{ fromCenter: 'all', centerKey, businessPeriod: period }}
-              onClick={() => remember(id)}
-            >
-              <div className="hub-cover">
-                <Cover variant={index} />
-              </div>
-              <strong>{row.title}</strong>
-              <small>
-                {row.kind === 'dashboard'
-                  ? l('看板', 'Dashboard')
-                  : l('已发布报表', 'Published report')}{' '}
-                {row.seen && ' · ' + new Date(row.seen).toLocaleDateString()}
-              </small>
-              {row.favorite && <Star size={16} aria-label={l('已收藏', 'Starred')} />}
-            </Link>
+            <article key={id} data-testid={'asset-' + row.kind + '-' + assetKey(row)}>
+              <Link
+                id={id}
+                to={row.href}
+                state={{ fromCenter: 'all', centerKey, businessPeriod: period }}
+                onClick={() => remember(id)}
+              >
+                <div className="hub-cover">
+                  <Cover variant={index} />
+                </div>
+                <strong>{row.title}</strong>
+                <small>
+                  {row.kind === 'dashboard'
+                    ? l('看板', 'Dashboard')
+                    : l('已发布报表', 'Published report')}{' '}
+                  {row.seen && ' · ' + new Date(row.seen).toLocaleDateString()}
+                </small>
+                {row.kind === 'report' && <SourceStatus value={row} />}
+              </Link>
+              {favorite(row)}
+            </article>
           );
         })}
       </div>

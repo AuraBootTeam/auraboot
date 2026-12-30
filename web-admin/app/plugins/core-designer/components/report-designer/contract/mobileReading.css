@@ -1,0 +1,104 @@
+.reader-dock {
+  display: none;
+}
+@media screen and (max-width: 767px) {
+  main[data-business-reader][data-reader] {
+    &:has(.reader-dock) {
+      padding-bottom: calc(78px + env(safe-area-inset-bottom)) !important;
+      scroll-padding: 8px 0 74px;
+    }
+    & .reader-dock {
+      display: flex;
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 25;
+      justify-content: space-evenly;
+      padding: 3px 6px calc(3px + env(safe-area-inset-bottom));
+      background: white;
+      border-top: 1px solid #d9e3ef;
+      box-shadow: 0 -4px 14px #152e580a;
+      & button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 1;
+        flex-direction: column;
+        gap: 2px;
+        color: #364e6b;
+        font-weight: 550;
+        font-size: 12px;
+        min-height: 50px;
+        border-radius: 10px;
+      }
+      & svg {
+        width: 19px;
+        height: 19px;
+      }
+      & button:is(:active, [aria-expanded='true']) {
+        background: #edf4ff;
+        color: #124cce;
+      }
+    }
+    & .reader-head {
+      gap: 4px 8px !important;
+      padding: 0 !important;
+      margin-bottom: 6px;
+    }
+    & .reader-title {
+      width: 100%;
+      gap: 6px;
+    }
+    & .reader-title h1 {
+      font-size: 17px;
+      line-height: 1.35;
+    }
+    & .reader-back {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 3px;
+    }
+    & .reader-back a {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      font-size: 13px;
+    }
+    & .reader-head > .reader-more {
+      display: none !important;
+    }
+    &:has(.reader-dock):not([data-reading-tools])
+      .reader-head
+      > :not(.reader-back, .reader-title, [role='alert'], dialog) {
+      display: none !important;
+    }
+    & [data-testid='published-analysis'] {
+      margin-top: 4px;
+    }
+    & .rank-split {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    & .rank-split section:has(svg) {
+      order: -1;
+    }
+    & .biz-cards {
+      gap: 6px;
+    }
+    & .biz-cards > div {
+      padding: 8px 10px;
+    }
+    & .reader-filters:empty {
+      display: none;
+    }
+    & [data-testid='linked-dashboard'] button,
+    & [data-testid='rank-summary'] button {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    & [data-testid='readable-detail'] td {
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}

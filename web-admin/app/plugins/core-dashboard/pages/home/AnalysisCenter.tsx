@@ -1,6 +1,7 @@
 import './analysis-hub.css';
+import './assetBrowser.css';
 import { BusinessPulse } from './BusinessPulse';
-import { AnalysisHighlights } from './AnalysisHighlights';
+import { AnalysisHighlights, partitionAssets } from './AnalysisHighlights';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -601,28 +602,37 @@ function Catalog({
     filter('');
     setFiltersOpen(false);
   }
+  const landing =
+    !!data &&
+    !data.personalFailed &&
+    section === 'all' &&
+    !folder &&
+    !query &&
+    !kind &&
+    !period.anchor &&
+    !currentOnly &&
+    trail.length === 1;
+  const { picks, rest } = partitionAssets(visible.slice(0, limit), landing);
+  function favoriteButton(row: Asset) {
+    return (
+      row.favorite !== undefined &&
+      !(row.kind === 'report' && data?.personalFailed) && (
+        <button
+          className="rounded-lg p-2 text-slate-400 hover:bg-slate-50"
+          disabled={saving}
+          aria-pressed={row.favorite}
+          aria-label={
+            (row.favorite ? l('取消收藏', 'Unfavorite') : l('收藏', 'Favorite')) + ' ' + row.title
+          }
+          onClick={() => void star(row)}
+        >
+          <Star size={18} className={row.favorite ? 'fill-amber-400 text-amber-500' : ''} />
+        </button>
+      )
+    );
+  }
   return (
     <section className="hub-catalog" aria-busy={!data && !failed && !offline}>
-      {data &&
-        !data.personalFailed &&
-        section === 'all' &&
-        !folder &&
-        !query &&
-        !kind &&
-        !period.anchor &&
-        !currentOnly &&
-        trail.length === 1 && (
-          <>
-            {explore && <BusinessPulse scope={scope} manage={manage} />}
-            <AnalysisHighlights
-              rows={visible}
-              label={l}
-              remember={remember}
-              centerKey={key}
-              period={period}
-            />
-          </>
-        )}
       <div className="hub-tools">
         {section === 'all' && (
           <div className="hub-kinds" data-testid="center-shortcuts">
@@ -660,8 +670,31 @@ function Catalog({
         <div className="hub-search">
           <label>
             <Search className="text-slate-400" size={17} />
+            <span className="asset-search-label">{l('找资产', 'Find assets')}</span>
             <input
               id="asset-search"
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Escape' && query) {
+                  e.preventDefault();
+                  search('');
+                  resetPages();
+                }
+                if (
+                  e.key === 'Enter' &&
+                  query.trim() &&
+                  data &&
+                  !failed &&
+                  rest.length === 1 &&
+                  !data.reportMore &&
+                  !data.reportNext
+                ) {
+                  e.preventDefault();
+                  document
+                    .getElementById('center-link-' + rest[0].kind + '-' + assetKey(rest[0]))
+                    ?.click();
+                }
+              }}
               maxLength={512}
               type="search"
               aria-label={placeholder}
@@ -836,6 +869,17 @@ function Catalog({
           </button>
         </div>
       </div>
+      {picks.length > 0 && (
+        <AnalysisHighlights
+          rows={picks}
+          label={l}
+          remember={remember}
+          centerKey={key}
+          period={period}
+          favorite={favoriteButton}
+        />
+      )}
+      {landing && explore && <BusinessPulse scope={scope} manage={manage} />}
       {section === 'all' && reports && (folder || topics.length > 0) && (
         <div className="hub-topics" data-testid="topics">
           <b>{l('业务目录', 'Business folders')}</b>
@@ -905,8 +949,11 @@ function Catalog({
           {l('去全部资产浏览', 'Browse all assets')}
         </Link>
       )}
+      {landing && picks.length > 0 && rest.length > 0 && (
+        <h2 className="other-assets">{l('其他资产', 'Other assets')}</h2>
+      )}
       <ul className="hub-results">
-        {visible.slice(0, limit).map((row) => {
+        {rest.map((row) => {
           const Icon = icons[row.kind];
           const target = 'center-link-' + row.kind + '-' + assetKey(row);
           return (
@@ -967,21 +1014,7 @@ function Catalog({
                     .join(' · ')}
                 </div>
               </Link>
-              {row.favorite !== undefined && !(row.kind === 'report' && data?.personalFailed) && (
-                <button
-                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-50"
-                  disabled={saving}
-                  aria-pressed={row.favorite}
-                  aria-label={
-                    (row.favorite ? l('取消收藏', 'Unfavorite') : l('收藏', 'Favorite')) +
-                    ' ' +
-                    row.title
-                  }
-                  onClick={() => void star(row)}
-                >
-                  <Star size={18} className={row.favorite ? 'fill-amber-400 text-amber-500' : ''} />
-                </button>
-              )}
+              {favoriteButton(row)}
             </li>
           );
         })}
