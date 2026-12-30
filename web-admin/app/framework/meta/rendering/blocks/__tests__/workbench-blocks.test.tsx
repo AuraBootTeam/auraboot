@@ -817,6 +817,8 @@ describe('WorkbenchActionBarBlockRenderer', () => {
       render(<WorkbenchActionBarBlockRenderer block={block} runtime={runtime} />);
       fireEvent.click(screen.getByTestId('workbench-action-remove'));
       expect(confirm).toBeTypeOf('function');
+      expect(screen.getByTestId('workbench-action-remove')).toBeDisabled();
+      expect(screen.getByTestId('workbench-action-remove')).toHaveTextContent('Remove');
       expect(fetchResult).not.toHaveBeenCalled();
       ctx.state.selectedProduct = { pid: 'product-2', title: 'Another product' };
       ctx.dataSource.media.revision = 'revision-2';

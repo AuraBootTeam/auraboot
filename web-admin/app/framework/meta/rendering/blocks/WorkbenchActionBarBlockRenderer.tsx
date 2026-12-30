@@ -52,6 +52,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
   const evaluator = runtime.getEvaluator();
   const { hasPermission } = useAuth();
   const actions = Array.isArray((block as any).actions) ? (block as any).actions : [];
+  const [dispatched, setDispatched] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [resultReceipt, setResultReceipt] = useState<{ config: any; data: any } | null>(null);
   useRuntimeStateSubscription(runtime);
@@ -104,7 +105,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
     const runAction = async () => {
       setRunningAction(code);
       try {
-        const execute = prepareSimpleWorkbenchAction(runtime, actionConfig.onClick);
+        const execute = prepareSimpleWorkbenchAction(runtime, actionConfig.onClick, () => setDispatched(true));
         if (actionConfig.confirm) {
           const confirmation =
             typeof actionConfig.confirm === 'object'
@@ -130,6 +131,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
       } catch (error) {
         console.error('[WorkbenchActionBarBlockRenderer] action failed:', error);
       } finally {
+        setDispatched(false);
         setRunningAction(null);
       }
     };
@@ -149,7 +151,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
           buttonSizeClass
         } disabled:cursor-not-allowed disabled:opacity-50`}
       >
-        {runningAction === code ? loadingLabel : label}
+        {dispatched && runningAction === code ? loadingLabel : label}
       </button>
     );
   });
@@ -203,7 +205,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
 
   return (
     <>
-      <LoadingOverlay visible={runningAction !== null} label={t('common.loading')} />
+      <LoadingOverlay visible={dispatched && runningAction !== null} label={t('common.loading')} />
       {actionBar}
       {resultReceipt ? (
         <section

@@ -431,11 +431,12 @@ const KNOWN_WORKBENCH_ACTIONS = [
 export function prepareSimpleWorkbenchAction(
   runtime: SchemaRuntime,
   config: any,
+  onDispatch?: () => void,
 ): () => Promise<any> {
   const resolved = config
     ? { ...config, args: snapshotActionValue(resolveRuntimeValue(runtime, config.args)) }
     : config;
-  return () => executePreparedWorkbenchAction(runtime, resolved);
+  return () => executePreparedWorkbenchAction(runtime, resolved, onDispatch);
 }
 
 export async function executeSimpleWorkbenchAction(
@@ -445,7 +446,7 @@ export async function executeSimpleWorkbenchAction(
   return prepareSimpleWorkbenchAction(runtime, config)();
 }
 
-async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: any): Promise<any> {
+async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: any, onDispatch?: () => void): Promise<any> {
   if (!config) return;
   if (!KNOWN_WORKBENCH_ACTIONS.includes(config.action)) {
     // An unrecognized action used to fall through every branch below and return
@@ -469,6 +470,7 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
     showCommandFeedback(runtime, {}, 'unknownAction', 'error', message);
     throw new Error(message);
   }
+  if (config.action !== 'command.execute') onDispatch?.();
   if (config.action === 'state.set' && config.args && typeof config.args === 'object') {
     Object.entries(config.args).forEach(([key, value]) => {
       writeRuntimeState(runtime, key, value);
@@ -655,6 +657,7 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
           method: 'post',
           params,
         });
+      onDispatch?.();
       let result = await sendCommand();
       if (
         !isSuccessResult(result) &&
