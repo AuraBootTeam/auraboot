@@ -874,6 +874,8 @@ export interface SelectionConfig {
    */
   safeField?: string;
   detailBind?: string;
+  /** Clear stale selections on page changes. A separate detailBind receives row clicks. */
+  pageLocal?: boolean;
   idsBind?: string;
   idField?: string;
 }

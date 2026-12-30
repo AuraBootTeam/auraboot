@@ -212,3 +212,27 @@ it.each(['pool-item-2', 'foreign', '', { pid: 'pool-item-1' }])(
     expect(state.selectedPoolItem).toBe(hint === second.pid ? second : undefined);
   },
 );
+
+it('keeps page-local checkboxes separate from routed side-panel focus and clears stale rows', () => {
+  const second = { ...row, pid: 'pool-item-2' };
+  const host = runtime([row, second]);
+  const state = host.getContext().state as Record<string, unknown>;
+  state.routeContext = { item: second.pid };
+  const config = { ...block, selection: {
+    mode: 'multiple' as const, bind: 'checked', pageLocal: true, detailBind: 'focused',
+    idsBind: 'targets', initialRouteKey: 'item', defaultFirst: true,
+  } };
+  const view = render(<TableBlockRenderer block={config} runtime={host} />);
+  expect(state.focused).toBe(second);
+  fireEvent.click(screen.getByTestId('table-select-row-' + row.pid));
+  expect(state.checked).toEqual([row]);
+  expect(state.focused).toBe(second);
+  fireEvent.click(screen.getByTestId('table-mobile-card-' + row.pid));
+  expect(state.focused).toBe(row);
+  expect(state.checked).toEqual([row]);
+  const next = runtime([second]);
+  Object.assign(next.getContext().state!, state);
+  view.rerender(<TableBlockRenderer block={config} runtime={next} />);
+  expect(next.getContext().state?.checked).toEqual([]);
+  expect(next.getContext().state?.focused).toBe(second);
+});

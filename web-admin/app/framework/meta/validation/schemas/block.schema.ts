@@ -74,6 +74,7 @@ const selectionConfigSchema = z
     recommendedField: z.string().min(1).optional(),
     safeField: z.string().min(1).optional(),
     detailBind: z.string().optional(),
+    pageLocal: z.boolean().optional(),
     idsBind: z.string().optional(),
     idField: z.string().optional(),
   })

@@ -438,7 +438,9 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
   const selectionMode = selectionConfig?.mode || 'single';
   const isMultipleSelection = selectionMode === 'multiple';
   // Treat a navigation hint as an identity, never as row data or authorization.
-  const routeField = !isMultipleSelection && selectionConfig?.initialRouteKey;
+  const pageLocal = isMultipleSelection && selectionConfig?.pageLocal === true;
+  const separateFocus = pageLocal && Boolean(selectionConfig?.detailBind);
+  const routeField = (!isMultipleSelection || separateFocus) && selectionConfig?.initialRouteKey;
   const routeContext = (runtime.getContext().state as Record<string, any> | undefined)?.routeContext;
   const routeHint = routeField && routeContext && Object.prototype.hasOwnProperty.call(routeContext, routeField)
     ? routeContext[routeField] : undefined;
@@ -526,7 +528,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
   // reload; a collapsed panel stays closed until another row is activated.
   const details = block.detailBlocks;
   const focusBind = isMultipleSelection
-    ? details?.length
+    ? details?.length || separateFocus
       ? selectionConfig?.detailBind
       : undefined
     : selectionConfig?.bind;
@@ -604,7 +606,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
 
   useEffect(() => {
     if (
-      !details?.length ||
+      (!details?.length && !pageLocal) ||
       !isMultipleSelection ||
       !selectionConfig?.bind ||
       dataSourceState?.loading ||
@@ -628,6 +630,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
   }, [
     data,
     details,
+    pageLocal,
     dataSourceState?.loading,
     isMultipleSelection,
     runtime,
@@ -778,7 +781,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
 
   const toggleMultipleSelection = (row: any, index: number) => {
     if (!selectionConfig?.bind) return;
-    if (!details?.length && (selectionConfig as any).detailBind) {
+    if (!details?.length && !separateFocus && (selectionConfig as any).detailBind) {
       writeRuntimeState(runtime, (selectionConfig as any).detailBind, row);
     }
     const identity = getRowIdentity(row, index);
@@ -803,7 +806,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
 
   const chooseGroupedSelection = (row: any, groupItems: GroupedSelectionItem[]) => {
     if (!selectionConfig?.bind) return;
-    if (!details?.length && (selectionConfig as any).detailBind) {
+    if (!details?.length && !separateFocus && (selectionConfig as any).detailBind) {
       writeRuntimeState(runtime, (selectionConfig as any).detailBind, row);
     }
     const boundRows = (runtime.getContext().state as Record<string, any> | undefined)?.[
@@ -1282,15 +1285,16 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                 onClick={() => handleRowClick(row, index)}
                 className={twMerge(
                   `rounded-card bg-panel border p-4 shadow-sm transition-colors ${
-                    isSelected ? 'border-accent ring-accent/15 ring-2' : 'border-border'
+                    (separateFocus ? focusedKey === rowIdentity : isSelected) ? 'border-accent ring-accent/15 ring-2' : 'border-border'
                   } ${selectionConfig?.bind ? 'cursor-pointer' : ''} ${rowClassName(row)}`,
                 )}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    {details?.length && isMultipleSelection ? (
+                    {(details?.length || pageLocal) && isMultipleSelection ? (
                       <input
                         type="checkbox"
+                        className={pageLocal ? 'mr-2 h-4 w-4 align-middle' : undefined}
                         checked={isSelected}
                         aria-label={String(row[titleColumn.field])}
                         data-testid={`table-select-row-${rowIdentity}`}
@@ -1469,7 +1473,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                           name={`${groupedRadioDomPrefix}-${safeGroupKey}`}
                           data-testid={`table-select-row-${rowIdentity}`}
                           disabled={Boolean(
-                            details?.length && (dataSourceState?.loading || dataSourceError),
+                            (details?.length || pageLocal) && (dataSourceState?.loading || dataSourceError),
                           )}
                           checked={isSelected}
                           onChange={() => chooseGroupedSelection(item.row, group.items)}
@@ -1571,7 +1575,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
 
   const handleRowClick = (row: any, index: number) => {
     if (!selectionConfig?.bind) return;
-    if (details?.length && focusBind) {
+    if ((details?.length || separateFocus) && focusBind) {
       setCollapsed('');
       writeRuntimeState(runtime, focusBind, row);
       return;
@@ -1887,7 +1891,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                       type="checkbox"
                       data-testid="table-select-all"
                       disabled={Boolean(
-                        details?.length && (dataSourceState?.loading || dataSourceError),
+                        (details?.length || pageLocal) && (dataSourceState?.loading || dataSourceError),
                       )}
                       checked={allVisibleRowsSelected}
                       onChange={toggleAllVisibleRows}
@@ -1927,7 +1931,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                     data-testid={`table-row-${rowIdentity}`}
                     data-record-pid={getLegacyCompatibleRecordPid(row)}
                     onClick={() => handleRowClick(row, index)}
-                    className={`hover:bg-hover ${isSelected ? 'bg-accent-weak' : ''} ${rowClassName(row)} ${
+                    className={`hover:bg-hover ${(separateFocus ? focusedKey === rowIdentity : isSelected) ? 'bg-accent-weak' : ''} ${rowClassName(row)} ${
                       selectionConfig?.bind ? 'cursor-pointer' : ''
                     }`}
                   >
@@ -1937,12 +1941,14 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                           type="checkbox"
                           data-testid={`table-select-row-${rowIdentity}`}
                           disabled={Boolean(
-                            details?.length && (dataSourceState?.loading || dataSourceError),
+                            (details?.length || pageLocal) && (dataSourceState?.loading || dataSourceError),
                           )}
                           checked={isSelected}
                           onClick={(event) => event.stopPropagation()}
                           onChange={() => toggleMultipleSelection(row, index)}
-                          aria-label={`Select row ${rowIdentity}`}
+                          aria-label={pageLocal && selectionConfig?.labelField
+                            ? String(row[selectionConfig.labelField])
+                            : `Select row ${rowIdentity}`}
                         />
                       </td>
                     )}
