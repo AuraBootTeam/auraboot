@@ -1192,7 +1192,10 @@ export class DataSourceManager {
       config?.coalesceStateReads &&
       (config.type === 'namedQuery' || (config.type === 'api' && config.shareReadBatch === true))
     ) {
-      if (config.type === 'api' && config.method === 'get') {
+      if (
+        config.type === 'api' &&
+        (config.method === 'get' || (config.method === 'post' && config.adaptor === 'table'))
+      ) {
         // Only combine synchronous notifications. A later click, even with identical
         // filters, needs a fresh read (for example when a deadline has elapsed).
         const queued = this.queuedListReads.get(id);

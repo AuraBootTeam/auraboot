@@ -33,6 +33,10 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
   const fields = block.fields || [];
   const density = (block as any).density || 'default';
   const compact = density === 'compact';
+  const hasDates = fields.some(field =>
+    ['date', 'datetime'].includes(String(field.dataType)) ||
+    ['SmartDatePicker', 'SmartDateTimePicker'].includes(String(field.component)),
+  );
   // URL filter sync (P1-01 URL筛选): with `urlSync: true`, the declared filter
   // fields are restored from the URL query on mount and written back to the URL
   // (replace, no history spam) on search/reset, so filtered views are deep-linkable.
@@ -155,11 +159,13 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
       }
       data-density={density}
     >
-      <div className={compact ? 'flex flex-col gap-3 lg:flex-row lg:items-end' : undefined}>
+      <div className={compact ? (hasDates ? 'flex flex-col gap-3' : 'flex flex-col gap-3 lg:flex-row lg:items-end') : undefined}>
         <div
           className={
             compact
-              ? 'grid min-w-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4'
+              ? hasDates
+                ? 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3'
+                : 'grid min-w-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4'
               : 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
           }
         >
