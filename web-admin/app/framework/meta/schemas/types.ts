@@ -194,7 +194,7 @@ export interface BlockConfig {
   /** Render nested child arrays while preserving the parent data source for grouping. */
   childrenField?: string;
   /** Reuse the same bound rows as cards, document lines, or a read-only table. */
-  itemPresentation?: 'cards' | 'rows' | 'table';
+  itemPresentation?: 'cards' | 'rows' | 'table' | 'timeline';
   collectionDialog?: {
     title: string | LocalizedText;
     headerFields?: FieldConfig[];
@@ -700,6 +700,8 @@ export type ActionDef =
 
 // Button 配置
 export interface ButtonConfig {
+  /** Pin a text input above the detail body and prefill this command dialog field. */
+  pinnedInputField?: string;
   code: string;
   /** Runtime personalization may reorder but never hide this baseline action. */
   mandatory?: boolean;

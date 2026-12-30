@@ -105,7 +105,8 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
   const cardActions: ButtonConfig[] =
     Array.isArray(cfg.cardActions) ? cfg.cardActions : [];
   const compact = cfg.compact === true;
-  const lineItems = cfg.itemPresentation === 'rows';
+  const timeline = cfg.itemPresentation === 'timeline';
+  const lineItems = cfg.itemPresentation === 'rows' || timeline;
   const tableItems = cfg.itemPresentation === 'table';
   const dense = cfg.fieldDensity === 'compact';
   const autoFitColumns = cfg.autoFitColumns === true;
@@ -494,7 +495,7 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
             key={rowKey}
             data-testid="card-grid-card"
             style={{ scrollMarginBlockStart: 'calc(var(--workspace-header-height, 3.5rem) + 1rem)' }}
-            className={`${lineItems ? `border-border border-b last:border-b-0 ${dense ? 'px-4 py-2.5' : 'p-4'}` : `rounded-card ${cfg.cardEmphasisWhen && runtime.getEvaluator().evaluateCondition(cfg.cardEmphasisWhen, rowContext) ? 'border-accent' : 'border-border'} bg-panel border ${dense ? 'p-3.5' : compact ? 'p-3 shadow-sm' : 'p-4 shadow-sm'}`} flex min-w-0 flex-col ${dense ? '[&_fieldset]:mb-0 [&_label]:text-xs [&_input]:text-xs' : ''}`}
+            className={`${timeline ? 'relative ml-5 border-l border-accent/30 before:absolute before:-left-1 before:top-4 before:size-2 before:rounded-full before:bg-accent' : ''} ${lineItems ? `border-border border-b last:border-b-0 ${dense ? 'px-4 py-2.5' : 'p-4'}` : `rounded-card ${cfg.cardEmphasisWhen && runtime.getEvaluator().evaluateCondition(cfg.cardEmphasisWhen, rowContext) ? 'border-accent' : 'border-border'} bg-panel border ${dense ? 'p-3.5' : compact ? 'p-3 shadow-sm' : 'p-4 shadow-sm'}`} flex min-w-0 flex-col ${dense ? '[&_fieldset]:mb-0 [&_label]:text-xs [&_input]:text-xs' : ''}`}
           >
             {selectionRule && (
               <label className="mb-3 flex items-center gap-2 text-sm">
