@@ -60,6 +60,11 @@ interface FormOptionConfig {
   options?: FormOptionConfig[];
 }
 
+function textLimit(field: FormFieldConfig): number | undefined {
+  const limit = field.props?.maxLength;
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
+}
+
 interface FormFieldConfig {
   field: string;
   label?: string | Record<string, string>;
@@ -513,6 +518,16 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
     );
     for (const field of visibleFields) {
       const value = formData[field.field];
+      const limit = textLimit(field);
+      if (
+        limit !== undefined &&
+        ['text', 'textarea'].includes(field.type ?? 'text') &&
+        typeof value === 'string' &&
+        value.length > limit
+      ) {
+        newErrors[field.field] = getLocalizedText(FORM_DIALOG_TEXT.textTooLong, locale, t);
+        continue;
+      }
       if (
         (field.type ?? 'text') === 'text' &&
         field.props?.pattern !== undefined &&
@@ -1622,6 +1637,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                       <textarea
                         id={`form-dialog-${field.field}-${sourceIndex}`}
                         aria-label={label}
+                        maxLength={textLimit(field)}
                         aria-required={field.required || undefined}
                         ref={
                           isFirst
@@ -1643,6 +1659,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                       <input
                         id={`form-dialog-${field.field}-${sourceIndex}`}
                         aria-label={label}
+                        maxLength={textLimit(field)}
                         aria-required={field.required || undefined}
                         aria-invalid={Boolean(error)}
                         aria-describedby={error ? `form-dialog-error-${sourceIndex}` : undefined}

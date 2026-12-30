@@ -127,6 +127,24 @@ describe('FormDialog choice fields', () => {
     }
   });
 
+  it.each(['text', 'textarea'] as const)('limits %s and rejects oversized defaults', (type) => {
+    const onSubmit = vi.fn();
+    renderDialog({
+      title: '添加备注',
+      submitLabel: '保存备注',
+      fields: [{ field: 'note', label: '说明', type, props: { maxLength: 3 } }],
+      defaults: { note: '默认值超长' },
+      onSubmit,
+    });
+    const input = screen.getByRole('textbox', { name: '说明' });
+    expect(input).toHaveAttribute('maxlength', '3');
+    fireEvent.click(screen.getByRole('button', { name: '保存备注' }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '已复核' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存备注' }));
+    expect(onSubmit).toHaveBeenCalledWith({ note: '已复核' });
+  });
+
   it('names a required command textarea by its business label and submits its value', () => {
     const onSubmit = vi.fn();
     renderDialog({
