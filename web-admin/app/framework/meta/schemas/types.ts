@@ -596,6 +596,9 @@ export interface CommandInputPreview {
 }
 
 export interface CommandInputPresentation {
+  /** Optional heading and layout for the retained result, independent of the input summary. */
+  resultTitle?: string | LocalizedText;
+  resultColumns?: 1 | 2;
   /** Keep this command input draft until the native executor reports its result. */
   waitForResult?: boolean;
   /** Keep only these scalar receipt fields visible after a confirmed command. Requires waitForResult. */

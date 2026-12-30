@@ -45,6 +45,9 @@ describe('readonly command prompt snapshot', () => {
   });
   it.each([
     { width: 0 },
+    { resultTitle: 'Heading without a result' },
+    { waitForResult: true, resultFields: [{ field: 'qty', label: 'Qty' }], resultColumns: 3 },
+    { waitForResult: true, resultFields: [{ field: 'qty', label: 'Qty' }], resultTitle: { en: 42 } },
     { width: Infinity },
     { showClose: 'yes' },
     { closeOnBackdrop: 'no' },
