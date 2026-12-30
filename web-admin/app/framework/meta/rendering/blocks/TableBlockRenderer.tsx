@@ -320,7 +320,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
     },
     [runtime, inlineEditCommand, inlineEditConfig?.reload, dataSourceId, columns],
   );
-  const rawData = dataSourceId ? readDataSourceRows(runtime, dataSourceId) : [];
+  const rawData = readDataSourceRows(runtime, dataSourceId, block.rowsField);
   const dataSourceState = readDataSourceState(runtime, dataSourceId);
   const statePagination = useTableBlockPagination(
     runtime,

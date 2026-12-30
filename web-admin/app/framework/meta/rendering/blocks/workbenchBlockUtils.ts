@@ -42,9 +42,15 @@ export function formatTemporalValue(
     : parsed.toLocaleString(locale);
 }
 
-export function readDataSourceRows(runtime: SchemaRuntime, dataSource?: string): any[] {
+export function readDataSourceRows(runtime: SchemaRuntime, dataSource?: string, rowsField?: string): any[] {
   if (!dataSource) return [];
   const data = runtime.getDataSourceManager().getData(dataSource);
+  if (rowsField !== undefined) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(rowsField) || !data ||
+        !Object.prototype.hasOwnProperty.call(data, rowsField)) return [];
+    const rows = data[rowsField];
+    return Array.isArray(rows) && rows.every(row => row && typeof row === 'object' && !Array.isArray(row)) ? rows : [];
+  }
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.records)) return data.records;
   if (Array.isArray(data?.list)) return data.list;

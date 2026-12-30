@@ -222,6 +222,10 @@ export interface BlockConfig {
   buttons?: ButtonConfig[];
 
   // 表格相关
+  /** Nested record array on the current API snapshot. */
+  rowsField?: string;
+  /** Optional, pre-aggregated series for a metric queue. */
+  history?: { field: string; title: string | LocalizedText };
   table?: TableConfig;
   columns?: number | ColumnConfig[];
   rowActions?: ButtonConfig[];

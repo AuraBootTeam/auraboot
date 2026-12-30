@@ -322,6 +322,11 @@ export const blockSchema: z.ZodType<any> = z
     tabs: z.union([z.array(listTabConfigSchema), z.array(detailTabConfigSchema)]).optional(),
     subTable: subTableConfigSchema.optional(),
     defaultSort: defaultSortSchema.optional(),
+    rowsField: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/).optional(),
+    history: z.object({
+      field: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/),
+      title: z.union([z.string(), z.record(z.string(), z.string())]),
+    }).optional(),
     summary: summaryConfigSchema.optional(),
     gap: z.union([z.string(), z.number()]).optional(),
     component: z.string().optional(),
