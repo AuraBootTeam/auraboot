@@ -118,3 +118,20 @@ describe('External table row command model', () => {
     }
   });
 });
+
+describe('Table width with wrapping columns', () => {
+  it.each([
+    [{}, 'w-max'],
+    [{ ellipsis: false }, 'w-full'],
+    [{ multiline: true }, 'w-full'],
+  ] as const)('honors explicit wrapping for %j', (options, expected) => {
+    const { runtime, block } = fixture();
+    Object.assign(block.columns[0], options);
+    render(
+      <MemoryRouter>
+        <TableBlockRenderer block={block} runtime={runtime} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('table').classList.contains(expected)).toBe(true);
+  });
+});

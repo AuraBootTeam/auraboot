@@ -1873,7 +1873,11 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
         data-testid="table-block"
         style={tableContainerStyle}
       >
-        <table className="divide-border w-max min-w-full divide-y">
+        <table
+          className={`divide-border min-w-full divide-y ${
+            columns.some(column => column.ellipsis === false || column.multiline) ? 'w-full' : 'w-max'
+          }`}
+        >
           <thead className={maxHeight ? 'bg-subtle sticky top-0 z-10' : 'bg-subtle'}>
             <tr>
               {isMultipleSelection && (
