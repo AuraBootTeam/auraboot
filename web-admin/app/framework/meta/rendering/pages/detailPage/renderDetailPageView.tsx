@@ -278,6 +278,8 @@ export function renderDetailPageView({
   const headerRecord = { ...recordData, ...currentHeaderForm };
   const headerTitleField = String(schema?.extension?.headerTitleField || '').trim();
   const headerTitleValue = headerTitleField ? headerRecord[headerTitleField] : undefined;
+  const shellTitle = !presentation && schema.extension?.mobileTitleInShell === true &&
+    !headerTitleField && schema.extension?.showBack === false && !schema.extension?.headerStatusField;
   const headerTitle =
     headerTitleValue !== undefined && headerTitleValue !== null && headerTitleValue !== ''
       ? String(headerTitleValue)
@@ -401,7 +403,7 @@ export function renderDetailPageView({
           className={
             presentation
               ? 'print-hide border-border mb-4 border-b pb-4'
-              : compactWorkspaceDetail ? 'print-hide pb-3.5 sm:pb-6' : 'print-hide pb-6'
+              : shellTitle ? 'print-hide sm:pb-6' : compactWorkspaceDetail ? 'print-hide pb-3.5 sm:pb-6' : 'print-hide pb-6'
           }
           data-print="hide"
         >
@@ -451,7 +453,7 @@ export function renderDetailPageView({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-3">
                   {!presentation && (
-                    <h2 className="text-text text-2xl leading-tight font-semibold tracking-tight break-words">
+                    <h2 className={`${shellTitle ? 'sr-only sm:not-sr-only ' : ''}text-text text-2xl leading-tight font-semibold tracking-tight break-words`}>
                       {headerTitle}
                     </h2>
                   )}

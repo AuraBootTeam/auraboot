@@ -51,6 +51,7 @@ export interface PageExtensionConfig {
   detailHeaderLayout?: LayoutConfig;
   detailBodyOrder?: 'schema';
   /** Opt into tighter workspace detail spacing without changing the navigation shell. */
+  mobileTitleInShell?: boolean;
   detailWorkspaceDensity?: 'compact';
   /** Overrides the utility action menu default for standalone detail pages. */
   compactHeaderActions?: boolean;
