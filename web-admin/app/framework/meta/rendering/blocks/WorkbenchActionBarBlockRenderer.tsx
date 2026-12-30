@@ -146,7 +146,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
         onClick={() => {
           void runAction();
         }}
-        className={`rounded-control font-medium ${
+        className={`rounded-control max-w-full font-medium break-words max-sm:min-h-[44px] max-sm:min-w-[44px] max-sm:text-sm ${
           variantClass[variant] || variantClass.secondary
         } ${active ? activeVariantClass[variant] || activeVariantClass.secondary : ''} ${
           buttonSizeClass

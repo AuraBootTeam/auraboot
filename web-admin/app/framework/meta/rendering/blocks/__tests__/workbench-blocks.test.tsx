@@ -949,7 +949,12 @@ describe('WorkbenchActionBarBlockRenderer', () => {
 
     const bar = screen.getByTestId('workbench-action-bar');
     expect(bar).not.toHaveClass('border');
-    expect(screen.getByTestId('workbench-action-download')).toHaveClass('text-xs');
+    expect(screen.getByTestId('workbench-action-download')).toHaveClass(
+      'text-xs',
+      'max-sm:min-h-[44px]',
+      'max-sm:min-w-[44px]',
+      'max-sm:text-sm',
+    );
   });
 
   it('renders an optional section title beside the action group', () => {
