@@ -1398,6 +1398,28 @@ describe('FormDialog paged native references', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it('submits only selected IDs for a multi-reference field and preserves an explicit clear', async () => {
+    const fetchResult = vi.fn(async (url: string) => response(
+      url.includes('/selected') ? [choice('a', '甲')] : [choice('b', '乙', { private: true })],
+    ));
+    render(<I18nProvider initialData={{}} initialLocale="zh-CN"><FormDialog /></I18nProvider>);
+    for (const clear of [false, true]) {
+      let result!: Promise<Record<string, any>>;
+      act(() => {
+        result = promptInputForm([{
+          field: 'items', label: '商品', type: 'reference', defaultValue: ['a'],
+          props: { source: '/api/choices', selectedSource: '/api/selected', scope, multiple: true },
+        }], '编辑', fetchResult);
+      });
+      await screen.findByText('甲');
+      fireEvent.click(screen.getByLabelText('商品'));
+      fireEvent.click(await screen.findByRole('button', { name: '乙' }));
+      if (clear) fireEvent.click(screen.getByRole('button', { name: '清除选择' }));
+      fireEvent.click(screen.getByTestId('form-dialog-submit'));
+      await expect(result).resolves.toEqual({ items: clear ? [] : ['a','b'] });
+    }
+  });
+
   it('submits just the selected scalar reference and omits cleared optional values', async () => {
     const fetchResult = vi.fn(async (url: string) =>
       response(url.includes('/selected') ? [] : [choice('a', '客户甲', { private: true })]),
