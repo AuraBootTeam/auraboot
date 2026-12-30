@@ -55,6 +55,7 @@ export interface PageExtensionConfig {
   workspaceShell?: RuntimePageExtensionConfig['workspaceShell'];
   detailHeaderLayout?: RuntimePageExtensionConfig['detailHeaderLayout'];
   detailBodyOrder?: RuntimePageExtensionConfig['detailBodyOrder'];
+  detailAsideWidth?: RuntimePageExtensionConfig['detailAsideWidth'];
   mobileTitleInShell?: RuntimePageExtensionConfig['mobileTitleInShell'];
   detailWorkspaceDensity?: RuntimePageExtensionConfig['detailWorkspaceDensity'];
   compactHeaderActions?: RuntimePageExtensionConfig['compactHeaderActions'];

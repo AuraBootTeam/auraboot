@@ -145,6 +145,17 @@ describe('actual detail presentation body', () => {
     if (detailWorkspaceDensity) expect(body.parentElement).not.toHaveClass('p-5');
   });
 
+  it('keeps direct workspaces stacked on phones and expands the aside on wide screens', () => {
+    const view = args(null);
+    view.schema = { ...view.schema!, extension: { presentation: 'workspace', detailAsideWidth: 'wide',
+      detailWorkspaceDensity: 'compact', mobileTitleInShell: true, showBack: false } };
+    view.asideBlockIds = new Set(['receipt']);
+    render(<MemoryRouter>{renderDetailPageView(view)}</MemoryRouter>);
+    expect(screen.getByTestId('detail-workspace-layout')).toHaveClass('grid-cols-1', 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]');
+    expect(screen.getByTestId('detail-workspace-layout').parentElement).not.toHaveClass('p-5');
+    expect(screen.getByRole('heading')).toHaveClass('sr-only', 'sm:not-sr-only');
+  });
+
   it('keeps the normal detail heading and reads the same actual-height variable for its minimum height', () => {
     render(<MemoryRouter>{renderDetailPageView(args(null))}</MemoryRouter>);
     expect(screen.getByRole('heading', { name: 'Actual event subject' })).toBeInTheDocument();
