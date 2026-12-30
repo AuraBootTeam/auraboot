@@ -185,6 +185,12 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
         })
         .filter(Boolean)
     : [];
+  const warningCount = resultReceipt?.config.warningCountField
+    ? Number(readPath(resultReceipt.data, resultReceipt.config.warningCountField))
+    : 0;
+  const receiptDescription = warningCount > 0
+    ? resultReceipt?.config.warningDescription ?? resultReceipt?.config.description
+    : resultReceipt?.config.description;
   const receiptFields = resultReceipt
     ? (Array.isArray(resultReceipt.config?.fields) ? resultReceipt.config.fields : [])
         .map((field: any) => {
@@ -209,7 +215,11 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
       {actionBar}
       {resultReceipt ? (
         <section
-          className="border-status-green bg-status-green-bg text-status-green mt-3 rounded-lg border px-4 py-3"
+          className={`mt-3 rounded-lg border px-4 py-3 ${
+            warningCount > 0
+              ? 'border-status-amber bg-status-amber-bg text-status-amber'
+              : 'border-status-green bg-status-green-bg text-status-green'
+          }`}
           data-testid="workbench-result-receipt"
           role="status"
         >
@@ -218,9 +228,9 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
               <h4 className="text-sm font-semibold">
                 {getLocalizedText(resultReceipt.config.title || 'Completed', locale, t)}
               </h4>
-              {resultReceipt.config.description ? (
+              {receiptDescription ? (
                 <p className="mt-1 text-xs opacity-80">
-                  {getLocalizedText(resultReceipt.config.description, locale, t)}
+                  {getLocalizedText(receiptDescription, locale, t)}
                 </p>
               ) : null}
             </div>
@@ -244,7 +254,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
                   }`}
                 >
                   <dt className="text-[11px] font-medium opacity-75">{field.label}</dt>
-                  <dd className="mt-0.5 text-lg font-semibold tabular-nums">{field.value}</dd>
+                  <dd className="mt-0.5 text-lg font-semibold break-words tabular-nums">{field.value}</dd>
                 </div>
               ))}
             </dl>

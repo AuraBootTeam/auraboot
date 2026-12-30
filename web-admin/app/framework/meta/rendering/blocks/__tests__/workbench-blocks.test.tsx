@@ -1055,6 +1055,8 @@ describe('WorkbenchActionBarBlockRenderer', () => {
           label: 'Convert',
           resultReceipt: {
             title: 'Conversion completed',
+            warningCountField: 'skippedCount',
+            warningDescription: 'Review skipped items',
             fields: [
               {
                 key: 'accounts',
@@ -1103,6 +1105,8 @@ describe('WorkbenchActionBarBlockRenderer', () => {
         'Conversion completed',
       );
     });
+    expect(screen.getByTestId('workbench-result-receipt')).toHaveClass('border-status-amber');
+    expect(screen.getByText('Review skipped items')).toBeVisible();
     expect(screen.getByTestId('workbench-result-receipt-field-accounts')).toHaveTextContent(
       'Accounts created1',
     );
