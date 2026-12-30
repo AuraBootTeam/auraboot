@@ -874,6 +874,8 @@ export interface SelectionConfig {
    */
   safeField?: string;
   detailBind?: string;
+  /** Only show multi-select when at least one batch operation is authorized. */
+  batchAnyPermission?: string[];
   /** Clear stale selections on page changes. A separate detailBind receives row clicks. */
   pageLocal?: boolean;
   idsBind?: string;

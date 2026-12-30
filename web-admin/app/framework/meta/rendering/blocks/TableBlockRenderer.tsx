@@ -444,7 +444,24 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
   // Tree configuration — enables expandable hierarchical rows
   const treeConfig: TreeConfig | undefined = block.table?.treeConfig || (block as any).treeConfig;
   const { visibleRows, toggleExpand } = useTreeData(rawData, treeConfig);
-  const selectionConfig = block.table?.selection || (block as any).selection;
+  const configured = block.table?.selection || (block as any).selection;
+  const batchPermissions: unknown = configured?.batchAnyPermission;
+  const focusOnly = configured?.mode === 'multiple' && batchPermissions !== undefined &&
+    !(Array.isArray(batchPermissions) && batchPermissions.some(
+      code => typeof code === 'string' && code.length > 0 && hasPermission(code),
+    ));
+  // Preserve the independent row focus. Never write a single row to the batch array.
+  const selectionConfig = focusOnly
+    ? { ...configured, mode: 'single', bind: configured.detailBind, detailBind: undefined }
+    : configured;
+  useEffect(() => {
+    if (!focusOnly) return;
+    const state = runtime.getContext().state as Record<string, unknown> | undefined;
+    for (const key of [configured.bind, configured.idsBind]) {
+      const current = key && state?.[key];
+      if (Array.isArray(current) && current.length) writeRuntimeState(runtime, key, []);
+    }
+  }, [runtime, focusOnly, configured?.bind, configured?.idsBind]);
   const selectionMode = selectionConfig?.mode || 'single';
   const isMultipleSelection = selectionMode === 'multiple';
   // Treat a navigation hint as an identity, never as row data or authorization.
@@ -536,7 +553,13 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
 
   // A focused row is distinct from the batch selection. Refresh its snapshot on
   // reload; a collapsed panel stays closed until another row is activated.
-  const details = block.detailBlocks;
+  // A detail consisting entirely of unauthorized controls has no expansion affordance.
+  const details = React.useMemo(() => block.detailBlocks?.filter(child => {
+    if (child.permissionCode && !hasPermission(child.permissionCode)) return false;
+    if (child.blockType !== 'workbench-action-bar') return true;
+    const actions = (child as BlockConfig & { actions?: ButtonConfig[] }).actions;
+    return actions?.some(action => hasButtonPermissions(action, hasPermission));
+  }), [block.detailBlocks, hasPermission]);
   const focusBind = isMultipleSelection
     ? details?.length || separateFocus
       ? selectionConfig?.detailBind

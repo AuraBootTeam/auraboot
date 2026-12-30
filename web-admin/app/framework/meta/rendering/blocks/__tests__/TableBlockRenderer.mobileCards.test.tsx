@@ -17,7 +17,7 @@ vi.mock('~/framework/meta/hooks/useActionHandler', () => ({
   }),
 }));
 vi.mock('~/contexts/AuthContext', () => ({
-  useAuth: () => ({ token: 'token', hasPermission: () => true }),
+  useAuth: () => ({ token: 'token', hasPermission: (code: string) => code !== 'denied' }),
 }));
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('~/shared/services/http-client', () => ({
@@ -235,4 +235,29 @@ it('keeps page-local checkboxes separate from routed side-panel focus and clears
   view.rerender(<TableBlockRenderer block={config} runtime={next} />);
   expect(next.getContext().state?.checked).toEqual([]);
   expect(next.getContext().state?.focused).toBe(second);
+});
+
+it('keeps detail focus but clears hidden batch values and omits forbidden panels', () => {
+  const host = runtime([row]);
+  const state = host.getContext().state as Record<string, unknown>;
+  Object.assign(state, { checked: [row], targets: [row.pid] });
+  const config = { ...block, selection: {
+    mode: 'multiple' as const, bind: 'checked', pageLocal: true, detailBind: 'focused',
+    idsBind: 'targets', batchAnyPermission: ['denied'], defaultFirst: true,
+  }, detailBlocks: [
+    { id: 'history', blockType: 'table', permissionCode: 'denied' },
+    { id: 'actions', blockType: 'workbench-action-bar', actions: [{ permissionCode: 'denied' }] },
+  ] };
+  const view = render(<TableBlockRenderer block={config} runtime={host} />);
+  expect(state.checked).toEqual([]);
+  expect(state.targets).toEqual([]);
+  expect(state.focused).toBe(row);
+  expect(screen.queryByTestId('table-select-row-' + row.pid)).toBeNull();
+  expect(screen.queryByTestId('table-detail-' + row.pid)).toBeNull();
+  view.rerender(<TableBlockRenderer block={{ ...config, selection: {
+    ...config.selection, batchAnyPermission: ['denied', 'granted'],
+  } }} runtime={host} />);
+  fireEvent.click(screen.getByTestId('table-select-row-' + row.pid));
+  expect(state.checked).toEqual([row]);
+  expect(state.targets).toEqual([row.pid]);
 });
