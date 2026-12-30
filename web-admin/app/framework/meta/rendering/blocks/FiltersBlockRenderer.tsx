@@ -122,6 +122,23 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
 
   // On mount: seed declared fields from the URL query once and restore the
   // filtered view through the declared search handler.
+  // A linked workspace may already be querying with these filters. Reflect that
+  // state without issuing a second search or replacing a draft on re-render.
+  const initialStateKey = block.props?.initialStateKey;
+  React.useEffect(() => {
+    if (urlSyncEnabled || typeof initialStateKey !== 'string' || !initialStateKey) return;
+    const manager = runtime.getStateManager();
+    const scope = runtime.getScopeId();
+    const source = manager.getScope(scope)?.state?.[initialStateKey];
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return;
+    for (const { field } of fields) {
+      if (!Object.prototype.hasOwnProperty.call(source, field)) continue;
+      const value = source[field];
+      if (typeof value !== 'string' && typeof value !== 'boolean' && !Number.isFinite(value)) continue;
+      if (manager.getFieldValue(scope, field) === undefined) manager.updateField(scope, field, value);
+    }
+  }, [runtime, initialStateKey, urlSyncEnabled, fields]);
+
   // Client navigation can initialise the form after the query binding.
   // Restore a missing field only while the binding still matches the deep link.
   React.useEffect(() => {
