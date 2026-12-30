@@ -20,7 +20,7 @@ import { NbaSuggestionBar } from '~/framework/meta/rendering/blocks/NbaSuggestio
 import { LayoutRenderer } from '~/framework/meta/rendering/layout/LayoutRenderer';
 import { StandaloneFormDialog } from '~/framework/meta/runtime/actions/FormDialogProvider';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
-import type { BlockConfig, FieldConfig } from '~/framework/meta/schemas/types';
+import type { BlockConfig, ButtonConfig, FieldConfig } from '~/framework/meta/schemas/types';
 import { deriveTestId } from '~/framework/meta/rendering/utils/deriveTestId';
 import {
   resolveDetailMissingRecordTitle,
@@ -318,11 +318,11 @@ export function renderDetailPageView({
   );
 
   const pinned = presentation ? undefined : effectiveHeaderToolbar?.buttons?.find(
-    button => pinnedField(button, hasPermission, evaluateVisibleWhen),
+    (button: ButtonConfig) => pinnedField(button, hasPermission, evaluateVisibleWhen),
   );
   const nativeActions = effectiveHeaderToolbar?.buttons?.length ? (
     <DetailActionButtons
-      buttons={effectiveHeaderToolbar.buttons.filter(button => button !== pinned)}
+      buttons={effectiveHeaderToolbar.buttons.filter((button: ButtonConfig) => button !== pinned)}
       modelCode={schema?.modelCode || tableName}
       recordData={recordData}
       hasPermission={hasPermission}
