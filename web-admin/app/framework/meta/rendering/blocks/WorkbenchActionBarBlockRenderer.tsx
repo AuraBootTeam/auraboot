@@ -142,6 +142,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
         type="button"
         data-testid={`workbench-action-${code}`}
         disabled={disabled}
+        aria-busy={(inProgress && runningAction === code) || undefined}
         onClick={() => {
           void runAction();
         }}

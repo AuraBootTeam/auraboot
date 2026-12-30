@@ -1047,14 +1047,17 @@ describe('WorkbenchActionBarBlockRenderer', () => {
 
     render(<WorkbenchActionBarBlockRenderer block={block} runtime={runtime} />);
 
-    fireEvent.click(screen.getByTestId('workbench-action-review_format_with_llm'));
-    expect(screen.getByTestId('workbench-action-review_format_with_llm')).toHaveTextContent(
-      '复核中...',
-    );
+    const action = screen.getByTestId('workbench-action-review_format_with_llm');
+    expect(action).not.toHaveAttribute('aria-busy');
+    fireEvent.click(action);
+    expect(action).toBeDisabled();
+    expect(action).toHaveAttribute('aria-busy', 'true');
+    expect(action).toHaveTextContent('复核中...');
 
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith('LLM 已复核格式，已重新解析 BOM', 'success');
     });
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-busy'));
     expect(runtime.__reload).toHaveBeenCalledWith(['taskSummary']);
   });
 
