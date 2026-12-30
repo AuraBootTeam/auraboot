@@ -3,6 +3,7 @@
  */
 
 import React from 'react';
+import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { TimeWindowFilter } from './TimeWindowFilter';
 import type { BlockConfig } from '~/framework/meta/schemas/types';
@@ -49,6 +50,17 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
       runtime.getStateManager().getFieldMeta(runtime.getScopeId(), field.field)?.hidden !== true &&
       (!field.visibleWhen || evaluateCondition(field.visibleWhen, runtime.getContext())),
   );
+
+  const [expanded, setExpanded] = React.useState(false);
+  const compactDates = compact && hasDates;
+  const collapsible = compactDates && visibleFields.length > 4;
+  const context = collapsible ? runtime.getContext() : null;
+  const extraCount = collapsible
+    ? visibleFields.slice(2).filter(field => {
+        const value = context?.form?.[field.field];
+        return value != null && String(value).trim() !== '';
+      }).length
+    : 0;
 
   const executeFilterHandler = async (handler: unknown) => {
     if (!handler) return;
@@ -159,7 +171,15 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
       }
       data-density={density}
     >
-      <div className={compact ? (hasDates ? 'flex flex-col gap-3' : 'flex flex-col gap-3 lg:flex-row lg:items-end') : undefined}>
+      <div
+        className={
+          compact
+            ? compactDates
+              ? 'flex flex-col gap-3'
+              : 'flex flex-col gap-3 lg:flex-row lg:items-end'
+            : undefined
+        }
+      >
         <div
           className={
             compact
@@ -169,8 +189,12 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
               : 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
           }
         >
-          {visibleFields.map((field) => (
-            <div key={field.field} data-authoring-node-id={(field as any).id || field.field}>
+          {visibleFields.map((field, index) => (
+            <div
+              key={field.field}
+              className={collapsible && !expanded && index >= 2 ? 'hidden md:block' : undefined}
+              data-authoring-node-id={(field as any).id || field.field}
+            >
               <FieldRenderer field={field} runtime={runtime} />
             </div>
           ))}
@@ -180,6 +204,24 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
             compact ? 'flex shrink-0 justify-end gap-2' : 'mt-4 flex justify-end space-x-2'
           }
         >
+          {collapsible && (
+            <button
+              type="button"
+              className="text-accent mr-auto min-h-11 text-sm font-medium md:hidden"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(open => !open)}
+              data-testid="filter-btn-expand"
+            >
+              {getLocalizedText(
+                expanded
+                  ? { 'zh-CN': '收起筛选', en: 'Fewer filters' }
+                  : { 'zh-CN': '更多筛选', en: 'More filters' },
+                context?.locale || 'zh-CN',
+                t,
+              )}
+              {extraCount > 0 && ' (' + extraCount + ')'}
+            </button>
+          )}
           <button
             onClick={handleReset}
             data-testid="filter-btn-reset"
