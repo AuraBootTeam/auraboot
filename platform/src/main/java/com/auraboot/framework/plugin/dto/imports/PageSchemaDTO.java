@@ -197,6 +197,14 @@ public class PageSchemaDTO {
         return result;
     }
 
+    /** Keep explicit headings, otherwise retain the translated names for runtime locale switches. */
+    @JsonIgnore
+    public Map<String, Object> getEffectiveTitle() {
+        if (title != null) return title;
+        var names = getAllLocalizedNames();
+        return names.size() > 1 ? new LinkedHashMap<>(names) : null;
+    }
+
     /**
      * Validate page schema has required fields.
      */

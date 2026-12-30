@@ -292,7 +292,8 @@ final class PluginPageNavigationImporter {
         // V2 flat format: kind/profile/title/layout/blocks directly on DTO
         String kind = dto.getKind() != null ? dto.getKind() : "list";
         String profile = dto.getProfile() != null ? dto.getProfile() : "admin";
-        String titleJson = dto.getTitle() != null ? support.toJson(dto.getTitle()) : null;
+        var title = dto.getEffectiveTitle();
+        String titleJson = title != null ? support.toJson(title) : null;
         String layoutJson = dto.getLayout() != null ? support.toJson(dto.getLayout()) : null;
         String blocksJson = dto.getBlocks() != null ? support.toJson(dto.getBlocks()) : "[]";
         String extensionJson = support.toJson(mergePageExtension(dto));

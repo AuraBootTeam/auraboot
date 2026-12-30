@@ -62,16 +62,6 @@ function args(presentation: object | null) {
   } as unknown as Parameters<typeof renderDetailPageView>[0];
 }
 describe('actual detail presentation body', () => {
-  it.each([
-    ['Open alerts', 'Open alerts'],
-    ['page.alerts.title', '待处理通知'],
-  ])('resolves an imported page title with translation result %s', (translation, expected) => {
-    const view = args(null);
-    view.schema = { ...view.schema, pageKey: 'alerts', title: '待处理通知', extension: { showBack: false } };
-    view.t = (key: string) => key === 'page.alerts.title' ? translation : key;
-    render(<MemoryRouter>{renderDetailPageView(view)}</MemoryRouter>);
-    expect(screen.getByRole('heading', { name: expected })).toBeInTheDocument();
-  });
   it('links directly to the configured list with its saved query rather than moving back in history', () => {
     const view = args(null);
     view.schema = { ...view.schema, extension: {
