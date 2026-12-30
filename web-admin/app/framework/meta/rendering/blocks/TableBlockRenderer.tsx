@@ -195,9 +195,19 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
     token: token || undefined,
   });
 
-  const columns: ColumnConfig[] = Array.isArray(block.columns)
+  const declaredColumns: ColumnConfig[] = Array.isArray(block.columns)
     ? (block.columns as ColumnConfig[])
     : block.table?.columns || [];
+  const preferences = block.props?.columnPreferences;
+  const hidden = preferences?.bind && runtime.getContext().state?.[preferences.bind];
+  const hiddenFields = new Set<string>(
+    Array.isArray(hidden) && Array.isArray(preferences?.fields)
+      ? hidden.filter(field => preferences.fields.includes(field))
+      : [],
+  );
+  const columns = hiddenFields.size
+    ? declaredColumns.filter(column => !hiddenFields.has(column.field))
+    : declaredColumns;
   const rowActions: ButtonConfig[] = Array.isArray(block.rowActions)
     ? (block.rowActions as ButtonConfig[])
     : [];
@@ -1246,7 +1256,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
       : null;
     const summaryColumns = (
       Array.isArray(mobileCardConfig.fields) ? mobileCardConfig.fields : columns.slice(1, 5)
-    ).map(resolveMobileColumn);
+    ).map(resolveMobileColumn).filter((column: ColumnConfig) => !hiddenFields.has(column.field));
 
     if (data.length === 0) {
       return (

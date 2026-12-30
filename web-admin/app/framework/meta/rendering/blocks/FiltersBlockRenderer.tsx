@@ -17,6 +17,10 @@ import {
 } from './workbenchBlockUtils';
 import { evaluateCondition } from '~/framework/meta/runtime/expression/evaluator';
 
+const PersonalFilterViews = React.lazy(() =>
+  import('./PersonalFilterViews').then(module => ({ default: module.PersonalFilterViews })),
+);
+
 export interface FiltersBlockRendererProps {
   block: BlockConfig;
   runtime: SchemaRuntime;
@@ -188,6 +192,16 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
       }
       data-density={density}
     >
+      {block.props?.personalViews && (
+        <React.Suspense fallback={null}>
+          <PersonalFilterViews
+            runtime={runtime}
+            config={block.props.personalViews}
+            fields={visibleFields}
+            search={handleSearch}
+          />
+        </React.Suspense>
+      )}
       <div
         className={
           compact
