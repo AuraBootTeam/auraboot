@@ -1,6 +1,10 @@
 /* Reading surfaces only. Author layouts, staged slides and printed output keep their own styles. */
 @media screen {
-  [data-business-reader]:is([data-reader='analysis'], [data-reader='dashboard']) {
+  [data-business-reader]:is(
+    [data-reader='analysis'],
+    [data-reader='dashboard'],
+    [data-reader='report']
+  ) {
     --ink: #162645;
     --quiet: #566985;
     --blue: #275ae7;

@@ -1229,6 +1229,7 @@ test('I10 I12 I13 I14 formula trial, conditional receipts and version notes', as
   const reader = page.getByTestId('reader-query');
   await reader.getByRole('button', { name: /^查询$|^Run query$/ }).click({ timeout: 30000 });
   const discussion = page.getByTestId('report-discussion');
+  await page.getByRole('button', { name: /更多工具|More tools/ }).click({ timeout: 20000 });
   await reader
     .getByRole('button', { name: /查看与添加批注|Review or add notes/ })
     .click({ timeout: 20000 });

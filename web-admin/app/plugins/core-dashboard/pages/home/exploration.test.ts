@@ -5,6 +5,7 @@ import {
   start,
   fieldMeasure,
   starterPairs,
+  quickStart,
   plan,
   block,
   grid,
@@ -227,4 +228,16 @@ it('builds a reversible starter from the same field mapping and pinned dataset',
   expect(starterPairs(next)).toEqual([]);
   expect(p.measures).toEqual([]);
   expect(fieldMeasure(p.ds, axis, 'count')).toMatchObject({ op: 'count' });
+});
+
+it('previews the first suggested grouping without changing source filters or existing plans', () => {
+  const p = start('Orders', example().ds);
+  const q = quickStart(p, 'auto');
+  expect(q.rows).toEqual(['region']);
+  expect(q.measures[0]).toMatchObject({ id: 'auto', field: 'amount', op: 'sum' });
+  expect(q.ds).toEqual(p.ds);
+  expect(p.rows).toEqual([]);
+  expect(quickStart(q, 'new')).toBe(q);
+  const empty = { ...p, ds: { ...p.ds, fields: [] } };
+  expect(quickStart(empty, 'new')).toBe(empty);
 });

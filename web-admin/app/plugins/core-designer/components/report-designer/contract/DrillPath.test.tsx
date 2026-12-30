@@ -22,3 +22,19 @@ it('allows only local model records', () => {
     expect(documentHref('order', input)).toBeUndefined();
   }
 });
+
+it('keeps amounts with their own depth when returning to an ancestor', () => {
+  const go = vi.fn();
+  const v = render(
+    <DrillPath
+      root="All"
+      steps={['East', 'Store']}
+      amounts={['1010', '500', '325']}
+      current="Date"
+      onGo={go}
+    />,
+  );
+  fireEvent.click(v.getByRole('button', { name: /East.*500/ }));
+  expect(go).toHaveBeenCalledWith(1);
+  expect(v.getByRole('button', { name: /Store.*325/ }).hasAttribute('disabled')).toBe(true);
+});

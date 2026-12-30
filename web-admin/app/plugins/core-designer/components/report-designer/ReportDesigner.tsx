@@ -225,7 +225,7 @@ function ReaderContent({
                       {r.title} <small>· v{r.revision}</small>
                     </h1>
                   </div>
-                  {reading && r.panel?.dashboard && (
+                  {reading && (
                     <button
                       className="ux-tool reader-more"
                       aria-expanded={tools}

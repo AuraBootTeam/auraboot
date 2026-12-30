@@ -61,7 +61,13 @@ export function PageHighlights({ page }: { page: Page }) {
             cell.scrollIntoView({ block: 'center', inline: 'nearest' });
           }}
         >
-          <span>{label}</span>
+          <span>
+            {label === 'Gross'
+              ? t('毛额 · Gross', label)
+              : label === 'Weighted'
+                ? t('加权值 · Weighted', label)
+                : label}
+          </span>
           <b>{text}</b>
           <small>
             <LocateFixed size={14} aria-hidden />
