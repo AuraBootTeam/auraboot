@@ -1,4 +1,5 @@
 import React from 'react';
+import { safeExternalUrl } from './reviewDrawerValues';
 import { MetricHistory, metricPoints } from './MetricHistory';
 import type { BlockConfig } from '~/framework/meta/schemas/types';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
@@ -201,12 +202,16 @@ export const MetricStripBlockRenderer: React.FC<MetricStripBlockRendererProps> =
       const unit = metric.unitField ? readPath(record, metric.unitField) : metric.unit;
       const subText = metric.subTextField ? readPath(record, metric.subTextField) : resolveRuntimeValue(runtime, metric.subText);
       const displaySubText = renderMetricAuxText(subText, locale, t);
-      const tone = metric.tone || 'default';
+      const mappedTone = metric.toneMap && Object.prototype.hasOwnProperty.call(metric.toneMap, String(value))
+        ? metric.toneMap[String(value)] : undefined;
+      const tone = mappedTone || metric.tone || 'default';
       const tk = resolveTone(tone);
       const iconName: string | undefined =
         typeof metric.icon === 'string' ? metric.icon : undefined;
       const showIcon = Boolean(iconName && hasIcon(iconName));
-      const clickable = Boolean(metric.onClick);
+      const link = queue && !metric.onClick && metric.linkField
+        ? safeExternalUrl(readPath(record, metric.linkField)) : null;
+      const clickable = Boolean(metric.onClick || link);
       const active = metric.activeWhen
         ? evaluator.evaluateCondition(metric.activeWhen, context)
         : false;
@@ -223,7 +228,13 @@ export const MetricStripBlockRenderer: React.FC<MetricStripBlockRendererProps> =
       if (queue) {
         return (
           <button key={key} type="button" data-testid={`metric-strip-item-${key}`} disabled={!clickable}
-            onClick={() => void executeSimpleWorkbenchAction(runtime, metric.onClick).catch(error => console.error('[MetricStrip]', error))}
+            onClick={() => {
+              if (link) {
+                window.open(link, '_blank', 'noopener,noreferrer');
+                return;
+              }
+              void executeSimpleWorkbenchAction(runtime, metric.onClick).catch(error => console.error('[MetricStrip]', error));
+            }}
             className={`flex w-full min-w-0 items-center gap-3 rounded-control px-2 py-2 text-left ${clickable ? 'hover:bg-subtle cursor-pointer' : 'cursor-default'}`}>
             {showIcon && <span aria-hidden="true" className={`rounded-control flex h-8 w-8 shrink-0 items-center justify-center ${tk.iconBg} ${tk.icon}`}>{resolveIcon(iconName, label, 17)}</span>}
             <span className="min-w-0 flex-1">
@@ -350,7 +361,8 @@ export const MetricStripBlockRenderer: React.FC<MetricStripBlockRendererProps> =
       <MetricHistory points={points} title={getLocalizedText(history?.title || '', locale, t)}/>
       <div className="rounded-card border-border bg-panel shadow-card min-w-0 border p-3">
         {title && <h3 className="text-text mb-1 px-2 py-1 text-sm font-semibold">{title}</h3>}
-        <div data-testid="metric-strip">{metricItems}</div>
+        <div data-testid="metric-strip" className={!points.length && cardColumns === 2
+          ? 'grid grid-cols-1 gap-x-6 lg:grid-cols-2' : undefined}>{metricItems}</div>
       </div>
     </section>;
   }

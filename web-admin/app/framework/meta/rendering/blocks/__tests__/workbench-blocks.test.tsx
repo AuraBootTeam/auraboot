@@ -160,6 +160,31 @@ describe('FiltersBlockRenderer', () => {
 });
 
 describe('MetricStripBlockRenderer', () => {
+  it('maps queue status colors and only opens valid links in an isolated tab', () => {
+    const record = { state: 'pending', url: 'https://shop.example.com/?store=west' };
+    const runtime = makeRuntime({
+      getContext: () => ({ locale: 'en-US', t: (key: string) => key, record, state: {}, global: {}, form: {} }),
+    });
+    const block = { id: 'checks', blockType: 'metric-strip', variant: 'queue', columns: 2, context: '${record}',
+      metrics: [{ key: 'profile', label: 'Visit', valueField: 'state', linkField: 'url',
+        tone: 'gray', toneMap: { pending: 'amber', ready: 'green' } }] } as any;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      const view = render(<MetricStripBlockRenderer block={block} runtime={runtime} />);
+      expect(screen.getByTestId('metric-strip')).toHaveClass('lg:grid-cols-2');
+      expect(screen.getByText('pending')).toHaveClass('text-status-amber');
+      fireEvent.click(screen.getByTestId('metric-strip-item-profile'));
+      expect(open).toHaveBeenCalledWith(record.url, '_blank', 'noopener,noreferrer');
+      record.url = 'invalid';
+      record.state = 'ready';
+      view.rerender(<MetricStripBlockRenderer block={block} runtime={runtime} />);
+      expect(screen.getByText('ready')).toHaveClass('text-status-green');
+      expect(screen.getByTestId('metric-strip-item-profile')).toBeDisabled();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it('reads nested metrics from the loaded parent record without fetching a second statistics source', () => {
     const record = { summary: { recipients: 5, read: 2, acknowledged: null } };
     const getData = vi.fn(() => { throw new Error('A second data source must not be read'); });
