@@ -1,3 +1,4 @@
+import { validReferenceConfig } from './RecordReferencePicker';
 import { loadCommandInputSource, snapshotCommandInputValue } from './commandInputSource';
 import { mergeCommandInputPayload } from '~/framework/meta/utils/commandInputPayload';
 import {
@@ -1274,6 +1275,11 @@ function normalizePromptInputField(field: Record<string, any> | string): Record<
       : ['enum', 'dict', 'dictionary'].includes(declaredType)
         ? 'select'
         : declaredType;
+  if (type === 'reference') {
+    validReferenceConfig(field.props);
+    if (field.props.multiple || field.props.selectionFields || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field.field))
+      throw new Error('A single reference must bind one field');
+  }
   const dictCode = typeof field.dictCode === 'string' ? field.dictCode.trim() : '';
   return {
     ...field,

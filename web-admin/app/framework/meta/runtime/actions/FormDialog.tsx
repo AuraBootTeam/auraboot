@@ -12,6 +12,7 @@ import type { PromptSubmissionFeedback, PromptSubmissionState } from './promptSu
  * - On cancel, calls onCancel() which rejects the action promise
  */
 
+import RecordReferencePicker, { type ReferenceConfig } from './RecordReferencePicker';
 import RecordListField, { validRecordList, type RecordListConfig } from './RecordListField';
 import AddressField from '~/ui/smart/picker/AddressField';
 import { validAddressInput } from './addressInput';
@@ -74,6 +75,7 @@ interface FormFieldConfig {
     | 'text'
     | 'address'
     | 'string-map'
+    | 'reference'
     | 'record-list'
     | 'select'
     | 'number'
@@ -695,6 +697,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
 
     const submitted = Object.fromEntries(
       visibleFields.flatMap((field) => {
+        if (field.type === 'reference' && !formData[field.field]) return [];
         const entries: [string, any][] = [
           [
             field.field,
@@ -1055,7 +1058,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                     <label
                       htmlFor={
                         component !== 'memberpicker' &&
-                        ['date', 'datetime', 'select', 'number', 'textarea', 'text'].includes(
+                        ['date', 'datetime', 'select', 'number', 'textarea', 'text', 'reference'].includes(
                           fieldType,
                         )
                           ? `form-dialog-${field.field}-${sourceIndex}`
@@ -1103,6 +1106,18 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                         multiple={field.props?.multiple === true}
                         placeholder={placeholder || undefined}
                       />
+                    ) : fieldType === 'reference' ? (
+                      <div data-testid={`form-dialog-field-${field.field}`}>
+                        <RecordReferencePicker
+                          id={`form-dialog-${field.field}-${sourceIndex}`}
+                          label={label}
+                          field={field.field}
+                          value={formData}
+                          config={field.props as ReferenceConfig}
+                          fetchResult={state.fetchResult}
+                          onChange={(changes) => updateField(field.field, changes[field.field] ?? '')}
+                        />
+                      </div>
                     ) : fieldType === 'record-list' ? (
                       <RecordListField
                         rowIssues={submissionState?.rowIssues}

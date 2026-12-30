@@ -1398,6 +1398,27 @@ describe('FormDialog paged native references', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it('submits just the selected scalar reference and omits cleared optional values', async () => {
+    const fetchResult = vi.fn(async (url: string) =>
+      response(url.includes('/selected') ? [] : [choice('a', '客户甲', { private: true })]),
+    );
+    render(<I18nProvider initialData={{}} initialLocale="zh-CN"><FormDialog /></I18nProvider>);
+    for (const clear of [false, true]) {
+      let result!: Promise<Record<string, any>>;
+      act(() => {
+        result = promptInputForm([{
+          field: 'customerPid', label: '客户', type: 'reference',
+          props: { source: '/api/choices', selectedSource: '/api/selected', scope },
+        }], '编辑', fetchResult);
+      });
+      fireEvent.click(screen.getByLabelText('客户'));
+      fireEvent.click(await screen.findByRole('button', { name: '客户甲' }));
+      if (clear) fireEvent.click(screen.getByRole('button', { name: '清除选择' }));
+      fireEvent.click(screen.getByTestId('form-dialog-submit'));
+      await expect(result).resolves.toEqual(clear ? {} : { customerPid: 'a' });
+    }
+  });
+
   it('uses the original prompt transport, pages real totals and assigns an exact composite reference without leaking candidate metadata', async () => {
     const onSubmit = vi.fn();
     const fetchResult = vi.fn(async (url: string) =>
