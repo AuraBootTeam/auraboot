@@ -825,6 +825,19 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
     await expect(first.getByTestId('native-plot')).toBeInViewport({ ratio: 0.99 });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(first.locator('dl')).toBeInViewport({ ratio: 0.99 });
+    const dock = page.getByRole('navigation', { name: /阅读导航|Reading navigation/ });
+    await expect(dock).toBeInViewport({ ratio: 0.99 });
+    await expect(dock.getByRole('button')).toHaveCount(4);
+    expect(
+      await dock
+        .getByRole('button')
+        .evaluateAll((items) => items.every((el) => el.clientWidth >= 44 && el.clientHeight >= 44)),
+    ).toBe(true);
+    await dock.getByRole('button', { name: /结果|Results/ }).click();
+    await expect(first.getByTestId('native-plot')).toBeInViewport({ ratio: 0.99 });
+    await dock.getByRole('button', { name: /筛选|Filters/ }).click();
+    await expect(page.getByTestId('global-panel')).toBeInViewport();
+    await dock.getByRole('button', { name: /顶部|Top/ }).click();
     const east = dashboard.getByRole('button', { name: 'East', exact: true });
     await east.click();
     await expect(east).toHaveAttribute('aria-pressed', 'true');
