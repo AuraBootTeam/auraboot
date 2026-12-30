@@ -276,3 +276,20 @@ describe('detail header business status', () => {
     },
   );
 });
+
+vi.mock('~/framework/smart/components/approval/InlineApprovalPanel', () => ({
+  InlineApprovalPanel: ({ recordPid, onRecordChange }: { recordPid: string; onRecordChange?: () => Promise<void> }) => (
+    <button onClick={onRecordChange}>Refresh {recordPid}</button>
+  ),
+}));
+
+it('passes the existing detail refresh handler to the workflow contribution', () => {
+  const view = args(null);
+  view.schema = { ...view.schema, extension: { ...view.schema?.extension, showInlineApprovalPanel: true } };
+  view.recordData = { ...view.recordData, pid: 'case-23' };
+  const refresh = vi.fn(async () => {});
+  view.refreshDetailAfterChildChange = refresh;
+  render(<MemoryRouter>{renderDetailPageView(view)}</MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh case-23' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+});

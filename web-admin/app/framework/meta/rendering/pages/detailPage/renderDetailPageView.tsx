@@ -803,7 +803,7 @@ export function renderDetailPageView({
               )}
               {/* Product-contributed approval panel for records associated with a workflow. */}
               {recordData?.pid && shouldRenderInlineDetailApproval(schema) && (
-                <InlineApprovalPanel recordPid={recordData.pid} />
+                <InlineApprovalPanel recordPid={recordData.pid} onRecordChange={refreshDetailAfterChildChange} />
               )}
             </div>
           ) : /* Direct mode: optional workspace layout is configured by DSL block ids. */
@@ -1022,7 +1022,7 @@ export function renderDetailPageView({
 
               {/* Product-contributed approval panel for records associated with a workflow. */}
               {recordData?.pid && shouldRenderInlineDetailApproval(schema) && (
-                <InlineApprovalPanel recordPid={recordData.pid} />
+                <InlineApprovalPanel recordPid={recordData.pid} onRecordChange={refreshDetailAfterChildChange} />
               )}
 
               {/* Default back/edit buttons (hidden in print) */}

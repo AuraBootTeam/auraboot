@@ -2,6 +2,7 @@ import { LazyContributedComponent } from '~/framework/extensions/contributed-com
 
 export interface InlineApprovalPanelProps {
   recordPid: string;
+  onRecordChange?: () => Promise<void>;
   className?: string;
 }
 
