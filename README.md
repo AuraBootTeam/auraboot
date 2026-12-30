@@ -17,7 +17,7 @@
   <a href="#key-features">Features</a> •
   <a href="#architecture">Architecture</a> •
   <a href="https://auraboot.com/docs">Docs</a> •
-  <a href="https://auraboot.com/demo">Demo</a> •
+  <a href="https://auraboot.com/showcase/">Showcase</a> •
   <a href="https://auraboot.com/trust">Trust</a> •
   <a href="https://auraboot.com/contact?interest=feedback">Feedback</a> •
   <a href="#community">Community</a>
@@ -67,7 +67,7 @@ Full positioning rationale: [auraboot.com/docs/positioning](https://auraboot.com
 For Agent + DSL applications, [install the CLI and seven bundled Skills](docs/system-reference/agent/README.md) without a checkout or SDK. For CLI and Skill development, start with the [source quickstart](AGENTS.md). See the [toolchain release checklist](docs/system-reference/oss-toolchain-release.md) for package availability.
 
 - **[Follow the project walkthrough](https://auraboot.com/showcase/project-progress)** with fictional customer data. No AI provider key is required.
-- **[1.1 RC1 downloads](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.1.0-rc.1)** include a Linux amd64 Core foundation archive. For the project example, use the full source below. The archive does not include the full demo.
+- **[v1.0.0 downloads](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0)** include a Linux amd64 Core foundation archive. For the project example use the named source archive below, not the foundation package.
 - **Trust posture:** [auraboot.com/trust](https://auraboot.com/trust) documents published release licensing, trademark boundaries, security contact, and SOC 2 readiness position. AuraBoot does not claim SOC 2 Type I or Type II certification today.
 
 ## Key Features
@@ -110,15 +110,14 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 Building plugins or integrating with an agent? Follow the [OSS agent quick start](docs/system-reference/agent/README.md) for CLI setup, Skills, offline validation and delivery checks.
 
-This branch targets **v1.0.0**. It is not published yet. The earlier 1.1 preview has a higher numeric version. Use a fresh installation for 1.0 and keep the preview database separate.
+For **v1.0.0**, use the [verified release assets](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0) rather than the moving main branch. The earlier 1.1 preview has a higher numeric version. Use a fresh installation for 1.0 and keep the preview database separate.
 
 ### AuraBoot 1.0 installation from source
 
 Use the matching **auraboot-1.0.0-source.tar.gz** and **source.sha256**
 from the same v1.0.0 build. The packaged source includes a public resource
 manifest. GitHub's automatic source downloads do not contain this manifest.
-If you do not have the v1.0.0 files, use the [published RC1 instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr)
-separately. RC1 images and setup helpers do not reproduce this 1.0 example.
+Keep the extracted .auraboot-source.json. RC1 images and helpers are for the historical preview only.
 
 Start with a fresh directory, empty volumes and unused ports. Install curl,
 Python 3.8+ and Docker Compose v2. On Linux use `sha256sum -c source.sha256`
@@ -132,12 +131,14 @@ For a clean Git checkout of the same revision, start at the Python command.
 Run preparation and initialization only once per new installation.
 
 ```bash
+set -e
 shasum -a 256 -c source.sha256
+test ! -e auraboot-1.0.0
 tar xzf auraboot-1.0.0-source.tar.gz
 cd auraboot-1.0.0
 python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
 docker compose --profile full up --build -d
-docker compose ps
+docker compose --profile full ps
 # Wait for backend to be healthy. Run once on this empty installation.
 bash scripts/project-delivery-demo.sh
 ```
@@ -169,7 +170,7 @@ If local PostgreSQL is already using port 5432, keep your local service running 
 POSTGRES_PORT=15432 docker compose --profile full up --build -d
 ```
 
-#### Separate RC1 registry deployment
+#### Historical RC1 registry deployment (not v1.0.0)
 
 On **Linux AMD64**, the three RC1 images are available from GHCR with tag
 `v1.1.0-rc.1` (also `1.1.0-rc.1`). Use the [pinned Compose file and setup helpers](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build)
