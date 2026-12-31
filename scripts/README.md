@@ -470,7 +470,8 @@ this is transport/assembly evidence, not live-provider or generated-DSL quality.
 The base run reports the full-only draft case as not applicable.
 
 | `sync-permission-i18n.mjs` | 1 | 2026-11-14 | Synchronize permission labels from existing registered permissions and locale resources. |
-# Focused backend diagnosis
+
+### Focused backend diagnosis
 
 The existing `oss-backend-unit-ci.sh` runner accepts repeated
 `--test-class fully.qualified.ClassName` arguments for explicit, source-owned
@@ -502,3 +503,22 @@ Dates follow the installation day unless DELIVERY_REFERENCE_DATE (YYYY-MM-DD)
 is set. For isolated verification use --project-delivery-demo together with
 --require-new-db --no-warm on oss-golden-stack.sh up. Run the standard warm
 and regression suite separately so test records stay out of the walkthrough.
+
+## README, developer tools and release verification
+
+Run `node --test scripts/readme.test.mjs` to check both GitHub landing pages,
+their local assets, localized links, release references and plugin examples.
+
+| Script | Purpose |
+| --- | --- |
+| `agent-upgrade-fixture.mjs` | Agent upgrade fixture |
+| `audit-dsl-coverage.mjs` | DSL coverage audit |
+| `check-agent-delivery.sh` | Opt-in live agent delivery checks |
+| `check-agent-release.mjs` | Agent package release checks |
+| `check-plugin-sdk-consumer.mjs` | Plugin SDK consumer verification |
+| `lib/golden-plugin-development.sh` | Plugin development test helpers |
+| `release/npm-candidate.mjs` | npm release candidate tooling |
+| `release/toolchain.mjs` | Release toolchain helpers |
+| `test-agent-role-upgrade.mjs` | Agent role upgrade regression |
+| `test-agent-upgrade.mjs` | Agent upgrade regression |
+| `test-dsl-coverage.mjs` | DSL coverage regression |

@@ -30,6 +30,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check bilingual README links, assets and examples
+        run: node --test scripts/readme.test.mjs
+
       - name: Detect docs changes
         id: changes
         shell: bash
