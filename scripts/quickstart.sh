@@ -51,7 +51,8 @@ PROJECT_DELIVERY=0
 case "${1:-}" in
   '') ;;
   --project-delivery) PROJECT_DELIVERY=1 ;;
-  --help|-h) printf 'Usage: bash scripts/quickstart.sh [--project-delivery]\n'; exit 0 ;;
+  --platform-only) AURA_DEMO_REQUIRE_EMPTY=1 ;;
+  --help|-h) printf 'Usage: bash scripts/quickstart.sh [--project-delivery|--platform-only]\n'; exit 0 ;;
   *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || { printf 'Only one quickstart option is supported.\n' >&2; exit 2; }
@@ -79,8 +80,10 @@ PLUGINS=(
   core-decisionops
   page-manager
   org-management
-  showcase
 )
+if [[ "${1:-}" != --platform-only ]]; then
+  PLUGINS+=(showcase)
+fi
 if [[ "$PROJECT_DELIVERY" == 1 ]]; then
   # Keep the first-use journey scoped to its actual platform dependencies.
   PLUGINS=(core-meta platform-admin page-manager org-management project-management customer-delivery-extension)
@@ -125,13 +128,14 @@ fi
 if [[ "${initialized}" == "True" ]]; then
   say "${GREEN}✓${NC} already bootstrapped ${DIM}(skipping admin creation)${NC}"
 else
-  resp="$(curl_ -X POST "${BACKEND_URL}/api/bootstrap/setup" -H 'Content-Type: application/json' -d "{
-    \"companyName\": \"${COMPANY_NAME}\",
-    \"adminEmail\": \"${ADMIN_EMAIL}\",
-    \"adminPassword\": \"${ADMIN_PASSWORD}\",
-    \"adminDisplayName\": \"${ADMIN_NAME}\",
-    \"systemMode\": \"${SYSTEM_MODE}\"
-  }")"
+  # Encode form values as JSON. Keep the password out of curl's argument list.
+  resp="$(ADMIN_PASSWORD="$ADMIN_PASSWORD" python3 - "$COMPANY_NAME" "$ADMIN_EMAIL" "$ADMIN_NAME" "$SYSTEM_MODE" <<'PYTHON' |
+import json, os, sys
+company, email, name, mode = sys.argv[1:]
+print(json.dumps(dict(companyName=company, adminEmail=email, adminDisplayName=name,
+                      adminPassword=os.environ['ADMIN_PASSWORD'], systemMode=mode)))
+PYTHON
+    curl_ -X POST "${BACKEND_URL}/api/bootstrap/setup" -H 'Content-Type: application/json' --data-binary @-)"
   ok="$(echo "${resp}" | json "print(d.get('data',{}).get('success'))")"
   if [[ "${ok}" != "True" ]]; then
     say "${RED}✗ bootstrap failed${NC}\n${resp}"

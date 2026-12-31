@@ -132,10 +132,43 @@ ls dist
 
 [浏览器交互演示](https://auraboot.com/zh/#interactive) 刷新后会重置。想要保存修改，请在本地安装项目交付示例，无需模型密钥。
 
+在全新空目录中运行。需要 Linux AMD64 容器、支持 `--wait` 的 Docker Compose v2、curl 和空闲的 3000 端口。请使用未占用的目录名作为 Compose 项目名。
+
+```bash
+curl -fsSL https://auraboot.com/install/1.0.0-1/compose.cn.yaml -o compose.yaml &&
+docker compose up -d --wait
+```
+
+打开 [localhost:3000](http://localhost:3000)，设置组织和管理员账号，选择「官方案例」体验项目交付、报价和驾驶舱，或选择空白工作区。再次启动执行 `docker compose up -d --wait`。仅供本机试用，请勿用于升级。
+
+<details>
+<summary>从源码构建</summary>
+
+**本地试用正式版。** 准备 Git、支持 `--wait` 的 Docker Compose v2、Python 3.8+、Bash 和 curl。Windows 请用 WSL2。确认 3000 和 15432 端口空闲，在新目录执行一次。首次会编译源码并导入案例，可能覆盖配置，请勿复用已有数据库。
+
+```bash
+git clone --depth 1 --branch v1.0.0 https://github.com/AuraBootTeam/auraboot.git auraboot &&
+cd auraboot &&
+test "$(git rev-parse HEAD)" = "808dbab8230b43b67ed6d95a89fccf72dc0230c4" &&
+python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation &&
+docker compose --profile full up --build -d --wait &&
+bash ./scripts/project-delivery-demo.sh
+```
+
+打开 [localhost:3000](http://localhost:3000)，用 `admin@auraboot.com` / `Test2026x` 登录并立即修改密码。进入「华辰制造 · 供应链协同平台」，完成一项待办里程碑，刷新后核对完成数从 **2/4 变为 3/4**。以后直接登录即可。
+
+安装成功后，在项目目录运行 `docker compose --profile full up -d` 即可再次启动，无需重新初始化。
+
+</details>
+
+<details>
+<summary>备选方式 · 从校验过的发行包安装</summary>
+
 1. 从[正式发行页](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0) 下载 **auraboot-1.0.0-source.tar.gz** 和 **source.sha256** 到空目录。GitHub 自动生成的压缩包缺少资源清单。解压后请保留 `.auraboot-source.json`。
 2. 准备 Bash、curl、Python 3.8+ 和 Docker Compose v2，使用空数据卷和空闲端口，勿复用预览版数据库。Windows 请使用 WSL2。遇到错误立即停止。
 
 ```bash
+(
 set -e
 if command -v sha256sum >/dev/null; then sha256sum -c source.sha256; else shasum -a 256 -c source.sha256; fi
 test ! -e auraboot-1.0.0
@@ -144,15 +177,16 @@ cd auraboot-1.0.0
 python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
 docker compose --profile full up --build -d
 docker compose --profile full ps
+)
 ```
 
 等后端状态变成 healthy，在同一终端执行下面的初始化命令。**仅限全新空实例执行一次**，会覆盖配置，不能用来升级或修复已有环境。
 
 ```bash
-bash scripts/project-delivery-demo.sh
+cd auraboot-1.0.0 && bash scripts/project-delivery-demo.sh
 ```
 
-打开 [localhost:3000](http://localhost:3000)，用 `admin@auraboot.com` / `Test2026x` 登录并立即修改密码。进入「华辰制造 · 供应链协同平台」，完成一项待办里程碑，刷新后核对完成数从 **2/4 变为 3/4**。以后直接登录即可。
+</details>
 
 [安装说明](https://auraboot.com/docs/zh-CN/getting-started/installation/) · [项目交付教程](https://auraboot.com/docs/zh-CN/getting-started/project-delivery/) · [不含示例的原生基础包](distribution/application/native-install.md)
 

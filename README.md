@@ -132,10 +132,43 @@ ls dist
 
 The [browser demo](https://auraboot.com/#interactive) resets on refresh. To save changes, use the local project demo. No model key is required.
 
+Run in a new, empty directory with an unused Compose project name. Use Linux AMD64 containers, Docker Compose v2 with `--wait`, curl and a free port 3000.
+
+```bash
+curl -fsSL https://auraboot.com/install/1.0.0-1/compose.yaml -o compose.yaml &&
+docker compose up -d --wait
+```
+
+Open [localhost:3000](http://localhost:3000), create your administrator account and choose the project delivery example (Chinese records) or a blank workspace. Restart with `docker compose up -d --wait`. For local trials only. Do not use for upgrades.
+
+<details>
+<summary>Build from source</summary>
+
+**Build the stable release locally.** Install Git, Docker Compose v2 with `--wait`, Python 3.8+, Bash and curl. Windows users can use WSL2. Start in a fresh directory with free ports 3000 and 15432. Run once only. This imports sample data and can overwrite configuration. Never reuse an existing database.
+
+```bash
+git clone --depth 1 --branch v1.0.0 https://github.com/AuraBootTeam/auraboot.git auraboot &&
+cd auraboot &&
+test "$(git rev-parse HEAD)" = "808dbab8230b43b67ed6d95a89fccf72dc0230c4" &&
+python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation &&
+docker compose --profile full up --build -d --wait &&
+bash ./scripts/project-delivery-demo.sh
+```
+
+Open [localhost:3000](http://localhost:3000) with `admin@auraboot.com` / `Test2026x` and change the password immediately. Open the Huachen project, complete one pending milestone and reload. The completed count should move from **2/4 to 3/4**. On later visits, just sign in.
+
+After a successful install, restart from the project directory with `docker compose --profile full up -d`. Do not repeat initialization.
+
+</details>
+
+<details>
+<summary>Alternative · install from a verified release archive</summary>
+
 1. From the [stable release](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0), download **auraboot-1.0.0-source.tar.gz** and **source.sha256** into an empty directory. GitHub's automatic archives omit the resource manifest. Keep `.auraboot-source.json` after extraction.
 2. Use Bash, curl, Python 3.8+ and Docker Compose v2 with fresh volumes and free ports. Keep preview databases separate. On Windows use WSL2. Stop on any error.
 
 ```bash
+(
 set -e
 if command -v sha256sum >/dev/null; then sha256sum -c source.sha256; else shasum -a 256 -c source.sha256; fi
 test ! -e auraboot-1.0.0
@@ -144,15 +177,16 @@ cd auraboot-1.0.0
 python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
 docker compose --profile full up --build -d
 docker compose --profile full ps
+)
 ```
 
 Wait until the backend is healthy. Run this **once on the empty instance** in the same shell. It overwrites configuration. Never use it to upgrade or repair an installation.
 
 ```bash
-bash scripts/project-delivery-demo.sh
+cd auraboot-1.0.0 && bash scripts/project-delivery-demo.sh
 ```
 
-Open [localhost:3000](http://localhost:3000) with `admin@auraboot.com` / `Test2026x` and change the password immediately. Open the Huachen project, complete one pending milestone and reload. The completed count should move from **2/4 to 3/4**. On later visits, just sign in.
+</details>
 
 [Installation guide](https://auraboot.com/docs/getting-started/installation/) · [Project walkthrough](https://auraboot.com/docs/getting-started/project-delivery/) · [Native foundation package without demo](distribution/application/native-install.md)
 
