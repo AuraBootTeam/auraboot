@@ -135,7 +135,7 @@ The [browser demo](https://auraboot.com/#interactive) resets on refresh. To save
 Run in a new, empty directory with an unused Compose project name. Use Linux AMD64 containers, Docker Compose v2 with `--wait`, curl and a free port 3000.
 
 ```bash
-curl -fsSL https://auraboot.com/install/1.0.0-1/compose.yaml -o compose.yaml &&
+curl -fsSL https://auraboot.com/install/1.0.0-2/compose.yaml -o compose.yaml &&
 docker compose up -d --wait
 ```
 
