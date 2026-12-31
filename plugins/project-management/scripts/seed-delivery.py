@@ -70,13 +70,13 @@ for row in references:
  customers[customer]=pid(cmd('tpm:create_customer',{'tpm_cu_name':customer,'tpm_cu_contact':context[customer]['contact']}))
 owners=[];participants=[]
 for login,name in [('delivery-lin','林晓'),('delivery-zhou','周宁'),('delivery-chen','陈晨'),('delivery-wang','王越')]:
- v=req('/api/admin/users','POST',{'userName':login,'displayName':name,'initialPassword':os.environ['ADMIN_PASSWORD'],'roleCodes':['tpm_delivery_manager'],'sendInviteEmail':False},h)
+ v=req('/api/admin/users','POST',{'userName':login,'displayName':name,'initialPassword':os.environ.get('DELIVERY_SAMPLE_PASSWORD') or os.environ['ADMIN_PASSWORD'],'roleCodes':['tpm_delivery_manager'],'sendInviteEmail':False},h)
  assert str(v['code'])=='0',v
  assert v['data']['assignedRoles']==['tpm_delivery_manager'],'Case manager must not receive unrelated roles'
  owners.append(v['data']['userPid'])
  participants.append({'login':login,'displayName':name,'userPid':v['data']['userPid'],'memberPid':v['data']['memberPid']})
 viewer_email='delivery-viewer@example.test'
-v=req('/api/admin/users','POST',{'email':viewer_email,'displayName':'交付观察员','initialPassword':os.environ['ADMIN_PASSWORD'],'roleCodes':['tpm_delivery_viewer'],'sendInviteEmail':False},h)
+v=req('/api/admin/users','POST',{'email':viewer_email,'displayName':'交付观察员','initialPassword':os.environ.get('DELIVERY_SAMPLE_PASSWORD') or os.environ['ADMIN_PASSWORD'],'roleCodes':['tpm_delivery_viewer'],'sendInviteEmail':False},h)
 assert str(v['code'])=='0',v
 assert v['data']['assignedRoles']==['tpm_delivery_viewer'],'Case viewer must not receive write/admin roles'
 owner=owners[0]

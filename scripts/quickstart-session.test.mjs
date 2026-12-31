@@ -143,3 +143,18 @@ test('demo rejects invalid schedules and unusable output before bootstrap', asyn
   }
   assert.equal(calls, 0);
 });
+
+test('blank trial preserves quoted owner input, without importing sample plugins', async () => {
+  const company = '华辰 "Studio"';
+  const password = 'test-"pass\\word!';
+  const result = await runQuickstart([business], ['--platform-only'],
+    { COMPANY_NAME: company, ADMIN_PASSWORD: password }, false);
+  assert.equal(result.code, 0, result.output);
+  const setup = result.calls.find(call => call.path === '/api/bootstrap/setup');
+  assert.equal(setup.body.companyName, company);
+  assert.equal(setup.body.adminPassword, password);
+  assert.ok(!result.output.includes(password));
+  const imports = result.calls.filter(call => call.path === '/api/plugins/import/import-directory-sync');
+  assert.deepEqual(imports.map(call => call.body.path.split('/').at(-1)),
+    ['core-meta', 'platform-admin', 'core-decisionops', 'page-manager', 'org-management']);
+});

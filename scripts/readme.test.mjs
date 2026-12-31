@@ -59,15 +59,21 @@ test('Localized links, release assets and executable examples stay in sync', () 
     .replace('auraboot.com/zh/', 'auraboot.com/').replace('/docs/zh-CN/', '/docs/')
     .replace('readme/zh-CN/', 'readme/en/').replace('#快速开始', '#quick-start'));
   assert.deepEqual(normalize(en), normalize(zh));
-  assert.equal(blocks(en).length, 4);
-  assert.deepEqual(blocks(en), blocks(zh));
+  assert.equal(blocks(en).length, 6);
+  assert.deepEqual(blocks(en), blocks(zh).map(block => block.replace('compose.cn.yaml', 'compose.yaml')));
   assert.ok(read('docs/system-reference/agent/development.md').includes(blocks(en).slice(0, 2).join('')));
   for (const text of [en, zh]) {
     const version = text.match(/releases\/tag\/v(\d+\.\d+\.\d+)\)/)?.[1];
     assert.ok(version);
     assert.ok(text.includes('**auraboot-' + version + '-source.tar.gz**'));
     assert.ok(text.includes('**source.sha256**'));
-    assert.ok(blocks(text)[2].includes('tar -xzf auraboot-' + version + '-source.tar.gz\ncd auraboot-' + version + '\n'));
-    assert.equal(blocks(text)[3].trim(), 'bash scripts/project-delivery-demo.sh');
+    const file = text === zh ? 'compose.cn.yaml' : 'compose.yaml';
+    assert.equal(blocks(text)[2], 'curl -fsSL https://auraboot.com/install/1.0.0-1/' + file + ' -o compose.yaml &&\ndocker compose up -d --wait\n');
+    const quick = blocks(text)[3];
+    assert.ok(quick.includes('git clone --depth 1 --branch v' + version + ' '));
+    assert.match(quick, /test "\$\(git rev-parse HEAD\)" = "[a-f0-9]{40}" &&/);
+    assert.ok(quick.endsWith('docker compose --profile full up --build -d --wait &&\nbash ./scripts/project-delivery-demo.sh\n'));
+    assert.ok(blocks(text)[4].includes('tar -xzf auraboot-' + version + '-source.tar.gz\ncd auraboot-' + version + '\n'));
+    assert.equal(blocks(text)[5].trim(), 'cd auraboot-' + version + ' && bash scripts/project-delivery-demo.sh');
   }
 });
