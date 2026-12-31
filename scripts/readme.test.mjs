@@ -1,6 +1,6 @@
 // Offline checks for the public landing pages. Remote availability is checked separately.
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -32,15 +32,15 @@ test('Both landing pages link to one another, use their own locale and resolve l
         if (locale === 'en') assert.doesNotMatch(url.pathname, /^\/(zh\/|docs\/zh-CN\/)/);
       } else {
         const path = resolve(root, ref.split('#')[0]);
-        assert.ok(statSync(path).isFile(), ref);
+        const bytes = readFileSync(path);
+        assert.ok(bytes.length > 0, ref);
         if (ref.endsWith('.svg')) {
-          assert.match(read(ref), /^<svg .*aria-label="[^"]+">/);
+          assert.match(bytes.toString('utf8'), /^<svg .*aria-label="[^"]+">/);
           if (ref !== 'docs/assets/readme/wordmark.svg') assert.ok(ref.startsWith('docs/assets/readme/' + locale + '/'), ref);
           continue;
         }
         if (!/\.(png|webp)$/.test(ref)) continue;
         assert.ok(ref.startsWith('docs/assets/readme/' + locale + '/'), ref);
-        const bytes = readFileSync(path);
         assert.ok(bytes.length > 1000, ref);
         if (ref.endsWith('.png')) assert.equal(bytes.readUInt32BE(), 0x89504e47, ref);
         else assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', ref);
