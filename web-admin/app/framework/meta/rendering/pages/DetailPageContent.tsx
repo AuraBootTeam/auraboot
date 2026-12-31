@@ -3,7 +3,7 @@ import {
   useDetailPresentationTitle,
 } from './detail/DetailPresentationContext';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
-import { useState, useMemo, useEffect } from 'react';
+import { Suspense, useState, useMemo, useEffect } from 'react';
 import { type PageContentProps } from '@auraboot/runtime-kernel';
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
@@ -292,7 +292,8 @@ function DetailPageContentInner(props: PageContentProps) {
           </button>
         </div>
       )}
-      {view}
+      {/* A lazy block must not suspend the parent record and its data subscriptions. */}
+      <Suspense fallback={<LoadingSpinner />}>{view}</Suspense>
     </>
   );
 }

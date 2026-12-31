@@ -84,9 +84,7 @@ export function useDetailRecord({
       setModelFieldMap(map);
       return map;
     }
-    const modelFields = loadModelFields().catch(() => undefined);
-
-    async function loadRecord(): Promise<void> {
+    async function loadRecord(modelFields: ReturnType<typeof loadModelFields>): Promise<void> {
       try {
         const result = await fetchDetailRecord(
           schema,
@@ -140,14 +138,16 @@ export function useDetailRecord({
       }
     }
 
-    (async () => {
+    // Skip a synchronous effect cleanup before starting either parallel request.
+    queueMicrotask(async () => {
+      if (cancelled) return;
       try {
-        // Fetch model fields and record data in parallel
-        await Promise.all([modelFields, loadRecord().catch(() => {})]);
+        const fields = loadModelFields().catch(() => undefined);
+        await Promise.all([fields, loadRecord(fields)]);
       } finally {
         if (!cancelled) setRecordLoading(false);
       }
-    })();
+    });
 
     return () => {
       cancelled = true;
