@@ -42,6 +42,7 @@ class CommandContextBoundaryTest {
             Arguments.of("__fileAccessor", "fileAccessor", FileAccessor.class),
             Arguments.of("__asyncTaskAccessor", "asyncTaskAccessor", AsyncTaskAccessor.class),
             Arguments.of("__independentTransactionAccessor", "independentTransactionAccessor", IndependentTransactionAccessor.class),
+            Arguments.of("__commandRecordReadLockAccessor", "commandRecordReadLockAccessor", CommandRecordReadLockAccessor.class),
             Arguments.of("__recordShareAccessor", "recordShareAccessor", RecordShareAccessor.class));
     }
 
