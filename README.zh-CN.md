@@ -135,7 +135,7 @@ ls dist
 在全新空目录中运行。需要 Linux AMD64 容器、支持 `--wait` 的 Docker Compose v2、curl 和空闲的 3000 端口。请使用未占用的目录名作为 Compose 项目名。
 
 ```bash
-curl -fsSL https://auraboot.com/install/1.0.0-1/compose.cn.yaml -o compose.yaml &&
+curl -fsSL https://auraboot.com/install/1.0.0-2/compose.cn.yaml -o compose.yaml &&
 docker compose up -d --wait
 ```
 

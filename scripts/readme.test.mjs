@@ -68,7 +68,7 @@ test('Localized links, release assets and executable examples stay in sync', () 
     assert.ok(text.includes('**auraboot-' + version + '-source.tar.gz**'));
     assert.ok(text.includes('**source.sha256**'));
     const file = text === zh ? 'compose.cn.yaml' : 'compose.yaml';
-    assert.equal(blocks(text)[2], 'curl -fsSL https://auraboot.com/install/1.0.0-1/' + file + ' -o compose.yaml &&\ndocker compose up -d --wait\n');
+    assert.equal(blocks(text)[2], 'curl -fsSL https://auraboot.com/install/1.0.0-2/' + file + ' -o compose.yaml &&\ndocker compose up -d --wait\n');
     const quick = blocks(text)[3];
     assert.ok(quick.includes('git clone --depth 1 --branch v' + version + ' '));
     assert.match(quick, /test "\$\(git rev-parse HEAD\)" = "[a-f0-9]{40}" &&/);
