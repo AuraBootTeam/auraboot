@@ -1388,6 +1388,32 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
   // need a couple of reloads to settle, which exceeds the default per-test budget.
   test.describe.configure({ timeout: 120_000 });
 
+  test('Form Studio inserts controls, edits width and switches the preview device', async ({ page }) => {
+    const { pid } = await createFormPage(page, 2);
+    await openDesigner(page, pid);
+    const id = (key: string) => page.getByTestId(key);
+    await openBlocksResourceTab(page);
+    await page.getByPlaceholder('搜索组件').fill('发票');
+    await id('studio-add-upload').click();
+    const fields = page.locator('[data-studio-block="field"]');
+    await expect(fields).toHaveCount(3);
+    await expect(id('inspector-field-props.component')).toHaveValue('upload');
+    await id('inspector-tab-style').click();
+    await id('studio-width-12').click();
+    await expect(fields.last()).toHaveAttribute('data-layout-span', '12');
+    await id('designer-undo').click();
+    await id('designer-redo').click();
+    await expect(fields.last()).toHaveAttribute('data-layout-span', '12');
+    await id('studio-more').click();
+    await expect(id('designer-export')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await id('studio-device-mobile').click();
+    await id('designer-mode-preview').click();
+    await expect(id('preview-device-frame')).toHaveCSS('max-width', '375px');
+    await id('studio-device-tablet').click();
+    await expect(id('preview-device-frame')).toHaveCSS('max-width', '768px');
+  });
+
   test('edits imported form columns and field properties without losing JSON drafts', async ({ page }, testInfo) => {
     const { pid } = await createFormPage(page, 2);
     await page.setViewportSize({ width: 1180, height: 820 });
@@ -1397,6 +1423,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
       await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
     };
     await byId('outline-item-section_main').click();
+    await byId('inspector-tab-style').click();
     const columns = byId('inspector-field-layout.columns');
     await expect(columns).toHaveValue('2');
     await expect(byId('canvas-field-preview-field_seed_name')).toBeVisible();
@@ -1438,6 +1465,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
     })]));
     await page.reload({ waitUntil: 'domcontentloaded' });
     await byId('outline-item-section_main').click();
+    await byId('inspector-tab-style').click();
     await expect(columns).toHaveValue('3');
     await byId('outline-item-field_seed_name').click();
     await expect(label).toHaveValue('页面名称');
@@ -1467,7 +1495,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
     await expect(band).not.toContainText('Composite');
 
     // zh-CN designer chrome.
-    await expect(page.getByTestId('resource-tab-blocks')).toHaveText('区块');
+    await expect(page.getByTestId('resource-tab-blocks')).toHaveText('组件库');
 
     // Palette collapses to the form kind; other page kinds + placeholder leaves absent.
     await openBlocksResourceTab(page);
@@ -1541,6 +1569,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
       }
     });
     await openDesigner(page, pid);
+    await page.getByTestId('resource-tab-outline').click();
     await expect(page.locator('[data-testid^="outline-item-"]').first()).toBeVisible({ timeout: 15000 });
 
     await page.getByTestId('outline-item-form_root').click();
@@ -1605,6 +1634,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
   }) => {
     const { pageKey: formKey, pid } = await createPaletteAuthoringFormPage(page);
     await openDesigner(page, pid);
+    await page.getByTestId('resource-tab-outline').click();
     await expect(page.locator('[data-testid^="outline-item-"]').first()).toBeVisible({ timeout: 15000 });
 
     await page.getByTestId('outline-item-form_root').click();
@@ -1683,6 +1713,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
   }) => {
     const { pageKey: formKey, pid } = await createPaletteAuthoringFormPage(page);
     await openDesigner(page, pid);
+    await page.getByTestId('resource-tab-outline').click();
     await expect(page.locator('[data-testid^="outline-item-"]').first()).toBeVisible({ timeout: 15000 });
 
     await page.getByTestId('outline-item-form_root').click();
@@ -1730,6 +1761,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
   }) => {
     const { pageKey: formKey, pid } = await createPaletteAuthoringFormPage(page);
     await openDesigner(page, pid);
+    await page.getByTestId('resource-tab-outline').click();
     await expect(page.locator('[data-testid^="outline-item-"]').first()).toBeVisible({ timeout: 15000 });
 
     await page.getByTestId('outline-item-form_root').click();
@@ -1786,6 +1818,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
   test('undoes and redoes deleting a saved palette-created container before saving readback', async ({ page }) => {
     const { pageKey: formKey, pid } = await createPaletteAuthoringFormPage(page);
     await openDesigner(page, pid);
+    await page.getByTestId('resource-tab-outline').click();
     await expect(page.locator('[data-testid^="outline-item-"]').first()).toBeVisible({ timeout: 15000 });
 
     await page.getByTestId('outline-item-form_root').click();
@@ -1833,6 +1866,7 @@ test.describe('Unified designer — kind collapse, i18n, model binding', () => {
   }) => {
     const { pageKey: formKey, pid } = await createPaletteAuthoringFormPage(page);
     await openDesigner(page, pid);
+    await page.getByTestId('resource-tab-outline').click();
     await expect(page.locator('[data-testid^="outline-item-"]').first()).toBeVisible({ timeout: 15000 });
 
     await page.getByTestId('outline-item-form_root').click();

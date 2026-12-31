@@ -15,8 +15,7 @@ import type { ReportDocument } from './report';
 import { submitValues, type Values } from './panel/engine';
 
 const api = '/api/report-definitions/quality';
-const primary =
-  'rounded-md bg-blue-700 px-3 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50';
+const primary = 'report-action';
 type Summary = { pid: string; title: string; version: number };
 type Props = { doc: ReportDocument; params: Values; code: string; disabled: boolean };
 

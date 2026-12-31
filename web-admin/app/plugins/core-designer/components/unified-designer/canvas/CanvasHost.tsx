@@ -1,5 +1,14 @@
-import { resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
-import { withSectionSpan } from '../utils/formLayout';
+import {RepeaterAmounts} from '~/shared/designer/RepeaterAmounts';
+import {amountView} from '../utils/amountColumns';
+import {getRuntimeRepeaterRows} from '../runtime/renderer/runtimeFormLogic';
+import { getDevicePreviewPreset } from '../preview/devicePreviewPresets';
+import { DesignerFormFrame } from '../runtime/DesignerFormFrame';
+import { RuntimeBlock } from '../runtime/renderer/RuntimeBlockTree';
+import { usePermissions } from '~/contexts/AuthContext';
+import { RuntimeLocaleContext, RuntimePermissionContext } from '../runtime/renderer/runtimeContexts';
+import { StudioContext, FieldTools, CanvasBar } from '../workbench/FormStudio';
+import { formGridClass, resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
+import { designerFormPresentation, withSectionSpan } from '../utils/formLayout';
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
 import { asBlockText, getBlockLabel, getBlockTypeLabel } from '../utils/blockLabel';
 export { getBlockLabel, getBlockTypeLabel } from '../utils/blockLabel';
@@ -27,7 +36,7 @@ import {
   type PixelRect,
 } from '../utils/marqueeHitTest';
 
-const FormColumnsContext = React.createContext<number>(2);
+const FormLayoutContext = React.createContext(resolveFormPresentation());
 const SPAN_PRESETS = [3, 4, 6, 8, 12] as const;
 
 // A box-select drag only begins once the pointer travels past this threshold,
@@ -100,6 +109,8 @@ export function CanvasHost({
   modelFields,
 }: CanvasHostProps) {
   const { locale } = useI18n();
+  const studio = React.useContext(StudioContext);
+  const [zoom,setZoom] = React.useState(100);
   const hostRef = React.useRef<HTMLElement | null>(null);
   // The canvas host renders only in edit / layout modes (preview swaps in the
   // runtime renderer), so box-select is available in both designer modes.
@@ -126,6 +137,37 @@ export function CanvasHost({
     }));
   };
 
+  const presentation = designerFormPresentation(
+    document.blocks.find(block => block.blockType === 'form'),
+    document.extension,
+  );
+  const frames = (
+    <div className="grid grid-cols-12 gap-4">
+      {document.blocks.map((block) => (
+        <BlockFrame
+          key={block.id}
+          block={block}
+          siblingBlocks={document.blocks}
+          mode={mode}
+          selectedBlockId={selectedBlockId}
+          multiSelectedIds={multiSelectedIds}
+          activeDrag={activeDrag}
+          activeDropIntent={activeDropIntent}
+          locale={locale}
+          structuralReadOnly={structuralReadOnly}
+          canReorderBlock={canReorderBlock}
+          canResizeSpan={canResizeSpan}
+          onSelect={onSelect}
+          onMoveBefore={onMoveBefore}
+          onMoveWidget={patchWidgetLayout}
+          onResizeWidget={patchWidgetLayout}
+          onResizeSpan={patchBlockSpan}
+          canDeleteBlock={canDeleteBlock}
+          onDeleteBlock={onDeleteBlock}
+        />
+      ))}
+    </div>
+  );
   const canvas = (
     <main
       ref={hostRef}
@@ -148,49 +190,30 @@ export function CanvasHost({
       ) : null}
       <div className="mx-auto min-w-0 max-w-7xl space-y-4">
         <RootDropZone rootAccepts={rootAccepts}>
-          <div className="flex items-center gap-3 text-xs">
+          {studio ? <><span className="sr-only">{resolveDesignerText(DESIGNER_I18N.unified.mode, locale)}: {resolveDesignerText(DESIGNER_I18N.unified[mode], locale)}</span><CanvasBar zoom={zoom} change={setZoom}/></> : <div className="flex items-center gap-3 text-xs">
             <span className="shrink-0 font-semibold text-slate-800">{kindLabel}</span>
             <span className="min-w-0 flex-1 truncate text-slate-500" title={canvasSubject}>{canvasSubject}</span>
             <span className="shrink-0 rounded bg-blue-50 px-2 py-1 font-medium text-blue-700">
               {resolveDesignerText(DESIGNER_I18N.unified.mode, locale)}:{' '}
               {resolveDesignerText(DESIGNER_I18N.unified[mode], locale)}
             </span>
-          </div>
+          </div>}
         </RootDropZone>
-        <div className="grid grid-cols-12 gap-4">
-          {document.blocks.map((block) => (
-            <BlockFrame
-              key={block.id}
-              block={block}
-              siblingBlocks={document.blocks}
-              mode={mode}
-              selectedBlockId={selectedBlockId}
-              multiSelectedIds={multiSelectedIds}
-              activeDrag={activeDrag}
-              activeDropIntent={activeDropIntent}
-              locale={locale}
-              structuralReadOnly={structuralReadOnly}
-              canReorderBlock={canReorderBlock}
-              canResizeSpan={canResizeSpan}
-              onSelect={onSelect}
-              onMoveBefore={onMoveBefore}
-              onMoveWidget={patchWidgetLayout}
-              onResizeWidget={patchWidgetLayout}
-              onResizeSpan={patchBlockSpan}
-              canDeleteBlock={canDeleteBlock}
-              onDeleteBlock={onDeleteBlock}
-            />
-          ))}
-        </div>
+        {document.kind === 'form' ? (
+          <div className="studio-sheet" style={studio ? {zoom:zoom/100, maxWidth:getDevicePreviewPreset(studio.device).width ?? undefined} : undefined}>
+          <DesignerFormFrame presentation={presentation} extension={document.extension} locale={locale}>
+            {frames}
+          </DesignerFormFrame></div>
+        ) : frames}
       </div>
     </main>
   );
 
   return (
     <DesignerModelFieldsContext.Provider value={modelFields ?? EMPTY_CANVAS_MODEL_FIELDS}>
-      <FormColumnsContext.Provider value={resolveFormPresentation(document.extension).columns}>
+      <FormLayoutContext.Provider value={presentation}>
         {canvas}
-      </FormColumnsContext.Provider>
+      </FormLayoutContext.Provider>
     </DesignerModelFieldsContext.Provider>
   );
 }
@@ -437,9 +460,13 @@ function BlockFrame(props: BlockFrameProps) {
   } = props;
   const frameModelFields = React.useContext(DesignerModelFieldsContext);
   const selected = selectedBlockId === block.id;
-  const hasFieldPreview = block.blockType === 'field' && frameModelFields.some(
+  const studio = React.useContext(StudioContext);
+  const dragWidth = React.useRef<{ x: number; unit: number; start: number } | null>(null);
+  const [liveSpan, setLiveSpan] = React.useState<number>();
+  const [renaming, setRenaming] = React.useState(false);
+  const hasFieldPreview = block.blockType === 'field' && (Boolean(studio && block.props?.component) || frameModelFields.some(
     (field) => field.code === block.field,
-  );
+  ));
   const multiSelected = multiSelectedIds?.has(block.id) ?? false;
   const reorderAllowed = canReorderBlock
     ? canReorderBlock(block.id)
@@ -462,7 +489,7 @@ function BlockFrame(props: BlockFrameProps) {
     typeof block.layout?.span === 'number' ? block.layout.span : 3,
   );
   const widgetH = getGridNumber(block.layout?.h, 2);
-  const columnSpan = Math.max(1, Math.min(12, isDashboardWidget ? widgetW : span));
+  const columnSpan = liveSpan ?? Math.max(1, Math.min(12, isDashboardWidget ? widgetW : span));
   const maxWidgetX = Math.max(0, 12 - columnSpan);
   const gridColumn = isDashboardWidget
     ? `${Math.max(0, Math.min(maxWidgetX, widgetX)) + 1} / span ${columnSpan}`
@@ -502,6 +529,15 @@ function BlockFrame(props: BlockFrameProps) {
     <section
       ref={setRefs}
       data-testid={`canvas-block-${block.id}`}
+      data-studio-block={studio ? block.blockType : undefined}
+      data-authored-title={block.title ? 'true' : undefined}
+      data-form-footer={block.blockType === 'form-buttons' ||
+        (block.blockType === 'action-bar' && block.region === 'footer') || undefined}
+      onDoubleClick={event => {
+        if (!studio?.rename || block.blockType !== 'field' || !selected || isInteractivePointerTarget(event.target)) return;
+        event.stopPropagation();
+        setRenaming(true);
+      }}
       data-selected={selected ? 'true' : 'false'}
       data-multi-selected={multiSelected ? 'true' : 'false'}
       data-layout-x={isDashboardWidget ? widgetX : undefined}
@@ -561,6 +597,59 @@ function BlockFrame(props: BlockFrameProps) {
           className="pointer-events-none absolute inset-1 z-10 rounded-lg border-2 border-dashed border-blue-400"
         />
       ) : null}
+      {studio && selected && block.blockType === 'field' && mode === 'edit' && (
+        <>
+          <FieldTools span={columnSpan} />
+          {spanResizeAllowed && (
+            <button type="button" className="studio-grip" data-testid="studio-resize"
+              data-no-block-drag="true" aria-label={locale.startsWith('zh') ? '调整字段宽度' : 'Resize field'}
+              onPointerDown={e => {
+                if (!e.isPrimary || e.button !== 0) return;
+                const frame = e.currentTarget.parentElement!;
+                const gap = parseFloat(getComputedStyle(frame.parentElement!).columnGap) || 0;
+                const scale = frame.getBoundingClientRect().width / (frame.offsetWidth || 1);
+                const unit = (frame.getBoundingClientRect().width + gap * scale) / columnSpan;
+                dragWidth.current = { x: e.clientX, unit, start: columnSpan };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={e => {
+                const origin = dragWidth.current;
+                if (!origin || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const delta = Math.round((e.clientX - origin.x) / origin.unit);
+                setLiveSpan(Math.max(1, Math.min(12, origin.start + delta)));
+              }}
+              onPointerUp={() => {
+                if (dragWidth.current && liveSpan && liveSpan !== dragWidth.current.start) onResizeSpan(block.id, liveSpan);
+                dragWidth.current = null;
+                setLiveSpan(undefined);
+              }}
+              onLostPointerCapture={() => { dragWidth.current = null; setLiveSpan(undefined); }}
+              onKeyDown={e => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onResizeSpan(block.id, Math.max(1, Math.min(12, span + (e.key === 'ArrowRight' ? 1 : -1))));
+                }
+              }} />
+          )}
+        </>
+      )}
+      {renaming && selected && studio?.rename && (
+        <input autoFocus data-no-block-drag="true" data-testid="studio-rename" className="studio-rename"
+          defaultValue={getBlockLabel(block, locale, t, frameModelFields)}
+          onFocus={e => e.target.select()}
+          onBlur={e => {
+            const name = e.currentTarget.value.trim();
+            if (name && name !== e.currentTarget.defaultValue) studio.rename?.(name);
+            setRenaming(false);
+          }}
+          onKeyDown={e => {
+            e.stopPropagation();
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') { e.currentTarget.value = e.currentTarget.defaultValue; e.currentTarget.blur(); }
+          }} />
+      )}
       <div className={`rounded-t-lg border-b py-2 pl-3 pr-9 ${
         selected ? 'border-blue-100 bg-blue-50/70' : 'border-slate-100'
       }`}>
@@ -681,6 +770,7 @@ function BlockFrame(props: BlockFrameProps) {
 type BlockContentProps = Omit<BlockFrameProps, 'siblingBlocks' | 'dashboardSiblings'>;
 
 function BlockContent(props: BlockContentProps) {
+  const activeStudio = React.useContext(StudioContext);
   const { block } = props;
   if (block.blockType === 'form' || block.blockType === 'form-section') {
     return <FormBlockContent {...props} />;
@@ -688,7 +778,7 @@ function BlockContent(props: BlockContentProps) {
   if (block.blockType === 'columns') {
     return <ColumnsBlockContent {...props} />;
   }
-  if (block.blockType === 'table') {
+  if (block.blockType === 'table' || (block.blockType === 'sub-table' && block.blocks?.some((child) => child.blockType === 'column'))) {
     return <TableBlockContent {...props} />;
   }
   if (block.blockType === 'list' || block.blockType === 'filter-bar') {
@@ -697,11 +787,17 @@ function BlockContent(props: BlockContentProps) {
   if (block.blockType === 'dashboard') {
     return <DashboardBlockContent {...props} />;
   }
+  if(block.blockType==='repeater' && props.mode==='edit'){
+    const view=amountView(block,props.locale);
+    if(view)return <div className="p-3">
+      <RepeaterAmounts {...view} id={block.id} title="" locale={props.locale} rows={getRuntimeRepeaterRows(block)}/>
+    </div>;
+  }
   if (block.blocks?.length) {
     return <NestedBlocks {...props} />;
   }
   if (block.blockType === 'field') {
-    return <CanvasFieldLeaf block={block} locale={props.locale} />;
+    return <CanvasFieldLeaf studio={!!activeStudio} block={block} locale={props.locale} />;
   }
   if (block.blockType === 'column') {
     return <CanvasColumnLeaf block={block} locale={props.locale} />;
@@ -721,14 +817,51 @@ function NestedBlocks(props: BlockContentProps) {
 }
 
 function FormBlockContent(props: BlockContentProps) {
-  const columns = React.useContext(FormColumnsContext);
+  const { columns, density } = React.useContext(FormLayoutContext);
+  const { t } = useI18n();
+  const section = props.block.blockType === 'form-section';
+  const gap = props.block.layout?.gap;
+  const description = section && props.block.props?.description;
+  const collapsible =
+    section && Boolean(props.block.props?.collapsible ?? props.block.extension?.collapsible);
+  const collapsed = props.block.props?.defaultCollapsed ?? props.block.extension?.defaultCollapsed;
   const children = props.block.blocks ?? [];
+  const automatic = section && children.every(child =>
+    child.blockType === 'field' && child.layout?.span == null && child.layout?.colSpan == null);
+  const count = Number(props.block.props?.columns ?? props.block.layout?.columns) || columns;
+  const grid = automatic ? `${formGridClass(count)} [&>*]:!col-auto` : 'grid-cols-12';
   return (
-    <div className="grid grid-cols-12 gap-3 p-3">
-      {children.map((child) => (
-        <BlockFrame key={child.id} {...props} block={withSectionSpan(child, props.block, columns)} siblingBlocks={children} />
-      ))}
-    </div>
+    <>
+      {description ? (
+        <p className="px-3 text-sm text-slate-500">
+          {getLocalizedText(asBlockText(description), props.locale, t)}
+        </p>
+      ) : null}
+      {collapsible && (
+        <span className="px-3 text-xs text-slate-500">
+          {props.locale.startsWith('zh')
+            ? collapsed
+              ? '默认折叠 · 编辑时展开'
+              : '可折叠'
+            : collapsed
+              ? 'Initially collapsed · Expanded for editing'
+              : 'Collapsible'}
+        </span>
+      )}
+      <div
+        className={`grid ${grid} p-3 ${density === 'compact' ? 'gap-x-4 gap-y-3' : 'gap-x-6 gap-y-4'}`}
+        style={section && typeof gap === 'number' ? { gap } : undefined}
+      >
+        {children.map((child) => (
+          <BlockFrame
+            key={child.id}
+            {...props}
+            block={withSectionSpan(child, props.block, columns)}
+            siblingBlocks={children}
+          />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -739,7 +872,7 @@ function ColumnsBlockContent(props: BlockContentProps) {
 
   return (
     <div
-      className="grid p-3"
+      className="grid p-3 [&>section]:!col-auto"
       style={{
         gap,
         gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
@@ -783,8 +916,31 @@ function DashboardBlockContent(props: BlockContentProps) {
   );
 }
 
+const studioPreviews = new Set([
+  'ai-fill-banner',
+  'workflow-panel',
+  'activity-timeline',
+  'field-history',
+  'divider',
+  'form-wizard',
+  'form-buttons',
+]);
+
 function LeafBlock({ block, locale }: { block: DslBlockV3; locale: string }) {
   const { t } = useI18n();
+  const studio = React.useContext(StudioContext);
+  if (studio && studioPreviews.has(block.blockType)) {
+    return <CanvasContentPreview block={block} locale={locale} />;
+  }
+  if (studio && block.blockType === 'action') {
+    return (
+      <div className="p-3">
+        <span className="block rounded-md bg-blue-600 px-3 py-1.5 text-center text-sm font-medium text-white">
+          {getBlockLabel(block, locale, t)}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="p-3">
       <div className="rounded-md border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
@@ -794,21 +950,45 @@ function LeafBlock({ block, locale }: { block: DslBlockV3; locale: string }) {
   );
 }
 
+function CanvasContentPreview({ block, locale }: { block: DslBlockV3; locale: string }) {
+  const { hasPermission } = usePermissions();
+  // No execution services are attached to the edit canvas.
+  return (
+    <div inert className="pointer-events-none p-2" data-testid={`canvas-content-${block.id}`}>
+      <RuntimeLocaleContext.Provider value={locale}>
+        <RuntimePermissionContext.Provider value={hasPermission}>
+          <RuntimeBlock
+            block={block}
+            blockPath={[block.id]}
+            pageContext={{
+              source: 'unified-designer-runtime-preview',
+              pageKind: 'form',
+              pageId: block.id,
+              schemaVersion: 3,
+              routeQuery: {},
+            }}
+          />
+        </RuntimePermissionContext.Provider>
+      </RuntimeLocaleContext.Provider>
+    </div>
+  );
+}
+
 /**
  * Field card body on the edit canvas. When the page's model metadata resolves the bound
  * field, render the real platform control (true WYSIWYG, non-interactive) via
  * {@link EditCanvasFieldPreview}; otherwise fall back to the field-code placeholder.
  */
-function CanvasFieldLeaf({ block, locale }: { block: DslBlockV3; locale: string }) {
+const CanvasFieldLeaf=React.memo(function CanvasFieldLeaf({ block, locale, studio }: { block: DslBlockV3; locale: string;studio:boolean }) {
   const modelFields = React.useContext(DesignerModelFieldsContext);
   const modelField = block.field
     ? modelFields.find((candidate) => candidate.code === block.field)
     : undefined;
-  if (modelField) {
+  if (modelField || (studio && block.props?.component)) {
     return <EditCanvasFieldPreview block={block} modelField={modelField} locale={locale} />;
   }
   return <LeafBlock block={block} locale={locale} />;
-}
+});
 
 function resolveModelFieldLabel(
   modelField: ModelFieldDefinition | undefined,
@@ -848,7 +1028,8 @@ function TableBlockContent(props: BlockContentProps) {
   const modelFields = React.useContext(DesignerModelFieldsContext);
   const children = props.block.blocks ?? [];
   const columns = children.filter((child) => child.blockType === 'column');
-  if (columns.length === 0 || modelFields.length === 0) {
+  const subTable = props.block.blockType === 'sub-table';
+  if (columns.length === 0 || (!subTable && modelFields.length === 0)) {
     return <ListBlockContent {...props} />;
   }
   const nonColumnChildren = children.filter((child) => child.blockType !== 'column');
@@ -856,11 +1037,15 @@ function TableBlockContent(props: BlockContentProps) {
   return (
     <div className="space-y-3 p-3">
       <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-        <table className="w-full border-collapse">
+        <table className={subTable ? "table-fixed border-collapse" : "w-full border-collapse"}>
           <thead>
             <tr className="bg-slate-50 align-top">
               {columns.map((column) => (
-                <th key={column.id} scope="col" className="min-w-[9rem] p-1 text-left">
+                <th key={column.id} scope="col" className="min-w-[9rem] p-1 text-left"
+                  style={subTable ? {
+                    minWidth: Number(column.layout?.width) || 160,
+                    textAlign: column.props?.align === 'right' ? 'right' : column.props?.align === 'center' ? 'center' : 'left',
+                  } : undefined}>
                   <BlockFrame {...props} block={column} siblingBlocks={children} />
                 </th>
               ))}

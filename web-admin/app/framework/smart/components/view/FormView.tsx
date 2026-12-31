@@ -249,8 +249,8 @@ export const FormView: React.FC<FormViewProps> = ({
       className={`@container mx-auto w-full min-w-0 ${multiple ? 'max-w-5xl' : 'max-w-xl'} ${className || ''}`}
       data-testid="form-view"
     >
-      <form onSubmit={handleSubmit} className="rounded-xl border border-border bg-panel shadow-sm">
-        <header className="border-b border-border px-4 py-4 @lg:px-6">
+      <form onSubmit={handleSubmit} className="record-surface border border-border bg-panel">
+        <header className="border-b border-border bg-subtle rounded-t-card-lg px-4 py-4 @lg:px-6">
           <h2 className="text-base font-semibold text-text-1" data-testid="form-view-title">
             {formTitle}
           </h2>

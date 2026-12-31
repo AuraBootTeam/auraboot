@@ -27,7 +27,7 @@ import { cellRendererRegistry } from '~/framework/meta/runtime/renderers/CellRen
 import { sanitizeHtml } from '~/framework/meta/utils/sanitizeHtml';
 import { useTreeData } from '~/framework/meta/hooks/useTreeData';
 import { useActionHandler } from '~/framework/meta/hooks/useActionHandler';
-import { resolveStatusTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
+import { resolveDictionaryTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
 import { useAuth } from '~/contexts/AuthContext';
 import {
   executeSimpleWorkbenchAction,
@@ -1029,14 +1029,12 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
       if (dictItems) {
         const item = dictItems.find((i) => String(i.value) === String(value));
         if (item && typeof item.label === 'string' && item.label.trim()) {
-          const tone = resolveStatusTone(
-            typeof item.extension?.color === 'string' ? item.extension.color : undefined,
-          );
+          const tone = resolveDictionaryTone(column.dictCode, item.value, item.extension?.color);
           if (column.renderType === 'status-pill') {
             return renderStatusPill(tone, item.label);
           }
           // §3 / §1.3: dict-coded status renders as 色点 + 文字 (semantic dot + label),
-          // not a filled pill. Color from extension.color → canonical tone.
+          // not a filled pill. Explicit dictionary colors take precedence.
           return <StatusDot tone={tone} label={item.label} />;
         }
       }
@@ -1910,6 +1908,16 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
         data-testid="table-block"
         style={tableContainerStyle}
       >
+        {selectionConfig?.bind && !isMultipleSelection && !treeConfig && data.length > 0 && (
+          <div className="text-text-2 border-border flex items-center gap-3 border-b px-4 py-3 text-xs">
+            <span className="bg-accent-weak text-accent rounded-control px-2 py-1 font-semibold tabular-nums">
+              {locale.startsWith('zh') ? '本页 ' + data.length + ' 条' : data.length + ' on this page'}
+            </span>
+            <span role="status">{effectiveSelectedRowKey
+              ? (locale.startsWith('zh') ? '已选中 1 条' : '1 selected')
+              : (locale.startsWith('zh') ? '选择一行以继续' : 'Select a row to continue')}</span>
+          </div>
+        )}
         <table
           className={`divide-border min-w-full divide-y ${
             columns.some(column => column.ellipsis === false || column.multiline) ? 'w-full' : 'w-max'
@@ -1964,7 +1972,16 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                     data-testid={`table-row-${rowIdentity}`}
                     data-record-pid={getLegacyCompatibleRecordPid(row)}
                     onClick={() => handleRowClick(row, index)}
-                    className={`hover:bg-hover ${(separateFocus ? focusedKey === rowIdentity : isSelected) ? 'bg-accent-weak' : ''} ${rowClassName(row)} ${
+                    aria-selected={selectionConfig?.bind ? isSelected : undefined}
+                    tabIndex={selectionConfig?.bind && !isMultipleSelection ? 0 : undefined}
+                    onKeyDown={event => {
+                      if (event.target === event.currentTarget && selectionConfig?.bind && !isMultipleSelection &&
+                          (event.key === 'Enter' || event.key === ' ')) {
+                        event.preventDefault();
+                        handleRowClick(row, index);
+                      }
+                    }}
+                    className={`focus-visible:ring-accent focus-visible:ring-2 focus-visible:ring-inset ${(separateFocus ? focusedKey === rowIdentity : isSelected) ? 'bg-accent-weak shadow-[inset_3px_0_0_var(--color-accent)]' : 'hover:bg-hover'} ${rowClassName(row)} ${
                       selectionConfig?.bind ? 'cursor-pointer' : ''
                     }`}
                   >

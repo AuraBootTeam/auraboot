@@ -54,7 +54,20 @@ public final class CjkBigramSegmenter {
             i += Character.charCount(cp);
         }
         flushCjkRun(out, cjkRun, lastWasSpace);
+        if (text.startsWith("# Specification: ")) {
+            for (String token:compoundTerms(text.lines().findFirst().orElse("")))
+                out.append(' ').append(token);
+        }
         return out.toString().strip();
+    }
+
+    /** Additional lexical candidates only. Keep literal identities for evidence verification. */
+    public static List<String> compoundTerms(String text) {
+        if (text==null || text.length()>1024) return List.of();
+        return java.util.regex.Pattern.compile("(?i)(?<![a-z0-9])[a-z]{2,16}[0-9a-z]*(?:[-_.,/][0-9a-z]+){1,10}(?![a-z0-9])")
+                .matcher(text).results().map(java.util.regex.MatchResult::group)
+                .filter(id->!id.matches("[a-zA-Z0-9_]+")).limit(8).map(id->id.replaceAll("[-_.,/]",""))
+                .filter(s->s.length()<=64 && s.matches(".*[0-9].*")).distinct().toList();
     }
 
     /**

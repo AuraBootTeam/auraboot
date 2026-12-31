@@ -4,7 +4,7 @@
  * semantic-colored dot + label), not a filled pill (§3).
  */
 import { describe, it, expect } from 'vitest';
-import { resolveStatusTone, STATUS_TONE_DOT } from '~/framework/meta/runtime/renderers/statusTone';
+import { resolveDictionaryTone, resolveStatusTone, STATUS_TONE_DOT } from '~/framework/meta/runtime/renderers/statusTone';
 
 describe('resolveStatusTone', () => {
   it('maps success-family → green', () => {
@@ -72,5 +72,23 @@ describe('resolveStatusTone', () => {
       lost: 'red',
     });
     expect(new Set(Object.values(tones)).size).toBe(5); // all distinct
+  });
+});
+
+describe('resolveDictionaryTone', () => {
+  it('uses stable values only in semantic dictionaries', () => {
+    expect(resolveDictionaryTone('dispatch_priority', 'normal')).toBe('blue');
+    expect(resolveDictionaryTone('dispatchPriority', 'HIGH')).toBe('amber');
+    expect(resolveDictionaryTone('priority', 'urgent')).toBe('red');
+    expect(resolveDictionaryTone('item_status', 'done')).toBe('green');
+    expect(resolveDictionaryTone('order.state', 'failed')).toBe('red');
+    expect(resolveDictionaryTone('category', 'high')).toBe('gray');
+    expect(resolveDictionaryTone('item_status', 'constructor')).toBe('gray');
+    expect(resolveDictionaryTone('priority', 'unknown')).toBe('gray');
+  });
+
+  it('honors explicit colors, including neutral', () => {
+    expect(resolveDictionaryTone('priority', 'high', 'gray')).toBe('gray');
+    expect(resolveDictionaryTone('item_status', 'done', 'red')).toBe('red');
   });
 });

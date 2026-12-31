@@ -68,11 +68,11 @@ describe('buildThemeCss', () => {
   });
 
   it('emits type scale as --text-* with paired --font-weight modifiers', () => {
-    expect(css).toContain('--text-title: 20px;');
+    expect(css).toContain('--text-title: 22px;');
     expect(css).toContain('--text-title--font-weight: 660;');
     expect(css).toContain('--text-section: 15px;');
     expect(css).toContain('--text-section--font-weight: 620;');
-    expect(css).toContain('--text-body: 13.5px;');
+    expect(css).toContain('--text-body: 14px;');
     expect(css).toContain('--text-eyebrow: 11.5px;');
     expect(css).toContain('--text-eyebrow--font-weight: 600;');
   });
@@ -82,7 +82,7 @@ describe('buildThemeCss', () => {
     expect(css).toContain('--ds-control-sm: 28px;');
     expect(css).toContain('--ds-control-md: 32px;');
     expect(css).toContain('--ds-control-lg: 40px;');
-    expect(css).toContain('--ds-control-field: 34px;');
+    expect(css).toContain('--ds-control-field: 36px;');
     expect(css).toContain('--ds-space-3: 12px;');
     expect(css).toContain('--ds-space-5: 20px;');
     expect(css).toContain('--ds-disabled-opacity: 0.5;');

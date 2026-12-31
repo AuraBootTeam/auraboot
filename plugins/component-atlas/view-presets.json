@@ -35,7 +35,8 @@
         "label": "报价合计"
       }
     ],
-    "draggable": true
+    "draggable": true,
+    "groupByDictCode": "atq_delivery_stage"
   },
   "calendar": {
     "calendarDateField": "atq_start",

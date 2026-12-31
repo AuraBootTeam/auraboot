@@ -110,11 +110,7 @@ export function DatasetPreview({ pid, doc }: { pid: string; doc: ReportDocument 
             </label>
           ) : null,
         )}
-        <button
-          className="rounded-md bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
-          disabled={loading}
-          onClick={() => void refresh()}
-        >
+        <button className="report-action" disabled={loading} onClick={() => void refresh()}>
           {loading
             ? t({ zh: '正在查询…', en: 'Loading…' })
             : t({ zh: '预览数据', en: 'Preview data' })}

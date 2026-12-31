@@ -1,3 +1,4 @@
+import { amountColumns } from '../utils/amountColumns';
 import type { DslBlockV3 } from '../types';
 
 // The bound model owns the data type. A concrete control takes precedence over
@@ -5,13 +6,16 @@ import type { DslBlockV3 } from '../types';
 const choices = new Set(['select', 'multiselect', 'radio']);
 const dictionaries = new Set(['input', 'select', 'multiselect', 'radio', 'treeselect', 'cascadeselect']);
 const placeholders = new Set([
-  'input', 'textarea', 'select', 'multiselect', 'date', 'timepicker', 'timerangepicker',
-  'number', 'moneyinput', 'checkbox', 'treeselect', 'userselect', 'memberpicker',
+  'input', 'textarea', 'select', 'multiselect', 'date', 'timerangepicker',
+  'number', 'moneyinput', 'treeselect', 'userselect', 'memberpicker',
   'organizationselect', 'aifield',
 ]);
 const helpers = new Set(['workflow-panel', 'activity-timeline', 'field-history', 'ai-fill-banner']);
 
 export function appliesToForm(block: DslBlockV3, key: string): boolean {
+  if (block.blockType==='repeater' && key==='props.lineAmount') {
+    return amountColumns(block,'en-US').filter(c=>c.numeric).length>=2;
+  }
   if (block.blockType === 'field') {
     const props = block.props ?? {};
     const component = String(props.component || 'input').toLowerCase();

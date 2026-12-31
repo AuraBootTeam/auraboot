@@ -1,6 +1,9 @@
 package com.auraboot.framework.notification.service.impl;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.datasync.DataSyncSseRegistry;
+import com.auraboot.framework.notification.controller.NotificationSseController;
+import com.auraboot.framework.notification.service.NotificationQueryService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -110,5 +113,24 @@ class NotificationSseServiceImplTest {
         service.subscribe(8L);
         service.sendHeartbeat();
         assertEquals(2, service.getTotalActiveConnections());
+    }
+
+    @Test
+    void fourthTabDuringInitialQueryRetiresOnlyTheOldStream() {
+        metaContextMock.when(MetaContext::getCurrentUserId).thenReturn(7L);
+        metaContextMock.when(MetaContext::getCurrentTenantId).thenReturn(8L);
+        var registry = Mockito.mock(DataSyncSseRegistry.class);
+        var query = Mockito.mock(NotificationQueryService.class);
+        Mockito.when(registry.registerEmitter(Mockito.eq(7L), Mockito.eq(8L), Mockito.any()))
+                .thenReturn(42L);
+        Mockito.when(query.getUnreadCount(7L)).thenAnswer(call -> {
+            for (int i = 0; i < 3; i++) service.subscribe(7L);
+            return 1;
+        });
+        var controller = new NotificationSseController(service, query, registry);
+        var old = controller.stream();
+        org.junit.jupiter.api.Assertions.assertTrue(service.wasEvicted(old));
+        Mockito.verify(registry).removeConnection(42L);
+        assertEquals(3, service.getActiveConnectionCount(7L));
     }
 }

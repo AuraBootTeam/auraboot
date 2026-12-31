@@ -196,7 +196,7 @@ export interface BlockConfig {
   /** Render nested child arrays while preserving the parent data source for grouping. */
   childrenField?: string;
   /** Reuse the same bound rows as cards, document lines, or a read-only table. */
-  itemPresentation?: 'cards' | 'rows' | 'table';
+  itemPresentation?: 'cards' | 'rows' | 'table' | 'timeline';
   collectionDialog?: {
     title: string | LocalizedText;
     headerFields?: FieldConfig[];
@@ -604,6 +604,9 @@ export interface CommandInputPreview {
 }
 
 export interface CommandInputPresentation {
+  /** Optional heading and layout for the retained result, independent of the input summary. */
+  resultTitle?: string | LocalizedText;
+  resultColumns?: 1 | 2;
   /** Keep this command input draft until the native executor reports its result. */
   waitForResult?: boolean;
   /** Keep only these scalar receipt fields visible after a confirmed command. Requires waitForResult. */
@@ -696,6 +699,7 @@ export type ActionDef =
       workflowKey: string;
       /** Field name on the source record that provides the businessKey */
       businessKeyField: string;
+      feedback?: string;
       /**
        * Variable name → expression mapping. Expression grammar:
        * - "$.field" / "$.parent.child" — JSONPath-style record lookup (dot paths only)
@@ -707,6 +711,8 @@ export type ActionDef =
 
 // Button 配置
 export interface ButtonConfig {
+  /** Pin a text input above the detail body and prefill this command dialog field. */
+  pinnedInputField?: string;
   code: string;
   /** Runtime personalization may reorder but never hide this baseline action. */
   mandatory?: boolean;

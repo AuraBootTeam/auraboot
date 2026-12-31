@@ -5,6 +5,11 @@
   "modelCode": "tpm_milestone",
   "kind": "detail",
   "schemaVersion": 4,
+  "extension": {
+    "headerTitleField": "tpm_ms_name",
+    "headerSubtitleFields": ["tpm_ms_code"],
+    "headerStatusField": "tpm_ms_status"
+  },
   "title": {
     "zh-CN": "里程碑详情",
     "en": "Milestone Detail"

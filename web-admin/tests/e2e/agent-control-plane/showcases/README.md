@@ -197,3 +197,26 @@ python3 "$runner/observe-deadline.py" "$SOAK/soak.json" auraboot_1 .local/stack 
 ```
 
 按本机槽位替换数据库名。采样按分钟追加。检查运行记录、业务余额、写入次数、预算、版本、进程内存和时间连续性。只有同版本覆盖 85 次检查、至少 168 小时且全程一致才输出 PASS。保持数据库和 Java 在线，禁止用后续重跑补齐缺口。登录状态、模型凭据、环境配置和证据全部保存在私有目录。
+
+## S13 供应保障与弱提示验收
+
+沿用上方隔离合成库和真实登录配置。管理员通过建模页面发布，普通采购成员通过授权业务命令建立样本。默认助手在列表中只收到自然语言问题。只读账号无生产订单读取权限。输出目录含授权工具记录、用量、计算依据截图和独立 SQL 预期。
+
+```bash
+runner=web-admin/tests/e2e/agent-control-plane/showcases/live.mjs
+node "$runner" .local/run.json publishSupply
+# SUPPLY 指向上一步 Evidence 目录
+AURA_SUPPLY_APP="$(cat "$SUPPLY/app.txt")" node "$runner" .local/run.json supply
+```
+
+不向模型提供公式、内部字段、业务编号或答案。核对未来两周首个风险日、最低日末余额、短缺量、恢复安全线的补充量、关联订单。追加一条预计到货后再问同一问题。确保取消、超出区间和其他物料的流量未计入，读者接口拒绝且不出现办理卡。
+
+另用 publishInvoice 和 publishOrder 分别生成带随机字段的应收和交付应用。将各自 Evidence 目录中的 variant.json 作为 AURA_VARIANT。图书和租赁也可用相同方法回归。首次验收、重跑、历史已曝光应用分别登记。专用配置之外不新增 Agent。
+
+```bash
+AURA_WEAK=1 AURA_VARIANT="$INVOICE/variant.json" node "$runner" .local/run.json verifyVariant
+AURA_WEAK=1 AURA_VARIANT="$ORDER/variant.json" node "$runner" .local/run.json verifyVariant
+AURA_WEAK=1 AURA_DEADLINE_APP="$(cat "$ASSET/app.txt")" node "$runner" .local/run.json deadline
+```
+
+S13 是只读判断。重复计算通过用户重新提问触发，尚不自动调整订单、催交或发起采购。S17 的弱提示验证仍需在授权后单独启动持续委托和确认创建任务。不要在同一数据集频繁并行登录，保留登录限流与模型实际失败记录。

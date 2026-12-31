@@ -87,3 +87,7 @@ See the [delivery matrix](docs/system-reference/oss-agent-delivery.md).
 ## Related records and role upgrades
 
 For reference chains and approval checks choose --model explicitly in test generate and test run. Follow the [two-role fixture](examples/procurement/README.md#generate-the-two-role-scenario). For existing roles, review [grant changes](plugins/cli/README.md#approve-role-changes) and require explicit authorization before adding --sync-role-grants. Stop on grantDrift.
+
+## Design proposals
+
+See the [Form Studio interactive design and review scenarios](docs/system-reference/form-studio/README.md) for the V5 candidate.

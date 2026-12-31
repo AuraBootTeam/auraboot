@@ -1,4 +1,7 @@
+import { RelatedPreview } from '../RelatedPreview';
 import { createPortal } from 'react-dom';
+import { RecordMark } from '~/framework/meta/runtime/renderers/RecordMark';
+import { PinnedCommandInput, pinnedField } from './PinnedCommandInput';
 import { DetailActionButtons } from './DetailActionButtons';
 import type { DetailPresentation } from '../detail/DetailPresentationContext';
 import { WorkspaceTabCount } from '../detail/WorkspaceTabCount';
@@ -17,7 +20,7 @@ import { NbaSuggestionBar } from '~/framework/meta/rendering/blocks/NbaSuggestio
 import { LayoutRenderer } from '~/framework/meta/rendering/layout/LayoutRenderer';
 import { StandaloneFormDialog } from '~/framework/meta/runtime/actions/FormDialogProvider';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
-import type { BlockConfig, FieldConfig } from '~/framework/meta/schemas/types';
+import type { BlockConfig, ButtonConfig, FieldConfig } from '~/framework/meta/schemas/types';
 import { deriveTestId } from '~/framework/meta/rendering/utils/deriveTestId';
 import {
   resolveDetailMissingRecordTitle,
@@ -317,9 +320,12 @@ export function renderDetailPageView({
     </svg>
   );
 
+  const pinned = presentation ? undefined : effectiveHeaderToolbar?.buttons?.find(
+    (button: ButtonConfig) => pinnedField(button, hasPermission, evaluateVisibleWhen),
+  );
   const nativeActions = effectiveHeaderToolbar?.buttons?.length ? (
     <DetailActionButtons
-      buttons={effectiveHeaderToolbar.buttons}
+      buttons={effectiveHeaderToolbar.buttons.filter((button: ButtonConfig) => button !== pinned)}
       modelCode={schema?.modelCode || tableName}
       recordData={recordData}
       hasPermission={hasPermission}
@@ -404,11 +410,12 @@ export function renderDetailPageView({
           className={
             presentation
               ? 'print-hide border-border mb-4 border-b pb-4'
-              : shellTitle ? 'print-hide sm:pb-6' : compactWorkspaceDetail ? 'print-hide pb-3.5 sm:pb-6' : 'print-hide pb-6'
+              : shellTitle ? 'print-hide sm:pb-6' : !workspace && headerTitleValue ? 'print-hide record-banner' : compactWorkspaceDetail ? 'print-hide pb-3.5 sm:pb-6' : 'print-hide pb-6'
           }
           data-print="hide"
         >
           <div className={headerLayout.container}>
+
             <div className="flex min-w-0 items-start gap-3">
               {schema.extension?.showBack !== false &&
                 (presentation ? (
@@ -451,8 +458,14 @@ export function renderDetailPageView({
                     {backIcon}
                   </Link>
                 ))}
+              {!workspace && !presentation && Boolean(headerTitleValue) && (
+                <RecordMark title={headerTitle} large />
+              )}
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-3">
+                  {!presentation && Boolean(headerTitleValue) && !headerSubtitle && (
+                    <p className="text-text-2 w-full text-xs font-medium">{getLocalizedText(schema.title, locale, t)}</p>
+                  )}
                   {!presentation && (
                     <h2 className={`${shellTitle ? 'sr-only sm:not-sr-only ' : ''}text-text text-2xl leading-tight font-semibold tracking-tight break-words`}>
                       {headerTitle}
@@ -545,6 +558,20 @@ export function renderDetailPageView({
             </div>
           </div>
         </div>
+
+        {pinned && (
+          <PinnedCommandInput
+            key={`${recordData?.pid}:${pinned.code}`}
+            button={pinned}
+            recordData={recordData}
+            label={resolveButtonLabel(pinned)}
+            actionLoading={actionLoading}
+            evaluateVisibleWhen={evaluateVisibleWhen}
+            handleAction={handleAction}
+            locale={locale}
+            t={t}
+          />
+        )}
 
         <div ref={pdfExportTargetRef} data-testid="detail-pdf-target">
           {/* Print-only header — visible only during print */}
@@ -779,7 +806,7 @@ export function renderDetailPageView({
               )}
               {/* Product-contributed approval panel for records associated with a workflow. */}
               {recordData?.pid && shouldRenderInlineDetailApproval(schema) && (
-                <InlineApprovalPanel recordPid={recordData.pid} />
+                <InlineApprovalPanel recordPid={recordData.pid} onRecordChange={refreshDetailAfterChildChange} />
               )}
             </div>
           ) : /* Direct mode: optional workspace layout is configured by DSL block ids. */
@@ -817,7 +844,7 @@ export function renderDetailPageView({
             <div className={
               compactWorkspaceDetail
                 ? 'min-w-0 space-y-3 sm:space-y-4 sm:p-5'
-                : presentation || standardDetail ? 'min-w-0 space-y-4' : 'space-y-4 p-5'
+                : standardDetail ? 'record-detail-flow min-w-0 space-y-4' : presentation ? 'min-w-0 space-y-4' : 'space-y-4 p-5'
             }>
               {workspace && schema.extension?.detailBodyOrder === 'schema' ? (
                 <>
@@ -855,6 +882,9 @@ export function renderDetailPageView({
                       ))}
                   {effectiveDirectFormBlocks.map((block: BlockConfig, blockIndex: number) => (
                     <DetailBlockRenderer
+                      displayedTitleField={!workspace && !presentation && effectiveDirectFormBlocks.length === 1 &&
+                        typeof headerTitleValue === 'string' && headerTitleValue.trim() &&
+                        headerTitleValue === recordData?.[headerTitleField] ? headerTitleField : undefined}
                       key={block.id || `block-${blockIndex}`}
                       block={block}
                       recordData={recordData}
@@ -873,6 +903,12 @@ export function renderDetailPageView({
                       dataSourceManager={dataSourceManager}
                     />
                   ))}
+                  {standardDetail && recordPid && schema.extension?.headerTitleField &&
+                    effectiveDirectFormBlocks.length === 1 && !directSubTableBlocks.length &&
+                    !directMiscBlocks.length && !effectiveDirectFormBlocks[0].title && (
+                    <RelatedPreview key={recordPid} model={schema.modelCode || tableName} pid={recordPid}
+                      locale={locale} token={token || undefined} />
+                  )}
                   {directSubTableBlocks.map((block: BlockConfig, blockIndex: number) => (
                     <DetailBlockRenderer
                       key={block.id || `sub-${blockIndex}`}
@@ -989,7 +1025,7 @@ export function renderDetailPageView({
 
               {/* Product-contributed approval panel for records associated with a workflow. */}
               {recordData?.pid && shouldRenderInlineDetailApproval(schema) && (
-                <InlineApprovalPanel recordPid={recordData.pid} />
+                <InlineApprovalPanel recordPid={recordData.pid} onRecordChange={refreshDetailAfterChildChange} />
               )}
 
               {/* Default back/edit buttons (hidden in print) */}

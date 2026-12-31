@@ -112,7 +112,7 @@ final class DeadlinePlan {
             if (c != null && !models.add(c.node().model())) throw unavailable();
     }
 
-    private static BigDecimal number(Object value) {
+    static BigDecimal number(Object value) {
         if (value == null) throw unavailable();
         BigDecimal n = new BigDecimal(value.toString());
         if (n.signum() < 0) throw unavailable();
@@ -131,9 +131,7 @@ final class DeadlinePlan {
     }
 
     static BigDecimal balance(BigDecimal total, BigDecimal done) {
-        if (total.signum() <= 0 || done.signum() < 0 || done.compareTo(total) > 0)
-            throw unavailable();
-        return total.subtract(done);
+        return BalanceProjection.remaining(total, done);
     }
 
     Evaluation evaluate(List<Map<String, Object>> rows, Instant now, String watch, boolean force) {

@@ -80,6 +80,25 @@ describe('useActionHandler - action.type=workflow', () => {
     expect(loadData).toHaveBeenCalledTimes(1);
   });
 
+  it('maps form values, strips reserved audit data and displays the configured success message', async () => {
+    invokeMock.mockResolvedValue({ processInstanceId: 'pi-2' });
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useActionHandler(baseOptions({ showToast })));
+    await act(async () => {
+      await result.current.handleAction(makeButton({
+        type: 'workflow',
+        workflowKey: 'contract_review',
+        businessKeyField: 'reference',
+        variables: { amount: '{{form.values.amount}}', note: '$.note', __auditContext: 'untrusted' },
+        feedback: 'Sent for review',
+      }), { reference: 'C123', amount: 350, note: 'Test' });
+    });
+    expect(invokeMock).toHaveBeenCalledWith('workflow.start', {
+      workflowKey: 'contract_review', businessKey: 'C123', variables: { amount: 350, note: 'Test' },
+    });
+    expect(showToast).toHaveBeenCalledWith('Sent for review', 'success');
+  });
+
   it('rejects when businessKey resolves to blank', async () => {
     const onError = vi.fn();
     const { result } = renderHook(() =>

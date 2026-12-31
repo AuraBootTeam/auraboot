@@ -97,6 +97,17 @@ class DslGeneratorFormPresentationTest {
         assertThat(detailFields.get(1).path("component").isMissingNode()).isTrue();
         assertThat(detailFields.get(1).path("dataType").asText()).isEqualTo("text");
     }
+    @Test void generatedListPreservesNumericSemanticsWithoutStyling() throws Exception {
+        var quantity = binding(1);
+        quantity.setVisible(true);
+        var page = generator.generateListPage(model, List.of(quantity),
+                List.of(field(1, "duration", "integer")), new CrudTemplateConfig());
+        var column = json.readTree(page.getBlocks()).findValue("columns").get(0);
+        assertThat(column.path("field").asText()).isEqualTo("duration");
+        assertThat(column.path("dataType").asText()).isEqualTo("integer");
+        assertThat(column.has("align")).isFalse();
+    }
+
     @Test void generatedReadOnlyFieldsAreNotRequiredInputs() throws Exception {
         var locked = binding(1); locked.setVisible(true); locked.setEditable(false); locked.setRequired(true);
         var page = generator.generateFormPage(model, List.of(locked),
@@ -185,5 +196,25 @@ class DslGeneratorFormPresentationTest {
         assertThat(blocks.get(0).path("fields").get(0).path("placeholder").asText()).isEqualTo(ui.getPlaceholder());
         var schema = java.util.Map.<String, Object>of("blocks", json.readValue(page.getBlocks(), List.class));
         assertThatCode(() -> com.auraboot.framework.meta.validator.PageSchemaDslI18nValidator.validatePageSchema(schema, "delivery_form")).doesNotThrowAnyException();
+    }
+
+    @Test void generatedPagesPrioritizeBusinessFieldsAndRespectExplicitSelections() throws Exception {
+        var audit = binding(1); audit.setVisible(true);
+        var title = binding(2); title.setVisible(true);
+        var bindings = List.of(audit, title);
+        var fields = List.of(field(1, "updated_at", "datetime"), field(2, "work_title", "string"));
+        var config = new CrudTemplateConfig();
+        var list = json.readTree(generator.generateListPage(model, bindings, fields, config).getBlocks());
+        assertThat(list.findValue("columns").get(0).path("field").asText()).isEqualTo("work_title");
+        var detail = generator.generateDetailPage(model, bindings, fields, config);
+        assertThat(detail.getExtension().get("headerTitleField")).isEqualTo("work_title");
+        assertThat(json.readTree(detail.getBlocks()).get(0).path("fields").findValuesAsText("field"))
+                .containsExactly("work_title", "updated_at");
+        config.setDetailFields(List.of("updated_at"));
+        var restricted = generator.generateDetailPage(model, bindings, fields, config);
+        assertThat(restricted.getExtension() == null ? null : restricted.getExtension().get("headerTitleField")).isNull();
+        config.setListColumns(List.of("updated_at", "work_title"));
+        list = json.readTree(generator.generateListPage(model, bindings, fields, config).getBlocks());
+        assertThat(list.findValue("columns").get(0).path("field").asText()).isEqualTo("updated_at");
     }
 }

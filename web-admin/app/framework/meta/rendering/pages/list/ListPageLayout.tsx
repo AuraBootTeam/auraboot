@@ -70,6 +70,8 @@ export function renderListPage(model: ListPageModel) {
 
   const pageHeader = (
     <ListPageHeader
+      resultCount={!workspace && !skipListData && !loading && dataReady && listQuerySettled &&
+        activeViewType === 'table' ? pagination.total ?? undefined : undefined}
       title={(() => {
         // Import writes page titles into the tenant i18n bundle as
         // page.<pageKey>.title (en + zh-CN). Prefer that key so the title
@@ -191,7 +193,7 @@ export function renderListPage(model: ListPageModel) {
         <div
           className={skipListData && schema.extension?.resultsSurface === 'canvas'
             ? 'relative min-w-0'
-            : `rounded-card border-border bg-panel relative overflow-hidden border ${workspace ? '' : 'shadow-sm'}`}
+            : `record-list rounded-card-lg border-border bg-panel relative overflow-hidden border ${workspace ? '' : 'shadow-sm'}`}
         >
           {renderListPageFeedback(model, pageHeader)}
 

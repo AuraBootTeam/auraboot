@@ -7,6 +7,8 @@ import {
 } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
 import { askShared, corrected, period, skill, type Op, type Selection } from './questionPlan';
 import { resolveTerms, reviewProposal, type Term } from './businessTerms';
+import { GuidedQuestion, why } from './GuidedQuestion';
+import { Pulse } from './BusinessPulse';
 import { refine } from './analysisDialog';
 import type { Plan, Result } from './exploration';
 
@@ -14,10 +16,12 @@ type Suggestion = { proposal: string; tokens?: number };
 const ops = ['sum', 'avg', 'count', 'min', 'max'] as const;
 export function SharedQuestion({
   p,
+  result,
   apply,
   clear,
 }: {
   p: Plan;
+  result?: Result;
   apply: (p: Plan, r: Result) => void;
   clear: () => void;
 }) {
@@ -27,6 +31,10 @@ export function SharedQuestion({
     [issue, warn] = useState(''),
     [pending, review] = useState<Selection>(),
     [needsTime, clarify] = useState(false);
+  const prompt = useRef<HTMLInputElement>(null);
+  const [explanation, reason] = useState(false);
+  const [confirmedPlan, confirmPlan] = useState<Plan>();
+  const [answer, answered] = useState<Result>();
   const [history, remember] = useState<{ question: string; selection: Selection }[]>([]);
   const [follow, continueFrom] = useState(false);
   const [terms, setTerms] = useState<Term[]>([]);
@@ -48,6 +56,8 @@ export function SharedQuestion({
     warn('');
     previous.current = undefined;
     remember([]);
+    confirmPlan(undefined);
+    reason(false);
     setTerms([]);
     bind('');
     nameAlias('');
@@ -96,6 +106,7 @@ export function SharedQuestion({
     const controller = new AbortController();
     active.current = controller;
     lock(true);
+    reason(false);
     warn('');
     clear();
     try {
@@ -111,11 +122,24 @@ export function SharedQuestion({
           review(undefined);
           remember((old) => [...old.slice(-7), { question, selection: pending }]);
           continueFrom(true);
+          confirmPlan(next);
+          answered(data);
           apply(next, data);
         }
       } else {
         review(undefined);
         const prior = follow ? history.at(-1)?.selection : undefined;
+        if (why(question)) {
+          if (!prior || !confirmedPlan || JSON.stringify(p) !== JSON.stringify(confirmedPlan))
+            throw Error('CLARIFY');
+          const checked = await askShared(p, controller.signal);
+          if (!controller.signal.aborted) {
+            answered(checked);
+            reason(true);
+            apply(p, checked);
+          }
+          return;
+        }
         const resolved = resolveTerms(p, question, terms);
         const summary = resolved.used.map(([a, b]) => a + ' → ' + b).join(' · ');
         const edit = refine(p, resolved.question, prior);
@@ -244,6 +268,44 @@ export function SharedQuestion({
       </details>
       {history.length > 0 && (
         <div className="space-y-1">
+          {result && answer === result && (
+            <div className="space-y-2 rounded-xl border p-3">
+              <strong>{history.at(-1)?.question}</strong> · {t('共享数据集', 'Shared data')} v
+              {source.version}
+              <Pulse p={p} data={result} />
+              <GuidedQuestion
+                p={p}
+                result={result}
+                show={explanation}
+                ask={(q) => {
+                  continueFrom(true);
+                  review(undefined);
+                  warn('');
+                  type(q);
+                  prompt.current?.focus();
+                }}
+              />
+              <div className="flex flex-wrap gap-2">
+                {['取消排名', '不限时间', '清除筛选'].map((q, i) => (
+                  <button
+                    type="button"
+                    key={q}
+                    className={btn}
+                    disabled={busy}
+                    onClick={() => {
+                      continueFrom(true);
+                      review(undefined);
+                      warn('');
+                      type(q);
+                      prompt.current?.focus();
+                    }}
+                  >
+                    {t(q, ['Remove ranking', 'Any time', 'Clear filter'][i])}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <label>
             <input
               type="checkbox"
@@ -288,6 +350,7 @@ export function SharedQuestion({
           maxLength={500}
           aria-label={t('输入数据问题', 'Data question')}
           placeholder={t('例如：上月各区域的金额合计', 'Example: total sales by region last month')}
+          ref={prompt}
           value={question}
           onChange={(e) => {
             type(e.target.value);

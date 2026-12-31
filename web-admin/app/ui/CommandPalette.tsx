@@ -71,6 +71,8 @@ export function CommandPalette() {
         aria-label={t('search.placeholder', 'Search...')}
         className="border-border bg-subtle text-text-2 hover:bg-hover hidden h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-lg border text-sm transition-colors sm:flex md:w-48 md:justify-start md:px-3 lg:w-64 xl:w-[360px]"
         data-testid="header-search-trigger"
+        aria-keyshortcuts="Control+k Meta+k"
+        aria-haspopup="dialog"
       >
         <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path

@@ -55,7 +55,15 @@ it('resolves display labels into bindings and keeps command availability tied to
       </StudioTools>
     </Studio.Provider>,
   );
-  expect(screen.getByRole('button', { name: 'Step back' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute(
+    'data-report-command',
+    'undo',
+  );
+  expect(screen.getByRole('button', { name: 'Redo' })).toHaveAttribute(
+    'data-report-command',
+    'redo',
+  );
   expect(screen.getByRole('button', { name: 'Commit design' })).toBeDisabled();
   fireEvent.click(screen.getByText('Resources'));
   const input = screen.getByRole('searchbox');

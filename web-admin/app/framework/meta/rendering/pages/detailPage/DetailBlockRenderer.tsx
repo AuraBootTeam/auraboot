@@ -1,3 +1,5 @@
+import { defaultHighlights } from './defaultHighlights';
+import { fieldPresentation } from '../fieldPresentation';
 import { RecordReport } from '../RecordReport';
 import { WorkspaceRecordSection } from '../detail/WorkspaceRecordSection';
 import { useCallback, useEffect, useState } from 'react';
@@ -59,6 +61,7 @@ function RelatedRecordLabel({ model, pid, children }: {
  * DetailBlockRenderer - renders a single block within the detail page
  */
 export function DetailBlockRenderer({
+  displayedTitleField,
   block,
   recordData,
   rawData,
@@ -75,6 +78,7 @@ export function DetailBlockRenderer({
   schemaDataSources,
   dataSourceManager,
 }: {
+  displayedTitleField?: string;
   block: BlockConfig;
   recordData: RecordData;
   rawData?: any;
@@ -178,7 +182,8 @@ export function DetailBlockRenderer({
               {block.fields.map((field: FieldConfig) => {
                 const colSpan =
                   field.layout?.colSpan || field.colSpan || (field.span === 2 ? 12 : 6);
-                const isFullWidth = colSpan >= 12 || field.span === 2;
+                const isFullWidth = colSpan >= 12 || field.span === 2 ||
+                  (field.span == null && field.colSpan == null && field.layout?.colSpan == null && fieldPresentation(field) === 'wide');
                 const resolvedField = resolveSettingsCardField(
                   field,
                   resolveModelFieldLabel,
@@ -231,12 +236,83 @@ export function DetailBlockRenderer({
     const sectionColumns = typeof (block as any).columns === 'number' ? (block as any).columns : 2;
     if (!Number.isInteger(sectionColumns) || sectionColumns < 1 || sectionColumns > 4) throw new Error('Detail section columns must be between one and four');
     const sectionGrid = ['md:grid-cols-1', 'md:grid-cols-2', 'md:grid-cols-3', 'md:grid-cols-4'][sectionColumns - 1];
+    const highlights = !block.title && !sectionDataPath && !displayVariant && !block.columns
+      ? defaultHighlights(block.fields ?? [])
+      : [];
+    // The masthead is hidden in print. Keep its plain identity in the printable section.
+    const printIdentity = (block.fields ?? []).find(field =>
+      displayedTitleField && field.field === displayedTitleField && field.readOnly &&
+      field.dataType === 'string' && !field.component && !field.dictCode && !field.visibleWhen &&
+      !block.title && !sectionDataPath && !displayVariant && !block.columns &&
+      (block.fields?.length ?? 0) > 1);
+    const properties = (block.fields ?? []).filter(field =>
+      field !== printIdentity && !highlights.includes(field));
+    const audit = highlights.length ? properties.filter(field => fieldPresentation(field) === 'audit') : [];
+    const ordinary = properties.filter(field => !audit.includes(field));
+    const renderProperty = (field: FieldConfig) => {
+      const colSpan = field.layout?.colSpan || field.colSpan || (field.span === 2 ? 12 : 6);
+      const isFullWidth = colSpan >= 12 || field.span === 2 ||
+        (field.span == null && field.colSpan == null && field.layout?.colSpan == null && fieldPresentation(field) === 'wide');
+      const resolvedField: FieldConfig = field.label
+        ? field
+        : { ...field, label: resolveModelFieldLabel(field.field) };
+      const enrichedField = enrichField ? enrichField(resolvedField) : resolvedField;
+
+      const renderValue = (value: unknown, displayValue?: unknown) => (
+        <DynamicField
+          field={enrichedField}
+          value={value}
+          displayValue={displayValue}
+          onChange={() => {}}
+          readOnly={true}
+          locale={locale}
+          getDictItems={getDictItems}
+        />
+      );
+      const read = (key: string) => sectionRecord ? readDetailRecordField(sectionRecord, key) : undefined;
+      const base = field.field.replace(/_(model|id)$/, '');
+      const model = read(base + '_model');
+      const pid = read(base + '_id');
+      let content = renderValue(read(field.field), read(field.field + '_display'));
+      if (base !== field.field && typeof model === 'string' && /^[a-z][a-z0-9_]{0,127}$/.test(model)
+          && typeof pid === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(pid)
+          && block.fields?.some((other) => other.field === base + (field.field.endsWith('_id') ? '_model' : '_id'))) {
+        if (field.field.endsWith('_model')) {
+          const key = `model.${model}._meta.label`;
+          const label = t(key);
+          content = renderValue(label && label !== key ? label : locale.startsWith('zh') ? '关联记录' : 'Related record');
+        } else {
+          content = (
+            <RelatedRecordLabel key={model + pid} model={model} pid={pid}>
+              {(label) => renderValue(label)}
+            </RelatedRecordLabel>
+          );
+        }
+      }
+      return (
+        <div
+          key={field.field}
+          data-testid={`form-field-${field.field}`}
+          data-field-role={fieldPresentation(enrichedField)}
+          className={highlights.includes(field) ? 'min-w-0' : `${isFullWidth ||
+            (highlights.length && ordinary.length % 2 === 1 && field === ordinary[ordinary.length - 1])
+            ? 'md:col-span-full' : ''} min-w-0 border-border border-b pb-3`}
+        >
+          {content}
+        </div>
+      );
+    };
     const sectionIsEmpty = detailSectionIsEmpty(block.fields, sectionRecord);
     return (
-      <section className="form-section border-border bg-panel rounded-card border p-5 shadow-sm">
-        {block.title && (
-          <h3 className="text-text mb-4 text-sm font-semibold">
-            {getLocalizedText(block.title, locale, t)}
+      <section className="form-section record-surface border-border bg-panel border p-4 sm:p-6">
+        {!sectionIsEmpty && highlights.length > 0 && (
+          <div className="record-highlights" data-testid="record-highlights">
+            {highlights.map(renderProperty)}
+          </div>
+        )}
+        {(block.title || (!sectionDataPath && !displayVariant && (block.fields?.length ?? 0) > 4)) && (
+          <h3 className="record-heading">
+            {block.title ? getLocalizedText(block.title, locale, t) : locale.startsWith('zh') ? '记录详情' : 'Record details'}
           </h3>
         )}
         {sectionIsEmpty ? (
@@ -253,56 +329,12 @@ export function DetailBlockRenderer({
           </p>
         ) : (
           block.fields && block.fields.length > 0 && (
-            <div className={`grid grid-cols-1 gap-x-8 gap-y-4 ${sectionGrid}`}>
-              {block.fields.map((field: FieldConfig) => {
-                const colSpan = field.layout?.colSpan || field.colSpan || (field.span === 2 ? 12 : 6);
-                const isFullWidth = colSpan >= 12 || field.span === 2;
-                const resolvedField: FieldConfig = field.label
-                  ? field
-                  : { ...field, label: resolveModelFieldLabel(field.field) };
-                const enrichedField = enrichField ? enrichField(resolvedField) : resolvedField;
-
-                const renderValue = (value: unknown, displayValue?: unknown) => (
-                  <DynamicField
-                    field={enrichedField}
-                    value={value}
-                    displayValue={displayValue}
-                    onChange={() => {}}
-                    readOnly={true}
-                    locale={locale}
-                    getDictItems={getDictItems}
-                  />
-                );
-                const read = (key: string) => sectionRecord ? readDetailRecordField(sectionRecord, key) : undefined;
-                const base = field.field.replace(/_(model|id)$/, '');
-                const model = read(base + '_model');
-                const pid = read(base + '_id');
-                let content = renderValue(read(field.field), read(field.field + '_display'));
-                if (base !== field.field && typeof model === 'string' && /^[a-z][a-z0-9_]{0,127}$/.test(model)
-                    && typeof pid === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(pid)
-                    && block.fields?.some((other) => other.field === base + (field.field.endsWith('_id') ? '_model' : '_id'))) {
-                  if (field.field.endsWith('_model')) {
-                    const key = `model.${model}._meta.label`;
-                    const label = t(key);
-                    content = renderValue(label && label !== key ? label : locale.startsWith('zh') ? '关联记录' : 'Related record');
-                  } else {
-                    content = (
-                      <RelatedRecordLabel key={model + pid} model={model} pid={pid}>
-                        {(label) => renderValue(label)}
-                      </RelatedRecordLabel>
-                    );
-                  }
-                }
-                return (
-                  <div
-                    key={field.field}
-                    data-testid={`form-field-${field.field}`}
-                    className={`${isFullWidth ? 'md:col-span-full' : ''} min-w-0`}
-                  >
-                    {content}
-                  </div>
-                );
-              })}
+            <div className={`record-properties grid grid-cols-1 gap-x-8 gap-y-4 ${sectionGrid}`}>
+              {printIdentity && (
+                <div className="hidden print:block">{renderProperty(printIdentity)}</div>
+              )}
+              {ordinary.map(renderProperty)}
+              {audit.map(renderProperty)}
             </div>
           )
         )}
@@ -366,7 +398,7 @@ export function DetailBlockRenderer({
           }
         >
           {block.title && (subTableConfig as any).presentation?.kind !== 'collection' && (
-            <h3 className="text-text-2 mb-5 text-sm font-semibold tracking-wider uppercase">
+            <h3 className="record-heading">
               {getLocalizedText(block.title, locale, t)}
             </h3>
           )}
@@ -421,7 +453,7 @@ export function DetailBlockRenderer({
     return (
       <section>
         {block.title && (
-          <h3 className="text-text mb-4 text-sm font-semibold">
+          <h3 className="record-heading">
             {getLocalizedText(block.title, locale, t)}
           </h3>
         )}
@@ -475,7 +507,7 @@ export function DetailBlockRenderer({
     return (
       <section>
         {block.title && (
-          <h3 className="text-text mb-4 text-sm font-semibold">
+          <h3 className="record-heading">
             {getLocalizedText(block.title, locale, t)}
           </h3>
         )}
@@ -497,6 +529,34 @@ export function DetailBlockRenderer({
     return (
       <LazyContributedComponent
         contributionId="workflow-panel"
+        unavailable={
+          block.fields?.length ? (
+            <DetailBlockRenderer
+              block={{
+                ...block,
+                blockType: 'detail-section',
+                readOnly: true,
+                extension: { ...block.extension, displayVariant: 'object' },
+              }}
+              recordData={recordData}
+              recordPid={recordPid}
+              rawData={rawData}
+              token={token}
+              locale={locale}
+              t={t}
+              modelCode={modelCode}
+              getDictItems={getDictItems}
+              enrichField={enrichField}
+              evaluateEditableWhen={evaluateEditableWhen}
+            />
+          ) : (
+            <div role="status" className="rounded-lg border border-border bg-panel px-5 py-4 text-sm text-text-2">
+              {locale.startsWith('zh')
+                ? '当前环境未启用审批模块，请联系管理员启用后查看审批信息。'
+                : 'The approval module is unavailable. Ask an administrator to enable it to view approval details.'}
+            </div>
+          )
+        }
         block={block as any}
         record={recordData}
         recordPid={recordPid}
@@ -509,7 +569,7 @@ export function DetailBlockRenderer({
     return (
       <div className="monthly-grid-section">
         {block.title && (
-          <h3 className="text-text-2 mb-5 text-sm font-semibold tracking-wider uppercase">
+          <h3 className="record-heading">
             {getLocalizedText(block.title, locale, t)}
           </h3>
         )}

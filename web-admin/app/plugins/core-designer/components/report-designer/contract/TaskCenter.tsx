@@ -1,3 +1,4 @@
+import './report-operations.css';
 import { Signal } from './DeliveryPolicy';
 import { useEffect, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
@@ -51,7 +52,11 @@ export function TaskCenter({
     schedules = usePermission('report.schedule.manage');
   const [open, setOpen] = useState(initiallyOpen),
     [kind, choose] = useState(
-      (files && schedules && (initialKind === 'failures' || initialKind === 'deliveries')) ||
+      (files &&
+        schedules &&
+        (initialKind === 'failures' ||
+          initialKind === 'deliveries' ||
+          initialKind === 'subscriptions')) ||
         (initialKind === 'mine' && submit) ||
         (initialKind === 'review' && review) ||
         (initialKind === 'exports' && files)
@@ -114,6 +119,21 @@ export function TaskCenter({
       wait(false);
     }
   }
+  const shortcuts = [
+    ...(submit ? [['mine', t('填报', 'Entries')]] : []),
+    ...(review ? [['review', t('复核', 'Reviews')]] : []),
+    ...(files && schedules
+      ? [
+          ['subscriptions', t('订阅', 'Schedules')],
+          ['failures', t('失败处理', 'Failures')],
+        ]
+      : []),
+  ];
+  function switchKind(value: string) {
+    choose(value);
+    jump(0);
+    notify('');
+  }
   const labels: Record<string, string> = {
     DENIED: t('权限或渠道受限', 'Access denied'),
     SENDING: t('发送中', 'Sending'),
@@ -151,14 +171,26 @@ export function TaskCenter({
       </summary>
       {open && (
         <div className="mt-3 space-y-3">
-          <div className="flex flex-wrap gap-2">
+          <div className="task-filters flex flex-wrap gap-2">
+            <div className="task-switch">
+              {shortcuts.map(([key, name]) => (
+                <button
+                  type="button"
+                  disabled={busy}
+                  key={key}
+                  aria-pressed={kind === key}
+                  onClick={() => switchKind(key)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
             <select
               className={inputClass}
               value={kind}
               aria-label={t('任务分类', 'Task category')}
               onChange={(e) => {
-                choose(e.target.value);
-                jump(0);
+                switchKind(e.target.value);
               }}
             >
               <option value="runs">{t('运行记录', 'Run history')}</option>
@@ -185,6 +217,18 @@ export function TaskCenter({
                 jump(0);
               }}
             />
+            {query && (
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() => {
+                  search('');
+                  jump(0);
+                }}
+              >
+                {t('清空搜索', 'Clear search')}
+              </button>
+            )}
             <button className={buttonClass} onClick={() => reload((n) => n + 1)}>
               {t('刷新任务', 'Refresh tasks')}
             </button>
@@ -206,6 +250,12 @@ export function TaskCenter({
                         'No visible tasks on this page. Try the next page.',
                       )
                     : t('当前没有匹配的任务', 'No matching tasks')}
+                </p>
+              )}
+              {!!result.items.length && (
+                <p className="task-summary">
+                  {t('本页', 'This page')} · {result.items.length} {t('项', 'items')}{' '}
+                  {result.more && t(' · 下页还有记录', ' · More pages')}
                 </p>
               )}
               <ul className="divide-y">
@@ -244,7 +294,7 @@ export function TaskCenter({
                         {r.format === 'view' ? t('预览', 'Preview') : r.format.toUpperCase()}
                       </span>
                     )}
-                    <span className="rounded bg-slate-100 px-2 py-1">
+                    <span data-task-state={r.state} className="rounded bg-slate-100 px-2 py-1">
                       {'expiresAt' in r &&
                       r.expiresAt &&
                       r.state === 'EXPIRED' &&

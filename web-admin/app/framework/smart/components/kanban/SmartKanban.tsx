@@ -19,6 +19,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CurrencyField } from './cardFields/CurrencyField';
 import { Check, X } from 'lucide-react';
 import { useKanbanData } from '~/framework/smart/hooks/useKanbanData';
 import { useDictWithExtras } from '~/framework/smart/hooks/useDictWithExtras';
@@ -263,7 +264,7 @@ export const SmartKanban: React.FC<SmartKanbanProps> = ({
         'rounded-t-lg border-b p-3',
         column.terminal === 'won' && 'bg-green-50 text-green-800',
         column.terminal === 'lost' && 'bg-gray-100 text-gray-600',
-        !column.terminal && 'bg-gray-50',
+        !column.terminal && 'bg-subtle',
       );
       // Dict-derived hex color is applied as a tinted background only when there
       // is no terminal-state styling claiming the header. The `${color}20` hex
@@ -280,7 +281,7 @@ export const SmartKanban: React.FC<SmartKanbanProps> = ({
       return (
         <div
           key={column.id}
-          className="flex max-h-full w-72 shrink-0 flex-col rounded-lg bg-gray-100"
+          className="flex max-h-full min-w-60 max-w-md flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface"
         >
           {/* Column header */}
           <div
@@ -298,7 +299,7 @@ export const SmartKanban: React.FC<SmartKanbanProps> = ({
               </span>
               {showCount && (
                 <div className="ml-2 flex items-center gap-1.5">
-                  <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-gray-200 px-1.5 text-xs font-medium text-gray-600">
+                  <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-accent-weak px-1.5 text-xs font-medium text-accent tabular-nums">
                     {column.count}
                   </span>
                   {column.hasMore && (
@@ -318,10 +319,16 @@ export const SmartKanban: React.FC<SmartKanbanProps> = ({
               <div className="mt-2 flex flex-wrap gap-2">
                 {Object.entries(column.aggregations).map(([key, value]) => {
                   const label = column.aggregationLabels?.[key] ?? key;
+                  const currency = displayDataSource.cardFields?.find(
+                    (field) => field.type === 'currency' &&
+                      ['sum', 'avg', 'min', 'max'].some((fn) => key === fn + '_' + field.field),
+                  );
                   return (
                     <span key={key} className="text-xs text-gray-500">
                       {getLocalizedText(label, locale, t)}:{' '}
-                      <span className="font-medium">{value}</span>
+                      <span className="font-semibold tabular-nums text-text-1">
+                        {currency ? <CurrencyField value={value} currencyCode={currency.currencyCode} /> : value}
+                      </span>
                     </span>
                   );
                 })}
@@ -395,7 +402,7 @@ export const SmartKanban: React.FC<SmartKanbanProps> = ({
 
   return (
     <div
-      className={cn('flex flex-col rounded-lg border border-gray-200 bg-white', className)}
+      className={cn('flex flex-col rounded-card-lg border border-border bg-panel', className)}
       data-testid="kanban-board"
       // Cap the board to the viewport so each column's internal
       // `overflow-y-auto` actually scrolls instead of letting the whole page

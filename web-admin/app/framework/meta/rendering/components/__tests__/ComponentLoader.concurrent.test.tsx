@@ -53,3 +53,15 @@ it('retains focus and local state across parent updates once a cold control reso
   expect(input).toHaveFocus();
   expect(input).toHaveValue('unsaved');
 });
+
+it('renders read-only facts immediately without fetching the lazy registry', () => {
+  loader.mockClear();
+  for (const componentName of ['SmartDisplay', 'Display', 'display']) {
+    const view = render(<ComponentLoader componentName={componentName} props={{ value: 0, appearance: 'plain' }} />);
+    expect(view.getByText('0')).toBeVisible();
+    view.rerender(<ComponentLoader componentName={componentName} props={{ value: '100/100', appearance: 'plain' }} />);
+    expect(view.getByText('100/100')).toBeVisible();
+    view.unmount();
+  }
+  expect(loader).not.toHaveBeenCalled();
+});

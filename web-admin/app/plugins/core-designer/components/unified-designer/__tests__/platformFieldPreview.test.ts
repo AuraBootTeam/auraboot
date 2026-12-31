@@ -13,6 +13,7 @@
  *  - upload `maxFiles` → SmartUpload `maxCount` (otherwise the uploader keeps its
  *    default limit of 1 and drops every file past the first).
  */
+import { validateRuntimeFormField } from '../runtime/renderer/runtimeFormLogic';
 import { describe, expect, it } from 'vitest';
 import {
   buildPreviewFieldConfig,
@@ -187,4 +188,26 @@ describe('buildPreviewFieldConfig — upload translation', () => {
 
     expect(config.props?.maxCount).toBeUndefined();
   });
+});
+
+it('matches required rules in preview and exempts read-only values from entry', () => {
+  const props = { required: false, validationRules: [{ type: 'required', message: 'Enter a value' }] };
+  const editable = fieldBlock(props);
+  expect(buildPreviewFieldConfig(editable).required).toBe(true);
+  expect(validateRuntimeFormField(editable, '')).toBe('Enter a value');
+  const explicit = fieldBlock({ ...props, required: true });
+  expect(validateRuntimeFormField(explicit, '')).toBe('Enter a value');
+  const locked = fieldBlock({ ...props, readOnly: true });
+  expect(buildPreviewFieldConfig(locked).required).toBe(false);
+  expect(validateRuntimeFormField(locked, '')).toBeNull();
+});
+
+it('uses the published model picker source and search hint in interactive preview', () => {
+  const block = fieldBlock({
+    component: 'picker', pickerDataSource: 'model', pickerSource: 'e2et_order',
+    searchable: true, searchPlaceholder: 'Find orders', displayField: 'title', pageSize: 2,
+  });
+  const field = buildPreviewFieldConfig(block, undefined, 'zh-CN');
+  expect(field.props).toMatchObject({ placeholder: 'Find orders' });
+  expect(field.refTarget).toMatchObject({ targetModel: 'e2et_order', displayField: 'title', pageSize: 2 });
 });

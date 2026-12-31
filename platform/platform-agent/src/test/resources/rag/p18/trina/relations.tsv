@@ -1,0 +1,5 @@
+01	@fact TSM-435NEG9R.28||开路电压|51.8V|STC
+02	@fact TSM-445NEG9R.28||短路电流|10.71A|STC
+03	@fact TSM-445NEG9R.28||开路电压|49.9V|NOCT
+04	@fact TSM-450NEG9R.28||最大功率点电压|42.0V|NOCT
+05	-

@@ -320,6 +320,18 @@ export const checkAC04ConfigureASparseHeatmapBrushExact: Scenario = async ({ pag
   await expect(peer.nth(0)).toHaveAccessibleName(/East.* 10$/);
   await expect(peer.nth(1)).toHaveAccessibleName(/North.* 20$/);
   await expect(matrix.locator('[aria-pressed=true]')).toHaveCount(2);
+  const action = (name: RegExp) => page.getByRole('button', { name }).first();
+  await action(/保存与分享现场|Save or share view/).click();
+  await action(/复制现场链接|Copy view link/).click();
+  const url = await page.getByRole('dialog').getByRole('textbox').inputValue();
+  await page.goto('about:blank');
+  await page.goto(url);
+  await action(/核对分享现场|Review shared view/).click();
+  await action(/按我的权限重新查询|Requery with my access/).click();
+  await expect(matrix.locator('[aria-pressed=true]')).toHaveCount(2, { timeout: 20000 });
+  await expect(peer).toHaveCount(2);
+  await expect(peer.nth(0)).toHaveAccessibleName(/East.* 10$/);
+  await expect(peer.nth(1)).toHaveAccessibleName(/North.* 20$/);
   await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
   await heat.getByRole('button', { name: /行下一页|Rows next/ }).click();
   await expect(matrix.locator('[data-mark]')).toHaveCount(0);

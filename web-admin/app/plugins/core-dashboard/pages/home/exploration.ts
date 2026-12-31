@@ -6,6 +6,7 @@ import {
   write,
 } from '~/plugins/core-designer/components/report-designer/contract/grid/commands';
 import {
+  numeric,
   operands,
   validFormula,
 } from '~/plugins/core-designer/components/report-designer/contract/modeling';
@@ -109,6 +110,37 @@ export type Result = {
   groups: Group[];
   totals: Group['values'];
 };
+export function fieldMeasure(ds: Dataset, field: Dataset['fields'][number], id: string): Measure {
+  return {
+    id,
+    dataset: ds.id,
+    kind: 'aggregate',
+    op: numeric(field) ? 'sum' : 'count',
+    field: field.id,
+    label: field.label,
+    format: { kind: 'number', scale: 2 },
+  };
+}
+// Only suggest a grouping for a new, unconfigured report. Saved plans retain their exact scope.
+export function quickStart(p: Plan, id: string): Plan {
+  const choice = starterPairs(p)[0];
+  if (!choice || p.rank || p.levels?.length || p.buckets?.length) return p;
+  return {
+    ...p,
+    rows: [choice.axis.id],
+    measures: [fieldMeasure(p.ds, choice.metric, id)],
+    view: 'table',
+  };
+}
+export function starterPairs(p: Plan) {
+  if (dimensions(p).length || p.measures.length || !p.title.trim()) return [];
+  const axes = p.ds.fields.filter((f) => !numeric(f)).slice(0, 2);
+  return p.ds.fields
+    .filter(numeric)
+    .slice(0, 3)
+    .flatMap((metric) => axes.map((axis) => ({ axis, metric })))
+    .slice(0, 4);
+}
 export function start(title: string, ds: Dataset): Plan {
   return { title, ds, rows: [], columns: [], measures: [], sort: 'source', top: 0, view: 'table' };
 }

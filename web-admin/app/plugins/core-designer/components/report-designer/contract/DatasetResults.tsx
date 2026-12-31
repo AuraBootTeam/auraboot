@@ -1,3 +1,4 @@
+import { SampleProfile } from './SampleProfile';
 import { parentOf, type Inspection, type Recipe } from './catalog';
 import { useLabel } from './grid/GridSetup';
 export function Lineage({ recipe }: { recipe: Recipe }) {
@@ -150,6 +151,7 @@ export function Results({ result: r, recipe }: { result: Inspection; recipe?: Re
           {t('重复键', 'Duplicates')} {q.duplicateKeys}
         </div>
       ))}
+      <SampleProfile rows={r.sample} fields={r.fields} />
       <div className="overflow-auto">
         <table className="w-full text-left text-sm">
           <thead>

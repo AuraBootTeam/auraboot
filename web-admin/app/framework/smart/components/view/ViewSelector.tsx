@@ -270,7 +270,6 @@ export const ViewSelector: React.FC<ViewSelectorProps> = ({
   const isDefaultBaselineActive = !displayCurrentView;
   const currentScopeConfig = getScopeConfig(displayCurrentView?.scope ?? 'personal');
   const isSharedPreset = isSavedViewLockedPreset(displayCurrentView);
-  const CurrentScopeIcon = isSharedPreset ? Lock : currentScopeConfig.Icon;
   const isCurrentViewLockedPreset = isSavedViewLockedPreset(displayCurrentView);
   const isCurrentViewCapabilityBlocked = isSavedViewCapabilityBlocked(displayCurrentView);
   const currentScopeLabel = isSharedPreset
@@ -384,11 +383,11 @@ export const ViewSelector: React.FC<ViewSelectorProps> = ({
         disabled={loading}
         aria-label={selectViewLabel}
         className={cn(
-          'border-border bg-panel text-text flex items-center gap-2 rounded-md border px-3 py-2 text-sm',
+          'border-border bg-panel text-text flex h-9 items-center gap-2 rounded-control border px-3 text-sm font-medium',
           'hover:bg-hover focus:border-accent focus:shadow-focus focus:outline-none',
           'disabled:cursor-not-allowed disabled:opacity-50',
           'transition-colors duration-150',
-          'max-w-[240px] min-w-[140px]',
+          'max-w-[min(76vw,280px)] min-w-[132px]',
         )}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
@@ -406,7 +405,7 @@ export const ViewSelector: React.FC<ViewSelectorProps> = ({
           </>
         ) : displayCurrentView ? (
           <>
-            <CurrentScopeIcon className="text-text-3 h-4 w-4 flex-shrink-0" aria-hidden="true" />
+            <ViewTypeIcon type={getViewTypeIcon(displayCurrentView.viewType)} className="text-accent h-4 w-4 shrink-0" />
             <span
               className="bg-subtle text-text-2 flex-shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium"
               data-testid="view-selector-scope-label"
@@ -416,7 +415,7 @@ export const ViewSelector: React.FC<ViewSelectorProps> = ({
             <span className="text-text flex-1 truncate text-left">{currentViewName}</span>
             {displayCurrentView.isDefault && (
               <span className="text-accent flex-shrink-0 text-xs font-medium" title={defaultLabel}>
-                *
+                <span className="sr-only">{defaultLabel}</span><span className="bg-accent block size-1.5 rounded-full" aria-hidden />
               </span>
             )}
             {isCurrentViewLockedPreset && (

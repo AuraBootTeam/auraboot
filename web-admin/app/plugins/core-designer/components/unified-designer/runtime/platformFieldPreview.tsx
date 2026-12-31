@@ -18,6 +18,7 @@
  * `pointer-events-none` + its own `DataSourceManager`) for the edit canvas, where clicks
  * must fall through to block selection and no data is bound.
  */
+import { hasRequiredRule } from '../utils/fieldRequirement';
 import React from 'react';
 import type { FieldConfig } from '~/framework/meta/schemas/types';
 import { ControlledFieldRenderer } from '~/framework/meta/rendering/ControlledFieldRenderer';
@@ -63,6 +64,7 @@ const REFERENCE_LIKE_DATA_TYPES = new Set([
   'hasone',
 ]);
 
+import { createFormFieldResolver } from '~/framework/meta/rendering/pages/formPage/formFieldMetadata';
 import { DESIGNER_COMPONENT_TO_PLATFORM, resolvePickerPlatformComponent } from '~/shared/designer/formFieldComponents';
 export { resolvePickerPlatformComponent };
 /**
@@ -118,7 +120,8 @@ export const DesignerModelFieldsContext = React.createContext<ModelFieldDefiniti
 export function buildPreviewFieldConfig(
   block: DslBlockV3,
   modelField?: ModelFieldDefinition,
-): FieldConfig {
+  pickerLocale?: string,
+): FieldConfig & { refTarget?: Record<string, unknown> } {
   const blockProps = (block.props ?? {}) as Record<string, unknown>;
   const extensionProps = (modelField?.extensionProps ?? {}) as Record<string, unknown>;
   const merged: Record<string, unknown> = {
@@ -162,17 +165,35 @@ export function buildPreviewFieldConfig(
       : (DESIGNER_COMPONENT_TO_PLATFORM[designerComponent] ??
         explicitComponent ??
         (dataType ? PREVIEW_DATA_TYPE_COMPONENT[dataType.toLowerCase()] : undefined));
-  return {
+  if (designerComponent === 'picker' && merged.searchable && merged.searchPlaceholder) {
+    componentProps.placeholder = merged.searchPlaceholder;
+  }
+  const config = {
     field: block.field ?? modelField?.code ?? block.id,
     label: (blockProps.label ?? block.title ?? modelField?.label) as FieldConfig['label'],
     component,
     type: dataType,
     dictCode: (blockProps.dictCode as string | undefined) ?? modelField?.dictCode,
-    required: blockProps.readOnly ? false : required,
+    required: !blockProps.readOnly && (required || hasRequiredRule(block)),
     ...(typeof blockProps.readOnly === 'boolean' ? { readOnly: blockProps.readOnly } : {}),
     ...(visibleWhen != null ? { visibleWhen } : {}),
     props: componentProps,
   } as FieldConfig;
+  if (pickerLocale && designerComponent === 'picker') {
+    const resolve = createFormFieldResolver({}, modelField?.modelCode ?? '', key => key, pickerLocale);
+    const picker = resolve({ ...merged, field: config.field, props: componentProps });
+    return {
+      ...config,
+      component: picker.component,
+      dataType: picker.dataType,
+      type: picker.dataType,
+      refTarget: picker.refTarget,
+      dataSource: picker.dataSource,
+      dictCode: picker.dictCode,
+      props: picker.props,
+    };
+  }
+  return config;
 }
 
 /**
@@ -188,7 +209,7 @@ export function EditCanvasFieldPreview({
   locale,
 }: {
   block: DslBlockV3;
-  modelField: ModelFieldDefinition;
+  modelField?: ModelFieldDefinition;
   locale: string;
 }) {
   const fieldConfig = React.useMemo(
@@ -205,13 +226,14 @@ export function EditCanvasFieldPreview({
     <div
       className="pointer-events-none p-3"
       data-testid={`canvas-field-preview-${block.id}`}
+      inert
       data-wysiwyg="platform"
       data-field-component={fieldConfig.component ?? undefined}
     >
       <DataSourceProvider manager={dataSourceManager}>
         <ControlledFieldRenderer
           field={fieldConfig}
-          value={undefined}
+          value={block.props?.defaultValue}
           onChange={() => {}}
           context={context}
         />

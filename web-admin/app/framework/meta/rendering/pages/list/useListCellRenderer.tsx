@@ -9,7 +9,7 @@ import {
 } from '~/shared/services/dateTimeFormatService';
 import { sanitizeHtml } from '~/framework/meta/utils/sanitizeHtml';
 import { cellRendererRegistry } from '~/framework/meta/runtime/renderers/CellRendererRegistry';
-import { resolveStatusTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
+import { resolveDictionaryTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
 import { resolveAuditUserCellValue } from './auditUserDisplayFields';
 import {
   getListFieldValueWithAlias,
@@ -143,9 +143,7 @@ export function useListCellRenderer({
             // to render a leading icon instead of the semantic color dot.
             return (
               <StatusDot
-                tone={resolveStatusTone(
-                  typeof item.extension?.color === 'string' ? item.extension.color : undefined,
-                )}
+                tone={resolveDictionaryTone(column.dictCode, item.value, item.extension?.color)}
                 label={item.label}
                 multiline={column.multiline === true}
                 icon={typeof item.extension?.icon === 'string' ? item.extension.icon : undefined}

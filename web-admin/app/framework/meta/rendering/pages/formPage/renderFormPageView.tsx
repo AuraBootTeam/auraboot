@@ -1,4 +1,6 @@
-import { formActionWidth, renderBlockGroup } from '~/shared/designer/formBlockGrid';
+import { RelatedPreview } from '../RelatedPreview';
+import { fieldPresentation } from '../fieldPresentation';
+import { formActionWidth, orderByFormRegion, renderBlockGroup } from '~/shared/designer/formBlockGrid';
 import { FormPageOverlay } from './FormPageOverlay';
 import { evaluateRuntimeVisibleWhen } from '~/shared/designer/formVisibility';
 import { lazy, Suspense } from 'react';
@@ -9,6 +11,7 @@ import { FormSection } from '../form/FormSection';
 import { NativeFormWizardProvider, FormWizardActionGate } from '../../NativeFormWizardContext';
 import { collectFormWizardIds } from '~/framework/meta/schemas/formSections';
 import type { BlockConfig } from '~/framework/meta/schemas/types';
+import { DocumentTextIcon, ChevronLeftIcon } from '@heroicons/react/24/outline';
 import { Link } from 'react-router';
 import { DynamicPageUnavailable } from '../DynamicPageUnavailable';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
@@ -160,6 +163,11 @@ export function renderFormPageView({
 
   const formBlocks = allBlocks.filter((block: any) => block.blockType === 'form-section');
   const layoutBlocks = allBlocks.filter((block: any) => block.blockType === 'tabs');
+  const bodyTabs = layoutBlocks.filter((block: BlockConfig) => block.region !== 'header');
+  // Respect a contiguous master/detail section declared ahead of secondary tabs.
+  const tablesBeforeTabs = subTableBlocks.length > 0 && bodyTabs.length > 0 &&
+    subTableBlocks.every((table: BlockConfig) => allBlocks.includes(table) &&
+      allBlocks.indexOf(table) < allBlocks.indexOf(bodyTabs[0]));
   // Custom block support — surfaces blockType:"custom" entries that DSL
   // pages declare for visual companions to the form (e.g. position
   // ruler, designer panels). Rendered above the form-section blocks so
@@ -193,6 +201,13 @@ export function renderFormPageView({
   const miscFormBlocks = allBlocks.filter(
     (block: any) => !FORM_SPECIALIZED_BLOCK_TYPES.has(block.blockType),
   );
+  // Studio sections and companion blocks share a single authored grid.
+  const studioBody = schema.extension?.designerRootId && miscFormBlocks.length
+    ? orderByFormRegion<BlockConfig>(allBlocks.filter((block: BlockConfig) =>
+        block.blockType === 'form-section' || miscFormBlocks.includes(block))
+        .map((block: BlockConfig) => block.blockType === 'toolbar' && !block.region
+          ? { ...block, region: 'toolbar' } : block))
+    : undefined;
   const workspace = schema.extension?.presentation === 'workspace';
   const embedded = Boolean(onCancelOverride || onSubmitOverride);
   const presentation = resolveFormPresentation(schema.extension, embedded, {
@@ -206,6 +221,10 @@ export function renderFormPageView({
       miscFormBlocks.length > 0 ||
       customBlocks.length > 0,
   });
+  const simpleSurface = !embedded && !workspace && !schema.extension?.formPresentation &&
+    !schema.extension?.formWidth && !schema.layout?.span && formBlocks.length === 1 &&
+    !layoutBlocks.length && !miscFormBlocks.length && !customBlocks.length && !subTableBlocks.length &&
+    !formBlocks[0].title && !formBlocks[0].columns && !formBlocks[0].layout?.columns;
   const hasGuidance = presentation.guidance === 'aside' && Boolean(schema.extension?.formGuidance);
   const fixedActions = presentation.actions === 'fixed';
   const backLink = resolveFormBackLink(schema, tableName);
@@ -228,6 +247,15 @@ export function renderFormPageView({
     return <DynamicPageUnavailable message="Access denied" />;
   }
 
+  const sectionLinks = embedded || hasGuidance || layoutBlocks.length > 0 ? [] : formBlocks
+    .filter((block: any) => block.title && block.id &&
+      (!(block.visibleWhen ?? block.props?.visibleWhen) || visible(block.visibleWhen ?? block.props?.visibleWhen)))
+    .map((block: any) => ({
+      title: getLocalizedText(block.title, locale, t),
+      target: (block.extension?.displayVariant || block.extension?.variant) === 'settings-card'
+        ? 'settings-card-' + block.id : 'form-section-' + block.id,
+    }));
+
   const renderFormSection = (block: any, blockIndex: number) => {
     // Check block visibility condition
     const condition = block.visibleWhen ?? block.props?.visibleWhen;
@@ -241,12 +269,37 @@ export function renderFormPageView({
     );
     const isSettingsCard = displayVariant === 'settings-card';
 
+    const fields = block.fields ?? [];
+    const columns = block.columns ?? block.layout?.columns ?? presentation.columns;
+    // Authored spans use twelfths. Preserve automatic grouping for legacy forms.
+    const authoredGrid = fields.some((f: any) => f.span != null || f.colSpan != null);
+    const canGroup = simpleSurface && presentation.columns === 2 && !block.extension &&
+      (!block.layout || (block.layout.colSpan === 12 && (block.layout.rowSpan ?? 1) === 1 &&
+        Object.keys(block.layout).every(k => ['colSpan', 'rowSpan'].includes(k)))) &&
+      fields.length >= 6 && fields.length <= 12 && fields.every((f: any) =>
+        !f.visibleWhen && !f.span && !f.colSpan && fieldPermissions?.[f.field] !== 'hidden' &&
+        (!f.layout || (Object.keys(f.layout).every(k => ['colSpan','rowSpan'].includes(k)) &&
+          (f.layout.rowSpan ?? 1) === 1 && (f.layout.colSpan === 6 ||
+            (f.layout.colSpan === 12 && fieldPresentation(resolveField(f)) === 'wide')))));
+    const role = (f: any) => fieldPresentation(resolveField(f));
+    const links = canGroup ? fields.filter((f: any) => role(f) === 'relation') : [];
+    const split = links.length >= 2 && links.length <= 4 && role(fields[0]) === 'default' &&
+      fields.some((f:any)=>role(f)==='wide') && fields.some((f:any)=>role(f)==='date');
+    const zh = locale.startsWith('zh');
+    const groups = split ? [
+      {title:zh?'基本信息':'Overview', fields: fields.filter((f:any)=>!['relation','date','numeric'].includes(role(f)))},
+      {title:zh?'时间与数量':'Dates and quantities', fields:fields.filter((f:any)=>['date','numeric'].includes(role(f)))},
+      {title:zh?'关联信息':'References', fields:links},
+    ] : [{title:'', fields}];
+
     return (
       <FormSection
         key={block.id || `block-${blockIndex}`}
         surface={presentation.surface}
         density={presentation.density}
-        title={blockTitle}
+        title={blockTitle || (!simpleSurface && !embedded && !workspace && formBlocks.length === 1 && !layoutBlocks.length &&
+          !block.extension?.collapsible && (block.fields?.length ?? 0) > 4
+            ? (locale.startsWith('zh') ? '表单信息' : 'Form information') : '')}
         index={
           workspace && !block.extension?.collapsible
             ? String(blockIndex + 1).padStart(2, '0')
@@ -264,14 +317,17 @@ export function renderFormPageView({
         }
       >
         {/* Section Fields */}
-        {block.fields && block.fields.length > 0 && (
+        <div className={split ? 'record-groups' : undefined}>
+          {groups.map((group,index) => (
+            <div key={index} className={split ? 'record-group' : undefined}>
+              {group.title && <h3 className="record-heading">{group.title}</h3>}
           <div
             style={typeof block.layout?.gap === 'number' ? { gap: block.layout.gap } : undefined}
-            className={`grid ${formGridClass(block.columns ?? block.layout?.columns ?? presentation.columns)} ${presentation.density === 'compact' ? 'gap-x-4 gap-y-3' : 'gap-x-6 gap-y-4'} ${
+            className={`grid ${authoredGrid ? 'grid-cols-1 @[32rem]/form:grid-cols-12' : formGridClass(columns)} ${presentation.density === 'compact' ? 'gap-x-4 gap-y-3' : 'gap-x-6 gap-y-4'} ${
               isSettingsCard ? 'p-4 sm:p-5' : ''
             }`}
           >
-            {block.fields.map((rawField: any) => {
+            {group.fields.map((rawField: any) => {
               // L1 SDK: skip hidden fields from external fieldPermissions
               const externalPerm = fieldPermissions?.[rawField.field];
               if (externalPerm === 'hidden') return null;
@@ -292,11 +348,13 @@ export function renderFormPageView({
 
               // Calculate column span based on field layout or DSL span
               const colSpan =
-                field.layout?.colSpan || field.colSpan || (field.span === 1 || field.span === 2 ? field.span * 6 : field.span ?? 6);
-              const fieldSpanClass = formFieldSpanClass(
-                colSpan,
-                block.columns ?? block.layout?.columns ?? presentation.columns,
-              );
+                field.layout?.colSpan || field.colSpan || (field.span === 1 || field.span === 2 ? field.span * 6 : field.span ?? (fieldPresentation(field) === 'wide' ? 12 : 6));
+              const authoredSpan = rawField.colSpan ?? (
+                rawField.span === 1 || rawField.span === 2 ? rawField.span * 6 : rawField.span
+              ) ?? rawField.layout?.colSpan ?? (12 / columns);
+              const fieldSpanClass = authoredGrid
+                ? 'min-w-0 @[32rem]/form:[grid-column:span_var(--field-span)]'
+                : formFieldSpanClass(colSpan, columns);
 
               return (
                 <div
@@ -308,14 +366,29 @@ export function renderFormPageView({
                     'field',
                     field.field,
                   )}
-                  className={fieldSpanClass}
+                  style={authoredGrid ? {
+                    '--field-span': Math.min(12, Math.max(1, Math.round(authoredSpan) || 12)),
+                  } as React.CSSProperties : undefined}
+                  data-field-role={fieldPresentation(field)} className={`relative ${fieldSpanClass}`}
                 >
+                  {aiFill.receipt?.applied?.[field.field] &&
+                    Object.is(formData?.[field.field], aiFill.receipt.applied[field.field].after) && (
+                    <span data-testid={`ai-applied-${field.field}`}
+                      className="bg-accent-weak text-accent pointer-events-none absolute end-0 top-0 inline-flex rounded px-1.5 py-0.5 text-xs">
+                      {locale.startsWith('zh') ? 'AI 已填入' : 'Filled by AI'}
+                    </span>
+                  )}
                   {renderSmartField(field)}
                 </div>
               );
             })}
           </div>
-        )}
+          {split && index === 2 && isEditMode && recordPid && (
+            <RelatedPreview key={recordPid} model={schema.modelCode || tableName} pid={recordPid} locale={locale} token={token || undefined} />
+          )}
+          </div>
+        ))}
+        </div>
       </FormSection>
     );
   };
@@ -434,13 +507,17 @@ export function renderFormPageView({
             style={!embedded && typeof schema.layout?.span === 'number'
               ? { width: `clamp(min(100%, 28rem), ${Math.max(1, Math.min(12, schema.layout.span)) * 100 / 12}%, 100%)` }
               : undefined}
+            data-form-surface={simpleSurface ? (presentation.columns === 1 ? 'short' : 'standard') : undefined}
             data-testid={deriveTestId('form', schema?.modelCode || tableName, 'container')}
           >
             <div className="bg-transparent">
               {/* The embedding host owns its heading and navigation. */}
               {!embedded && (
-                <div className="pt-2 pb-5">
-                  <div className="flex items-start justify-between">
+                <div className="pt-1 pb-5">
+                  <div className="flex items-center gap-3">
+                    <span className="bg-accent-weak text-accent hidden size-10 shrink-0 items-center justify-center rounded-xl sm:flex">
+                      <DocumentTextIcon className="size-6" aria-hidden />
+                    </span>
                     <div>
                       <h2 className="text-text text-2xl font-semibold tracking-tight">
                         {getLocalizedText(
@@ -462,17 +539,17 @@ export function renderFormPageView({
                         type="button"
                         onClick={onCancelOverride}
                         data-testid="form-back-link"
-                        className="text-accent text-sm hover:text-blue-800"
+                        className="text-text-2 hover:bg-hover ml-auto inline-flex shrink-0 items-center gap-1 rounded-control px-2 py-1.5 text-sm"
                       >
-                        {t('action.back')}
+                        <ChevronLeftIcon className="size-4" aria-hidden />{t('action.back')}
                       </button>
                     ) : backLink ? (
                       <Link
                         to={backLink}
                         data-testid="form-back-link"
-                        className="text-accent text-sm hover:text-blue-800"
+                        className="text-text-2 hover:bg-hover ml-auto inline-flex shrink-0 items-center gap-1 rounded-control px-2 py-1.5 text-sm"
                       >
-                        {t('action.back')}
+                        <ChevronLeftIcon className="size-4" aria-hidden />{t('action.back')}
                       </Link>
                     ) : null}
                   </div>
@@ -492,11 +569,12 @@ export function renderFormPageView({
                     <div
                       className="rounded-control bg-status-red-bg mx-6 mt-4 border border-red-200 p-4"
                       data-testid="form-error-summary"
+                      role="alert"
                     >
                       <p className="text-sm font-medium text-red-700">
-                        {summaryErrors.length > 1
-                          ? `请先修正以下 ${summaryErrors.length} 项问题`
-                          : '请先修正以下问题'}
+                        {locale.startsWith('zh')
+                          ? (summaryErrors.length > 1 ? `请先修正以下 ${summaryErrors.length} 项问题` : '请先修正以下问题')
+                          : 'Please correct the following before saving'}
                       </p>
                       <ul className="text-status-red mt-2 list-disc space-y-1 pl-5">
                         {summaryErrors.map((message) => (
@@ -544,6 +622,22 @@ export function renderFormPageView({
                     data-testid="dynamic-form"
                     onSubmit={(e) => e.preventDefault()}
                   >
+                    {formInteractionReady && sectionLinks.length >= 3 && (
+                      <nav aria-label={locale.startsWith('zh') ? '表单分组' : 'Form sections'}
+                        className="bg-panel border-border sticky top-0 z-10 flex gap-1 overflow-x-auto rounded-card border p-1.5 shadow-sm">
+                        {sectionLinks.map(({ title, target }: {title: string; target: string}) => (
+                          <button key={target} type="button"
+                            className="text-text-2 hover:bg-hover focus:bg-accent-weak focus:text-accent rounded-control shrink-0 px-3 py-2 text-sm font-medium"
+                            onClick={event => {
+                              const section = Array.from(event.currentTarget.form?.querySelectorAll<HTMLElement>('.form-section') ?? [])
+                                .find(node => node.dataset.testid === target);
+                              if (!section) return;
+                              if (section instanceof HTMLDetailsElement) section.open = true;
+                              section.scrollIntoView({ block: 'start' });
+                            }}>{title}</button>
+                        ))}
+                      </nav>
+                    )}
                     {!formInteractionReady ? (
                       <div
                         className="text-text-3 py-8 text-center text-sm"
@@ -556,7 +650,7 @@ export function renderFormPageView({
                         {renderTabs(layoutBlocks.filter((block: BlockConfig) => block.region === 'header'), 'form-layout-header')}
                         {/* B-003: top-level non-whitelist blocks (ai-fill-banner etc.) via the kernel
                     BlockRenderer, rendered above the form so operators see them first. */}
-                        {runtime &&
+                        {runtime && !studioBody &&
                           renderBlockGroup<BlockConfig>(miscFormBlocks, (block, idx) => (
                             <div
                               key={block.id || `misc-form-${idx}`}
@@ -573,6 +667,9 @@ export function renderFormPageView({
                               fields={aiFields}
                               t={t}
                               onUndo={aiFill.undo}
+                              locale={locale}
+                              currentValues={formData}
+                              onReview={aiFill.reviewField}
                             />
                           </Suspense>
                         )}
@@ -643,10 +740,10 @@ export function renderFormPageView({
                               </BlockErrorBoundary>
                             );
                           })}
-                        {formBlocks && formBlocks.length > 0 && (
+                        {studioBody ? renderBlockGroup(studioBody, renderContent, 'space-y-5') : formBlocks.length > 0 && (
                           renderBlockGroup(formBlocks, renderFormSection, 'space-y-5')
                         )}
-                        {renderTabs(layoutBlocks.filter((block: BlockConfig) => block.region !== 'header'), 'form-layout-blocks')}
+                        {!tablesBeforeTabs && renderTabs(bodyTabs, 'form-layout-blocks')}
                       </>
                     )}
 
@@ -726,6 +823,8 @@ export function renderFormPageView({
                       );
                     })}
 
+                    {formInteractionReady && tablesBeforeTabs && renderTabs(bodyTabs, 'form-layout-blocks')}
+
                     {/* Form Buttons */}
                     {mainRecordLoaded &&
                       effectiveButtonBlock &&
@@ -737,7 +836,7 @@ export function renderFormPageView({
                               ? 'border-border mt-5 flex flex-wrap justify-end gap-3 border-t pt-4'
                               : fixedActions
                                 ? 'border-border bg-panel fixed right-0 bottom-0 z-30 flex flex-wrap items-center justify-end gap-3 border-t px-8 py-4'
-                                : `border-border bg-panel rounded-card ${presentation.actions === 'sticky' ? 'sticky bottom-0 z-20' : ''} mt-6 flex flex-wrap justify-end gap-3 border px-5 py-3 shadow-sm`
+                                : `border-border bg-panel rounded-card ${presentation.actions === 'sticky' ? 'sticky bottom-0 z-20' : ''} record-actions mt-4 flex flex-wrap justify-end gap-2 border px-4 py-3 shadow-card sm:px-6`
                           }
                           style={fixedActions ? { left: sidebarWidth } : formActionWidth(effectiveButtonBlock.span, 0)}
                           data-testid="form-action-footer"

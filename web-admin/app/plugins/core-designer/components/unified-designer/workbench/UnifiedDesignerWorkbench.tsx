@@ -1,3 +1,5 @@
+import { businessForms, TemplateBinding } from '../templates/BusinessFormTemplate';
+import { StudioContext, componentName, StudioDevices, rememberControl } from './FormStudio';
 import { resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
 import { useApplicationCapabilities } from '~/contexts/ApplicationCapabilitiesContext';
 import React, { useMemo, useRef, useState } from 'react';
@@ -44,6 +46,7 @@ import {
   getDevicePreviewPreset,
 } from '../preview/devicePreviewPresets';
 import {
+  type PageTemplate as BusinessTemplate,
   getPageTemplate,
   getPageTemplates,
   instantiatePageTemplate,
@@ -224,6 +227,8 @@ export function UnifiedDesignerWorkbench({
     initialPublished ? 'published' : 'draft',
   );
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [focusMode, setFocusMode] = useState(true);
+  const [panels, setPanels] = useState({ left: true, right: true });
   const [mode, setMode] = useState<WorkbenchMode>('edit');
   const [previewDeviceId, setPreviewDeviceId] = useState<string>(DEFAULT_DEVICE_PREVIEW_ID);
   const [rolePreviewTargets, setRolePreviewTargets] = useState<AuthoringRolePreviewTarget[]>([]);
@@ -652,9 +657,16 @@ export function UnifiedDesignerWorkbench({
 
   // D6 — apply a scenario template: replace the page's blocks (and title) with a
   // fresh tree built by the registered template, then clear the selection.
-  const applyTemplate = (templateId: string) => {
+  const [scenario,setScenario]=useState<(typeof businessForms)[number]>();
+  const applyTemplate = (templateId: string, bound?:BusinessTemplate) => {
+    if(bound && contextualRestricted)return;
+    const preset=businessForms.find(item=>'studio_'+item.id===templateId);
+    if(!bound && preset && document.kind==='form' && !contextualRestricted && !contextualReadOnly){
+      setScenario(preset);
+      return;
+    }
     if (contextualReadOnly) return;
-    const template = availablePageTemplates.find((candidate) => candidate.id === templateId)
+    const template = bound ?? availablePageTemplates.find((candidate) => candidate.id === templateId)
       ?? getPageTemplate(templateId);
     if (!template) return;
     const built = instantiatePageTemplate(template, document.blocks);
@@ -865,6 +877,24 @@ export function UnifiedDesignerWorkbench({
     setMultiSelectedIds(new Set());
   };
 
+  React.useEffect(()=>{
+    if(document.kind!=='form'||mode!=='edit'||contextualReadOnly||!selectedBlockId)return;
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.defaultPrevented||event.isComposing||event.repeat||event.altKey||event.shiftKey||
+        !(event.target instanceof Element)||event.target.closest('input,textarea,select,[contenteditable],[role=dialog],[role=combobox],[popover]')||
+        (event.target!==window.document.body&&!event.target.closest('[data-studio-block]')) ||
+        window.document.querySelector('[role=dialog], .studio-pop input'))return;
+      if(event.key==='Delete'&&!event.metaKey&&!event.ctrlKey){
+        if(multiSelectedIds.size>1)handleDeleteMultiSelected();
+        else if(canDeleteBlock(selectedBlockId))handleDeleteBlock(selectedBlockId);
+        else return;
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('keydown',onKey);
+    return ()=>window.removeEventListener('keydown',onKey);
+  });
+
   // The page's single kind-root container (e.g. the `list` root of a list
   // page). When the current selection cannot accept a block, the palette falls
   // back to this container so it stays usable without requiring the user to
@@ -878,8 +908,8 @@ export function UnifiedDesignerWorkbench({
   // Shared click-insert resolution: `canAddBlock` (palette button enabled?) and
   // `handleAddBlock` (where the block lands?) derive from the SAME resolver so
   // they cannot drift — see dnd/insertTarget for the priority chain.
-  const resolveBlockInsertTarget = (blockType: string) =>
-    resolveInsertTarget(
+  const resolveBlockInsertTarget = (blockType: string) => {
+    const target=resolveInsertTarget(
       {
         selectedBlockId: selectedBlockId ?? null,
         selectedBlockType: selectedBlock?.blockType ?? null,
@@ -894,6 +924,14 @@ export function UnifiedDesignerWorkbench({
       blockType,
     );
 
+    if (target || document.kind !== 'form' || blockType !== 'field' || contextualRestricted) return target;
+    // A form root accepts sections, so use its first field container when
+    // nothing editable is selected. Never redirect a valid sibling insert.
+    const section = (kindRootContainer?.blocks ?? document.blocks).find(
+      item=>item.blockType==='form-section' && blockRegistry.canContain(item.blockType,blockType));
+    return section ? {placement:'inside-kind-root' as const,parentBlockId:section.id,targetBlockId:null} : null;
+  };
+
   const canAddBlock = (blockType: string) => {
     if (contextualReadOnly) return false;
     if (contextualRestricted && !contextualCreatableTypes.has(blockType)) return false;
@@ -903,10 +941,19 @@ export function UnifiedDesignerWorkbench({
     return resolveBlockInsertTarget(blockType) !== null;
   };
 
-  const handleAddBlock = (blockType: string) => {
+  const createPaletteBlock = (blockType: string, component?: string) => {
+    const block = createBlockTemplate(blockType, collectBlockIds(document.blocks));
+    if (!block || !component || blockType !== 'field' || document.kind !== 'form') return block;
+    const label = componentName(component, locale);
+    if (!label || contextualRestricted) return null;
+    rememberControl(component);
+    return { ...block, field: block.id, props: { ...block.props, component, label: { [locale]: label } } };
+  };
+
+  const handleAddBlock = (blockType: string, component?: string, after = false) => {
     if (!canAddBlock(blockType)) return;
 
-    const nextBlock = createBlockTemplate(blockType, collectBlockIds(document.blocks));
+    const nextBlock = createPaletteBlock(blockType, component);
     if (!nextBlock) return;
 
     const resolution = resolveBlockInsertTarget(blockType);
@@ -933,7 +980,7 @@ export function UnifiedDesignerWorkbench({
         : nextBlock);
       updateDocument((current) => ({
         ...current,
-        blocks: insertBlockBeforeTarget(
+        blocks: after ? insertBlockAfterTarget(current.blocks, resolution.targetBlockId!, preparedBlock) : insertBlockBeforeTarget(
           current.blocks,
           resolution.targetBlockId!,
           preparedBlock,
@@ -1040,10 +1087,10 @@ export function UnifiedDesignerWorkbench({
     return blockRegistry.get(blockType)?.category === 'page';
   };
 
-  const handleAddBlockToRoot = (blockType: string) => {
+  const handleAddBlockToRoot = (blockType: string, component?: string) => {
     if (!canAddBlockToRoot(blockType)) return;
 
-    const nextBlock = createBlockTemplate(blockType, collectBlockIds(document.blocks));
+    const nextBlock = createPaletteBlock(blockType, component);
     if (!nextBlock) return;
 
     updateDocument((current) => ({
@@ -1053,10 +1100,10 @@ export function UnifiedDesignerWorkbench({
     setSelectedBlockId(nextBlock.id);
   };
 
-  const handleAddBlockToParent = (parentBlockId: string, blockType: string) => {
+  const handleAddBlockToParent = (parentBlockId: string, blockType: string, component?: string) => {
     if (!canAddBlockToParent(parentBlockId, blockType)) return;
 
-    const nextBlock = createBlockTemplate(blockType, collectBlockIds(document.blocks));
+    const nextBlock = createPaletteBlock(blockType, component);
     if (!nextBlock) return;
     const parentBlock = findBlockById(document.blocks, parentBlockId)?.block;
     if (!parentBlock) return;
@@ -1072,11 +1119,11 @@ export function UnifiedDesignerWorkbench({
     setSelectedBlockId(nextBlock.id);
   };
 
-  const handleAddBlockBeforeTarget = (targetBlockId: string, blockType: string) => {
+  const handleAddBlockBeforeTarget = (targetBlockId: string, blockType: string, component?: string) => {
     const resolution = resolveBlockDropBeforeTarget(targetBlockId, blockType);
     if (!resolution) return;
 
-    const nextBlock = createBlockTemplate(blockType, collectBlockIds(document.blocks));
+    const nextBlock = createPaletteBlock(blockType, component);
     if (!nextBlock) return;
     const preparedBlock = prepareCreatedBlock(resolution.parentBlock
       ? applyParentPlacementDefaults(nextBlock, resolution.parentBlock)
@@ -1315,13 +1362,13 @@ export function UnifiedDesignerWorkbench({
     onDropAction: (action) => {
       switch (action.type) {
         case 'add-block-root':
-          handleAddBlockToRoot(action.blockType);
+          handleAddBlockToRoot(action.blockType, action.component);
           break;
         case 'add-block-before':
-          handleAddBlockBeforeTarget(action.targetBlockId, action.blockType);
+          handleAddBlockBeforeTarget(action.targetBlockId, action.blockType, action.component);
           break;
         case 'add-block-inside':
-          handleAddBlockToParent(action.parentBlockId, action.blockType);
+          handleAddBlockToParent(action.parentBlockId, action.blockType, action.component);
           break;
         case 'add-field-before':
           handleAddModelFieldBeforeTarget(action.targetBlockId, action.field);
@@ -1566,15 +1613,49 @@ export function UnifiedDesignerWorkbench({
     [syntheticPreview],
   );
 
+  const templatePicker = !contextualReadOnly && availablePageTemplates.length > 0 ? (
+            <div
+              className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-2"
+              data-testid="designer-template-bar"
+            >
+              <span className="text-xs font-medium text-slate-500">场景模板</span>
+              <select
+                data-testid="designer-template-select"
+                value=""
+                onChange={(event) => {
+                  if (event.target.value) applyTemplate(event.target.value);
+                }}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 outline-none focus:border-blue-500"
+              >
+                <option value="">应用模板…</option>
+                {document.kind==='form' && !contextualRestricted && businessForms.map(item=>
+                  <option key={item.id} value={'studio_'+item.id}>{locale.startsWith('zh')?item.name:item.english}</option>)}
+                {availablePageTemplates.map((template) => (
+                  <option key={template.id} value={template.id}>
+                    {template.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null;
+
   return (
     <div
       className={`relative flex flex-col overflow-hidden bg-slate-100 text-slate-900 ${
         embedded ? 'h-full min-h-[36rem]' : 'h-[calc(100vh-64px)] min-h-[656px]'
       }`}
       data-testid="unified-designer-workbench"
+      data-focus={focusMode}
+      data-studio={document.kind === 'form' ? (embedded ? 'embedded' : 'standalone') : undefined}
       data-mode={mode}
     >
+      {scenario && !contextualRestricted && !contextualReadOnly && document.kind==='form' && <TemplateBinding
+        scenario={scenario} fields={modelFieldsByModel[document.modelCode??'']??[]} locale={locale}
+        onCancel={()=>setScenario(undefined)} onApply={template=>{applyTemplate(template.id,template);setScenario(undefined)}}/>}
       <WorkbenchToolbar
+        templatePicker={document.kind === 'form' && mode !== 'preview' ? templatePicker : undefined}
+        focusMode={!embedded && document.kind === 'form' ? focusMode : undefined}
+        onToggleFocus={() => setFocusMode(value => !value)}
         pageDisplayName={pageDisplayName}
         document={document}
         mode={mode}
@@ -1700,6 +1781,7 @@ export function UnifiedDesignerWorkbench({
           data-testid="unified-runtime-preview"
         >
           <div className="mx-auto mb-3 flex max-w-7xl flex-wrap items-center gap-3">
+            {document.kind === 'form' && <StudioDevices device={previewDeviceId} onDevice={setPreviewDeviceId} />}
             <label className="flex items-center gap-2 text-xs font-medium text-slate-500">
               {resolveDesignerText(DESIGNER_I18N.unified.rolePreview.device, locale)}
               <select
@@ -2180,29 +2262,7 @@ export function UnifiedDesignerWorkbench({
           onDragEnd={handleDragEnd}
           onDragCancel={clearActiveDrag}
         >
-          {!contextualReadOnly && availablePageTemplates.length > 0 ? (
-            <div
-              className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-2"
-              data-testid="designer-template-bar"
-            >
-              <span className="text-xs font-medium text-slate-500">场景模板</span>
-              <select
-                data-testid="designer-template-select"
-                value=""
-                onChange={(event) => {
-                  if (event.target.value) applyTemplate(event.target.value);
-                }}
-                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 outline-none focus:border-blue-500"
-              >
-                <option value="">应用模板…</option>
-                {availablePageTemplates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
+          {document.kind !== 'form' && templatePicker}
           {!contextualReadOnly && multiSelectedIds.size >= 2 ? (
             <div
               className="flex items-center gap-3 border-b border-blue-200 bg-blue-50 px-4 py-2"
@@ -2240,7 +2300,22 @@ export function UnifiedDesignerWorkbench({
                 .replace('{modelCode}', document.modelCode)}
             </div>
           ) : null}
+          <StudioContext.Provider value={document.kind === 'form' ? {
+            device: previewDeviceId,
+            changeDevice: setPreviewDeviceId,
+            ...panels,
+            toggle: side => setPanels(current => ({ ...current, [side]: !current[side] })),
+            add: !contextualRestricted && canAddBlock('field')
+              ? (component, after) => handleAddBlock('field', component, after) : undefined,
+            duplicate: canDuplicateBlock(selectedBlockId) ? handleDuplicateBlock : undefined,
+            rename: !contextualRestricted && !contextualReadOnly ? name => {
+              const label = selectedBlock?.props?.label;
+              updateSelectedBlock('props.label', { ...(typeof label === 'object' ? label : {}), [locale]: name });
+            } : undefined,
+          } : null}>
           <div
+            data-library={panels.left}
+            data-inspector={panels.right}
             className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden"
             data-testid="unified-workbench-body"
           >
@@ -2296,6 +2371,7 @@ export function UnifiedDesignerWorkbench({
               onChange={updateSelectedBlock}
             />
           </div>
+          </StudioContext.Provider>
           <DragOverlay dropAnimation={null}>
             {activeDrag ? <DragGhost drag={activeDrag} /> : null}
           </DragOverlay>
@@ -2306,9 +2382,10 @@ export function UnifiedDesignerWorkbench({
 }
 
 function DragGhost({ drag }: { drag: DragData }) {
+  const { locale } = useI18n();
   const label =
     drag.kind === 'palette-block'
-      ? drag.blockType
+      ? (drag.component ? componentName(drag.component, locale) : drag.blockType)
       : drag.kind === 'model-field'
       ? localizedLabel(drag.field.label) || drag.field.code
       : drag.blockId;
@@ -2740,6 +2817,21 @@ function syncFieldLikeBlockFromModelField(
   }
 
   const template = createModelFieldBlock(modelField, targetBlockType, new Set([block.id]), locale);
+  // A control inserted from the library starts with its generated ID as a
+  // temporary binding. Keep the author's control and settings on first bind.
+  if (targetBlockType === 'field' && block.field === block.id && block.props?.component &&
+      !modelFields.some(field => field.code === block.field)) {
+    return {
+      ...block,
+      field: modelField.code,
+      props: compactObject({
+        ...block.props,
+        dataType: modelField.type,
+        required: modelField.required || block.props.required,
+        dictCode: block.props.dictCode ?? modelField.dictCode,
+      }),
+    };
+  }
   return {
     ...block,
     field: modelField.code,

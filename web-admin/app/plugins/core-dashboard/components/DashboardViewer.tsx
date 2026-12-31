@@ -303,12 +303,12 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
               return (
                 <div
                   key={widget.id}
-                  data-testid={`dashboard-block-${widget.id}`}
+                  data-chart-kind={normalizeChartType(widget.type)} data-testid={`dashboard-block-${widget.id}`}
                   style={autoHeight ? undefined : { height: authoredHeight }}
                 >
                   <div
                     style={widgetContainerStyle(widget.config)}
-                    className={`${autoHeight ? 'h-auto' : 'h-full'} overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/92 shadow-[0_12px_34px_rgba(15,23,42,0.08)] backdrop-blur-sm dark:border-gray-700/80 dark:bg-gray-900/92 dark:shadow-[0_12px_34px_rgba(0,0,0,0.35)]`}
+                    className={`${autoHeight ? 'h-auto' : 'h-full'} overflow-hidden rounded-card-lg border border-border bg-panel shadow-card`}
                   >
                     {renderViewerWidget(widget, autoHeight)}
                   </div>
@@ -318,7 +318,7 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
         </div>
       ) : (
         <GridLayout
-          className="layout"
+          className="layout dashboard-read-grid"
           layout={layout}
           cols={layoutConfig.columns}
           rowHeight={layoutConfig.rowHeight}
@@ -332,10 +332,10 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
           useCSSTransforms
         >
           {widgets.map((widget) => (
-            <div key={widget.id} data-testid={`dashboard-block-${widget.id}`}>
+            <div key={widget.id} data-chart-kind={normalizeChartType(widget.type)} data-testid={`dashboard-block-${widget.id}`}>
               <div
                 style={widgetContainerStyle(widget.config)}
-                className="h-full overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/92 shadow-[0_12px_34px_rgba(15,23,42,0.08)] backdrop-blur-sm dark:border-gray-700/80 dark:bg-gray-900/92 dark:shadow-[0_12px_34px_rgba(0,0,0,0.35)]"
+                className="h-full overflow-hidden rounded-card-lg border border-border bg-panel shadow-card"
               >
                 {renderViewerWidget(widget)}
               </div>

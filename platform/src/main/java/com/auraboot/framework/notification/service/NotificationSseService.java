@@ -56,4 +56,9 @@ public interface NotificationSseService {
      * @return total number of active SSE connections
      */
     int getTotalActiveConnections();
+
+    /** True only for a connection retired by the per-user connection limit. */
+    default boolean wasEvicted(SseEmitter emitter) {
+        return false;
+    }
 }

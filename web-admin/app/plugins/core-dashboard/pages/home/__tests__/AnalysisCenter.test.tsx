@@ -294,3 +294,89 @@ it('counts matching dashboards and retains period controls when collapsed', asyn
     auth.hasPermission = previous;
   }
 });
+
+it('shows at most three recent links, scoped to authorized rows and removed during search', async () => {
+  const items = [2, 4, 1, 3].map((i) => ({
+    report: { pid: String(i), title: 'Revenue ' + i },
+    favorite: i === 1,
+    seen: '2026-05-0' + i + 'T12:00:00Z',
+  }));
+  read.mockResolvedValue({ items });
+  render(view());
+  await screen.findByText('Recently viewed');
+  const highlights = () =>
+    Array.from(document.querySelectorAll('.hub-highlights strong'), (el) => el.textContent);
+  expect(highlights()).toEqual(['Revenue 4', 'Revenue 3', 'Revenue 2']);
+  read.mockResolvedValue({ items: [] });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'absent' } });
+  expect(highlights()).toEqual([]);
+  await screen.findByText('No matching assets');
+  fireEvent.click(screen.getByText('Clear search and filters'));
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  await screen.findByText('No matching assets');
+  expect(screen.queryByText('Revenue 4')).toBeNull();
+});
+
+it('opens one matching asset on Enter, ignores composition and restores browsing on Escape', async () => {
+  read.mockResolvedValue({
+    items: [{ report: { pid: 'profit', title: 'Retail' }, favorite: false }],
+  });
+  render(view());
+  await screen.findByText('Retail');
+  const input = screen.getByRole('searchbox');
+  fireEvent.change(input, { target: { value: 'Retail' } });
+  const link = (await screen.findByText('Retail')).closest('a')!;
+  const click = vi.spyOn(link, 'click').mockImplementation(() => {});
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+  expect(click).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(click).toHaveBeenCalledOnce();
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(input).toHaveValue('');
+});
+
+it('clears only the period, preserving the query, trust requirement and first page', async () => {
+  read.mockImplementation(async (url: string) => ({
+    items: url.includes('period=true')
+      ? []
+      : [{ report: { pid: 'board', title: 'Retail', sourceTrust: 'CURRENT' }, favorite: false }],
+  }));
+  render(view());
+  await screen.findByText('Retail');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Retail' } });
+  const toggle = screen.getByRole('button', { name: /Period and certification/ });
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByLabelText('Certified and current only'));
+  fireEvent.change(screen.getByLabelText('Business month'), { target: { value: '2024-02' } });
+  fireEvent.click(toggle);
+  expect(screen.getByLabelText('Business month')).not.toBeVisible();
+  expect(toggle).toHaveTextContent('2024-02');
+  fireEvent.click(await screen.findByText('Search without period'));
+  expect(await screen.findByText('Retail')).toBeVisible();
+  const params = new URL(read.mock.lastCall![0], 'https://local.test').searchParams;
+  expect(Object.fromEntries(params)).toMatchObject({
+    period: 'false',
+    currentOnly: 'true',
+    query: 'Retail',
+    cursor: '',
+  });
+});
+
+it('renders a single recent asset and removes it when a refresh revokes access', async () => {
+  read.mockResolvedValueOnce({
+    items: [
+      {
+        report: { pid: 'private', title: 'Confidential' },
+        favorite: true,
+        seen: '2026-05-02T00:00:00Z',
+      },
+    ],
+  });
+  render(view());
+  await screen.findByText('Recently viewed');
+  expect(screen.getAllByText('Confidential')).toHaveLength(1);
+  fireEvent.click(screen.getByLabelText('Refresh assets'));
+  await screen.findByText('No matching assets');
+  expect(screen.queryByText('Confidential')).toBeNull();
+  expect(screen.queryByText('Recently viewed')).toBeNull();
+});

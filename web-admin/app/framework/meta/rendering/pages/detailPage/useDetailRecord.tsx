@@ -1,4 +1,7 @@
 import { useCallback, useEffect } from 'react';
+import { useI18n } from '~/contexts/I18nContext';
+import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
+import DETAIL_TEXT from './DetailRecord.i18n.json';
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
 import {
@@ -52,6 +55,7 @@ export function useDetailRecord({
   tableName,
   rawData,
 }: UseDetailRecordArgs) {
+  const { locale } = useI18n();
   useEffect(() => {
     if ((!routeRecordPid && !hasApiSingletonRecordSource) || !recordModelCode) {
       setRecordLoading(false);
@@ -169,7 +173,7 @@ export function useDetailRecord({
   // Flow refresh must reject incomplete reads before exiting edit mode or clearing drafts.
   const reloadRecordStrict = useCallback(async (): Promise<void> => {
     if ((!routeRecordPid && !hasApiSingletonRecordSource) || !recordModelCode)
-      throw new Error('Detail record refresh is unavailable');
+      throw new Error(getLocalizedText(DETAIL_TEXT.unavailable, locale));
     const currentRecordPid = routeRecordPid;
     const currentModelCode = recordModelCode;
     const recordPath = (schema as any)?.extension?.dataSource?.recordPath;
@@ -201,10 +205,11 @@ export function useDetailRecord({
       (model, pid, record, auth) =>
         enrichDetailRecordDisplayFields(model, pid, record, auth, modelFieldMap, schema),
     );
-    if (!snapshot) throw new Error('Detail record refresh failed');
+    if (!snapshot) throw new Error(getLocalizedText(DETAIL_TEXT.failed, locale));
     setRawData(snapshot.rawData);
     setRecordData(snapshot.recordData);
   }, [
+    locale,
     routeRecordPid,
     recordModelCode,
     token,

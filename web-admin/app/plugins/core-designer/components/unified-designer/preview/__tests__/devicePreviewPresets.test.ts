@@ -10,7 +10,7 @@ import {
 describe('device preview presets (D7 — mini-program dual preview)', () => {
   it('ships full / mobile / wechat / alipay presets, full first (default)', () => {
     const ids = DEVICE_PREVIEW_PRESETS.map((p) => p.id);
-    expect(ids).toEqual(['full', 'mobile', 'wechat', 'alipay']);
+    expect(ids).toEqual(['full', 'tablet', 'mobile', 'wechat', 'alipay']);
     expect(DEFAULT_DEVICE_PREVIEW_ID).toBe('full');
   });
 

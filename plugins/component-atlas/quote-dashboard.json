@@ -3,7 +3,7 @@
   "version": 1,
   "dashboard": {
     "title": "华辰制造 · 交付报价驾驶舱",
-    "description": "交付范围、人员投入与费用分布。点击报价合计查看原单。",
+    "description": "报价以人民币计，投入按人日统计。点击报价合计查看原单。",
     "layoutConfig": {
       "columns": 12,
       "rowHeight": 64,
@@ -15,9 +15,9 @@
         "id": "category-filter",
         "type": "smart-filter-bar",
         "componentType": "smart-filter-bar",
-        "x": 8,
+        "x": 9,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 2,
         "props": {},
         "config": {
@@ -70,8 +70,8 @@
         "type": "smart-number-card",
         "componentType": "smart-number-card",
         "x": 0,
-        "y": 2,
-        "w": 4,
+        "y": 0,
+        "w": 3,
         "h": 2,
         "props": {},
         "config": {
@@ -118,9 +118,9 @@
         "id": "line-count",
         "type": "smart-number-card",
         "componentType": "smart-number-card",
-        "x": 4,
-        "y": 2,
-        "w": 4,
+        "x": 3,
+        "y": 0,
+        "w": 3,
         "h": 2,
         "props": {},
         "config": {
@@ -162,9 +162,9 @@
         "id": "day-count",
         "type": "smart-number-card",
         "componentType": "smart-number-card",
-        "x": 8,
-        "y": 2,
-        "w": 4,
+        "x": 6,
+        "y": 0,
+        "w": 3,
         "h": 2,
         "props": {},
         "config": {
@@ -206,9 +206,9 @@
         "id": "category-share",
         "type": "smart-pie-chart",
         "componentType": "smart-pie-chart",
-        "x": 0,
-        "y": 4,
-        "w": 4,
+        "x": 7,
+        "y": 2,
+        "w": 5,
         "h": 5,
         "props": {},
         "config": {
@@ -260,9 +260,9 @@
         "id": "item-budget",
         "type": "smart-bar-chart",
         "componentType": "smart-bar-chart",
-        "x": 4,
-        "y": 4,
-        "w": 8,
+        "x": 0,
+        "y": 2,
+        "w": 7,
         "h": 5,
         "props": {},
         "config": {
@@ -311,7 +311,7 @@
         "type": "smart-scatter-chart",
         "componentType": "smart-scatter-chart",
         "x": 0,
-        "y": 9,
+        "y": 12,
         "w": 6,
         "h": 5,
         "props": {},
@@ -383,7 +383,7 @@
         "type": "smart-bar-chart",
         "componentType": "smart-bar-chart",
         "x": 6,
-        "y": 9,
+        "y": 12,
         "w": 6,
         "h": 5,
         "props": {},
@@ -432,7 +432,7 @@
         "type": "smart-table-chart",
         "componentType": "smart-table-chart",
         "x": 0,
-        "y": 19,
+        "y": 7,
         "w": 12,
         "h": 5,
         "props": {},
@@ -524,29 +524,12 @@
         }
       },
       {
-        "id": "quote-heading",
-        "type": "smart-rich-text",
-        "componentType": "smart-rich-text",
-        "x": 0,
-        "y": 0,
-        "w": 8,
-        "h": 2,
-        "props": {},
-        "config": {
-          "content": "<p><strong>华辰制造 · 供应链协同平台</strong></p><p>报价以人民币计，工作量按人日统计。</p>",
-          "title": {
-            "zh-CN": "交付计划",
-            "en-US": "Delivery plan"
-          }
-        }
-      },
-      {
         "id": "work-mix",
         "type": "smart-treemap-chart",
         "componentType": "smart-treemap-chart",
         "props": {},
         "x": 0,
-        "y": 14,
+        "y": 12,
         "w": 6,
         "h": 5,
         "config": {
@@ -591,7 +574,7 @@
         "componentType": "smart-pareto-chart",
         "props": {},
         "x": 6,
-        "y": 14,
+        "y": 12,
         "w": 6,
         "h": 5,
         "config": {

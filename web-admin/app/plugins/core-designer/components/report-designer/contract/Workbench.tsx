@@ -544,6 +544,12 @@ export function Workbench({
               </button>
             </>
           )}
+          <button type="button" className={buttonClass} onClick={() => jump('design-review')}>
+            {t('检查与历史', 'Review')}
+          </button>
+          <button type="button" className={buttonClass} onClick={() => jump('design-settings')}>
+            {t('报表设置', 'Settings')}
+          </button>
           <button
             type="button"
             className={buttonClass}

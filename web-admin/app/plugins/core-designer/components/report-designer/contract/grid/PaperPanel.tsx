@@ -366,7 +366,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
             {numeric(t('分片宽 mm', 'Slice width mm'), width, 2000, setWidth)}
             {numeric(t('重复列数', 'Repeat columns'), repeat, doc.layout.columns.length, setRepeat)}
             <button
-              className="rounded-md bg-blue-700 px-3 py-2 text-white disabled:opacity-40"
+              className="report-action"
               onClick={preview}
               disabled={!doc.layout.cells.length || !code}
             >

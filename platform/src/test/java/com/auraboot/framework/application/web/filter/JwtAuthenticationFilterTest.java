@@ -10,7 +10,7 @@ import com.auraboot.framework.saas.config.service.SystemModeService;
 import com.auraboot.framework.tenant.service.TenantMemberService;
 import com.auraboot.framework.user.dao.entity.User;
 import com.auraboot.framework.user.service.UserService;
-import io.jsonwebtoken.ExpiredJwtException;
+
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,7 +85,7 @@ class JwtAuthenticationFilterTest {
 
     @Test
     void languagePacksAllowAnonymousRequestsButValidateSuppliedCredentials() throws Exception {
-        when(jwtUtil.extractIdentifier("expired.token")).thenThrow(new ExpiredJwtException(null, null, "expired"));
+        when(jwtUtil.extractIdentifier("expired.token")).thenThrow(new JwtUtil.ExpiredToken());
         for (String path : List.of("/api/i18n", "/api/i18n/zh-CN")) {
             MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
             request.setServletPath(path);
@@ -179,7 +179,7 @@ class JwtAuthenticationFilterTest {
         MockHttpServletRequest req = req();
         req.addHeader("Authorization", "Bearer some.jwt.token");
         when(jwtUtil.extractIdentifier("some.jwt.token"))
-                .thenThrow(new ExpiredJwtException(null, null, "expired"));
+                .thenThrow(new JwtUtil.ExpiredToken());
         MockHttpServletResponse resp = new MockHttpServletResponse();
 
         filter.doFilter(req, resp, chain);

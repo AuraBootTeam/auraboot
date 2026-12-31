@@ -256,6 +256,8 @@ export default function Header({
   return (
     <>
       <header
+        data-app-bar=""
+        data-search-center={user && !simplified ? (shell || workspace ? 'inset' : 'full') : undefined}
         className={`print-hide fixed top-0 right-0 left-0 z-50 border-b ${themedShell ? 'border-border bg-panel' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'} ${workspace ? 'shadow-none ltr:lg:left-[var(--workspace-sidebar-width)] rtl:lg:right-[var(--workspace-sidebar-width)]' : 'shadow-none'}`}
         style={
           shell
@@ -351,12 +353,11 @@ export default function Header({
             )}
           </div>
 
-          {homeSearch && <CommandPalette />}
+          {(homeSearch || (user && !simplified)) && <CommandPalette />}
 
           {/* Right: toolbar */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            {/* Global search Cmd+K */}
-            {user && !simplified && !homeSearch && <CommandPalette />}
+
 
             {/* AuraBot remains explicitly accessible on business workspaces. */}
             {user && !simplified && (

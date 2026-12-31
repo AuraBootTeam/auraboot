@@ -9,6 +9,7 @@ import { getLegacyCompatibleRecordPid } from '~/framework/meta/utils/publicRecor
 import { ToolbarBlockRenderer } from '../ToolbarBlockRenderer';
 import { Select } from '~/ui/smart/form/Select';
 import type { EnrichedColumnConfig, ResolvedSubTableViewerProps } from './subTableTypes';
+import { capacityRatio } from './capacityRatio';
 import { formatCellValue } from './subTableValues';
 import type { useSubTableState } from './useSubTableState';
 
@@ -88,6 +89,8 @@ type RenderSubTableViewArgs = Pick<
   Pick<ReturnType<typeof useSubTableMutations>, 'handleDeleteRow' | 'handleAddRow'>;
 
 export function renderSubTableView({
+  preferTable,
+  onToggleTable,
   loading,
   columnMetaLoading,
   t,
@@ -147,7 +150,7 @@ export function renderSubTableView({
   handleAddRow,
   saving,
   rows,
-}: RenderSubTableViewArgs) {
+}: RenderSubTableViewArgs & { preferTable?: boolean; onToggleTable?: () => void }) {
   if (loading || columnMetaLoading) {
     return (
       <div className="text-text-3 py-8 text-center text-sm">
@@ -318,7 +321,10 @@ export function renderSubTableView({
     (typeof firstColumn.width === 'number' && firstColumn.width <= 192);
   const pinByDefault = !config.treeConfig && effectiveColumns.length >= 4 && firstColumnFits &&
     ['text', 'string', 'varchar', 'reference'].includes(firstColumnType);
-  const mobileCards = config.mobileLayout === 'cards' && !isEditable && !isSortable;
+  const canStack = !isEditable && !isSortable;
+  const automaticCards = canStack && !config.mobileLayout && !config.treeConfig &&
+    effectiveColumns.length >= 5 && Boolean(onToggleTable);
+  const mobileCards = (config.mobileLayout === 'cards' && canStack) || (automaticCards && !preferTable);
   const pinnedColumn = !isEditable && (config.pinFirstColumn ?? pinByDefault) ? firstColumn?.field : undefined;
   const summaryRows = editingRowId
     ? rows.map((r) => (r.pid || String(r.id)) === editingRowId ? { ...r, ...editingValues } : r)
@@ -338,6 +344,8 @@ export function renderSubTableView({
   const used = totals.find(item => item.field === ceiling?.field);
   const remaining = used ? Number((limit-used.value).toFixed(10)) : NaN;
   const zh = locale.startsWith('zh');
+  const utilization = capacityRatio(used?.value, limit);
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 });
   const formatTotal = new Intl.NumberFormat(locale,{maximumFractionDigits: 10});
   const tableHeader = (
     <thead className={mobileCards ? 'bg-subtle max-md:sr-only' : 'bg-subtle'}>
@@ -380,7 +388,15 @@ export function renderSubTableView({
       className="rounded-card border-border overflow-x-auto border"
       data-testid="subtable-viewer"
     >
-      {used && Number.isFinite(remaining) && <dl data-testid="subtable-capacity" className="sticky start-0 grid grid-cols-2 gap-4 border-b border-border bg-panel p-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] [&_dd]:text-lg [&_dd]:tracking-tight">
+      {automaticCards && (
+        <div className="sticky start-0 flex items-center justify-between border-b border-border bg-panel px-3 py-1 text-sm lg:hidden">
+          <strong>{zh ? '明细' : 'Items'} · {displayRows.length}</strong>
+          <button type="button" className="min-h-10 px-2 text-accent" onClick={onToggleTable} data-testid="subtable-layout-toggle">
+            {zh ? (mobileCards ? '查看表格' : '查看卡片') : (mobileCards ? 'Show table' : 'Show cards')}
+          </button>
+        </div>
+      )}
+      {used && Number.isFinite(remaining) && <dl data-testid="subtable-capacity" className="sticky start-0 grid grid-cols-2 gap-y-3 rounded-t-lg border-b border-border bg-subtle py-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] [&>div]:border-s [&>div]:border-border [&>div]:px-5 [&>div:first-child]:border-0 [&_dd]:text-xl [&_dd]:tracking-tight">
         {totals.map(item => <div key={item.field}>
           <dt className="text-xs text-text-2">{item.label ? getLocalizedText(item.label,locale,t) : resolveColumnLabel(item.field)}</dt>
           <dd className="mt-1 font-semibold tabular-nums text-text">{formatTotal.format(item.value)}</dd>
@@ -388,12 +404,13 @@ export function renderSubTableView({
         <div><dt className="text-xs text-text-2">{zh?'上限':'Limit'}</dt><dd className="mt-1 font-semibold tabular-nums text-text">{formatTotal.format(limit)}</dd></div>
         <div><dt className="text-xs text-text-2">{remaining<0?(zh?'超出额度':'Over limit'):(zh?'剩余额度':'Remaining')}</dt><dd className={`mt-1 font-semibold tabular-nums ${remaining<0?'text-status-red':'text-accent'}`}>{formatTotal.format(Math.abs(remaining))}</dd></div>
       </dl>}
-      {used && limit > 0 && Number.isFinite(remaining) && (
-        <div className="sticky start-0 h-1 bg-subtle" aria-hidden="true">
-          <div
-            className={remaining < 0 ? 'h-full bg-red-500' : 'h-full bg-accent'}
-            style={{ width: Math.min(100, Math.max(0, (used.value / limit) * 100)) + '%' }}
-          />
+      {utilization && Number.isFinite(remaining) && (
+        <div className="capacity-meter" data-over={remaining < 0} data-testid="capacity-meter">
+          <span>{zh ? '额度使用率' : 'Limit used'}</span>
+          <span className="capacity-track" aria-hidden="true">
+            <span style={{ width: utilization.width }} />
+          </span>
+          <strong>{percent.format(utilization.ratio)}</strong>
         </div>
       )}
       {toolbarBlock && runtime ? (
@@ -452,6 +469,7 @@ export function renderSubTableView({
         <table
           className={`divide-border min-w-full divide-y ${mobileCards ? 'max-md:block' : ''}`}
           data-testid="subtable-table"
+          data-line-layout={automaticCards && mobileCards ? 'summary' : undefined}
           data-mobile-layout={mobileCards ? 'cards' : undefined}
         >
           {tableHeader}
@@ -534,6 +552,9 @@ export function renderSubTableView({
                       }
 
                       // --- Read mode ---
+                      const share = utilization && col.field === used?.field && !isEditable
+                        ? capacityRatio(row[col.field], limit)
+                        : null;
                       const referenceDisplayValue = getReferenceDisplayValue(row, col);
                       return (
                         <td
@@ -541,10 +562,14 @@ export function renderSubTableView({
                           className={`text-text-2 px-4 py-2 text-sm ${mobileCards ? 'max-md:static max-md:grid max-md:grid-cols-[6rem_minmax(0,1fr)] max-md:gap-3 max-md:py-1.5 max-md:text-left max-md:[overflow-wrap:anywhere]' : ''} ${cellAlign}${
                             canInlineEdit ? 'hover:bg-hover cursor-pointer' : ''
                           } ${col.field === pinnedColumn ? 'bg-panel sticky left-0 z-10 break-words' : ''}`}
+                          data-line-role={col.field === firstColumn?.field ? 'title' : col.field === used?.field ? 'measure' : 'value'}
+                          data-capacity-share={share?.width}
+                          title={share ? (zh ? '占上限 ' : 'Share of limit ') + percent.format(share.ratio) : undefined}
+                          style={share ? { backgroundSize: share.width + ' 65%' } : undefined}
                           onDoubleClick={canInlineEdit ? () => handleStartEdit(row) : undefined}
                         >
                           {mobileCards && (
-                            <span aria-hidden="true" className="text-text-3 hidden text-xs leading-5 max-md:block">
+                            <span data-line-label="" aria-hidden="true" className="text-text-3 hidden text-xs leading-5 max-md:block">
                               {col.label ? getLocalizedText(col.label, locale, t) : resolveColumnLabel(col.field)}
                             </span>
                           )}

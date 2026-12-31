@@ -10,11 +10,8 @@ import {
   inputClass as input,
   useLabel,
 } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
-import type {
-  Filter,
-  Measure,
-} from '~/plugins/core-designer/components/report-designer/contract/report';
-import { block, dimensions, type Plan } from './exploration';
+import type { Filter } from '~/plugins/core-designer/components/report-designer/contract/report';
+import { fieldMeasure, block, dimensions, type Plan } from './exploration';
 
 type Props = { p: Plan; change: (patch: Partial<Plan>) => void };
 type Axis = 'rows' | 'columns' | 'measures';
@@ -119,20 +116,12 @@ export function ExploreFields({ p, change }: Props) {
     measures: l('指标', 'Measures'),
   };
   const full = dimensions(p).length + measures.length >= 10;
-  function put(axis: Axis, id: string) {
+  function put(axis: Axis, id: string, before?: string) {
     const f = ds.fields.find((a) => a.id === id);
     if (!f) return;
     if (axis === 'measures') {
       if (full || measures.length >= 8) return;
-      const m: Measure = {
-        id: uid(),
-        dataset: ds.id,
-        kind: 'aggregate',
-        op: numeric(f) ? 'sum' : 'count',
-        field: id,
-        label: f.label,
-        format: { kind: 'number', scale: 2 },
-      };
+      const m = fieldMeasure(ds, f, uid());
       if (measures.some((a) => a.label === f.label)) {
         set(measures.find((a) => a.label === f.label)!.id);
         return;
@@ -143,7 +132,9 @@ export function ExploreFields({ p, change }: Props) {
         rows: p.rows.filter((x) => x !== id),
         columns: p.columns.filter((x) => x !== id),
       };
-      next[axis].push(id);
+      const at = before ? next[axis].indexOf(before) : -1;
+      if (before === id) return;
+      next[axis].splice(at < 0 ? next[axis].length : at, 0, id);
       change(next);
     }
   }
@@ -153,8 +144,11 @@ export function ExploreFields({ p, change }: Props) {
     set(undefined);
   };
   return (
-    <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-[17rem_minmax(0,1fr)]">
+    <div className="analysis-fields grid grid-cols-1 gap-4 @2xl:grid-cols-[17rem_minmax(0,1fr)]">
       <aside className="space-y-3 rounded-xl bg-slate-50 p-3">
+        <h3>
+          {l('数据字段', 'Fields')} · {ds.fields.length}
+        </h3>
         <input
           type="search"
           className={input + ' w-full'}
@@ -199,8 +193,55 @@ export function ExploreFields({ p, change }: Props) {
             </details>
           ))}
         </div>
+        {query && !ds.fields.some((f) => f.label.toLowerCase().includes(query.toLowerCase())) && (
+          <button type="button" className={btn} onClick={() => search('')}>
+            {l('无匹配 · 清除搜索', 'No matches · Clear search')}
+          </button>
+        )}
       </aside>
       <div className="min-w-0 space-y-3">
+        <h3>{l('分组与指标', 'Grouping and measures')}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <label>
+            {l('快速分组', 'Quick group')}{' '}
+            <select
+              className={input}
+              disabled={full && !p.rows.length}
+              value={p.rows[0] ?? ''}
+              onChange={(e) => {
+                const id = e.target.value;
+                change({
+                  rows: [id, ...p.rows.slice(1).filter((k) => k !== id)],
+                  columns: p.columns.filter((k) => k !== id),
+                });
+              }}
+            >
+              <option disabled value="">
+                {l('选择首个行维度', 'Choose first row field')}
+              </option>
+              {ds.fields
+                .filter((f) => !numeric(f) || p.rows.includes(f.id))
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {!dimensions(p).length && (
+            <div className="flex flex-wrap gap-2">
+              {ds.fields
+                .filter((f) => !numeric(f))
+                .sort((a, b) => Number(b.type === 'date') - Number(a.type === 'date'))
+                .slice(0, 3)
+                .map((f) => (
+                  <button key={f.id} className={btn} onClick={() => put('rows', f.id)}>
+                    {l('推荐分组', 'Suggested')} · {f.label}
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
         {(['rows', 'columns', 'measures'] as const).map((a) => (
           <div
             data-testid={'axis-' + a}
@@ -248,6 +289,12 @@ export function ExploreFields({ p, change }: Props) {
                     key={id}
                     draggable
                     onDragStart={(e) => e.dataTransfer.setData('text/plain', id)}
+                    onDrop={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      put(a, e.dataTransfer.getData('text/plain'), id);
+                    }}
+                    title={l('拖到此处插入，点击移除', 'Drop to insert before, click to remove')}
                     onClick={() => change({ [a]: p[a].filter((k) => k !== id) })}
                   >
                     {ds.fields.find((f) => f.id === id)?.label} ×

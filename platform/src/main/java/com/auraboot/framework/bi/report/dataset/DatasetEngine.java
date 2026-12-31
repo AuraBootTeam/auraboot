@@ -320,6 +320,12 @@ public class DatasetEngine {
 
     public GridAnalysis.Result analyze(
             String code, JsonNode doc, Map<String, JsonNode> supplied, GridAnalysis.Query query) {
+        return analyze(code, doc, supplied, query, false);
+    }
+
+    public GridAnalysis.Result analyze(
+            String code, JsonNode doc, Map<String, JsonNode> supplied,
+            GridAnalysis.Query query, boolean exporting) {
         var tenant = MetaContext.getCurrentTenantId();
         var plan =
                 ReportCompilation.bindDocument(code, doc, k -> storage.findByCode(tenant, k))
@@ -345,7 +351,7 @@ public class DatasetEngine {
                         .orElseThrow()
                         .spec();
         check(!"semantic".equals(ds.at("/source/kind").asText()), "NO_DETAIL_FALLBACK");
-        var output = new GridAnalysis(ds, layout.path("analysis"), query);
+        var output = new GridAnalysis(ds, layout.path("analysis"), query, exporting);
         var batch = batches.open(doc);
         int limit =
                 Math.min(

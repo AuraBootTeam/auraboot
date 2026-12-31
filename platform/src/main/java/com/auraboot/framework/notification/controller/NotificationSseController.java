@@ -71,13 +71,17 @@ public class NotificationSseController {
         });
 
         // Send initial unread count immediately after connection
+        int unreadCount = notificationQueryService.getUnreadCount(userId);
         try {
-            int unreadCount = notificationQueryService.getUnreadCount(userId);
             notificationSseService.sendInitialCount(emitter, unreadCount);
             // Send connectionId for data sync subscription binding
             emitter.send(SseEmitter.event()
                     .name("data-sync-connected")
                     .data(Map.of("connectionId", connectionId)));
+        } catch (IllegalStateException e) {
+            // A fourth tab can retire this emitter while the initial query is running.
+            if (!notificationSseService.wasEvicted(emitter)) throw e;
+            cleanup.run();
         } catch (IOException e) {
             log.warn("Failed to send initial events to user {}: {}", userId, e.getMessage());
         }

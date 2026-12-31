@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useMemo, type ComponentType } from 'react';
+import Display from '~/ui/smart/display/Display';
 import type { InitialPage } from '../../hooks/useSchemaLoader';
 import type { UnifiedSchema } from '../../schemas/types';
 
@@ -83,7 +84,11 @@ export const ComponentLoader: React.FC<ComponentLoaderProps> = ({
   // Keep the same subtree after a pending import resolves, even if a parent
   // re-renders. A live cache lookup here would remount it and drop focus.
   const Ready = useMemo(
-    () => componentCache.get(nameResolutionCache.get(componentName) ?? componentName),
+    // Plain read-only facts must remain visible if the lazy control registry
+    // fails to download after the record has already arrived.
+    () => /^(smart)?display$/i.test(componentName)
+      ? Display
+      : componentCache.get(nameResolutionCache.get(componentName) ?? componentName),
     [componentName],
   );
   if (Ready) return <Ready {...sanitizeRuntimeComponentProps(props)} />;
@@ -135,7 +140,7 @@ function PendingControl({ componentName, props = {}, fallback }: ComponentLoader
   if (!Component) {
     return (
       fallback || (
-        <div className="flex items-center justify-center p-4">
+        <div data-control-loading="" className="flex items-center justify-center p-4">
           <span className="loading loading-spinner loading-sm"></span>
           <span className="text-text-2 ml-2 text-sm">Loading {componentName}...</span>
         </div>

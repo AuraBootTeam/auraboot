@@ -5,6 +5,7 @@
  * Reads calendar configuration from ViewConfig and renders the FullCalendar component.
  */
 
+import './calendar-view.css';
 import { useI18n } from '~/contexts/I18nContext';
 import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import FullCalendar from '@fullcalendar/react';
@@ -48,6 +49,7 @@ interface CalendarEvent {
   start: string;
   end?: string;
   backgroundColor?: string;
+  textColor?: string;
   borderColor?: string;
   extendedProps?: Record<string, unknown>;
 }
@@ -188,7 +190,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           title: titleVal,
           start: startVal,
           end: endVal || undefined,
-          backgroundColor: color,
+          backgroundColor: color + '1c',
+          textColor: 'var(--color-text, #183553)',
           borderColor: color,
           extendedProps: record,
         });
@@ -300,7 +303,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   return (
-    <div className={cn('rounded-lg border border-gray-200 bg-white p-4', className)}>
+    <div className={cn('saved-calendar record-surface border border-border bg-panel p-2 sm:p-4', className)}>
       {loading && (
         <div className="mb-2 flex items-center justify-center py-2">
           <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />
@@ -340,7 +343,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         editable={true}
         selectable={true}
         selectMirror={true}
-        dayMaxEvents={true}
+        dayMaxEvents={3}
+        moreLinkContent={({ num }) => zh ? `另有 ${num} 项` : `+${num} more`}
+        eventDidMount={({ el, event }) => { el.title = event.title; }}
         eventClick={handleEventClick}
         eventDrop={handleEventDrop}
         select={handleDateSelect}

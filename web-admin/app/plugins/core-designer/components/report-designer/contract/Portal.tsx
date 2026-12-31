@@ -16,6 +16,9 @@ export type Place = {
 type Item = { pid: string; place: Place; fill?: boolean };
 type Visit = { pid: string; favorite: boolean; seen?: string };
 const api = '/api/report-portal';
+export function verifyShare(pid: string) {
+  return send({ action: 'SHARE', pid });
+}
 function send(body: unknown, admin = false) {
   return request<boolean>(api + (admin ? '/admin' : ''), {
     method: 'POST',
@@ -89,7 +92,7 @@ export function usePortal<T extends Item>(items?: T[]) {
   }
   async function share(pid: string) {
     try {
-      await send({ action: 'SHARE', pid });
+      await verifyShare(pid);
       const url = new URL('/reports/view/' + encodeURIComponent(pid), location.origin).href;
       try {
         await navigator.clipboard.writeText(url);
@@ -113,11 +116,7 @@ export function usePortal<T extends Item>(items?: T[]) {
         <button
           key={id}
           aria-pressed={mode === id}
-          className={
-            mode === id
-              ? 'rounded bg-blue-700 px-3 py-2 text-white'
-              : 'rounded px-3 py-2 hover:bg-slate-100'
-          }
+          className={mode === id ? 'report-action' : 'rounded px-3 py-2 hover:bg-slate-100'}
           onClick={() => select(id)}
         >
           {title}
@@ -167,7 +166,7 @@ export function usePortal<T extends Item>(items?: T[]) {
       </div>
     );
   }
-  return { rows, navigation, actions, mode };
+  return { rows, navigation, actions, mode, message };
 }
 type Policy = {
   folder: string;

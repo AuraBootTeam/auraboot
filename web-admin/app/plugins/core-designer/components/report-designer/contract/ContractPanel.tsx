@@ -1,3 +1,4 @@
+import './designer-workspace.css';
 import { TeamSections } from './TeamSections';
 import { OutputCheck } from './OutputCheck';
 import { inspectOutput } from './outputPolicy';
@@ -46,7 +47,7 @@ export type Preview = {
   diagnostic?: { code: string; pointer: string };
 };
 const api = '/api/report-definitions';
-const primary = 'rounded-md bg-blue-700 px-4 py-2 text-white disabled:opacity-40';
+const primary = 'report-action';
 const secondary = 'rounded-md border bg-white px-4 py-2 disabled:opacity-50';
 
 export function ContractPanel({
@@ -414,6 +415,7 @@ export function ContractPanel({
   const content = (
     <main
       ref={root}
+      data-design={manage && !recover.entry && !reading ? doc?.layout.kind : undefined}
       data-focus={wide || undefined}
       className={
         (wide ? 'fixed inset-0 z-50 ' : 'flex-1 ') +
@@ -423,11 +425,14 @@ export function ContractPanel({
       {reading && <div ref={setPreview} className="mx-auto max-w-screen-2xl" />}
       <div
         hidden={reading}
+        data-design-flow
         className={'mx-auto space-y-2 ' + (layout ? 'max-w-screen-2xl' : 'max-w-5xl')}
       >
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-baseline gap-2">
-            <p className="order-last text-xs text-slate-500">Report DSL · 2.1.0</p>
+            <p className="order-last text-xs text-slate-500">
+              {doc ? (doc.layout.kind === 'block' ? 'Block' : 'CellGrid') : 'Report DSL · 2.1.0'}
+            </p>
             <h1 className="text-xl font-semibold">
               {doc?.title || text({ zh: '导入报表模板', en: 'Import report template' })}
             </h1>
@@ -470,6 +475,7 @@ export function ContractPanel({
               {text({ zh: '返回报表目录', en: 'Back to library' })}
             </button>
           )}
+          {manage && doc && !recover.entry && <div ref={setDock} className="design-dock" />}
         </header>
         {manage && !recover.entry && doc && (
           <Dialogue
@@ -499,7 +505,10 @@ export function ContractPanel({
             restore={loadDraft}
           />
         )}
-        <div className="flex flex-wrap items-center gap-2 empty:hidden [&>details[open]]:basis-full [&>div:has(details[open])]:basis-full">
+        <div
+          data-testid="design-review"
+          className="flex flex-wrap items-center gap-2 empty:hidden [&>details[open]]:basis-full [&>div:has(details[open])]:basis-full"
+        >
           {manage && !recover.entry && doc && (
             <>
               <TeamSections
@@ -584,9 +593,6 @@ export function ContractPanel({
             />
           )}
         </div>
-        {manage && doc && !recover.entry && (
-          <div ref={setDock} className="relative z-20 lg:sticky lg:top-0" />
-        )}
         {(conflict || !!recover.newer) && !recover.entry && doc && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
             <label>
@@ -700,7 +706,10 @@ export function ContractPanel({
           </section>
         )}
         {!recover.entry && manage && (
-          <section className="flex flex-wrap items-end gap-4 rounded-xl border bg-white p-5">
+          <section
+            data-testid="design-settings"
+            className="flex flex-wrap items-end gap-4 rounded-xl border bg-white p-5"
+          >
             <label className="grid gap-2">
               {text({ zh: '报表编码', en: 'Report code' })}
               <input
@@ -983,7 +992,7 @@ export function ContractPanel({
           </>
         )}
         {!recover.entry && manage && doc?.layout.kind === 'block' && (
-          <fieldset disabled={busy} className="min-w-0">
+          <fieldset disabled={busy} className="design-block-host min-w-0">
             <ModelFocus.Provider value={modelFocus}>
               <BlockEditor
                 key={generation}

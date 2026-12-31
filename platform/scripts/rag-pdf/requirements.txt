@@ -1,0 +1,6 @@
+numpy==1.26.4
+opencv-python==4.11.0.86
+rapidocr-onnxruntime==1.4.4
+rapid-layout==0.4.0
+rapid-table==0.3.0
+onnxruntime==1.23.2

@@ -27,7 +27,7 @@ import { localTrial, type Snapshot } from './localTrial';
 import { formatDecimal } from '../CalendarPreview';
 import { TrialPanel } from './TrialPanel';
 import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, GripVertical, Redo2, Undo2, X } from 'lucide-react';
+import { Check, Download, GripVertical, X } from 'lucide-react';
 import type { CellGridReport, Cell } from '../report';
 import { GridError, Coordinates, address, columnName, rectangle, type Point } from './coordinates';
 import {
@@ -120,7 +120,7 @@ export function GridEditor({
   const [zoom, setZoom] = useState(100);
   const [draft, setDraft] = useState<string | undefined>(initialInput?.text);
   const [error, setError] = useState<GridError>();
-  const { past, future } = journal.log;
+
   const input = useRef<HTMLInputElement>(null);
   const table = useRef<HTMLTableElement>(null);
   const composing = useRef(false);
@@ -190,6 +190,28 @@ export function GridEditor({
     reset();
     setPosition(undefined);
   }
+  const [destination, locate] = useState('');
+  function gotoAddress(raw: string) {
+    const tokens = raw.trim().toUpperCase().split(':');
+    const points = tokens.map((token) => {
+      const m = /^([A-Z]{1,4})([1-9]\d{0,5})$/.exec(token);
+      if (!m) return;
+      return {
+        r: Number(m[2]) - 1,
+        c: Array.from(m[1]).reduce((n, v) => n * 26 + v.charCodeAt(0) - 64, 0) - 1,
+      };
+    });
+    const start = points[0],
+      end = points.at(-1);
+    if (!start || !end || tokens.length > 2 || !idx.contains(start) || !idx.contains(end))
+      return false;
+    single({ start, end });
+    locate('');
+    requestAnimationFrame(() =>
+      table.current?.querySelector<HTMLElement>('[data-slot="' + address(start) + '"]')?.focus(),
+    );
+    return true;
+  }
   function caption(c?: Cell): string {
     if (!c) return '';
     const n = c.content;
@@ -235,6 +257,28 @@ export function GridEditor({
       return [];
     }
   }, [value, idx]);
+  const [trail, trace] = useState<string[]>([]);
+  function jump(id: string) {
+    if (editing || !idx.owners.has(id)) return;
+    const owner = idx.owner(id),
+      q = owner.point(id);
+    if (owner !== idx) setPosition(owner.grid.sheet?.position);
+    single(selection(q));
+    setPick(undefined);
+    requestAnimationFrame(() =>
+      table.current?.querySelector<HTMLElement>('[data-slot="' + address(q) + '"]')?.focus(),
+    );
+  }
+  const links = [...new Set(refs)].map((id) => ({ id, label: t('公式', 'Formula') }));
+  if (cell)
+    for (const side of ['left', 'top'] as const) {
+      const parent = cell.scope[side];
+      if (parent.mode === 'explicit')
+        links.push({
+          id: parent.cell,
+          label: side === 'left' ? t('左父格', 'Left parent') : t('上父格', 'Top parent'),
+        });
+    }
   const prefix = editing && value.startsWith('=') ? /[A-Za-z]+$/.exec(value)?.[0] : '';
   function commit() {
     if (!editing) return true;
@@ -447,20 +491,6 @@ export function GridEditor({
         >
           {anchor ? t('拆分选区', 'Split selection') : t('合并选区', 'Merge selection')}
         </button>
-        <select
-          className={buttonClass}
-          aria-label={t('画布比例', 'Canvas scale')}
-          value={zoom}
-          onChange={(e) => setZoom(Number(e.target.value))}
-        >
-          {Array.from(new Set([50, 75, 85, 100, 125, 150, 200, zoom]))
-            .sort((a, b) => a - b)
-            .map((n) => (
-              <option key={n} value={n}>
-                {n}%
-              </option>
-            ))}
-        </select>
       </StudioTools>
       <BookTabs
         range={range}
@@ -518,25 +548,7 @@ export function GridEditor({
           <DetailBinding key={p.r + ':' + p.c} doc={doc} point={p} run={run} />
         )}
       </fieldset>
-      <div className="flex flex-wrap items-center gap-1.5 border-b p-2">
-        <button
-          className={buttonClass}
-          disabled={!past.length || editing}
-          aria-label={t('撤销', 'Undo')}
-          data-report-command="undo"
-          onClick={() => moveHistory(-1)}
-        >
-          <Undo2 size={17} />
-        </button>
-        <button
-          className={buttonClass}
-          disabled={!future.length || editing}
-          aria-label={t('重做', 'Redo')}
-          data-report-command="redo"
-          onClick={() => moveHistory(1)}
-        >
-          <Redo2 size={17} />
-        </button>
+      <div className="design-actions flex flex-wrap items-center gap-1.5 border-b p-2">
         <HistoryMenu log={journal.log} move={moveHistory} disabled={editing} />
         {(['rows', 'columns'] as const).map((axis) => (
           <select
@@ -680,7 +692,7 @@ export function GridEditor({
           value={zoom}
           onChange={(e) => setZoom(Number(e.target.value))}
         >
-          {[60, 75, 90, 100, 125, 150].map((z) => (
+          {[50, 60, 75, 85, 90, 100, 125, 150, 200].map((z) => (
             <option key={z} value={z}>
               {z}%
             </option>
@@ -695,8 +707,82 @@ export function GridEditor({
           {t('导出模板', 'Export template')}
         </button>
       </div>
-      <div className="flex items-center gap-2 border-b px-3 py-2">
-        <span className="w-16 font-mono font-semibold text-blue-700">{address(p)}</span>
+      <div className="design-formula flex items-center gap-2 border-b px-3 py-2">
+        {!editing && (links.length > 0 || trail.length > 0) && (
+          <details className="relative">
+            <summary className="cursor-pointer">
+              {t('追踪引用', 'References')} ({links.length})
+            </summary>
+            <div className="absolute z-30 grid max-h-56 w-52 gap-1 overflow-auto rounded-lg border bg-white p-2 shadow-lg">
+              {trail.length > 0 && (
+                <button
+                  className={buttonClass}
+                  onClick={() => {
+                    jump(trail.at(-1)!);
+                    trace(trail.slice(0, -1));
+                  }}
+                >
+                  {t('回到来源', 'Go back')}
+                </button>
+              )}
+              {links.map(({ id, label }, i) => {
+                const refValue = local.values.get(id);
+                return (
+                  <span key={i} className="inline-flex items-center gap-1">
+                    <button
+                      className={buttonClass}
+                      key={i}
+                      disabled={!idx.owners.has(id)}
+                      onClick={() => {
+                        if (cell) trace([...trail.slice(-19), cell.id]);
+                        jump(id);
+                      }}
+                    >
+                      {label} · {idx.owners.has(id) ? idx.label(id) : t('引用失效', 'Unavailable')}
+                    </button>
+                    <small className="font-mono">
+                      {refValue?.kind === 'number' || refValue?.kind === 'text'
+                        ? (refValue.value ?? '—')
+                        : refValue?.kind === 'error'
+                          ? t('计算错误', 'Error')
+                          : t('运行时取值', 'Runtime value')}
+                    </small>
+                  </span>
+                );
+              })}
+            </div>
+          </details>
+        )}
+        <input
+          className="w-24 rounded border bg-white px-1 font-mono font-semibold text-blue-700"
+          aria-label={t('定位单元格或区域', 'Go to cell or range')}
+          value={destination}
+          placeholder={address(p)}
+          disabled={editing}
+          onChange={(e) => {
+            e.target.setCustomValidity('');
+            locate(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!gotoAddress(destination)) {
+                e.currentTarget.setCustomValidity(
+                  t(
+                    '请输入表内地址，例如 A1 或 A1:B3',
+                    'Enter an address in this sheet, e.g. A1 or A1:B3',
+                  ),
+                );
+                e.currentTarget.reportValidity();
+              }
+            }
+            if (e.key === 'Escape') {
+              locate('');
+              e.currentTarget.setCustomValidity('');
+            }
+          }}
+        />
         <span className="font-serif text-base text-slate-500 italic">fx</span>
         <input
           ref={input}
@@ -761,7 +847,7 @@ export function GridEditor({
           {formulaHint}
         </p>
       )}
-      <fieldset disabled={editing}>
+      <fieldset className="design-format" disabled={editing}>
         <SheetTools
           idx={idx}
           doc={doc}
@@ -875,7 +961,7 @@ export function GridEditor({
         </div>
       )}
       {prefix && (
-        <div className="flex gap-2 px-3">
+        <div className="design-completion flex gap-2 px-3">
           {functions
             .filter((f) => f.startsWith(prefix.toUpperCase()))
             .map((f) => (
@@ -896,7 +982,7 @@ export function GridEditor({
           {editing && error.at + 1}
         </div>
       )}
-      <div className="grid grid-cols-[minmax(0,1fr)_13rem] max-md:grid-cols-1">
+      <div className="design-stage grid-stage grid grid-cols-[minmax(0,1fr)_13rem] max-md:grid-cols-1">
         <div className="min-w-0">
           <div className="flex max-h-28 flex-wrap items-center gap-1.5 overflow-auto border-b px-3 py-2">
             <strong className="mr-1 text-xs">{t('数据绑定', 'Bind data')}</strong>
@@ -916,7 +1002,7 @@ export function GridEditor({
               </button>
             ))}
           </div>
-          <div className="max-h-[58vh] overflow-auto">
+          <div className="design-scroll max-h-[58vh] overflow-auto">
             <table
               ref={table}
               tabIndex={-1}
@@ -963,6 +1049,32 @@ export function GridEditor({
                   setBrush(undefined);
                   show(undefined);
                   filling.current = false;
+                  return;
+                }
+                if (
+                  key === 'Home' ||
+                  key === 'End' ||
+                  ((e.ctrlKey || e.metaKey) &&
+                    ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key))
+                ) {
+                  e.preventDefault();
+                  const from = e.shiftKey ? s.end : p;
+                  const to = { ...from };
+                  if (key === 'Home' || key === 'End') {
+                    to.c = key === 'Home' ? 0 : grid.columns.length - 1;
+                    if (e.ctrlKey || e.metaKey) to.r = key === 'Home' ? 0 : grid.rows.length - 1;
+                  } else {
+                    const step = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+                    const axis = key === 'ArrowUp' || key === 'ArrowDown' ? 'r' : 'c';
+                    const next = () => ({ ...to, [axis]: to[axis] + step });
+                    const occupied = !!idx.get(to) && idx.contains(next()) && !!idx.get(next());
+                    while (idx.contains(next())) {
+                      if (occupied && !idx.get(next())) break;
+                      to[axis] += step;
+                      if (!occupied && idx.get(to)) break;
+                    }
+                  }
+                  choose(to, e.shiftKey);
                   return;
                 }
                 if (e.ctrlKey || e.metaKey) {
@@ -1176,7 +1288,7 @@ export function GridEditor({
                             background: extending
                               ? '#dbeafe'
                               : (style?.fill ??
-                                (marked ? '#eff6ff' : zone ? '#effcf9' : undefined)),
+                                (marked ? 'var(--report-selected)' : zone ? '#effcf9' : undefined)),
                             outline: zone ? '1px dashed #0d9488' : undefined,
                             outlineOffset: -1,
                             color: style?.color,
@@ -1195,7 +1307,7 @@ export function GridEditor({
                                   ? 'inset 0 0 0 3px #0d9488'
                                   : 'inset 0 0 0 3px #7c3aed'
                                 : current
-                                  ? 'inset 0 0 0 2px #2563eb'
+                                  ? 'inset 0 0 0 2px var(--report-accent)'
                                   : ref
                                     ? 'inset 0 0 0 2px #059669'
                                     : marked

@@ -81,7 +81,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
   const surfaceClass =
     surface === 'bare'
       ? 'flex flex-wrap items-center gap-2'
-      : 'flex flex-wrap items-center gap-2 rounded-control border border-border bg-panel p-3';
+      : 'record-surface flex flex-wrap items-center gap-3 border border-border bg-panel px-4 py-4 sm:px-5';
   const buttonSizeClass = density === 'compact' ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2 text-sm';
 
   const actionButtons = visibleActions.map((actionConfig: any) => {
@@ -159,7 +159,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
 
   const actionBar = title ? (
     <div className={`${surfaceClass} justify-between`} data-testid="workbench-action-bar">
-      <h3 className="text-text text-base font-semibold">{title}</h3>
+      <h3 className="text-text border-accent border-l-[3px] pl-3 text-base font-semibold">{title}</h3>
       <div className={`flex flex-wrap items-center gap-2 ${alignClass}`}>{actionButtons}</div>
     </div>
   ) : (

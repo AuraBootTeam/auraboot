@@ -442,6 +442,12 @@ describe('settings-card field presentation', () => {
 });
 
 describe('collectDetailDictCodes', () => {
+  it('collects dictionary dependencies of a workflow panel read-only fallback', () => {
+    expect(collectDetailDictCodes({ blocks: [{
+      id: 'approval', blockType: 'workflow-panel', fields: [{ field: 'risk', dictCode: 'risk_levels' }],
+    }] }, new Map())).toEqual(['risk_levels']);
+  });
+
   it('preloads the explicit header dictionary for an API projection without model metadata', () => {
     expect(collectDetailDictCodes({ blocks: [], extension: { headerStatusField: 'progress', headerStatusDictCode: 'business_status' } }, new Map())).toEqual(['business_status']);
   });

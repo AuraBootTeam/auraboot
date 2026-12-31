@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createDefaultBlockRegistryV3 } from '../registry/BlockRegistry';
 import { defaultInspectorSchemaRegistry } from '../registry/InspectorSchemaRegistry';
@@ -329,13 +329,17 @@ describe('E2 batch — designer runtime representative previews', () => {
         blockType: 'form-wizard',
         steps: [
           { key: 'base', label: 'Basics', blocks: [] },
-          { key: 'review', label: 'Review', blocks: [] },
+          { key: 'review', label: 'Review', blocks: [{ id: 'review_step', blockType: 'form-section', title: 'Review details' }] },
         ],
       } as unknown as DslBlockV3,
       'form',
     );
     expect(screen.getByTestId('runtime-form-wizard-step-base')).toHaveTextContent('Basics');
     expect(screen.getByTestId('runtime-form-wizard-step-review')).toHaveTextContent('Review');
+
+    expect(screen.queryByText('Review details')).toBeNull();
+    fireEvent.click(screen.getByTestId('runtime-form-wizard-step-review'));
+    expect(screen.getByText('Review details')).toBeInTheDocument();
 
     renderSingleBlock({ id: 'e2_fw_empty', blockType: 'form-wizard' } as unknown as DslBlockV3, 'form');
     expect(screen.getByTestId('runtime-form-wizard-empty-e2_fw_empty')).toBeInTheDocument();

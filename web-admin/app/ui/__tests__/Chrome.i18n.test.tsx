@@ -75,7 +75,10 @@ describe('Chinese and English chrome use bundled translation copy', () => {
         t={(key) => words[key] || key}
       />,
     );
-    expect(screen.getByRole('navigation', { name: '状态筛选' })).toBeVisible();
+    const navigation = screen.getByRole('navigation', { name: '状态筛选' });
+    expect(navigation).toBeVisible();
+    expect(navigation).toHaveClass('gap-2', 'sm:gap-6', 'overflow-x-auto');
+    expect(screen.getByTestId('tab-all')).toHaveClass('min-w-11', 'shrink-0');
   });
   it('designer outline renders translated titles and type badges', () => {
     view(

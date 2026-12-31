@@ -248,7 +248,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   }
 
   return (
-    <div className={`overflow-auto ${className || ''}`} data-testid="timeline-view">
+    <div className={`rounded-card-lg border border-border bg-panel overflow-auto ${className || ''}`} data-testid="timeline-view">
       <DataLimitBanner
         fetchedCount={data.length}
         totalCount={totalCount}
@@ -258,11 +258,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       <div style={{ minWidth: totalDays * dayWidth + 200, position: 'relative' }}>
         {/* Header row — dates */}
         <div
-          className="sticky top-0 z-10 flex border-b border-gray-200 bg-gray-50"
+          className="sticky top-0 z-10 flex border-b border-border bg-subtle"
           style={{ height: headerHeight }}
         >
           <div
-            className="flex-shrink-0 border-r border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500"
+            className="flex-shrink-0 border-r border-border bg-subtle px-3 py-2 text-xs font-medium text-text-2"
             style={{ width: 200 }}
           >
             {resourceField ? (zh ? '资源' : 'Resource') : zh ? '事项' : 'Items'}
@@ -271,7 +271,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             {dayHeaders.map((dh, i) => (
               <div
                 key={i}
-                className="absolute top-0 border-r border-gray-100 px-1 py-2 text-center text-xs text-gray-400"
+                className="absolute top-0 border-r border-border px-1 py-2 text-center text-xs text-text-2"
                 style={{ left: dh.x, width: dayWidth, height: headerHeight }}
               >
                 {formatDate(dh.date)}
@@ -286,12 +286,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           return (
             <div
               key={resource}
-              className="flex border-b border-gray-100"
+              className="flex border-b border-border"
               style={{ height: rowHeight }}
             >
               {/* Resource label */}
               <div
-                className="flex-shrink-0 truncate border-r border-gray-200 px-3 py-2 text-xs font-medium text-gray-700"
+                className="flex-shrink-0 truncate border-r border-border px-3 py-2 text-xs font-medium text-text"
                 style={{ width: 200 }}
               >
                 {resource}

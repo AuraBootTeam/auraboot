@@ -440,13 +440,14 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
           if (value === null) return [];
           return [{ field: item.field, label: getLocalizedText(item.label, locale, t), value: String(value) }];
         });
+        const title = current.presentation?.resultTitle;
         const message = items.length
-          ? (locale.startsWith('zh') ? '查询结果' : 'Result')
+          ? (title && getLocalizedText(title, locale, t)) || (locale.startsWith('zh') ? '查询结果' : 'Result')
           : (locale.startsWith('zh') ? '未返回可显示的结果，请重新核对。' : 'No displayable result was returned.');
         stateRef.current = {
           ...current, fields: [], preview: undefined, onSubmit: undefined, onCancel: undefined,
           submissionState: { ...result, message },
-          presentation: { ...current.presentation, summary: { columns: 1, items } },
+          presentation: { ...current.presentation, summary: { columns: current.presentation?.resultColumns ?? 1, items } },
         };
         setState(stateRef.current);
         return;

@@ -142,6 +142,7 @@ export function resolveColumnCapabilityDataType(
 }
 
 export interface ListFilterFieldMetadata {
+  excludeSummary?: boolean;
   fieldCode: string;
   label: string;
   fieldType: string;
@@ -181,6 +182,21 @@ export function buildListFilterFieldMetadata(
         fieldCode: column.field,
         label: resolveLabel(column),
         fieldType: resolveColumnCapabilityDataType(column, modelFieldMap),
+        ...((!meta &&
+          /^(integer|decimal|number|int|long|double|float)$/i.test(
+            resolveColumnCapabilityDataType(column, modelFieldMap) ?? '',
+          )) ||
+        (meta &&
+          (meta.visible === false ||
+            meta.uiSchema?.hidden ||
+            meta.feature?.sensitive ||
+            meta.uiSchema?.sensitive ||
+            meta.sensitive ||
+            meta.extension?.sensitive ||
+            meta.uiSchema?.masked ||
+            meta.extension?.masked))
+          ? { excludeSummary: true }
+          : {}),
         dictCode: column.dictCode || meta?.dictCode || meta?.extension?.dictCode || undefined,
         referenceModelCode: referenceModelCode || undefined,
         referenceValueField: String(

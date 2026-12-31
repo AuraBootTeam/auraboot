@@ -13,7 +13,7 @@ import type { ModelFieldDefinition } from '../types';
  *  - root:  the page root drop zone
  */
 export type DragData =
-  | { kind: 'palette-block'; blockType: string }
+  | { kind: 'palette-block'; blockType: string; component?: string }
   | { kind: 'model-field'; field: ModelFieldDefinition }
   | { kind: 'canvas-block'; blockId: string };
 
@@ -181,9 +181,9 @@ export function resolveBlockDropIntent(
 }
 
 export type DragEndAction =
-  | { type: 'add-block-before'; targetBlockId: string; blockType: string }
-  | { type: 'add-block-inside'; parentBlockId: string; blockType: string }
-  | { type: 'add-block-root'; blockType: string }
+  | { type: 'add-block-before'; targetBlockId: string; blockType: string; component?: string }
+  | { type: 'add-block-inside'; parentBlockId: string; blockType: string; component?: string }
+  | { type: 'add-block-root'; blockType: string; component?: string }
   | { type: 'add-field-before'; targetBlockId: string; field: ModelFieldDefinition }
   | { type: 'add-field-inside'; parentBlockId: string; field: ModelFieldDefinition }
   | { type: 'move-before'; movingBlockId: string; targetBlockId: string }
@@ -204,7 +204,7 @@ export function resolveDragEndAction(
 
   if (drop.kind === 'root') {
     if (drag.kind === 'palette-block' && caps.canAddBlockToRoot(drag.blockType)) {
-      return { type: 'add-block-root', blockType: drag.blockType };
+      return { type: 'add-block-root', blockType: drag.blockType, ...(drag.component && { component: drag.component }) };
     }
     return null;
   }
@@ -212,10 +212,10 @@ export function resolveDragEndAction(
   const targetBlockId = drop.blockId;
   if (drag.kind === 'palette-block') {
     if (caps.canAddBlockBeforeTarget(targetBlockId, drag.blockType)) {
-      return { type: 'add-block-before', targetBlockId, blockType: drag.blockType };
+      return { type: 'add-block-before', targetBlockId, blockType: drag.blockType, ...(drag.component && { component: drag.component }) };
     }
     if (caps.canAddBlockToParent(targetBlockId, drag.blockType)) {
-      return { type: 'add-block-inside', parentBlockId: targetBlockId, blockType: drag.blockType };
+      return { type: 'add-block-inside', parentBlockId: targetBlockId, blockType: drag.blockType, ...(drag.component && { component: drag.component }) };
     }
     return null;
   }

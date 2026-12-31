@@ -1,3 +1,4 @@
+import { recordTotals } from '../recordTotals';
 import { BlockRenderer } from '@auraboot/runtime-kernel';
 import { LayoutRenderer } from '~/framework/meta/rendering/layout';
 import React from 'react';
@@ -480,13 +481,13 @@ export function renderListPageResults(
           {/* Table area — extracted to ListTable with DnD column reorder */}
           <ListTable
             columns={tableColumns}
-            mobileLayout={tableBlock?.table?.mobileLayout}
+            mobileLayout={tableBlock?.table?.mobileLayout ?? 'auto'}
             data={displayData}
             loading={loading}
             activeSorts={activeSorts}
             selectedIds={selectedIds}
             workspace={workspace}
-            rowHeight={effectiveRowHeight}
+            rowHeight={effectiveViewConfig?.rowHeight || schemaExtension.rowHeight ? effectiveRowHeight : undefined}
             modelCode={modelCode}
             columnOrder={columnOrder}
             onColumnReorder={handleColumnReorder}
@@ -525,6 +526,15 @@ export function renderListPageResults(
             rowExpansion={tableBlock?.table?.rowExpansion}
           />
 
+          {!workspace && !summaryRowEnabled && !loading && !namedQueryCode && !isApiDatasourcePage && !schemaExtension.hideListToolbar && (() => {
+            const totals = recordTotals(filterFieldMetadata.filter(f => !f.excludeSummary && tableColumns.some((c: ColumnConfig) =>
+              c.field === f.fieldCode && !c.isActionColumn && !c.aggregate && !c.render && !c.cellRenderer && !c.dictCode && (!c.currencyCode || c.currencyCode.toUpperCase() === 'CNY'))), displayData, locale);
+            if (!totals.length) return null;
+            return <div className="record-page-summary" data-testid="record-page-summary">
+              <span>{locale.startsWith('zh') ? '本页 '+displayData.length+' 条' : displayData.length+' on this page'}</span>
+              {totals.map(m=><span key={m.key}>{m.label} <strong>{m.text}</strong></span>)}
+            </div>;
+          })()}
           {/* G7 — misc blocks (chart / description / rich-text / divider /
                   stat-card / etc.) dispatched via BlockRenderer fallback
                   registry. Unknown block types surface a visible placeholder. */}

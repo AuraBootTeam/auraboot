@@ -3,6 +3,9 @@ import { propose, reopen, samePreview } from './ReportDrafts';
 import { describe, it, expect } from 'vitest';
 import {
   start,
+  fieldMeasure,
+  starterPairs,
+  quickStart,
   plan,
   block,
   grid,
@@ -213,4 +216,28 @@ it('reopens both draft layouts after a server round trip with no drill path', ()
     const wire = JSON.parse(JSON.stringify({ ...proposal, levels: null }));
     expect(propose(reopen(wire), mode)).toEqual(proposal);
   }
+});
+
+it('builds a reversible starter from the same field mapping and pinned dataset', () => {
+  const p = start('Orders', example().ds);
+  const [{ axis, metric }] = starterPairs(p);
+  const next = plan({ ...p, rows: [axis.id], measures: [fieldMeasure(p.ds, metric, 'sales')] });
+  expect(next.measures[0]).toMatchObject({ field: 'amount', op: 'sum', dataset: 'orders' });
+  expect(next.ds.source).toEqual(p.ds.source);
+  expect(next.rows).toEqual(['region']);
+  expect(starterPairs(next)).toEqual([]);
+  expect(p.measures).toEqual([]);
+  expect(fieldMeasure(p.ds, axis, 'count')).toMatchObject({ op: 'count' });
+});
+
+it('previews the first suggested grouping without changing source filters or existing plans', () => {
+  const p = start('Orders', example().ds);
+  const q = quickStart(p, 'auto');
+  expect(q.rows).toEqual(['region']);
+  expect(q.measures[0]).toMatchObject({ id: 'auto', field: 'amount', op: 'sum' });
+  expect(q.ds).toEqual(p.ds);
+  expect(p.rows).toEqual([]);
+  expect(quickStart(q, 'new')).toBe(q);
+  const empty = { ...p, ds: { ...p.ds, fields: [] } };
+  expect(quickStart(empty, 'new')).toBe(empty);
 });

@@ -110,6 +110,23 @@ export function resolveStatusTone(color: string | undefined | null): StatusTone 
   return TONE_BY_NAME[key] ?? hexToTone(key) ?? 'gray';
 }
 
+/** Prefer explicit colors. Infer only from semantic dictionary codes and stable values. */
+export function resolveDictionaryTone(code: string, value: unknown, color?: unknown): StatusTone {
+  if (typeof color === 'string' && color.trim()) return resolveStatusTone(color);
+  const key = String(value).trim().toLowerCase();
+  const parts = code.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[._-]/);
+  if (parts.includes('priority')) {
+    if (key === 'urgent' || key === 'critical') return 'red';
+    if (key === 'high') return 'amber';
+    if (key === 'normal') return 'blue';
+    return 'gray';
+  }
+  if (parts.includes('status') || parts.includes('state')) {
+    return Object.hasOwn(TONE_BY_NAME, key) ? TONE_BY_NAME[key] : 'gray';
+  }
+  return 'gray';
+}
+
 /**
  * 色点 + 文字 presentation for a status/tag value.
  *

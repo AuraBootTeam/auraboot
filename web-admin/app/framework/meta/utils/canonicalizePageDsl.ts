@@ -250,6 +250,8 @@ function normalizeRecursiveBlocksForLegacyRuntime(kind: string, blocks: unknown)
 
 function normalizeRecursiveBlockForLegacyRuntime(block: Record<string, any>): Record<string, any> {
   if (block.blockType === 'form-section' || block.blockType === 'detail-section') {
+    // A recursive container may contain already-flat sections.
+    if (!Array.isArray(block.blocks) && Array.isArray(block.fields)) return block;
     const { blocks: childBlocks, props, ...rest } = block;
     return {
       ...rest,

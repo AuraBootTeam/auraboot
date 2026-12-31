@@ -1,0 +1,7 @@
+# P16 held-out manufacturer PDFs
+
+The five suites were selected after freezing the product revision listed in `freeze`. The last item of each set is an unsupported request. Each other row in questions.tsv contains a field name, expected document ID, ordinary answer expression and question after its ID. Relations use the evaluation center fact syntax. Physical PDF pages and extraction spans in check.py are evaluation inputs only. Keep them out of product prompts and indexes. The evidence control supplies a page excerpt without a reference answer. These fixtures are regression data after the first release of scores.
+
+Obtain each original from its sources.tsv and put it in sources/M1.pdf inside the corresponding directory. Run `python3 check.py` with Poppler 26.04.0. The helper validates input hashes and derives the oracle text in memory. PDF and page excerpts are excluded. Do not overwrite a manifest when a publisher revises a file.
+
+The documents cover precision machining, inductive sensing, motion detection, machine vision and magnetic switching. Three manufacturers publish English references here and the questions are in Chinese. The comparison includes translation and layout effects. Several candidates were inaccessible during selection due to server rejection, redirects to HTML, or timeouts. No manufacturer was removed on the basis of product results. Human calibration is tracked separately.

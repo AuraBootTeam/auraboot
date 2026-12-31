@@ -17,6 +17,7 @@ export const formPresentationProperties: PropertySchema<string>[] = [
   {
     key: 'extension.formPresentation.columns',
     label: 'Form columns',
+    description: 'Leave unset for automatic layout. A narrow drawer or dialog stacks fields according to its available width.',
     type: 'number',
     min: 1,
     max: 3,

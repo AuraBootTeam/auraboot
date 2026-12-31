@@ -51,10 +51,10 @@ Lettuce (Redis client, via Spring Boot Data Redis)
   Licensed under Apache License 2.0 / MIT for some sub-modules
   https://github.com/lettuce-io/lettuce-core
 
-JJWT (JSON Web Token for Java)
-  Copyright JJWT contributors
+Nimbus JOSE + JWT
+  Copyright Connect2id Ltd. and contributors
   Licensed under Apache License 2.0
-  https://github.com/jwtk/jjwt
+  https://connect2id.com/products/nimbus-jose-jwt
 
 Caffeine (in-process cache)
   Copyright Ben Manes and contributors
