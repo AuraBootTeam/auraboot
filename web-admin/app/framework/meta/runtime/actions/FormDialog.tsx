@@ -12,6 +12,7 @@ import type { PromptSubmissionFeedback, PromptSubmissionState } from './promptSu
  * - On cancel, calls onCancel() which rejects the action promise
  */
 
+import RecordReferencePicker, { type ReferenceConfig } from './RecordReferencePicker';
 import RecordListField, { validRecordList, type RecordListConfig } from './RecordListField';
 import AddressField from '~/ui/smart/picker/AddressField';
 import { validAddressInput } from './addressInput';
@@ -60,6 +61,11 @@ interface FormOptionConfig {
   options?: FormOptionConfig[];
 }
 
+function textLimit(field: FormFieldConfig): number | undefined {
+  const limit = field.props?.maxLength;
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
+}
+
 interface FormFieldConfig {
   field: string;
   label?: string | Record<string, string>;
@@ -69,6 +75,7 @@ interface FormFieldConfig {
     | 'text'
     | 'address'
     | 'string-map'
+    | 'reference'
     | 'record-list'
     | 'select'
     | 'number'
@@ -514,6 +521,16 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
     );
     for (const field of visibleFields) {
       const value = formData[field.field];
+      const limit = textLimit(field);
+      if (
+        limit !== undefined &&
+        ['text', 'textarea'].includes(field.type ?? 'text') &&
+        typeof value === 'string' &&
+        value.length > limit
+      ) {
+        newErrors[field.field] = getLocalizedText(FORM_DIALOG_TEXT.textTooLong, locale, t);
+        continue;
+      }
       if (
         (field.type ?? 'text') === 'text' &&
         field.props?.pattern !== undefined &&
@@ -681,6 +698,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
 
     const submitted = Object.fromEntries(
       visibleFields.flatMap((field) => {
+        if (field.type === 'reference' && !formData[field.field]) return [];
         const entries: [string, any][] = [
           [
             field.field,
@@ -870,7 +888,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
             ? ({ '--dialog-width': `${state.presentation.width}px` } as React.CSSProperties)
             : undefined
         }
-        className={`${state.presentation ? 'aura-dialog-presentation__panel' : ''} relative mx-4 flex max-h-[calc(100vh-2rem)] w-full scale-100 transform flex-col rounded-lg bg-white opacity-100 shadow-xl transition-all duration-200 dark:bg-gray-800 ${
+        className={`${state.presentation ? 'aura-dialog-presentation__panel' : ''} relative mx-4 flex max-h-[calc(100vh-2rem)] supports-[height:100dvh]:max-h-[calc(100dvh-2rem)] w-full scale-100 transform flex-col rounded-lg bg-white opacity-100 shadow-xl transition-all duration-200 dark:bg-gray-800 ${
           state.fields.some((field) => field.type === 'bom-upload-review')
             ? 'max-w-6xl'
             : hasBusinessGroups
@@ -1041,7 +1059,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                     <label
                       htmlFor={
                         component !== 'memberpicker' &&
-                        ['date', 'datetime', 'select', 'number', 'textarea', 'text'].includes(
+                        ['date', 'datetime', 'select', 'number', 'textarea', 'text', 'reference'].includes(
                           fieldType,
                         )
                           ? `form-dialog-${field.field}-${sourceIndex}`
@@ -1089,8 +1107,21 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                         multiple={field.props?.multiple === true}
                         placeholder={placeholder || undefined}
                       />
+                    ) : fieldType === 'reference' ? (
+                      <div data-testid={`form-dialog-field-${field.field}`}>
+                        <RecordReferencePicker
+                          id={`form-dialog-${field.field}-${sourceIndex}`}
+                          label={label}
+                          field={field.field}
+                          value={formData}
+                          config={field.props as ReferenceConfig}
+                          fetchResult={state.fetchResult}
+                          onChange={(changes) => updateField(field.field, changes[field.field] ?? '')}
+                        />
+                      </div>
                     ) : fieldType === 'record-list' ? (
                       <RecordListField
+                        rowIssues={submissionState?.rowIssues}
                         name={field.field}
                         autoFocus={isFirst}
                         label={label}
@@ -1622,6 +1653,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                       <textarea
                         id={`form-dialog-${field.field}-${sourceIndex}`}
                         aria-label={label}
+                        maxLength={textLimit(field)}
                         aria-required={field.required || undefined}
                         ref={
                           isFirst
@@ -1643,6 +1675,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
                       <input
                         id={`form-dialog-${field.field}-${sourceIndex}`}
                         aria-label={label}
+                        maxLength={textLimit(field)}
                         aria-required={field.required || undefined}
                         aria-invalid={Boolean(error)}
                         aria-describedby={error ? `form-dialog-error-${sourceIndex}` : undefined}
@@ -1714,7 +1747,7 @@ export function FormDialogHost({ takePending }: { takePending?: () => Event | un
 
         {/* Footer */}
         <div
-          className={`flex shrink-0 justify-end gap-3 border-t border-gray-200 px-6 py-4 dark:border-gray-700 ${state.presentation ? 'aura-dialog-presentation__footer' : ''}`}
+          className={`flex shrink-0 flex-wrap justify-end gap-3 border-t border-gray-200 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 dark:border-gray-700 ${state.presentation ? 'aura-dialog-presentation__footer' : ''}`}
         >
           {showCancel && (
             <button

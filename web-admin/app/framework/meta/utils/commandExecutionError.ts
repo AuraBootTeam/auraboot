@@ -1,7 +1,25 @@
 import { resolveCommandErrorMessage } from './commandResponseErrors';
 
+export interface CommandRowIssue {
+  list: string;
+  rowId: string;
+  field: string;
+  message: string;
+}
+
+function rowIssues(raw: unknown): CommandRowIssue[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 256).flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const { list, rowId, field, message } = item;
+    if (![list, rowId, field, message].every((v) => typeof v === 'string' && v.trim() && v.length <= 512)) return [];
+    return [{ list, rowId, field, message }];
+  });
+}
+
 /** Preserve classification for UI recovery without changing request dispatch. */
 export class CommandExecutionError extends Error {
+  readonly rowIssues: CommandRowIssue[];
   readonly httpStatus?: number;
   readonly code?: string;
   readonly context: { errorCode?: string };
@@ -13,6 +31,7 @@ export class CommandExecutionError extends Error {
       body.context && typeof body.context === 'object' && !Array.isArray(body.context)
         ? (body.context as Record<string, unknown>)
         : {};
+    this.rowIssues = rowIssues(context.rowIssues);
     this.httpStatus = typeof body.httpStatus === 'number' ? body.httpStatus : undefined;
     this.code =
       typeof body.code === 'string' || typeof body.code === 'number'

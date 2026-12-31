@@ -160,6 +160,31 @@ describe('FiltersBlockRenderer', () => {
 });
 
 describe('MetricStripBlockRenderer', () => {
+  it('maps queue status colors and only opens valid links in an isolated tab', () => {
+    const record = { state: 'pending', url: 'https://shop.example.com/?store=west' };
+    const runtime = makeRuntime({
+      getContext: () => ({ locale: 'en-US', t: (key: string) => key, record, state: {}, global: {}, form: {} }),
+    });
+    const block = { id: 'checks', blockType: 'metric-strip', variant: 'queue', columns: 2, context: '${record}',
+      metrics: [{ key: 'profile', label: 'Visit', valueField: 'state', linkField: 'url',
+        tone: 'gray', toneMap: { pending: 'amber', ready: 'green' } }] } as any;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      const view = render(<MetricStripBlockRenderer block={block} runtime={runtime} />);
+      expect(screen.getByTestId('metric-strip')).toHaveClass('lg:grid-cols-2');
+      expect(screen.getByText('pending')).toHaveClass('text-status-amber');
+      fireEvent.click(screen.getByTestId('metric-strip-item-profile'));
+      expect(open).toHaveBeenCalledWith(record.url, '_blank', 'noopener,noreferrer');
+      record.url = 'invalid';
+      record.state = 'ready';
+      view.rerender(<MetricStripBlockRenderer block={block} runtime={runtime} />);
+      expect(screen.getByText('ready')).toHaveClass('text-status-green');
+      expect(screen.getByTestId('metric-strip-item-profile')).toBeDisabled();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it('reads nested metrics from the loaded parent record without fetching a second statistics source', () => {
     const record = { summary: { recipients: 5, read: 2, acknowledged: null } };
     const getData = vi.fn(() => { throw new Error('A second data source must not be read'); });
@@ -179,6 +204,17 @@ describe('MetricStripBlockRenderer', () => {
     record.summary.read = 4;view.rerender(<MetricStripBlockRenderer block={block} runtime={runtime} />);
     expect(screen.getByTestId('metric-strip-item-read')).toHaveTextContent('4');expect(getData).not.toHaveBeenCalled();
   });
+  it('fits four compact indicators in two columns on phones', () => {
+    const runtime = makeRuntime({ data: { summary: { count: 12 } } });
+    const block = {
+      id: 'compact-four', blockType: 'metric-strip', density: 'compact', columns: 4,
+      dataSource: 'summary',
+      metrics: ['a','b','c','d'].map(key => ({ key, label: key, valueField: 'count' })),
+    } as unknown as BlockConfig;
+    render(<MetricStripBlockRenderer block={block} runtime={runtime} />);
+    expect(screen.getByTestId('metric-strip')).toHaveClass('min-[360px]:grid-cols-2','xl:grid-cols-4');
+  });
+
   it('renders compact cards for dense operational workbenches', () => {
     const runtime = makeRuntime({ data: { summary: { availableCount: 12 } } });
     const block = {
@@ -806,6 +842,8 @@ describe('WorkbenchActionBarBlockRenderer', () => {
       render(<WorkbenchActionBarBlockRenderer block={block} runtime={runtime} />);
       fireEvent.click(screen.getByTestId('workbench-action-remove'));
       expect(confirm).toBeTypeOf('function');
+      expect(screen.getByTestId('workbench-action-remove')).toBeDisabled();
+      expect(screen.getByTestId('workbench-action-remove')).toHaveTextContent('Remove');
       expect(fetchResult).not.toHaveBeenCalled();
       ctx.state.selectedProduct = { pid: 'product-2', title: 'Another product' };
       ctx.dataSource.media.revision = 'revision-2';
@@ -911,7 +949,12 @@ describe('WorkbenchActionBarBlockRenderer', () => {
 
     const bar = screen.getByTestId('workbench-action-bar');
     expect(bar).not.toHaveClass('border');
-    expect(screen.getByTestId('workbench-action-download')).toHaveClass('text-xs');
+    expect(screen.getByTestId('workbench-action-download')).toHaveClass(
+      'text-xs',
+      'max-sm:min-h-[44px]',
+      'max-sm:min-w-[44px]',
+      'max-sm:text-sm',
+    );
   });
 
   it('renders an optional section title beside the action group', () => {
@@ -1009,14 +1052,17 @@ describe('WorkbenchActionBarBlockRenderer', () => {
 
     render(<WorkbenchActionBarBlockRenderer block={block} runtime={runtime} />);
 
-    fireEvent.click(screen.getByTestId('workbench-action-review_format_with_llm'));
-    expect(screen.getByTestId('workbench-action-review_format_with_llm')).toHaveTextContent(
-      '复核中...',
-    );
+    const action = screen.getByTestId('workbench-action-review_format_with_llm');
+    expect(action).not.toHaveAttribute('aria-busy');
+    fireEvent.click(action);
+    expect(action).toBeDisabled();
+    expect(action).toHaveAttribute('aria-busy', 'true');
+    expect(action).toHaveTextContent('复核中...');
 
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith('LLM 已复核格式，已重新解析 BOM', 'success');
     });
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-busy'));
     expect(runtime.__reload).toHaveBeenCalledWith(['taskSummary']);
   });
 
@@ -1042,6 +1088,8 @@ describe('WorkbenchActionBarBlockRenderer', () => {
           label: 'Convert',
           resultReceipt: {
             title: 'Conversion completed',
+            warningCountField: 'skippedCount',
+            warningDescription: 'Review skipped items',
             fields: [
               {
                 key: 'accounts',
@@ -1090,6 +1138,8 @@ describe('WorkbenchActionBarBlockRenderer', () => {
         'Conversion completed',
       );
     });
+    expect(screen.getByTestId('workbench-result-receipt')).toHaveClass('border-status-amber');
+    expect(screen.getByText('Review skipped items')).toBeVisible();
     expect(screen.getByTestId('workbench-result-receipt-field-accounts')).toHaveTextContent(
       'Accounts created1',
     );

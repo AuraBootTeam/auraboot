@@ -51,6 +51,8 @@ export interface PageExtensionConfig {
   detailHeaderLayout?: LayoutConfig;
   detailBodyOrder?: 'schema';
   /** Opt into tighter workspace detail spacing without changing the navigation shell. */
+  detailAsideWidth?: 'wide';
+  mobileTitleInShell?: boolean;
   detailWorkspaceDensity?: 'compact';
   /** Overrides the utility action menu default for standalone detail pages. */
   compactHeaderActions?: boolean;
@@ -222,9 +224,15 @@ export interface BlockConfig {
   buttons?: ButtonConfig[];
 
   // 表格相关
+  /** Nested record array on the current API snapshot. */
+  rowsField?: string;
+  /** Optional, pre-aggregated series for a metric queue. */
+  history?: { field: string; title: string | LocalizedText };
   table?: TableConfig;
   columns?: number | ColumnConfig[];
   rowActions?: ButtonConfig[];
+  /** Nested native blocks for the focused row, independent of checkbox selection. */
+  detailBlocks?: BlockConfig[];
   /** Desktop data field after which row actions appear. Unknown fields keep the trailing position. */
   rowActionsAfter?: string;
   dataSource?: string | DataSourceConfig;
@@ -843,12 +851,14 @@ export interface SelectionConfig {
   mode: 'single' | 'multiple';
   bind: string;
   defaultFirst?: boolean;
+  initialRouteKey?: string;
   keyField?: string;
   /**
    * Renders exclusive multiple-selection rows as one decision card per group.
    * The bound value remains an array containing at most one row per group.
    */
-  presentation?: 'table' | 'grouped-radio' | 'navigation';
+  presentation?: 'table' | 'grouped-radio' | 'navigation' | 'select' | 'tabs';
+  descriptionField?: string;
   labelField?: string;
   countField?: string;
   searchPlaceholder?: string | LocalizedText;
@@ -870,6 +880,10 @@ export interface SelectionConfig {
    */
   safeField?: string;
   detailBind?: string;
+  /** Only show multi-select when at least one batch operation is authorized. */
+  batchAnyPermission?: string[];
+  /** Clear stale selections on page changes. A separate detailBind receives row clicks. */
+  pageLocal?: boolean;
   idsBind?: string;
   idField?: string;
 }

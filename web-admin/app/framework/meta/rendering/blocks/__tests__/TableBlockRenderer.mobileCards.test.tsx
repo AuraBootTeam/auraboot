@@ -17,7 +17,7 @@ vi.mock('~/framework/meta/hooks/useActionHandler', () => ({
   }),
 }));
 vi.mock('~/contexts/AuthContext', () => ({
-  useAuth: () => ({ token: 'token', hasPermission: () => true }),
+  useAuth: () => ({ token: 'token', hasPermission: (code: string) => code !== 'denied' }),
 }));
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('~/shared/services/http-client', () => ({
@@ -185,4 +185,79 @@ describe('TableBlockRenderer mobile cards', () => {
     expect(screen.getByTestId('table-block')).toBeInTheDocument();
     expect(screen.queryByTestId('table-mobile-cards')).not.toBeInTheDocument();
   });
+});
+
+describe('compact single selection', () => {
+  it.each(['select','tabs'])('binds the full row through %s', presentation => {
+    const second = {...row, pid:'pool-item-2', crm_cpi_account_name:'Example Two'};
+    const schema = runtime([row,second]);
+    render(<TableBlockRenderer runtime={schema} block={{...block,
+      title:'Stores', selection:{...block.selection,presentation,labelField:'crm_cpi_account_name'},
+    } as any} />);
+    if (presentation === 'tabs') fireEvent.click(screen.getByRole('button',{name:'Example Two'}));
+    else fireEvent.change(screen.getByRole('combobox'),{target:{value:'pool-item-2'}});
+    expect(schema.getContext().state.selectedPoolItem).toEqual(second);
+  });
+});
+
+it.each(['pool-item-2', 'foreign', '', { pid: 'pool-item-1' }])(
+  'resolves an explicit navigation hint only against loaded authorized rows (%j)',
+  (hint) => {
+    const second = { ...row, pid: 'pool-item-2' };
+    const host = runtime([row, second]);
+    const state = host.getContext().state as Record<string, unknown>;
+    state.routeContext = { item: hint };
+    const linked = { ...block, selection: { ...block.selection, initialRouteKey: 'item' } };
+    render(<TableBlockRenderer block={linked} runtime={host} />);
+    expect(state.selectedPoolItem).toBe(hint === second.pid ? second : undefined);
+  },
+);
+
+it('keeps page-local checkboxes separate from routed side-panel focus and clears stale rows', () => {
+  const second = { ...row, pid: 'pool-item-2' };
+  const host = runtime([row, second]);
+  const state = host.getContext().state as Record<string, unknown>;
+  state.routeContext = { item: second.pid };
+  const config = { ...block, selection: {
+    mode: 'multiple' as const, bind: 'checked', pageLocal: true, detailBind: 'focused',
+    idsBind: 'targets', initialRouteKey: 'item', defaultFirst: true,
+  } };
+  const view = render(<TableBlockRenderer block={config} runtime={host} />);
+  expect(state.focused).toBe(second);
+  fireEvent.click(screen.getByTestId('table-select-row-' + row.pid));
+  expect(state.checked).toEqual([row]);
+  expect(state.focused).toBe(second);
+  fireEvent.click(screen.getByTestId('table-mobile-card-' + row.pid));
+  expect(state.focused).toBe(row);
+  expect(state.checked).toEqual([row]);
+  const next = runtime([second]);
+  Object.assign(next.getContext().state!, state);
+  view.rerender(<TableBlockRenderer block={config} runtime={next} />);
+  expect(next.getContext().state?.checked).toEqual([]);
+  expect(next.getContext().state?.focused).toBe(second);
+});
+
+it('keeps detail focus but clears hidden batch values and omits forbidden panels', () => {
+  const host = runtime([row]);
+  const state = host.getContext().state as Record<string, unknown>;
+  Object.assign(state, { checked: [row], targets: [row.pid] });
+  const config = { ...block, selection: {
+    mode: 'multiple' as const, bind: 'checked', pageLocal: true, detailBind: 'focused',
+    idsBind: 'targets', batchAnyPermission: ['denied'], defaultFirst: true,
+  }, detailBlocks: [
+    { id: 'history', blockType: 'table', permissionCode: 'denied' },
+    { id: 'actions', blockType: 'workbench-action-bar', actions: [{ permissionCode: 'denied' }] },
+  ] };
+  const view = render(<TableBlockRenderer block={config} runtime={host} />);
+  expect(state.checked).toEqual([]);
+  expect(state.targets).toEqual([]);
+  expect(state.focused).toBe(row);
+  expect(screen.queryByTestId('table-select-row-' + row.pid)).toBeNull();
+  expect(screen.queryByTestId('table-detail-' + row.pid)).toBeNull();
+  view.rerender(<TableBlockRenderer block={{ ...config, selection: {
+    ...config.selection, batchAnyPermission: ['denied', 'granted'],
+  } }} runtime={host} />);
+  fireEvent.click(screen.getByTestId('table-select-row-' + row.pid));
+  expect(state.checked).toEqual([row]);
+  expect(state.targets).toEqual([row.pid]);
 });

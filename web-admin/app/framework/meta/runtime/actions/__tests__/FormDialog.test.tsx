@@ -127,6 +127,24 @@ describe('FormDialog choice fields', () => {
     }
   });
 
+  it.each(['text', 'textarea'] as const)('limits %s and rejects oversized defaults', (type) => {
+    const onSubmit = vi.fn();
+    renderDialog({
+      title: '添加备注',
+      submitLabel: '保存备注',
+      fields: [{ field: 'note', label: '说明', type, props: { maxLength: 3 } }],
+      defaults: { note: '默认值超长' },
+      onSubmit,
+    });
+    const input = screen.getByRole('textbox', { name: '说明' });
+    expect(input).toHaveAttribute('maxlength', '3');
+    fireEvent.click(screen.getByRole('button', { name: '保存备注' }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '已复核' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存备注' }));
+    expect(onSubmit).toHaveBeenCalledWith({ note: '已复核' });
+  });
+
   it('names a required command textarea by its business label and submits its value', () => {
     const onSubmit = vi.fn();
     renderDialog({
@@ -1379,6 +1397,49 @@ describe('FormDialog paged native references', () => {
     selection,
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it('submits only selected IDs for a multi-reference field and preserves an explicit clear', async () => {
+    const fetchResult = vi.fn(async (url: string) => response(
+      url.includes('/selected') ? [choice('a', '甲')] : [choice('b', '乙', { private: true })],
+    ));
+    render(<I18nProvider initialData={{}} initialLocale="zh-CN"><FormDialog /></I18nProvider>);
+    for (const clear of [false, true]) {
+      let result!: Promise<Record<string, any>>;
+      act(() => {
+        result = promptInputForm([{
+          field: 'items', label: '商品', type: 'reference', defaultValue: ['a'],
+          props: { source: '/api/choices', selectedSource: '/api/selected', scope, multiple: true },
+        }], '编辑', fetchResult);
+      });
+      await screen.findByText('甲');
+      fireEvent.click(screen.getByLabelText('商品'));
+      fireEvent.click(await screen.findByRole('button', { name: '乙' }));
+      if (clear) fireEvent.click(screen.getByRole('button', { name: '清除选择' }));
+      fireEvent.click(screen.getByTestId('form-dialog-submit'));
+      await expect(result).resolves.toEqual({ items: clear ? [] : ['a','b'] });
+    }
+  });
+
+  it('submits just the selected scalar reference and omits cleared optional values', async () => {
+    const fetchResult = vi.fn(async (url: string) =>
+      response(url.includes('/selected') ? [] : [choice('a', '客户甲', { private: true })]),
+    );
+    render(<I18nProvider initialData={{}} initialLocale="zh-CN"><FormDialog /></I18nProvider>);
+    for (const clear of [false, true]) {
+      let result!: Promise<Record<string, any>>;
+      act(() => {
+        result = promptInputForm([{
+          field: 'customerPid', label: '客户', type: 'reference',
+          props: { source: '/api/choices', selectedSource: '/api/selected', scope },
+        }], '编辑', fetchResult);
+      });
+      fireEvent.click(screen.getByLabelText('客户'));
+      fireEvent.click(await screen.findByRole('button', { name: '客户甲' }));
+      if (clear) fireEvent.click(screen.getByRole('button', { name: '清除选择' }));
+      fireEvent.click(screen.getByTestId('form-dialog-submit'));
+      await expect(result).resolves.toEqual(clear ? {} : { customerPid: 'a' });
+    }
+  });
 
   it('uses the original prompt transport, pages real totals and assigns an exact composite reference without leaking candidate metadata', async () => {
     const onSubmit = vi.fn();

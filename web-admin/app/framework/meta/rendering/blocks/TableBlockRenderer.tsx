@@ -1,3 +1,4 @@
+import { BlockRenderer } from '@auraboot/runtime-kernel';
 import { resolveRowActionModel } from './rowActionModel';
 import { hasButtonPermissions } from '~/framework/meta/utils/buttonPermissions';
 import { WorkspaceCell } from '~/framework/meta/runtime/renderers/WorkspaceCells';
@@ -194,9 +195,19 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
     token: token || undefined,
   });
 
-  const columns: ColumnConfig[] = Array.isArray(block.columns)
+  const declaredColumns: ColumnConfig[] = Array.isArray(block.columns)
     ? (block.columns as ColumnConfig[])
     : block.table?.columns || [];
+  const preferences = block.props?.columnPreferences;
+  const hidden = preferences?.bind && runtime.getContext().state?.[preferences.bind];
+  const hiddenFields = new Set<string>(
+    Array.isArray(hidden) && Array.isArray(preferences?.fields)
+      ? hidden.filter(field => preferences.fields.includes(field))
+      : [],
+  );
+  const columns = hiddenFields.size
+    ? declaredColumns.filter(column => !hiddenFields.has(column.field))
+    : declaredColumns;
   const rowActions: ButtonConfig[] = Array.isArray(block.rowActions)
     ? (block.rowActions as ButtonConfig[])
     : [];
@@ -319,7 +330,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
     },
     [runtime, inlineEditCommand, inlineEditConfig?.reload, dataSourceId, columns],
   );
-  const rawData = dataSourceId ? readDataSourceRows(runtime, dataSourceId) : [];
+  const rawData = readDataSourceRows(runtime, dataSourceId, block.rowsField);
   const dataSourceState = readDataSourceState(runtime, dataSourceId);
   const statePagination = useTableBlockPagination(
     runtime,
@@ -433,9 +444,33 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
   // Tree configuration — enables expandable hierarchical rows
   const treeConfig: TreeConfig | undefined = block.table?.treeConfig || (block as any).treeConfig;
   const { visibleRows, toggleExpand } = useTreeData(rawData, treeConfig);
-  const selectionConfig = block.table?.selection || (block as any).selection;
+  const configured = block.table?.selection || (block as any).selection;
+  const batchPermissions: unknown = configured?.batchAnyPermission;
+  const focusOnly = configured?.mode === 'multiple' && batchPermissions !== undefined &&
+    !(Array.isArray(batchPermissions) && batchPermissions.some(
+      code => typeof code === 'string' && code.length > 0 && hasPermission(code),
+    ));
+  // Preserve the independent row focus. Never write a single row to the batch array.
+  const selectionConfig = focusOnly
+    ? { ...configured, mode: 'single', bind: configured.detailBind, detailBind: undefined }
+    : configured;
+  useEffect(() => {
+    if (!focusOnly) return;
+    const state = runtime.getContext().state as Record<string, unknown> | undefined;
+    for (const key of [configured.bind, configured.idsBind]) {
+      const current = key && state?.[key];
+      if (Array.isArray(current) && current.length) writeRuntimeState(runtime, key, []);
+    }
+  }, [runtime, focusOnly, configured?.bind, configured?.idsBind]);
   const selectionMode = selectionConfig?.mode || 'single';
   const isMultipleSelection = selectionMode === 'multiple';
+  // Treat a navigation hint as an identity, never as row data or authorization.
+  const pageLocal = isMultipleSelection && selectionConfig?.pageLocal === true;
+  const separateFocus = pageLocal && Boolean(selectionConfig?.detailBind);
+  const routeField = (!isMultipleSelection || separateFocus) && selectionConfig?.initialRouteKey;
+  const routeContext = (runtime.getContext().state as Record<string, any> | undefined)?.routeContext;
+  const routeHint = routeField && routeContext && Object.prototype.hasOwnProperty.call(routeContext, routeField)
+    ? routeContext[routeField] : undefined;
   const defaultFirstSelection = Boolean((selectionConfig as any)?.defaultFirst);
   const exclusiveBy = String((selectionConfig as any)?.exclusiveBy || '').trim();
   const selectionPresentation = String((selectionConfig as any)?.presentation || 'table');
@@ -516,12 +551,51 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
           maxWidth: '100%',
         };
 
+  // A focused row is distinct from the batch selection. Refresh its snapshot on
+  // reload; a collapsed panel stays closed until another row is activated.
+  // A detail consisting entirely of unauthorized controls has no expansion affordance.
+  const details = React.useMemo(() => block.detailBlocks?.filter(child => {
+    if (child.permissionCode && !hasPermission(child.permissionCode)) return false;
+    if (child.blockType !== 'workbench-action-bar') return true;
+    const actions = (child as BlockConfig & { actions?: ButtonConfig[] }).actions;
+    return actions?.some(action => hasButtonPermissions(action, hasPermission));
+  }), [block.detailBlocks, hasPermission]);
+  const focusBind = isMultipleSelection
+    ? details?.length || separateFocus
+      ? selectionConfig?.detailBind
+      : undefined
+    : selectionConfig?.bind;
+  const focused = focusBind ? (context.state as Record<string, any>)?.[focusBind] : undefined;
+  const focusedKey = focused ? getRowIdentity(focused) : '';
+  const [collapsed, setCollapsed] = useState('');
+  const expanded = (key: string) =>
+    Boolean(
+      details?.length &&
+      key === focusedKey &&
+      collapsed !== key &&
+      !dataSourceError &&
+      !dataSourceState?.loading,
+    );
+  const renderDetails = (key: string) => (
+    <div
+      data-testid={'table-detail-' + key}
+      className="bg-subtle border-border rounded-control grid min-w-0 gap-3 border p-3"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {details?.map((child, i) => (
+        <BlockRenderer
+          key={child.id || i}
+          block={child}
+          runtime={runtime}
+          areaId={'detail-' + block.id}
+        />
+      ))}
+    </div>
+  );
   // 渲染列头
   useEffect(() => {
-    if (!selectionConfig?.bind || isMultipleSelection) return;
-    const current = (runtime.getContext().state as Record<string, any> | undefined)?.[
-      selectionConfig.bind
-    ];
+    if (!focusBind) return;
+    const current = (runtime.getContext().state as Record<string, any> | undefined)?.[focusBind];
     const currentKey = current && typeof current === 'object' ? getRowIdentity(current) : '';
     const currentStillVisible =
       Boolean(currentKey) &&
@@ -535,30 +609,67 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
         (row: any, index: number) => getRowIdentity(row, index) === currentKey,
       );
       if (refreshedCurrent && refreshedCurrent !== current) {
-        writeRuntimeState(runtime, selectionConfig.bind, refreshedCurrent);
+        writeRuntimeState(runtime, focusBind, refreshedCurrent);
         setLocalSelectedRowKey(currentKey);
       }
       return;
     }
 
+    if (routeHint !== undefined) {
+      // A missing or unauthorized deep link must not open an unrelated first row.
+      const match = typeof routeHint === 'string' && routeHint.length > 0
+        ? data.find((row: any) => getRowIdentity(row) === routeHint) : undefined;
+      if (current || match) writeRuntimeState(runtime, focusBind, match ?? null);
+      setLocalSelectedRowKey(match ? routeHint : '');
+      return;
+    }
+
     if (defaultFirstSelection && data.length > 0) {
       const firstRow = data[0];
-      writeRuntimeState(runtime, selectionConfig.bind, firstRow);
+      writeRuntimeState(runtime, focusBind, firstRow);
       setLocalSelectedRowKey(getRowIdentity(firstRow, 0));
       return;
     }
 
     if (current) {
-      writeRuntimeState(runtime, selectionConfig.bind, null);
+      writeRuntimeState(runtime, focusBind, null);
       setLocalSelectedRowKey('');
+    }
+  }, [data, runtime, focusBind, isMultipleSelection, defaultFirstSelection, rowKeyField, routeHint]);
+
+  useEffect(() => {
+    if (
+      (!details?.length && !pageLocal) ||
+      !isMultipleSelection ||
+      !selectionConfig?.bind ||
+      dataSourceState?.loading ||
+      !selectedRowsFromState.length
+    )
+      return;
+    const rows = new Map(
+      data.map(
+        (row: any, index: number) => [getRowIdentity(row, index), row[selectionIdField]] as const,
+      ),
+    );
+    // A batch is page-local. Never silently upgrade a selected revision on refresh.
+    if (
+      selectedRowsFromState.some(
+        (row: any) =>
+          !rows.has(getRowIdentity(row)) || rows.get(getRowIdentity(row)) !== row[selectionIdField],
+      )
+    ) {
+      writeRuntimeState(runtime, selectionConfig.bind, []);
     }
   }, [
     data,
-    runtime,
-    selectionConfig?.bind,
+    details,
+    pageLocal,
+    dataSourceState?.loading,
     isMultipleSelection,
-    defaultFirstSelection,
-    rowKeyField,
+    runtime,
+    selectedStateValue,
+    selectionIdField,
+    selectionConfig?.bind,
   ]);
 
   // idsBind is a derived projection of the bound rows, even when a sibling
@@ -703,7 +814,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
 
   const toggleMultipleSelection = (row: any, index: number) => {
     if (!selectionConfig?.bind) return;
-    if ((selectionConfig as any).detailBind) {
+    if (!details?.length && !separateFocus && (selectionConfig as any).detailBind) {
       writeRuntimeState(runtime, (selectionConfig as any).detailBind, row);
     }
     const identity = getRowIdentity(row, index);
@@ -728,7 +839,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
 
   const chooseGroupedSelection = (row: any, groupItems: GroupedSelectionItem[]) => {
     if (!selectionConfig?.bind) return;
-    if ((selectionConfig as any).detailBind) {
+    if (!details?.length && !separateFocus && (selectionConfig as any).detailBind) {
       writeRuntimeState(runtime, (selectionConfig as any).detailBind, row);
     }
     const boundRows = (runtime.getContext().state as Record<string, any> | undefined)?.[
@@ -817,14 +928,24 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
       return renderLinkCell(column, row, value, locale, t);
     }
 
-    if (typeof value === 'string' && !enrichedDisplayValue && Number.isInteger(column.textPreviewLength)
-        && column.textPreviewLength! >= 40 && value.length > column.textPreviewLength!) {
-      return <details data-testid="table-text-details" onClick={event => event.stopPropagation()}>
-        <summary className="cursor-pointer whitespace-pre-line">{value.slice(0,column.textPreviewLength)}…
-          <span className="text-primary ml-2 text-xs">{getLocalizedText({'zh-CN':'完整内容',en:'Full text'},locale,t)}</span>
-        </summary>
-        <div className="mt-2 whitespace-pre-wrap break-words">{value}</div>
-      </details>;
+    if (
+      typeof value === 'string' &&
+      !enrichedDisplayValue &&
+      Number.isInteger(column.textPreviewLength) &&
+      column.textPreviewLength! >= 40 &&
+      value.length > column.textPreviewLength!
+    ) {
+      return (
+        <details data-testid="table-text-details" onClick={(event) => event.stopPropagation()}>
+          <summary className="cursor-pointer whitespace-pre-line">
+            {value.slice(0, column.textPreviewLength)}…
+            <span className="text-primary ml-2 text-xs">
+              {getLocalizedText({ 'zh-CN': '完整内容', en: 'Full text' }, locale, t)}
+            </span>
+          </summary>
+          <div className="mt-2 break-words whitespace-pre-wrap">{value}</div>
+        </details>
+      );
     }
 
     // Dynamic list APIs enrich reference fields as `<field>_display`. A table
@@ -1156,7 +1277,7 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
       : null;
     const summaryColumns = (
       Array.isArray(mobileCardConfig.fields) ? mobileCardConfig.fields : columns.slice(1, 5)
-    ).map(resolveMobileColumn);
+    ).map(resolveMobileColumn).filter((column: ColumnConfig) => !hiddenFields.has(column.field));
 
     if (data.length === 0) {
       return (
@@ -1189,51 +1310,87 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
             : Boolean(effectiveSelectedRowKey) && effectiveSelectedRowKey === rowIdentity;
 
           return (
-            <article
-              key={rowIdentity}
-              data-testid={`table-mobile-card-${rowIdentity}`}
-              onClick={() => handleRowClick(row, index)}
-              className={twMerge(`rounded-card bg-panel border p-4 shadow-sm transition-colors ${
-                isSelected ? 'border-accent ring-accent/15 ring-2' : 'border-border'
-              } ${selectionConfig?.bind ? 'cursor-pointer' : ''} ${rowClassName(row)}`)}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  {eyebrowColumn && (
-                    <div className="text-text-2 mb-1 truncate text-xs font-medium">
-                      {renderCellContent(eyebrowColumn, row)}
-                    </div>
-                  )}
-                  <h3 className="text-text text-base leading-6 font-semibold [overflow-wrap:anywhere]">
-                    {renderCellContent(titleColumn, row)}
-                  </h3>
-                </div>
-                {statusColumn && (
-                  <div className="shrink-0">{renderCellContent(statusColumn, row)}</div>
+            <React.Fragment key={rowIdentity}>
+              <article
+                data-testid={`table-mobile-card-${rowIdentity}`}
+                onClick={() => handleRowClick(row, index)}
+                className={twMerge(
+                  `rounded-card bg-panel border p-4 shadow-sm transition-colors ${
+                    (separateFocus ? focusedKey === rowIdentity : isSelected) ? 'border-accent ring-accent/15 ring-2' : 'border-border'
+                  } ${selectionConfig?.bind ? 'cursor-pointer' : ''} ${rowClassName(row)}`,
                 )}
-              </div>
-
-              {summaryColumns.length > 0 && (
-                <dl className="border-border mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-3">
-                  {summaryColumns.map((column) => (
-                    <div key={column.field} className="min-w-0">
-                      <dt className="text-text-3 text-xs font-medium">
-                        {getLocalizedText(column.label || column.field, locale, t)}
-                      </dt>
-                      <dd className="text-text mt-1 min-w-0 text-sm font-medium break-words">
-                        {renderCellContent(column, row)}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-
-              {mobileActions.length > 0 && (
-                <div className="border-border mt-4 flex flex-wrap gap-2 border-t pt-3">
-                  {renderActionButtons(row, mobileActions, 'buttons')}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    {(details?.length || pageLocal) && isMultipleSelection ? (
+                      <input
+                        type="checkbox"
+                        className={pageLocal ? 'mr-2 h-4 w-4 align-middle' : undefined}
+                        checked={isSelected}
+                        aria-label={String(row[titleColumn.field])}
+                        data-testid={`table-select-row-${rowIdentity}`}
+                        disabled={Boolean(dataSourceState?.loading || dataSourceError)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => toggleMultipleSelection(row, index)}
+                      />
+                    ) : null}
+                    {details?.length ? (
+                      <button
+                        type="button"
+                        className="text-accent float-right min-h-9 text-sm"
+                        aria-expanded={expanded(rowIdentity)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (expanded(rowIdentity)) setCollapsed(rowIdentity);
+                          else handleRowClick(row, index);
+                        }}
+                      >
+                        {getLocalizedText(
+                          expanded(rowIdentity)
+                            ? { 'zh-CN': '收起', en: 'Close' }
+                            : { 'zh-CN': '展开', en: 'Expand' },
+                          locale,
+                          t,
+                        )}
+                      </button>
+                    ) : null}
+                    {eyebrowColumn && (
+                      <div className="text-text-2 mb-1 truncate text-xs font-medium">
+                        {renderCellContent(eyebrowColumn, row)}
+                      </div>
+                    )}
+                    <h3 className="text-text text-base leading-6 font-semibold [overflow-wrap:anywhere]">
+                      {renderCellContent(titleColumn, row)}
+                    </h3>
+                  </div>
+                  {statusColumn && (
+                    <div className="shrink-0">{renderCellContent(statusColumn, row)}</div>
+                  )}
                 </div>
-              )}
-            </article>
+
+                {summaryColumns.length > 0 && (
+                  <dl className="border-border mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-3">
+                    {summaryColumns.map((column) => (
+                      <div key={column.field} className="min-w-0">
+                        <dt className="text-text-3 text-xs font-medium">
+                          {getLocalizedText(column.label || column.field, locale, t)}
+                        </dt>
+                        <dd className="text-text mt-1 min-w-0 text-sm font-medium break-words">
+                          {renderCellContent(column, row)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+
+                {mobileActions.length > 0 && (
+                  <div className="border-border mt-4 flex flex-wrap gap-2 border-t pt-3">
+                    {renderActionButtons(row, mobileActions, 'buttons')}
+                  </div>
+                )}
+              </article>
+              {expanded(rowIdentity) && renderDetails(rowIdentity)}
+            </React.Fragment>
           );
         })}
       </div>
@@ -1346,6 +1503,9 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                           type="radio"
                           name={`${groupedRadioDomPrefix}-${safeGroupKey}`}
                           data-testid={`table-select-row-${rowIdentity}`}
+                          disabled={Boolean(
+                            (details?.length || pageLocal) && (dataSourceState?.loading || dataSourceError),
+                          )}
                           checked={isSelected}
                           onChange={() => chooseGroupedSelection(item.row, group.items)}
                           onClick={(event) => event.stopPropagation()}
@@ -1446,6 +1606,11 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
 
   const handleRowClick = (row: any, index: number) => {
     if (!selectionConfig?.bind) return;
+    if ((details?.length || separateFocus) && focusBind) {
+      setCollapsed('');
+      writeRuntimeState(runtime, focusBind, row);
+      return;
+    }
     if (isMultipleSelection) {
       toggleMultipleSelection(row, index);
       return;
@@ -1544,6 +1709,85 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
       </button>
     </div>
   ) : null;
+
+  if (
+    !isMultipleSelection &&
+    selectionConfig?.bind &&
+    data.length &&
+    (selectionPresentation === 'select' || selectionPresentation === 'tabs')
+  ) {
+    const label = getLocalizedText(block.title || '', locale, t);
+    const field = selectionConfig.labelField || columns[0]?.field || 'name';
+    const description = selectionConfig.descriptionField;
+    const count = selectionConfig.countField;
+    const busy = Boolean(dataSourceState?.loading || dataSourceError);
+    const caption = (row: any) =>
+      String(row[field] ?? '') + (count && row[count] != null ? ' (' + row[count] + ')' : '');
+    return (
+      <>
+        {staleState}
+        {selectionPresentation === 'select' ? (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <label className="text-text-2 flex items-center gap-2">
+              {label}
+              {data.length === 1 ? (
+                <strong className="text-text">{caption(data[0])}</strong>
+              ) : (
+                <select
+                  className="border-border bg-panel text-text rounded-control max-w-52 border p-2"
+                  disabled={busy}
+                  value={focusedKey}
+                  onChange={(event) => {
+                    const index = data.findIndex(
+                      (row: any, i: number) => getRowIdentity(row, i) === event.target.value,
+                    );
+                    if (index >= 0) handleRowClick(data[index], index);
+                  }}
+                >
+                  {!focusedKey && (
+                    <option disabled value="">
+                      —
+                    </option>
+                  )}
+                  {data.map((row: any, i: number) => (
+                    <option key={getRowIdentity(row, i)} value={getRowIdentity(row, i)}>
+                      {caption(row)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+            {description && focused?.[description] && (
+              <span className="text-text-2 break-all">{String(focused[description])}</span>
+            )}
+          </div>
+        ) : (
+          <nav className="border-border flex gap-4 overflow-x-auto border-b" aria-label={label}>
+            {data.map((row: any, i: number) => {
+              const key = getRowIdentity(row, i);
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  disabled={busy}
+                  aria-pressed={key === focusedKey}
+                  className={
+                    'border-b-2 px-2 py-3 text-sm whitespace-nowrap ' +
+                    (key === focusedKey
+                      ? 'border-accent text-accent font-semibold'
+                      : 'text-text-2 border-transparent')
+                  }
+                  onClick={() => handleRowClick(row, i)}
+                >
+                  {caption(row)}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+      </>
+    );
+  }
 
   if (selectionPresentation === 'navigation' && !isMultipleSelection) {
     const labelField = selectionConfig?.labelField || columns[0]?.field || 'name';
@@ -1674,7 +1918,11 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
               : (locale.startsWith('zh') ? '选择一行以继续' : 'Select a row to continue')}</span>
           </div>
         )}
-        <table className="divide-border w-max min-w-full divide-y">
+        <table
+          className={`divide-border min-w-full divide-y ${
+            columns.some(column => column.ellipsis === false || column.multiline) ? 'w-full' : 'w-max'
+          }`}
+        >
           <thead className={maxHeight ? 'bg-subtle sticky top-0 z-10' : 'bg-subtle'}>
             <tr>
               {isMultipleSelection && (
@@ -1683,6 +1931,9 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                     <input
                       type="checkbox"
                       data-testid="table-select-all"
+                      disabled={Boolean(
+                        (details?.length || pageLocal) && (dataSourceState?.loading || dataSourceError),
+                      )}
                       checked={allVisibleRowsSelected}
                       onChange={toggleAllVisibleRows}
                       aria-label={getLocalizedText(
@@ -1694,6 +1945,9 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                   )}
                 </th>
               )}
+              {details?.length ? (
+                <th scope="col" aria-label={getLocalizedText(block.title || '', locale, t)} />
+              ) : null}
               {withRowActions(
                 columns.map(renderColumnHeader),
                 <th
@@ -1713,106 +1967,148 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                 : Boolean(effectiveSelectedRowKey) && effectiveSelectedRowKey === rowIdentity;
 
               return (
-                <tr
-                  key={rowIdentity}
-                  data-testid={`table-row-${rowIdentity}`}
-                  data-record-pid={getLegacyCompatibleRecordPid(row)}
-                  onClick={() => handleRowClick(row, index)}
-                  aria-selected={selectionConfig?.bind ? isSelected : undefined}
-                  tabIndex={selectionConfig?.bind && !isMultipleSelection ? 0 : undefined}
-                  onKeyDown={event => {
-                    if (event.target === event.currentTarget && selectionConfig?.bind && !isMultipleSelection &&
-                        (event.key === 'Enter' || event.key === ' ')) {
-                      event.preventDefault();
-                      handleRowClick(row, index);
-                    }
-                  }}
-                  className={`focus-visible:ring-accent focus-visible:ring-2 focus-visible:ring-inset ${isSelected ? 'bg-accent-weak shadow-[inset_3px_0_0_var(--color-accent)]' : 'hover:bg-hover'} ${rowClassName(row)} ${
-                    selectionConfig?.bind ? 'cursor-pointer' : ''
-                  }`}
-                >
-                  {isMultipleSelection && (
-                    <td className={`${bodyCellClass} w-12`}>
-                      <input
-                        type="checkbox"
-                        data-testid={`table-select-row-${rowIdentity}`}
-                        checked={isSelected}
-                        onClick={(event) => event.stopPropagation()}
-                        onChange={() => toggleMultipleSelection(row, index)}
-                        aria-label={`Select row ${rowIdentity}`}
-                      />
-                    </td>
-                  )}
-                  {withRowActions(columns.map((column, colIdx) => (
-                    <td
-                      key={column.field}
-                      className={`${bodyCellClass} text-text text-sm ${
-                        colIdx === 0 ? 'font-medium' : ''
-                      } ${column.multiline ? '[overflow-wrap:anywhere] whitespace-pre-line' : column.ellipsis ? 'truncate' : column.ellipsis === false && column.valueType !== 'datetime' && column.valueType !== 'date' ? '[overflow-wrap:anywhere] whitespace-normal' : ''} ${column.valueType === 'datetime' || column.valueType === 'date' ? 'whitespace-nowrap' : ''} text-${column.align || 'left'}`}
-                      title={getCellTitle(column, row)}
-                      style={{
-                        maxWidth: column.ellipsis ? column.width : undefined,
-                        verticalAlign: column.verticalAlign,
-                        // Tree indent: apply padding to first column
-                        paddingLeft:
-                          treeConfig && colIdx === 0
-                            ? `${(row._depth || 0) * 24 + 24}px`
-                            : undefined,
-                      }}
-                    >
-                      {/* Tree expand toggle on first column */}
-                      {treeConfig && colIdx === 0 && (
-                        <span className="mr-1 inline-flex items-center">
-                          {row._hasChildren ? (
-                            <button
-                              type="button"
-                              aria-expanded={Boolean(row._expanded)}
-                              aria-label={getLocalizedText(
-                                row._expanded
-                                  ? { 'zh-CN': '收起子项', en: 'Collapse child rows' }
-                                  : { 'zh-CN': '展开子项', en: 'Expand child rows' },
-                                locale,
-                                t,
-                              )}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleExpand(getLegacyCompatibleRecordPid(row) || '');
-                              }}
-                              className="text-text-3 hover:text-text-2 flex h-4 w-4 items-center justify-center"
-                              data-testid={`tree-toggle-${getLegacyCompatibleRecordPid(row)}`}
-                            >
-                              {row._expanded ? '▼' : '▶'}
-                            </button>
-                          ) : (
-                            <span className="inline-block h-4 w-4" />
+                <React.Fragment key={rowIdentity}>
+                  <tr
+                    data-testid={`table-row-${rowIdentity}`}
+                    data-record-pid={getLegacyCompatibleRecordPid(row)}
+                    onClick={() => handleRowClick(row, index)}
+                    aria-selected={selectionConfig?.bind ? isSelected : undefined}
+                    tabIndex={selectionConfig?.bind && !isMultipleSelection ? 0 : undefined}
+                    onKeyDown={event => {
+                      if (event.target === event.currentTarget && selectionConfig?.bind && !isMultipleSelection &&
+                          (event.key === 'Enter' || event.key === ' ')) {
+                        event.preventDefault();
+                        handleRowClick(row, index);
+                      }
+                    }}
+                    className={`focus-visible:ring-accent focus-visible:ring-2 focus-visible:ring-inset ${(separateFocus ? focusedKey === rowIdentity : isSelected) ? 'bg-accent-weak shadow-[inset_3px_0_0_var(--color-accent)]' : 'hover:bg-hover'} ${rowClassName(row)} ${
+                      selectionConfig?.bind ? 'cursor-pointer' : ''
+                    }`}
+                  >
+                    {isMultipleSelection && (
+                      <td className={`${bodyCellClass} w-12`}>
+                        <input
+                          type="checkbox"
+                          data-testid={`table-select-row-${rowIdentity}`}
+                          disabled={Boolean(
+                            (details?.length || pageLocal) && (dataSourceState?.loading || dataSourceError),
                           )}
-                        </span>
-                      )}
-                      {(column as any).editable && inlineEditCommand ? (
-                        <InlineEditCell
-                          column={column}
-                          value={row[column.field]}
-                          record={row}
-                          onSave={handleInlineSave}
-                          editable
-                          dictItems={
-                            column.dictCode
-                              ? (dictDataCache.current.get(column.dictCode) ?? [])
-                              : undefined
+                          checked={isSelected}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={() => toggleMultipleSelection(row, index)}
+                          aria-label={pageLocal && selectionConfig?.labelField
+                            ? String(row[selectionConfig.labelField])
+                            : `Select row ${rowIdentity}`}
+                        />
+                      </td>
+                    )}
+                    {details?.length ? (
+                      <td className="w-9">
+                        <button
+                          type="button"
+                          className="text-accent h-9 w-9"
+                          aria-label={
+                            getLocalizedText(block.title || '', locale, t) +
+                            ' ' +
+                            String(row[selectionConfig?.labelField || columns[0].field])
                           }
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (expanded(rowIdentity)) setCollapsed(rowIdentity);
+                            else handleRowClick(row, index);
+                          }}
+                          aria-expanded={expanded(rowIdentity)}
                         >
-                          {renderCellContent(column, row)}
-                        </InlineEditCell>
-                      ) : (
-                        renderCellContent(column, row)
-                      )}
-                    </td>
-                  )), (
-                    <td key="__row_actions__" className={`${bodyCellClass} text-text text-sm`}>
-                      {renderRowActions(row)}
-                    </td>
-                  ))}
-                </tr>
+                          {expanded(rowIdentity) ? '⌄' : '›'}
+                        </button>
+                      </td>
+                    ) : null}
+                    {withRowActions(
+                      columns.map((column, colIdx) => (
+                        <td
+                          key={column.field}
+                          className={`${bodyCellClass} text-text text-sm ${
+                            colIdx === 0 ? 'font-medium' : ''
+                          } ${column.multiline ? '[overflow-wrap:anywhere] whitespace-pre-line' : column.ellipsis ? 'truncate' : column.ellipsis === false && column.valueType !== 'datetime' && column.valueType !== 'date' ? '[overflow-wrap:anywhere] whitespace-normal' : ''} ${column.valueType === 'datetime' || column.valueType === 'date' ? 'whitespace-nowrap' : ''} text-${column.align || 'left'}`}
+                          title={getCellTitle(column, row)}
+                          style={{
+                            maxWidth: column.ellipsis ? column.width : undefined,
+                            verticalAlign: column.verticalAlign,
+                            // Tree indent: apply padding to first column
+                            paddingLeft:
+                              treeConfig && colIdx === 0
+                                ? `${(row._depth || 0) * 24 + 24}px`
+                                : undefined,
+                          }}
+                        >
+                          {/* Tree expand toggle on first column */}
+                          {treeConfig && colIdx === 0 && (
+                            <span className="mr-1 inline-flex items-center">
+                              {row._hasChildren ? (
+                                <button
+                                  type="button"
+                                  aria-expanded={Boolean(row._expanded)}
+                                  aria-label={getLocalizedText(
+                                    row._expanded
+                                      ? { 'zh-CN': '收起子项', en: 'Collapse child rows' }
+                                      : { 'zh-CN': '展开子项', en: 'Expand child rows' },
+                                    locale,
+                                    t,
+                                  )}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleExpand(getLegacyCompatibleRecordPid(row) || '');
+                                  }}
+                                  className="text-text-3 hover:text-text-2 flex h-4 w-4 items-center justify-center"
+                                  data-testid={`tree-toggle-${getLegacyCompatibleRecordPid(row)}`}
+                                >
+                                  {row._expanded ? '▼' : '▶'}
+                                </button>
+                              ) : (
+                                <span className="inline-block h-4 w-4" />
+                              )}
+                            </span>
+                          )}
+                          {(column as any).editable && inlineEditCommand ? (
+                            <InlineEditCell
+                              column={column}
+                              value={row[column.field]}
+                              record={row}
+                              onSave={handleInlineSave}
+                              editable
+                              dictItems={
+                                column.dictCode
+                                  ? (dictDataCache.current.get(column.dictCode) ?? [])
+                                  : undefined
+                              }
+                            >
+                              {renderCellContent(column, row)}
+                            </InlineEditCell>
+                          ) : (
+                            renderCellContent(column, row)
+                          )}
+                        </td>
+                      )),
+                      <td key="__row_actions__" className={`${bodyCellClass} text-text text-sm`}>
+                        {renderRowActions(row)}
+                      </td>,
+                    )}
+                  </tr>
+                  {expanded(rowIdentity) && (
+                    <tr>
+                      <td
+                        colSpan={
+                          1 +
+                          columns.length +
+                          Number(isMultipleSelection) +
+                          Number(rowActions.length > 0)
+                        }
+                      >
+                        {renderDetails(rowIdentity)}
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
               );
             })}
           </tbody>

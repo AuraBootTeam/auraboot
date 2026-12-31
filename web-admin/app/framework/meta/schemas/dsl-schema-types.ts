@@ -55,6 +55,8 @@ export interface PageExtensionConfig {
   workspaceShell?: RuntimePageExtensionConfig['workspaceShell'];
   detailHeaderLayout?: RuntimePageExtensionConfig['detailHeaderLayout'];
   detailBodyOrder?: RuntimePageExtensionConfig['detailBodyOrder'];
+  detailAsideWidth?: RuntimePageExtensionConfig['detailAsideWidth'];
+  mobileTitleInShell?: RuntimePageExtensionConfig['mobileTitleInShell'];
   detailWorkspaceDensity?: RuntimePageExtensionConfig['detailWorkspaceDensity'];
   compactHeaderActions?: RuntimePageExtensionConfig['compactHeaderActions'];
 }
@@ -86,6 +88,10 @@ export interface StrictBlockConfig {
   table?: TableConfig;
   columns?: number | ColumnConfig[];
   rowActions?: ButtonConfig[];
+  rowActionsAfter?: string;
+  rowsField?: string;
+  detailBlocks?: StrictBlockConfig[];
+  history?: { field: string; title: string | LocalizedText };
   dataSource?: string | DataSourceConfig;
   /** Business-only history reads an existing named source and never requests audit activities. */
   businessOnly?: boolean;

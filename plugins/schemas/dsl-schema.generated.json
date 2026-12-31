@@ -359,6 +359,9 @@
     "LayoutConfig": {
       "type": "object",
       "properties": {
+        "span": {
+          "type": "number"
+        },
         "type": {
           "type": "string",
           "enum": [
@@ -529,6 +532,41 @@
           "items": {
             "$ref": "#/definitions/ButtonConfig"
           }
+        },
+        "rowActionsAfter": {
+          "type": "string"
+        },
+        "rowsField": {
+          "type": "string"
+        },
+        "detailBlocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BlockConfig"
+          }
+        },
+        "history": {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/definitions/LocalizedText"
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "title"
+          ],
+          "additionalProperties": false
         },
         "dataSource": {
           "anyOf": [
@@ -908,6 +946,15 @@
     "BlockLayoutConfig": {
       "type": "object",
       "properties": {
+        "width": {
+          "type": "number"
+        },
+        "span": {
+          "type": "number"
+        },
+        "gap": {
+          "type": "number"
+        },
         "col": {
           "type": "number"
         },
@@ -1037,6 +1084,10 @@
         },
         "pagination": {
           "type": "boolean"
+        },
+        "refreshOnReconnect": {
+          "type": "boolean",
+          "description": "Opt in a read-only list command when its page refreshes after an SSE gap."
         },
         "paginationRequest": {
           "$ref": "#/definitions/PaginationRequestConfig",
@@ -1205,6 +1256,10 @@
     "ButtonConfig": {
       "type": "object",
       "properties": {
+        "pinnedInputField": {
+          "type": "string",
+          "description": "Pin a text input above the detail body and prefill this command dialog field."
+        },
         "code": {
           "type": "string"
         },
@@ -1813,6 +1868,9 @@
               "type": "string",
               "description": "Field name on the source record that provides the businessKey"
             },
+            "feedback": {
+              "type": "string"
+            },
             "variables": {
               "type": "object",
               "additionalProperties": {
@@ -1925,6 +1983,24 @@
     "CommandInputPresentation": {
       "type": "object",
       "properties": {
+        "resultTitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/LocalizedText"
+            }
+          ],
+          "description": "Optional heading and layout for the retained result, independent of the input summary."
+        },
+        "resultColumns": {
+          "type": "number",
+          "enum": [
+            1,
+            2
+          ]
+        },
         "waitForResult": {
           "type": "boolean",
           "description": "Keep this command input draft until the native executor reports its result."
@@ -2740,6 +2816,9 @@
         "defaultFirst": {
           "type": "boolean"
         },
+        "initialRouteKey": {
+          "type": "string"
+        },
         "keyField": {
           "type": "string",
           "minLength": 1
@@ -2749,9 +2828,14 @@
           "enum": [
             "table",
             "grouped-radio",
-            "navigation"
+            "navigation",
+            "select",
+            "tabs"
           ],
           "description": "Renders exclusive multiple-selection rows as one decision card per group. The bound value remains an array containing at most one row per group."
+        },
+        "descriptionField": {
+          "type": "string"
         },
         "labelField": {
           "type": "string"
@@ -2791,6 +2875,17 @@
         },
         "detailBind": {
           "type": "string"
+        },
+        "batchAnyPermission": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only show multi-select when at least one batch operation is authorized."
+        },
+        "pageLocal": {
+          "type": "boolean",
+          "description": "Clear stale selections on page changes. A separate detailBind receives row clicks."
         },
         "idsBind": {
           "type": "string"
@@ -3690,6 +3785,9 @@
     "DetailTabConfig": {
       "type": "object",
       "properties": {
+        "region": {
+          "type": "string"
+        },
         "key": {
           "type": "string"
         },
@@ -4763,10 +4861,17 @@
           "type": "string",
           "const": "schema"
         },
+        "detailAsideWidth": {
+          "type": "string",
+          "const": "wide",
+          "description": "Opt into tighter workspace detail spacing without changing the navigation shell."
+        },
+        "mobileTitleInShell": {
+          "type": "boolean"
+        },
         "detailWorkspaceDensity": {
           "type": "string",
-          "const": "compact",
-          "description": "Opt into tighter workspace detail spacing without changing the navigation shell."
+          "const": "compact"
         },
         "compactHeaderActions": {
           "type": "boolean",

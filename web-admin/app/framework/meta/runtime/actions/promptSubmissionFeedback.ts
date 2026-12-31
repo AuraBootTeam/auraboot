@@ -7,6 +7,7 @@ export interface PromptSubmissionState {
   httpStatus?: number;
   code?: string;
   errorCode?: string;
+  rowIssues?: CommandExecutionError['rowIssues'];
 }
 export interface PromptSubmissionFeedback {
   readonly requestId: number | undefined;
@@ -170,6 +171,7 @@ export function createPromptSubmissionFeedback(
         message,
         ...(structured
           ? {
+              ...(structured.rowIssues.length ? { rowIssues: structured.rowIssues } : {}),
               httpStatus: structured.httpStatus,
               code: structured.code,
               errorCode: structured.context.errorCode,

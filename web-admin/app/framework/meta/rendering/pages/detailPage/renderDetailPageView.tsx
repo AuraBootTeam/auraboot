@@ -258,6 +258,7 @@ export function renderDetailPageView({
   const asideGroups: (typeof visibleAside)[] = Array.isArray(schema.extension?.detailAsideGroups)
     ? schema.extension.detailAsideGroups.map((ids: string[]) => visibleAside.filter(block => ids.includes(block.id)))
     : visibleAside.map(block => [block]);
+  const wideAside = workspace && schema.extension?.detailAsideWidth === 'wide';
   const compactWorkspaceDetail = workspace && schema.extension?.detailWorkspaceDensity === 'compact';
   const workspaceGridGap = compactWorkspaceDetail ? 'gap-3 sm:gap-4' : 'gap-5';
   const standardDetail = !presentation && !schema.extension?.presentation;
@@ -281,6 +282,8 @@ export function renderDetailPageView({
   const headerRecord = { ...recordData, ...currentHeaderForm };
   const headerTitleField = String(schema?.extension?.headerTitleField || '').trim();
   const headerTitleValue = headerTitleField ? headerRecord[headerTitleField] : undefined;
+  const shellTitle = !presentation && schema.extension?.mobileTitleInShell === true &&
+    !headerTitleField && schema.extension?.showBack === false && !schema.extension?.headerStatusField;
   const headerTitle =
     headerTitleValue !== undefined && headerTitleValue !== null && headerTitleValue !== ''
       ? String(headerTitleValue)
@@ -407,7 +410,7 @@ export function renderDetailPageView({
           className={
             presentation
               ? 'print-hide border-border mb-4 border-b pb-4'
-              : !workspace && headerTitleValue ? 'print-hide record-banner' : compactWorkspaceDetail ? 'print-hide pb-3.5 sm:pb-6' : 'print-hide pb-6'
+              : shellTitle ? 'print-hide sm:pb-6' : !workspace && headerTitleValue ? 'print-hide record-banner' : compactWorkspaceDetail ? 'print-hide pb-3.5 sm:pb-6' : 'print-hide pb-6'
           }
           data-print="hide"
         >
@@ -464,7 +467,7 @@ export function renderDetailPageView({
                     <p className="text-text-2 w-full text-xs font-medium">{getLocalizedText(schema.title, locale, t)}</p>
                   )}
                   {!presentation && (
-                    <h2 className="text-text text-2xl leading-tight font-semibold tracking-tight break-words">
+                    <h2 className={`${shellTitle ? 'sr-only sm:not-sr-only ' : ''}text-text text-2xl leading-tight font-semibold tracking-tight break-words`}>
                       {headerTitle}
                     </h2>
                   )}
@@ -808,7 +811,7 @@ export function renderDetailPageView({
             </div>
           ) : /* Direct mode: optional workspace layout is configured by DSL block ids. */
           asideBlockIds.size > 0 ? (
-            <div className="space-y-5 p-5">
+            <div className={compactWorkspaceDetail ? 'min-w-0 space-y-3 sm:space-y-4 sm:p-5' : 'space-y-5 p-5'}>
               {runtime &&
                 headerMiscBlocks.map((block: BlockConfig) => (
                   <BlockRenderer
@@ -819,7 +822,7 @@ export function renderDetailPageView({
                   />
                 ))}
               <div
-                className={`grid min-w-0 grid-cols-1 items-start ${workspaceGridGap} xl:grid-cols-[minmax(0,1fr)_300px]`}
+                className={`grid min-w-0 grid-cols-1 items-start ${workspaceGridGap} ${wideAside ? 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : 'xl:grid-cols-[minmax(0,1fr)_300px]'}`}
                 data-testid="detail-workspace-layout"
               >
                 <div className="min-w-0 space-y-5" data-testid="detail-workspace-main">
@@ -828,7 +831,7 @@ export function renderDetailPageView({
                     .map(renderWorkspaceBlock)}
                 </div>
                 <aside
-                  className="border-border bg-panel rounded-card min-w-0 border p-4"
+                  className="border-border bg-panel rounded-card min-w-0 space-y-4 border p-4"
                   data-testid="detail-workspace-aside"
                 >
                   {workspaceContentBlocks

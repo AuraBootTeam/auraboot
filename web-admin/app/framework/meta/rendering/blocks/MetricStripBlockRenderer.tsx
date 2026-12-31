@@ -1,4 +1,6 @@
 import React from 'react';
+import { safeExternalUrl } from './reviewDrawerValues';
+import { MetricHistory, metricPoints } from './MetricHistory';
 import type { BlockConfig } from '~/framework/meta/schemas/types';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
@@ -45,11 +47,11 @@ function resolveTone(tone: string): ToneToken {
   return toneToken[key] || toneToken.default;
 }
 
-function configuredCardGridClass(columns: number | undefined): string {
+function configuredCardGridClass(columns: number | undefined, compact = false): string {
   if (!columns || columns <= 1) return 'grid-cols-1';
   if (columns === 2) return 'grid-cols-1 sm:grid-cols-2';
   if (columns === 3) return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
-  if (columns === 4) return 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4';
+  if (columns === 4) return compact ? 'grid-cols-1 min-[360px]:grid-cols-2 xl:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4';
   if (columns === 5) return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5';
   return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6';
 }
@@ -140,6 +142,9 @@ export const MetricStripBlockRenderer: React.FC<MetricStripBlockRendererProps> =
   const density = (block as any).density || 'default';
   const compactCards = variant === 'cards' && density === 'compact';
   const overview = variant === 'overview';
+  const queue = variant === 'queue';
+  const history = block.history;
+  const points = history?.field ? metricPoints(readPath(record, history.field)) : [];
   const configuredColumns = Number((block as any).columns);
   const cardColumns =
     Number.isFinite(configuredColumns) && configuredColumns > 0
@@ -197,12 +202,16 @@ export const MetricStripBlockRenderer: React.FC<MetricStripBlockRendererProps> =
       const unit = metric.unitField ? readPath(record, metric.unitField) : metric.unit;
       const subText = metric.subTextField ? readPath(record, metric.subTextField) : resolveRuntimeValue(runtime, metric.subText);
       const displaySubText = renderMetricAuxText(subText, locale, t);
-      const tone = metric.tone || 'default';
+      const mappedTone = metric.toneMap && Object.prototype.hasOwnProperty.call(metric.toneMap, String(value))
+        ? metric.toneMap[String(value)] : undefined;
+      const tone = mappedTone || metric.tone || 'default';
       const tk = resolveTone(tone);
       const iconName: string | undefined =
         typeof metric.icon === 'string' ? metric.icon : undefined;
       const showIcon = Boolean(iconName && hasIcon(iconName));
-      const clickable = Boolean(metric.onClick);
+      const link = queue && !metric.onClick && metric.linkField
+        ? safeExternalUrl(readPath(record, metric.linkField)) : null;
+      const clickable = Boolean(metric.onClick || link);
       const active = metric.activeWhen
         ? evaluator.evaluateCondition(metric.activeWhen, context)
         : false;
@@ -216,6 +225,27 @@ export const MetricStripBlockRenderer: React.FC<MetricStripBlockRendererProps> =
           : metric.trendDirection) || 'flat',
       );
 
+      if (queue) {
+        return (
+          <button key={key} type="button" data-testid={`metric-strip-item-${key}`} disabled={!clickable}
+            onClick={() => {
+              if (link) {
+                window.open(link, '_blank', 'noopener,noreferrer');
+                return;
+              }
+              void executeSimpleWorkbenchAction(runtime, metric.onClick).catch(error => console.error('[MetricStrip]', error));
+            }}
+            className={`flex w-full min-w-0 items-center gap-3 rounded-control px-2 py-2 text-left ${clickable ? 'hover:bg-subtle cursor-pointer' : 'cursor-default'}`}>
+            {showIcon && <span aria-hidden="true" className={`rounded-control flex h-8 w-8 shrink-0 items-center justify-center ${tk.iconBg} ${tk.icon}`}>{resolveIcon(iconName, label, 17)}</span>}
+            <span className="min-w-0 flex-1">
+              <span className="text-text block text-sm font-medium">{label}</span>
+              {displaySubText && <span className="text-text-2 block text-xs">{displaySubText}</span>}
+            </span>
+            <span className={`rounded-pill px-2 py-0.5 text-xs font-semibold tabular-nums ${tk.iconBg} ${tk.icon}`}>{displayValue}</span>
+            {clickable && <span aria-hidden="true" className="text-text-3">›</span>}
+          </button>
+        );
+      }
       if (variant === 'chips') {
         return (
           <button
@@ -305,6 +335,7 @@ export const MetricStripBlockRenderer: React.FC<MetricStripBlockRendererProps> =
               </span>
             )}
           </div>
+          {metric.historyField && <MetricHistory compact points={metricPoints(readPath(record, metric.historyField))} title={label}/>}
           {overview && metric.progressField && (() => {
             const percent = Number(readPath(record, metric.progressField));
             return Number.isFinite(percent) && percent >= 0 && percent <= 100 ? <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="bg-subtle my-2 h-1 max-w-[200px] overflow-hidden rounded"><div className="bg-status-green h-full" style={{width: `${percent}%`}} /></div> : null;
@@ -324,17 +355,28 @@ export const MetricStripBlockRenderer: React.FC<MetricStripBlockRendererProps> =
       );
     });
 
+  if (queue) {
+    return <section data-testid={`metric-strip-${block.id || 'block'}`}
+      className={points.length ? 'grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(280px,1fr)]' : 'min-w-0'}>
+      <MetricHistory points={points} title={getLocalizedText(history?.title || '', locale, t)}/>
+      <div className="rounded-card border-border bg-panel shadow-card min-w-0 border p-3">
+        {title && <h3 className="text-text mb-1 px-2 py-1 text-sm font-semibold">{title}</h3>}
+        <div data-testid="metric-strip" className={!points.length && cardColumns === 2
+          ? 'grid grid-cols-1 gap-x-6 lg:grid-cols-2' : undefined}>{metricItems}</div>
+      </div>
+    </section>;
+  }
   return (
     <section data-testid={`metric-strip-${block.id || 'block'}`} data-density={density}>
       {title && <h3 className="text-text-2 mb-2 text-sm font-medium">{title}</h3>}
       <div
         className={
           overview
-            ? `overflow-hidden rounded-lg border border-border bg-panel grid ${configuredCardGridClass(cardColumns || 3)}`
+            ? `overflow-hidden rounded-lg border border-border bg-panel grid ${configuredCardGridClass(cardColumns || 3, density === 'compact')}`
             : variant === 'chips'
             ? 'flex flex-wrap gap-2'
             : cardColumns
-              ? `grid items-stretch gap-3 ${configuredCardGridClass(cardColumns)}`
+              ? `grid items-stretch gap-3 ${configuredCardGridClass(cardColumns, compactCards)}`
               : 'grid items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6'
         }
         data-testid="metric-strip"

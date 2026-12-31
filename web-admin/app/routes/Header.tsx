@@ -415,7 +415,7 @@ export default function Header({
                 <Settings2 size={18} />
               </summary>
               <div className="border-border bg-panel absolute end-0 top-full mt-2 w-52 rounded-xl border p-1.5 shadow-lg">
-                {!workspace && !simplified && showLanguageSwitch && (
+                {!simplified && showLanguageSwitch && (
                   <div ref={langDropdownRef} data-testid="lang-toggle">
                     <button
                       className={toolRow}

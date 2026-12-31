@@ -20,6 +20,13 @@ import type { ScopedStateManager } from '~/framework/meta/runtime/state/scoped-s
 /**
  * 数据源状态
  */
+interface DataSourceStatus {
+  loading: boolean;
+  error: boolean;
+  /** Allow dependent blocks to hide prior sensitive results without exposing transport errors. */
+  accessDenied?: true;
+}
+
 export interface DataSourceState {
   data: any;
   loading: boolean;
@@ -243,15 +250,22 @@ export class DataSourceManager {
     data: Record<string, any>;
     dataSource: Record<string, any>;
     dataSources: Record<string, any>;
-    dataSourceStatus: Record<string, { loading: boolean; error: boolean }>;
+    dataSourceStatus: Record<string, DataSourceStatus>;
   } {
     const data: Record<string, any> = {};
     const raw: Record<string, any> = {};
-    const status: Record<string, { loading: boolean; error: boolean }> = {};
+    const status: Record<string, DataSourceStatus> = {};
 
     this.dataSourceStates.forEach((state, id) => {
       raw[id] = state.error ? null : state.data;
-      status[id] = { loading: state.loading, error: Boolean(state.error) };
+      const error = state.error as (Error & {
+        status?: number;
+        statusCode?: number;
+        response?: { status?: number };
+      }) | null;
+      const code = Number(error?.status ?? error?.statusCode ?? error?.response?.status);
+      status[id] = { loading: state.loading, error: Boolean(error) };
+      if (code === 401 || code === 403) status[id].accessDenied = true;
       data[id] = this.readRows(raw[id])[0];
     });
 
@@ -1192,7 +1206,10 @@ export class DataSourceManager {
       config?.coalesceStateReads &&
       (config.type === 'namedQuery' || (config.type === 'api' && config.shareReadBatch === true))
     ) {
-      if (config.type === 'api' && config.method === 'get') {
+      if (
+        config.type === 'api' &&
+        (config.method === 'get' || (config.method === 'post' && config.adaptor === 'table'))
+      ) {
         // Only combine synchronous notifications. A later click, even with identical
         // filters, needs a fresh read (for example when a deadline has elapsed).
         const queued = this.queuedListReads.get(id);

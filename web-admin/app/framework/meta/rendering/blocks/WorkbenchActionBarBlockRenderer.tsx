@@ -6,6 +6,7 @@ import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { resolveConfirmDialog } from '~/framework/meta/utils/i18nResolver';
 import {
   prepareSimpleWorkbenchAction,
+  resolveRuntimeValue,
   useDataSourceSubscription,
   readPath,
   useRuntimeStateSubscription,
@@ -51,10 +52,14 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
   const evaluator = runtime.getEvaluator();
   const { hasPermission } = useAuth();
   const actions = Array.isArray((block as any).actions) ? (block as any).actions : [];
+  const [inProgress, setInProgress] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [resultReceipt, setResultReceipt] = useState<{ config: any; data: any } | null>(null);
   useRuntimeStateSubscription(runtime);
-  useDataSourceSubscription(runtime, typeof block.dataSource === 'string' ? block.dataSource : undefined);
+  useDataSourceSubscription(
+    runtime,
+    typeof block.dataSource === 'string' ? block.dataSource : undefined,
+  );
 
   const visibleActions = actions.filter((actionConfig: any) => {
     if (actionConfig && !hasButtonPermissions(actionConfig, hasPermission)) return false;
@@ -100,13 +105,15 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
     const runAction = async () => {
       setRunningAction(code);
       try {
-        const execute = prepareSimpleWorkbenchAction(runtime, actionConfig.onClick);
+        const execute = prepareSimpleWorkbenchAction(runtime, actionConfig.onClick, setInProgress);
         if (actionConfig.confirm) {
           const confirmation =
             typeof actionConfig.confirm === 'object'
               ? {
                   title: t('common.confirm') || 'Confirm',
-                  content: getLocalizedText(actionConfig.confirm, locale, t),
+                  content: String(
+                    resolveRuntimeValue(runtime, getLocalizedText(actionConfig.confirm, locale, t)),
+                  ),
                 }
               : resolveConfirmDialog(actionConfig.confirm, t);
           const confirmed = await confirmDialog({
@@ -124,6 +131,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
       } catch (error) {
         console.error('[WorkbenchActionBarBlockRenderer] action failed:', error);
       } finally {
+        setInProgress(false);
         setRunningAction(null);
       }
     };
@@ -134,16 +142,17 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
         type="button"
         data-testid={`workbench-action-${code}`}
         disabled={disabled}
+        aria-busy={(inProgress && runningAction === code) || undefined}
         onClick={() => {
           void runAction();
         }}
-        className={`rounded-control font-medium ${
+        className={`rounded-control max-w-full font-medium break-words max-sm:min-h-[44px] max-sm:min-w-[44px] max-sm:text-sm ${
           variantClass[variant] || variantClass.secondary
         } ${active ? activeVariantClass[variant] || activeVariantClass.secondary : ''} ${
           buttonSizeClass
         } disabled:cursor-not-allowed disabled:opacity-50`}
       >
-        {runningAction === code ? loadingLabel : label}
+        {inProgress && runningAction === code ? loadingLabel : label}
       </button>
     );
   });
@@ -177,6 +186,12 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
         })
         .filter(Boolean)
     : [];
+  const warningCount = resultReceipt?.config.warningCountField
+    ? Number(readPath(resultReceipt.data, resultReceipt.config.warningCountField))
+    : 0;
+  const receiptDescription = warningCount > 0
+    ? resultReceipt?.config.warningDescription ?? resultReceipt?.config.description
+    : resultReceipt?.config.description;
   const receiptFields = resultReceipt
     ? (Array.isArray(resultReceipt.config?.fields) ? resultReceipt.config.fields : [])
         .map((field: any) => {
@@ -197,11 +212,15 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
 
   return (
     <>
-      <LoadingOverlay visible={runningAction !== null} label={t('common.loading')} />
+      <LoadingOverlay visible={inProgress && runningAction !== null} label={t('common.loading')} />
       {actionBar}
       {resultReceipt ? (
         <section
-          className="border-status-green bg-status-green-bg text-status-green mt-3 rounded-lg border px-4 py-3"
+          className={`mt-3 rounded-lg border px-4 py-3 ${
+            warningCount > 0
+              ? 'border-status-amber bg-status-amber-bg text-status-amber'
+              : 'border-status-green bg-status-green-bg text-status-green'
+          }`}
           data-testid="workbench-result-receipt"
           role="status"
         >
@@ -210,9 +229,9 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
               <h4 className="text-sm font-semibold">
                 {getLocalizedText(resultReceipt.config.title || 'Completed', locale, t)}
               </h4>
-              {resultReceipt.config.description ? (
+              {receiptDescription ? (
                 <p className="mt-1 text-xs opacity-80">
-                  {getLocalizedText(resultReceipt.config.description, locale, t)}
+                  {getLocalizedText(receiptDescription, locale, t)}
                 </p>
               ) : null}
             </div>
@@ -236,7 +255,7 @@ export const WorkbenchActionBarBlockRenderer: React.FC<WorkbenchActionBarBlockRe
                   }`}
                 >
                   <dt className="text-[11px] font-medium opacity-75">{field.label}</dt>
-                  <dd className="mt-0.5 text-lg font-semibold tabular-nums">{field.value}</dd>
+                  <dd className="mt-0.5 text-lg font-semibold break-words tabular-nums">{field.value}</dd>
                 </div>
               ))}
             </dl>
