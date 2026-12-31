@@ -537,6 +537,19 @@ describe('DSL Generated Schema', () => {
   });
 
   // --- BlockConfig properties ---
+  it('validates native table details and metric history recursively', () => {
+    const validate = new Ajv({ strict: false }).compile({ ...defs.BlockConfig, definitions: defs });
+    const detail = { id: 'trend', blockType: 'metric-strip', history: { field: 'series', title: 'Trend' } };
+    const table = {
+      id: 'orders', blockType: 'table', rowsField: 'records', rowActionsAfter: 'title',
+      detailBlocks: [detail],
+    };
+    expect(validate(table)).toBe(true);
+    expect(validate({ ...table, detailBlocks: [{ ...detail, history: { field: 'series' } }] })).toBe(false);
+    expect(validate({ ...table, detailBlocks: [{ ...detail, unknownProperty: true }] })).toBe(false);
+    expect(validate({ ...table, rowsField: 1 })).toBe(false);
+  });
+
 
   it('BlockConfig should require id and blockType', () => {
     expect(defs.BlockConfig.required).toContain('id');

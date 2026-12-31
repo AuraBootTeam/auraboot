@@ -88,6 +88,10 @@ export interface StrictBlockConfig {
   table?: TableConfig;
   columns?: number | ColumnConfig[];
   rowActions?: ButtonConfig[];
+  rowActionsAfter?: string;
+  rowsField?: string;
+  detailBlocks?: StrictBlockConfig[];
+  history?: { field: string; title: string | LocalizedText };
   dataSource?: string | DataSourceConfig;
   /** Business-only history reads an existing named source and never requests audit activities. */
   businessOnly?: boolean;
