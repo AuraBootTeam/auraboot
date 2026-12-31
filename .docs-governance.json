@@ -5,6 +5,7 @@
   "archive_retention_days": 60,
   "allowed_root_md": [
     "README.md",
+    "README.zh-CN.md",
     "AGENTS.md",
     "CLAUDE.md",
     "CHANGELOG.md",
