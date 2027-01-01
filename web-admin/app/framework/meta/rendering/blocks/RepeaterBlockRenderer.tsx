@@ -1,3 +1,4 @@
+import {amountMapping,RepeaterAmounts} from '~/shared/designer/RepeaterAmounts';
 /**
  * RepeaterBlockRenderer — renders a repeatable group of fields (rows).
  *
@@ -23,6 +24,7 @@ const EMPTY_ROWS: RepeaterRow[] = [];
 export const RepeaterBlockRenderer: React.FC<RepeaterBlockRendererProps> = ({ block, runtime }) => {
   const context = runtime.getContext();
   const locale = context.locale || 'zh-CN';
+  const zh = locale.startsWith('zh');
   const t = context.t || ((key: string) => key);
   const stateManager = runtime.getStateManager();
   const scopeId = runtime.getScopeId();
@@ -79,6 +81,20 @@ export const RepeaterBlockRenderer: React.FC<RepeaterBlockRendererProps> = ({ bl
 
   const title = block.title ? getLocalizedText(block.title, locale, t) : null;
 
+  if (block.props?.lineAmount && (Array.isArray(childFields) || fieldDefs.length===block.blocks?.length)) {
+    const columns=fieldDefs.map(f=>{
+      const props={...f.props,...f} as Record<string,unknown>;
+      const component=String(props.component??'input');
+      const key=String(props.field||props.id);
+      return {key,label:getLocalizedText(props.label as BlockConfig['title'],locale,t)||key,
+        readOnly:Boolean(props.readOnly), numeric:['number','moneyinput'].includes(component),
+        supported: !props.permissionCode&&!props.visibleWhen&&['number','moneyinput','input'].includes(component)};
+    });
+    const mapping=amountMapping(block.props.lineAmount,columns);
+    if(mapping&&columns.every(c=>c.supported))return <RepeaterAmounts
+      id={block.id} title={title??''} locale={locale} mapping={mapping}
+      columns={columns} rows={rows} onChange={commitRows}/>;
+  }
   return (
     <section
       className="rounded-lg border border-slate-200 bg-white p-4"
@@ -88,7 +104,7 @@ export const RepeaterBlockRenderer: React.FC<RepeaterBlockRendererProps> = ({ bl
         <div className="min-w-0">
           {title ? <h3 className="text-sm font-medium text-slate-800">{title}</h3> : null}
           <p className="text-xs text-slate-400">
-            {rows.length} {rows.length === 1 ? 'row' : 'rows'}
+            {rows.length} {zh ? '行' : rows.length === 1 ? 'row' : 'rows'}
           </p>
         </div>
         <button
@@ -96,7 +112,7 @@ export const RepeaterBlockRenderer: React.FC<RepeaterBlockRendererProps> = ({ bl
           className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-100"
           onClick={addRow}
         >
-          + Add row
+          + {zh ? '添加明细' : 'Add row'}
         </button>
       </div>
       <div className="space-y-3 pt-3">
@@ -114,7 +130,7 @@ export const RepeaterBlockRenderer: React.FC<RepeaterBlockRendererProps> = ({ bl
                 type="button"
                 className="text-xs text-red-400 hover:text-red-600"
                 onClick={() => removeRow(rowIndex)}
-                aria-label={`Remove row ${rowIndex + 1}`}
+                aria-label={zh ? `删除第 ${rowIndex + 1} 行` : `Remove row ${rowIndex + 1}`}
               >
                 ✕
               </button>
@@ -142,7 +158,7 @@ export const RepeaterBlockRenderer: React.FC<RepeaterBlockRendererProps> = ({ bl
         ))}
         {rows.length === 0 ? (
           <p className="text-center text-xs text-slate-400" data-testid={`repeater-empty-${block.id}`}>
-            No rows yet
+            {zh ? '暂无明细' : 'No rows yet'}
           </p>
         ) : null}
       </div>

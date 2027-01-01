@@ -1,0 +1,5 @@
+01	@fact BMF 235K-HMPS-C-3||额定开关场强|3.5kA/m|
+02	@fact BMF 235K-HMPS-C-3||重复性|0.2mm|轴向
+03	@fact BMF 235K-HMPS-C-3||重复性|0.8mm|径向
+04	@fact BMF 235K-HMPS-C-3||开关频率|3kHz|
+05	-

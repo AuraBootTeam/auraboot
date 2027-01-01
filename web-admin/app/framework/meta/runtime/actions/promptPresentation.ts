@@ -10,6 +10,8 @@ export interface ResolvedPromptSummaryItem {
 export interface ResolvedPromptPresentation {
   waitForResult?: boolean;
   resultFields?: CommandInputPresentation['resultFields'];
+  resultTitle?: string | Record<string, string>;
+  resultColumns?: 1 | 2;
   width?: number;
   showClose?: boolean;
   closeOnBackdrop?: boolean;
@@ -86,6 +88,14 @@ export function snapshotPromptPresentation(
   )
     throw new Error('Invalid command input presentation');
   const fields = presentation.resultFields;
+  const { resultColumns, resultTitle } = presentation;
+  if (
+    ((resultColumns !== undefined || resultTitle !== undefined) && !fields) ||
+    (resultColumns !== undefined && resultColumns !== 1 && resultColumns !== 2) ||
+    (resultTitle !== undefined && typeof resultTitle !== 'string' &&
+      (!resultTitle || typeof resultTitle !== 'object' || Array.isArray(resultTitle) ||
+        Object.values(resultTitle).some(value => typeof value !== 'string')))
+  ) throw new Error('Invalid command result presentation');
   if (fields !== undefined && (presentation.waitForResult !== true ||
       !Array.isArray(fields) || !fields.length ||
       fields.some(item => !item || !item.label || !/^[A-Za-z][A-Za-z0-9_]*$/.test(item.field))))
@@ -106,6 +116,8 @@ export function snapshotPromptPresentation(
     title: resolvedTitle,
     presentation: {
       ...(fields ? { resultFields: fields } : {}),
+      ...(resultTitle ? { resultTitle: localize(resultTitle) } : {}),
+      ...(resultColumns ? { resultColumns } : {}),
       ...(presentation.waitForResult === undefined
         ? {}
         : { waitForResult: presentation.waitForResult }),

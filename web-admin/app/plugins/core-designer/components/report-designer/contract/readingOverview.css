@@ -1,0 +1,387 @@
+/* Reading surfaces only. Author layouts, staged slides and printed output keep their own styles. */
+@media screen {
+  [data-business-reader]:is(
+    [data-reader='analysis'],
+    [data-reader='dashboard'],
+    [data-reader='report']
+  ) {
+    --ink: #162645;
+    --quiet: #566985;
+    --blue: #275ae7;
+    --soft: #eef4ff;
+    --report-accent: var(--blue);
+    --report-selected: var(--soft);
+    --report-line: #dfe6f1;
+    --shadow: 0 3px 12px #213e7606, 0 1px 2px #213e7606;
+    background: #f4f7fc;
+    color: var(--ink);
+    font: 14px/1.5 var(--font-ui, system-ui);
+    font-variant-numeric: tabular-nums;
+    & :is(button, a, summary, select, [tabindex]):focus-visible {
+      outline: 3px solid #6693fc;
+      outline-offset: 2px;
+    }
+    & .reader-title h1 {
+      font-size: 23px;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+    }
+    & .reader-title small {
+      font-size: 12px;
+      color: var(--quiet);
+    }
+    & .reader-head > button:not(.reader-more),
+    & .view-bar button[aria-pressed='true'] {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: white;
+    }
+    & :is(.biz-cards, .ux-insights) > div {
+      padding: 15px 18px;
+      background: white;
+      box-shadow: var(--shadow);
+      border: 1px solid var(--report-line);
+      border-radius: 14px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      color: var(--quiet);
+      font-size: 13px;
+    }
+    & :is(.biz-cards, .ux-insights) > div:first-child {
+      background: linear-gradient(120deg, #1e50da, #376ffd);
+      border-color: transparent;
+      color: white;
+    }
+    & .biz-cards svg {
+      float: right;
+      opacity: 0.8;
+    }
+    & :is(.biz-cards, .ux-insights) strong {
+      font-size: clamp(23px, 2.25vw, 34px);
+      line-height: 1.2;
+      margin: 6px 0;
+      color: var(--ink);
+      letter-spacing: -0.035em;
+    }
+    & :is(.biz-cards, .ux-insights) small {
+      font-size: 12px;
+      color: inherit;
+    }
+    & :is(.biz-cards, .ux-insights) > div:first-child strong {
+      color: white;
+    }
+    & [data-testid='published-analysis']:has(.rank-split) {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      box-shadow: none;
+    }
+    & [data-testid='published-analysis'] .view-bar {
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    & .view-bar strong {
+      color: var(--quiet);
+      font-weight: 500;
+    }
+    & .rank-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.23fr) minmax(0, 1fr);
+      gap: 16px;
+    }
+    & .rank-split section,
+    & [data-guided] {
+      background: white;
+      box-shadow: var(--shadow);
+      padding: 18px;
+      border-radius: 15px;
+      border: 1px solid var(--report-line);
+      min-width: 0;
+    }
+    & .rank-split h3 {
+      font-size: 16px;
+      font-weight: 650;
+      margin-bottom: 16px;
+    }
+    & .rank-split table {
+      width: 100%;
+      text-align: left;
+      overflow-wrap: anywhere;
+      table-layout: fixed;
+    }
+    & .rank-split tr {
+      border-bottom: 1px solid #ebeff7;
+    }
+    & .rank-split th:not(:first-child) {
+      text-align: right;
+    }
+    & .rank-split td:first-child {
+      font-weight: 600;
+    }
+    & .rank-split tfoot {
+      background: var(--soft);
+      font-weight: 650;
+      color: #234fb9;
+    }
+    & .rank-split button {
+      margin-top: 14px;
+    }
+    & :is(.rank-split, .reader-legend) i {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      margin-right: 7px;
+      border-radius: 50%;
+    }
+    & [data-testid='rank-summary'] > p {
+      margin: 12px 0;
+      font-size: 13px;
+    }
+    & [data-testid='verify-reader'] {
+      color: #405b80;
+      font-size: 13px;
+    }
+    & .reader-more {
+      display: none;
+    }
+    & [data-brief] > div.grid {
+      align-items: start;
+      gap: 15px;
+    }
+    & [data-brief][data-paired] > div.grid {
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) !important;
+      align-items: stretch;
+    }
+    & [data-brief] [data-guided] {
+      display: flex;
+      flex-direction: column;
+      padding: 15px;
+      gap: 9px;
+    }
+    & [data-brief] [data-guided] h4 {
+      font-size: 16px;
+      color: var(--ink);
+    }
+    & [data-guided] .reader-legend {
+      background: transparent;
+      order: 1;
+      flex-wrap: wrap;
+    }
+    & [data-guided] .reader-legend dd {
+      font-size: 15px;
+    }
+    & [data-guided] .reader-legend dd span {
+      margin-left: 16px;
+      font-size: 13px;
+      color: var(--quiet);
+      font-weight: 500;
+    }
+    & [data-composition] .reader-legend {
+      display: grid;
+      gap: 5px;
+      grid-template-columns: 1fr;
+      text-align: left;
+    }
+    & [data-composition] .reader-legend div {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: center;
+    }
+    & [data-guided] details {
+      order: 2;
+    }
+    & .one-member {
+      color: #2753be;
+      padding: 7px 10px;
+      background: var(--soft);
+      border-radius: 8px;
+    }
+    & [data-brief] {
+      gap: 8px;
+    }
+    & .scope-breakdown {
+      background: white;
+      padding: 18px;
+      border-radius: 14px;
+      border: 1px solid var(--report-line);
+      box-shadow: var(--shadow);
+      overflow-wrap: anywhere;
+    }
+    & .scope-breakdown h4 {
+      font-size: 17px;
+      font-weight: 650;
+    }
+    & .scope-breakdown p {
+      color: var(--quiet);
+      margin: 10px 0;
+    }
+    & .scope-breakdown dl {
+      max-height: 230px;
+      overflow: auto;
+      margin-bottom: 12px;
+    }
+    & .scope-breakdown dl div {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding-block: 12px;
+      border-bottom: 1px solid var(--report-line);
+    }
+    & .scope-breakdown dd {
+      font-weight: 650;
+    }
+    & [data-brief] .ux-insights > div {
+      padding: 10px 16px;
+    }
+    & [data-brief] .ux-insights strong {
+      font-size: 27px;
+      margin: 3px 0;
+    }
+    & [data-brief] [data-guided] {
+      padding: 10px 15px;
+      gap: 4px;
+    }
+    & [data-brief] [data-guided] > .reader-legend {
+      margin: 0;
+      padding: 6px;
+    }
+    & [data-brief] [data-guided] > .reader-legend dd {
+      font-size: 14px;
+    }
+  }
+  [data-business-reader][data-reader='dashboard']:has([data-brief]) {
+    & .reader-more {
+      display: inline-flex;
+    }
+    & .reader-filters {
+      padding-block: 4px;
+    }
+    & [data-testid='global-panel'] > .reader-single {
+      font-size: 13px;
+    }
+    & [data-testid='reader-query'] {
+      background: transparent;
+      padding: 0;
+      border: 0;
+      box-shadow: none;
+    }
+    & [data-testid='native-board'] > div:first-child {
+      gap: 6px;
+    }
+    & [data-testid='native-board'] > div:first-child b {
+      font-size: 13px;
+      color: var(--quiet);
+    }
+    & [data-testid='chart-layout'] {
+      order: 1;
+    }
+    & [data-testid='global-panel'][data-single]:has(.reader-linked-filter) {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    & [data-single] > div:has(.reader-linked-filter) {
+      flex: 1 1 60%;
+    }
+    & .reader-linked-filter {
+      padding: 0;
+      border: 0;
+    }
+    & .reader-linked-filter [data-widget='smart-filter-bar'] > span {
+      display: none;
+    }
+    & [data-widget='smart-filter-bar'] button[aria-pressed='true'] {
+      background: var(--blue);
+      color: white;
+    }
+  }
+  [data-business-reader][data-reader='dashboard']:has([data-brief]):not(
+      [data-reading-tools],
+      [data-immersive]
+    ) {
+    & .reader-head > [data-testid='reader-review']:has([aria-expanded='false']),
+    & .reading-tools,
+    & [data-single]:has(.reader-linked-filter) > div:first-child,
+    & [data-single]:has(.reader-linked-filter) > [data-testid='personal-queries']:not([open]),
+    & [data-testid='reading-analysis']:has(button[aria-expanded='false']):not(:has([role='alert'])),
+    & [data-testid='reader-query'] > div:first-child:not(:has([role='status']:not(:empty))),
+    & [data-brief] > div:first-child > button:not([data-testid='chart-layout'], [data-essential]),
+    & [data-brief] > [data-testid='metric-comparison']:not(:has(section)),
+    & [data-guided] [data-chart-download],
+    & [data-guided][data-at-root] > div:has(> [data-testid='drill-path']) {
+      display: none;
+    }
+    & [data-single] > .reader-single {
+      order: 2;
+    }
+    & [data-single] > .reader-single[open] {
+      flex-basis: 100%;
+    }
+    & [data-brief] > div:first-child > span {
+      font-size: 12px;
+    }
+    & [data-brief] [data-at-root]:has(.reader-legend) > details:not([open]) {
+      display: none;
+    }
+  }
+}
+@media screen and (max-width: 900px) {
+  [data-business-reader][data-reader] {
+    & .rank-split,
+    & [data-brief][data-paired] > div.grid {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+    & .rank-split section {
+      padding: 12px;
+    }
+    & .rank-split :is(td, th) {
+      padding: 9px 4px !important;
+      font-size: 13px !important;
+    }
+    & :is(.ux-insights, .biz-cards) > div {
+      padding: 10px;
+    }
+    & .reader-title h1 {
+      font-size: 19px;
+    }
+    & [data-brief] [data-guided] {
+      padding: 10px;
+    }
+    & [data-brief] > div:first-child > span {
+      display: none;
+    }
+    & [data-brief] > div:first-child {
+      justify-content: space-between;
+    }
+  }
+}
+@media screen and (max-width: 767px) {
+  [data-business-reader][data-reader='dashboard']:has([data-brief]) {
+    & [data-single] > div:has(.reader-linked-filter) {
+      flex-basis: 100%;
+    }
+    & [data-single]:has(.reader-linked-filter) > .reader-single:not([open]) {
+      margin-left: auto;
+    }
+    & .reader-linked-filter {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    &:not([data-reading-tools], [data-immersive])
+      .reader-linked-filter
+      > [data-testid='screen-open'] {
+      display: none;
+    }
+    & [data-brief] .ux-insights > div {
+      padding: 8px 10px;
+    }
+    & [data-brief] .ux-insights strong {
+      font-size: 23px;
+    }
+    & [data-testid='global-panel'][data-single]:has(.reader-linked-filter) {
+      gap: 4px;
+    }
+  }
+}

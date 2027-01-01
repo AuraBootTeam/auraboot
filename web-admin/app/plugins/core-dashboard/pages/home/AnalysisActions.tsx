@@ -1,3 +1,4 @@
+import { DocumentLink } from '~/plugins/core-designer/components/report-designer/contract/DrillPath';
 import { TracePage } from './TracePage';
 import { TraceProof, type ProofRow } from './TraceProof';
 import { Link, useLocation } from 'react-router';
@@ -17,6 +18,7 @@ import type { Plan } from './exploration';
 type Row = ProofRow &
   Record<string, unknown> & {
     pid: string;
+    _model?: string;
     _reference: string;
     _followUp: string;
     _task?: string;
@@ -481,6 +483,7 @@ export function RecordActions({
                     dataset?.fields.map((f) => <td key={f.id}>{String(r[f.id] ?? '—')}</td>)
                   )}
                   <td>
+                    {!r._readOnly && <DocumentLink model={r._model} pid={r.pid} />}
                     {r._task && inline ? (
                       <button className={btn} onClick={() => inspect(r._task)}>
                         {t('查看跟进', 'View follow-up')} · {r._reference}
@@ -780,12 +783,30 @@ export function AssetStewards() {
           {t('刷新资产', 'Reload assets')}
         </button>
       </div>
-      {filter === 'mine' && (
-        <ul className="max-h-60 divide-y overflow-auto">
+      {!busy && !error && visible.length === 0 && (
+        <p>
+          {t('暂无匹配资产', 'No matching assets')}{' '}
+          {(term || filter) && (
+            <button
+              className={btn}
+              onClick={() => {
+                search('');
+                select('');
+                changePage(['']);
+              }}
+            >
+              {t('清空筛选', 'Clear filters')}
+            </button>
+          )}
+        </p>
+      )}
+      {!!visible.length && (
+        <ul className="asset-list max-h-60 divide-y overflow-auto">
           {visible.map((r) => (
             <li key={r.pid}>
               <button
                 type="button"
+                aria-current={r.pid === pid}
                 className="w-full py-2 text-left hover:bg-slate-50"
                 onClick={() => {
                   pick(r.pid);

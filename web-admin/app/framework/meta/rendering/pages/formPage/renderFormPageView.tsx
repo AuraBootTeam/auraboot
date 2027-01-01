@@ -1,6 +1,6 @@
 import { RelatedPreview } from '../RelatedPreview';
 import { fieldPresentation } from '../fieldPresentation';
-import { formActionWidth, renderBlockGroup } from '~/shared/designer/formBlockGrid';
+import { formActionWidth, orderByFormRegion, renderBlockGroup } from '~/shared/designer/formBlockGrid';
 import { FormPageOverlay } from './FormPageOverlay';
 import { evaluateRuntimeVisibleWhen } from '~/shared/designer/formVisibility';
 import { lazy, Suspense } from 'react';
@@ -201,6 +201,13 @@ export function renderFormPageView({
   const miscFormBlocks = allBlocks.filter(
     (block: any) => !FORM_SPECIALIZED_BLOCK_TYPES.has(block.blockType),
   );
+  // Studio sections and companion blocks share a single authored grid.
+  const studioBody = schema.extension?.designerRootId && miscFormBlocks.length
+    ? orderByFormRegion<BlockConfig>(allBlocks.filter((block: BlockConfig) =>
+        block.blockType === 'form-section' || miscFormBlocks.includes(block))
+        .map((block: BlockConfig) => block.blockType === 'toolbar' && !block.region
+          ? { ...block, region: 'toolbar' } : block))
+    : undefined;
   const workspace = schema.extension?.presentation === 'workspace';
   const embedded = Boolean(onCancelOverride || onSubmitOverride);
   const presentation = resolveFormPresentation(schema.extension, embedded, {
@@ -263,6 +270,9 @@ export function renderFormPageView({
     const isSettingsCard = displayVariant === 'settings-card';
 
     const fields = block.fields ?? [];
+    const columns = block.columns ?? block.layout?.columns ?? presentation.columns;
+    // Authored spans use twelfths. Preserve automatic grouping for legacy forms.
+    const authoredGrid = fields.some((f: any) => f.span != null || f.colSpan != null);
     const canGroup = simpleSurface && presentation.columns === 2 && !block.extension &&
       (!block.layout || (block.layout.colSpan === 12 && (block.layout.rowSpan ?? 1) === 1 &&
         Object.keys(block.layout).every(k => ['colSpan', 'rowSpan'].includes(k)))) &&
@@ -313,7 +323,7 @@ export function renderFormPageView({
               {group.title && <h3 className="record-heading">{group.title}</h3>}
           <div
             style={typeof block.layout?.gap === 'number' ? { gap: block.layout.gap } : undefined}
-            className={`grid ${formGridClass(block.columns ?? block.layout?.columns ?? presentation.columns)} ${presentation.density === 'compact' ? 'gap-x-4 gap-y-3' : 'gap-x-6 gap-y-4'} ${
+            className={`grid ${authoredGrid ? 'grid-cols-1 @[32rem]/form:grid-cols-12' : formGridClass(columns)} ${presentation.density === 'compact' ? 'gap-x-4 gap-y-3' : 'gap-x-6 gap-y-4'} ${
               isSettingsCard ? 'p-4 sm:p-5' : ''
             }`}
           >
@@ -339,10 +349,12 @@ export function renderFormPageView({
               // Calculate column span based on field layout or DSL span
               const colSpan =
                 field.layout?.colSpan || field.colSpan || (field.span === 1 || field.span === 2 ? field.span * 6 : field.span ?? (fieldPresentation(field) === 'wide' ? 12 : 6));
-              const fieldSpanClass = formFieldSpanClass(
-                colSpan,
-                block.columns ?? block.layout?.columns ?? presentation.columns,
-              );
+              const authoredSpan = rawField.colSpan ?? (
+                rawField.span === 1 || rawField.span === 2 ? rawField.span * 6 : rawField.span
+              ) ?? rawField.layout?.colSpan ?? (12 / columns);
+              const fieldSpanClass = authoredGrid
+                ? 'min-w-0 @[32rem]/form:[grid-column:span_var(--field-span)]'
+                : formFieldSpanClass(colSpan, columns);
 
               return (
                 <div
@@ -354,8 +366,18 @@ export function renderFormPageView({
                     'field',
                     field.field,
                   )}
-                  data-field-role={fieldPresentation(field)} className={fieldSpanClass}
+                  style={authoredGrid ? {
+                    '--field-span': Math.min(12, Math.max(1, Math.round(authoredSpan) || 12)),
+                  } as React.CSSProperties : undefined}
+                  data-field-role={fieldPresentation(field)} className={`relative ${fieldSpanClass}`}
                 >
+                  {aiFill.receipt?.applied?.[field.field] &&
+                    Object.is(formData?.[field.field], aiFill.receipt.applied[field.field].after) && (
+                    <span data-testid={`ai-applied-${field.field}`}
+                      className="bg-accent-weak text-accent pointer-events-none absolute end-0 top-0 inline-flex rounded px-1.5 py-0.5 text-xs">
+                      {locale.startsWith('zh') ? 'AI 已填入' : 'Filled by AI'}
+                    </span>
+                  )}
                   {renderSmartField(field)}
                 </div>
               );
@@ -628,7 +650,7 @@ export function renderFormPageView({
                         {renderTabs(layoutBlocks.filter((block: BlockConfig) => block.region === 'header'), 'form-layout-header')}
                         {/* B-003: top-level non-whitelist blocks (ai-fill-banner etc.) via the kernel
                     BlockRenderer, rendered above the form so operators see them first. */}
-                        {runtime &&
+                        {runtime && !studioBody &&
                           renderBlockGroup<BlockConfig>(miscFormBlocks, (block, idx) => (
                             <div
                               key={block.id || `misc-form-${idx}`}
@@ -645,6 +667,9 @@ export function renderFormPageView({
                               fields={aiFields}
                               t={t}
                               onUndo={aiFill.undo}
+                              locale={locale}
+                              currentValues={formData}
+                              onReview={aiFill.reviewField}
                             />
                           </Suspense>
                         )}
@@ -715,7 +740,7 @@ export function renderFormPageView({
                               </BlockErrorBoundary>
                             );
                           })}
-                        {formBlocks && formBlocks.length > 0 && (
+                        {studioBody ? renderBlockGroup(studioBody, renderContent, 'space-y-5') : formBlocks.length > 0 && (
                           renderBlockGroup(formBlocks, renderFormSection, 'space-y-5')
                         )}
                         {!tablesBeforeTabs && renderTabs(bodyTabs, 'form-layout-blocks')}

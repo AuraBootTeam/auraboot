@@ -1,7 +1,7 @@
 import React from 'react';
 import { dateDisplay } from '~/ui/smart/datetime/dateDisplay';
 import { sanitizeHtml } from '~/framework/meta/utils/sanitizeHtml';
-import { resolveStatusTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
+import { resolveDictionaryTone, StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
 import { MemberPicker } from '~/ui/smart/picker/MemberPicker';
 import { ReadonlyFileReference } from '~/ui/smart/display/ReadonlyFileReference';
 import { attachmentDownloadUrl } from '~/ui/smart/display/FileAttachmentField';
@@ -98,6 +98,8 @@ function formatJsonValue(value: unknown): string | null {
 function isJsonFieldCode(fieldCode: string): boolean {
   return /(^|_)json$/i.test(fieldCode.trim());
 }
+
+const readonlyTextClass = 'py-1 text-sm font-normal text-text';
 
 interface DynamicFieldProps {
   field: FieldConfig;
@@ -491,12 +493,19 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
           .map((currentValue) => findDictItemByValue(items, currentValue)?.label)
           .filter((currentLabel): currentLabel is string => Boolean(currentLabel));
         if (labels.length > 1 || (labels.length === 1 && values.length > 1)) {
-          return <div className="py-1 text-sm text-gray-900">{labels.join('、')}</div>;
+          return <div className={readonlyTextClass}>{labels.join('、')}</div>;
         }
         const item = findDictItemByValue(items, value);
         if (item) {
           // §3 / §1.3: dict-coded status renders as 色点 + 文字, not a filled pill.
-          return <StatusDot tone={resolveStatusTone(item.extension?.color)} label={item.label} />;
+          return (
+            <div className={readonlyTextClass}>
+              <StatusDot
+                tone={resolveDictionaryTone(effectiveDictCode, item.value, item.extension?.color)}
+                label={item.label}
+              />
+            </div>
+          );
         }
       }
 
@@ -723,7 +732,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
       }
 
       return (
-        <div className="py-1 text-sm text-text">
+        <div className={readonlyTextClass}>
           {formattedDisplayValue === '-' ? (
             <span className="text-text-3">&mdash;</span>
           ) : (

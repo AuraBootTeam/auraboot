@@ -15,6 +15,9 @@
 # need the full showcase data, run scripts/oss-reset-and-init.sh separately (dormancy-guarded).
 #
 # Usage:
+#   Development only: --incremental builds requested plugin JARs without clean.
+#   --import-only NAME (repeatable) narrows metadata import on a provisioned DB;
+#   still list the complete runtime plugin set with --plugin. Omit for full import.
 #   ./scripts/oss-golden-stack.sh up   <name> [--slot N] [--runtime-mode development|verification|control|performance] [--system-mode single|multi|hybrid] [--agent-mode with-agent|base] [--web-mode development|production] [--no-frontend] [--no-warm] [--no-redis] [--isolated-redis-port N] [--fresh-db|--require-new-db] [--ttl 6h] [--product-migration-root PATH] [--extra-plugin-root PATH] [--plugin-profile P|--plugin X]
 #       --agent-mode: backend composition (default with-agent); base omits the optional AI module.
 #       --system-mode: bootstrap mode (default single). An initialized database
@@ -75,6 +78,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"            # the auraboot checkout this script lives in
 source "$SCRIPT_DIR/lib/web-admin-node-modules.sh"
 source "$SCRIPT_DIR/lib/golden-new-database.sh"
+source "$SCRIPT_DIR/lib/golden-plugin-development.sh"
 source "$SCRIPT_DIR/lib/golden-runtime-identity.sh"
 # CI uses sibling repositories; local worktrees usually find dev.sh above them.
 WORKSPACE="${AURA_WORKSPACE_ROOT:-${AURA_CI_WORKSPACE_ROOT:-}}"
@@ -278,16 +282,21 @@ stage_requested_backend_jars() {
   [ -f "$platform_plugin_api_jar" ] \
     || die "platform-plugin-api jar missing after publication build: $platform_plugin_api_jar"
 
+  if [ "${incremental:-0}" = 1 ]; then
+    golden_build_plugin_groups "${backend_specs[@]}" || die "incremental plugin build failed; see $sd/logs/plugin-groups.log"
+  fi
   local spec staged_path jar_hash jar_entry_class entry_class_path
   for spec in "${backend_specs[@]}"; do
     IFS=$'\t' read -r plugin_name plugin_dir backend_dir jar_path entry_class <<< "$spec"
     [ -d "$backend_dir" ] || die "plugin backend missing for $plugin_name: $backend_dir"
-    "$DEV" gradle "$runtime_name" --project "$backend_dir" \
-      --wrapper "$REPO_ROOT/platform/gradlew" -- clean jar \
-      "-PplatformPluginApiJar=$platform_plugin_api_jar" \
-      "-PplatformRuntimeJar=$platform_runtime_jar" --console=plain \
-      >"$sd/logs/${plugin_name}-jar.log" 2>&1 \
-      || die "plugin backend jar build failed for $plugin_name — see $sd/logs/${plugin_name}-jar.log"
+    if [ "${incremental:-0}" != 1 ]; then
+      "$DEV" gradle "$runtime_name" --project "$backend_dir" \
+        --wrapper "$REPO_ROOT/platform/gradlew" -- clean jar \
+        "-PplatformPluginApiJar=$platform_plugin_api_jar" \
+        "-PplatformRuntimeJar=$platform_runtime_jar" --console=plain \
+        >"$sd/logs/${plugin_name}-jar.log" 2>&1 \
+        || die "plugin backend jar build failed for $plugin_name — see $sd/logs/${plugin_name}-jar.log"
+    fi
     [ -f "$jar_path" ] || die "plugin backend jar missing after build for $plugin_name: $jar_path"
     # JAR manifests fold physical lines after 72 bytes. Reassemble continuation
     # lines before comparing a long fully-qualified Plugin-Class value.
@@ -331,15 +340,6 @@ stage_requested_backend_jars() {
     log "    staged $plugin_name (${jar_hash:0:12})"
   done
   log "    PF4J staging receipt: $sd/pf4j-staging.tsv"
-}
-
-poll_http() {  # poll_http <url> <pattern> <timeout-s> <label>
-  local url="$1" pat="$2" timeout="$3" label="$4" i=0
-  while [ "$i" -lt "$timeout" ]; do
-    if curl --noproxy '*' -s -m 3 "$url" 2>/dev/null | grep -q "$pat"; then return 0; fi
-    i=$((i+3)); sleep 3
-  done
-  return 1
 }
 
 # Poll until the URL returns ANY HTTP status (i.e. the listener accepts and
@@ -410,6 +410,7 @@ cmd_up() {
   local requested_args=("$@") source_specs=("core=$REPO_ROOT")
   local workspace_source_root="" report_renderer=0 renderer_env_args=()
   local slot="" ttl="6h" runtime_mode="development" system_mode="single" agent_mode="with-agent" frontend=1 warm=1 fresh_db=0 require_new_db=0
+  local incremental=0 import_only=()
   local delivery_demo=0 plugin_profile="" import_plugins=() extra_plugin_roots=() product_migration_roots=()
   local parallel_reason="" redis_host="127.0.0.1" redis_port="6379" isolated_redis_port="" web_mode="development"
   local extra_root migration_root plugin_item
@@ -465,6 +466,10 @@ cmd_up() {
       extra_plugin_roots+=("$(cd "$extra_root" && pwd)")
       shift
       ;;
+    --incremental) incremental=1; shift;;
+    --import-only)
+      [ $# -ge 2 ] || die "--import-only requires a plugin name"
+      import_only+=("$2"); shift 2;;
     --plugin-profile) plugin_profile="$2"; shift 2;;
     --plugin) import_plugins+=("$2"); shift 2;;
     --plugins)
@@ -476,6 +481,14 @@ cmd_up() {
       ;;
     *) die "unknown arg: $1";;
   esac; done
+  if [ "$incremental" = 1 ] || [ "${#import_only[@]}" -gt 0 ]; then
+    [ "$runtime_mode" = development ] && [ "$delivery_demo" = 0 ] || die "partial builds/imports are development-only"
+  fi
+  if [ "${#import_only[@]}" -gt 0 ]; then
+    [ "$fresh_db$require_new_db" = 00 ] && [ -z "$plugin_profile" ] && [ "${#import_plugins[@]}" -gt 0 ] \
+      || die "--import-only requires explicit plugins and a retained database"
+    golden_validate_import_selection || die "invalid --import-only selection"
+  fi
   case "$agent_mode" in with-agent|base) ;; *) die "invalid --agent-mode (expected with-agent or base)";; esac
   case "$web_mode" in development|production) ;; *) die "invalid --web-mode";; esac
   if [ "$web_mode" = production ]; then
@@ -768,7 +781,7 @@ JS
   node "$SCRIPT_DIR/lib/golden-process-stop.mjs" register-backend "$name" "$REPO_ROOT" "$DEV" "$(cat "$sd/backend.pid")" \
     || die "backend launch process registration failed"
   echo "$server_port $vite_port $bff_port" >"$sd/ports"
-  poll_http "http://127.0.0.1:$server_port/actuator/health" '"status":"UP"' 150 backend \
+  golden_wait_backend "$server_port" "$(cat "$sd/backend.pid")" "$runtime_mode" \
     || die "backend did not become healthy — see $sd/logs/backend.log"
   # Port-ownership guard (2026-07-20): a FOREIGN listener on the slot port
   # (e.g. an enterprise stack whose range overlaps) answers the health poll
@@ -812,6 +825,10 @@ JS
       python3 "$REPO_ROOT/plugins/project-management/scripts/seed-delivery.py" >"$sd/logs/delivery.log" 2>&1 \
       || die "project delivery setup failed; see $sd/logs/delivery.log"
   elif [ -n "$plugin_profile" ] || [ "${#import_plugins[@]}" -gt 0 ]; then
+    # Keep staging independent of the metadata selection. Never reduce a new DB import.
+    if [ "${#import_only[@]}" -gt 0 ] && [ "${skip_schema:-0}" = 1 ]; then
+      import_plugins=("${import_only[@]}")
+    fi
     local import_args=(--plugin-profile "${plugin_profile:-none}")
     if [ "${#extra_plugin_roots[@]}" -gt 0 ]; then
       for extra_root in "${extra_plugin_roots[@]}"; do
@@ -1194,7 +1211,9 @@ cmd_resume_retained() {
       java ${demo_config[@]+"${demo_config[@]}"} -jar "$run_jar"
   node "$SCRIPT_DIR/lib/golden-process-stop.mjs" register-backend "$name" "$REPO_ROOT" "$DEV" "$(cat "$sd/backend.pid")" \
     || die "backend launch process registration failed"
-  poll_http "http://127.0.0.1:$server_port/actuator/health" '"status":"UP"' 150 backend \
+  local retained_mode
+  retained_mode="$(sed -n 's/^AURA_RUNTIME_MODE=//p' "$WORKSPACE_STATE_DIR/runtime-meta/$name.env")" || return 1
+  golden_wait_backend "$server_port" "$(cat "$sd/backend.pid")" "$retained_mode" \
     || die "retained backend did not become healthy"
   golden_runtime_register_listener "$name" backend "$server_port" "$(cat "$sd/backend.pid")" "$REPO_ROOT/platform" "$runtime_token" \
     || die "resumed backend listener identity mismatch"

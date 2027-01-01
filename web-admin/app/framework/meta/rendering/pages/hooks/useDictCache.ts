@@ -51,6 +51,7 @@ export function useDictCache({ dictCodes, token }: UseDictCacheOptions): UseDict
     // setLoaded(true) is a no-op and consumers never re-render with fresh dict data.
     setLoaded(false);
 
+    let cancelled = false;
     const loadAll = async () => {
       const promises = unloadedCodes.map(async (code) => {
         try {
@@ -58,7 +59,7 @@ export function useDictCache({ dictCodes, token }: UseDictCacheOptions): UseDict
             path: { code },
             options: { token },
           });
-          if (result.code === '0' && result.data) {
+          if (!cancelled && result.code === '0' && result.data) {
             cacheRef.current.set(code, dictionaryData(result.data).items);
           }
         } catch (error) {
@@ -66,10 +67,15 @@ export function useDictCache({ dictCodes, token }: UseDictCacheOptions): UseDict
         }
       });
       await Promise.all(promises);
-      setLoaded(true);
+      if (!cancelled) setLoaded(true);
     };
 
-    loadAll();
+    queueMicrotask(() => {
+      if (!cancelled) void loadAll();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [dictCodes.join(','), token]);
 
   // Include `loaded` in deps so function reference changes when data arrives,

@@ -173,6 +173,7 @@ public class HandlerPhase implements CommandPhase {
     @org.springframework.context.annotation.Lazy
     private com.auraboot.framework.meta.service.CommandExecutor commandExecutor;
 
+    @Autowired private com.auraboot.framework.plugin.extension.CommandRecordReadLockAccessor commandRecordReadLockAccessor;
     @Autowired private com.auraboot.framework.plugin.extension.CommandMembershipLockAccessor commandMembershipLockAccessor;
     @Autowired(required = false)
     private com.auraboot.framework.plugin.pf4j.CommandRecordActionScopeAccessorFactory recordScopeFactory;
@@ -922,6 +923,8 @@ public class HandlerPhase implements CommandPhase {
                 if (recordShareAccessor != null) {
                     pluginSettings.put(RecordShareAccessor.SETTINGS_KEY, recordShareAccessor);
                 }
+                pluginSettings.put(com.auraboot.framework.plugin.extension.CommandRecordReadLockAccessor.SETTINGS_KEY,
+                        commandRecordReadLockAccessor);
                 pluginSettings.put(com.auraboot.framework.plugin.extension.CommandMembershipLockAccessor.SETTINGS_KEY,
                         commandMembershipLockAccessor);
                 if (recordScopeFactory != null) {

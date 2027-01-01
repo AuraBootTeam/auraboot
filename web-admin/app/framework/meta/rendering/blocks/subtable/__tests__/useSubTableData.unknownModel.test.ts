@@ -5,7 +5,7 @@
  * its 关联项目 tab and the quote summary under 转化合同.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { Dispatch, SetStateAction } from 'react';
 
 vi.mock('~/shared/services/http-client', () => ({
@@ -40,10 +40,10 @@ function renderSubTableData() {
   const setLoading = vi.fn();
   const setError = vi.fn<Dispatch<SetStateAction<string | null>>>();
   const setRows = vi.fn<Dispatch<SetStateAction<Record<string, any>[]>>>();
-  const utils = renderHook(() =>
+  const utils = renderHook((parentRecordPid: string) =>
     useSubTableData({
       setRefreshCounter,
-      parentRecordPid: '01MACCOUNT',
+      parentRecordPid,
       parentRecordData: undefined,
       config: { childModel: 'req_requirement_set_pcba_bom', parentField: 'bom_project_customer_id' } as never,
       token: 'token',
@@ -53,6 +53,7 @@ function renderSubTableData() {
       setError,
       setRows,
     }),
+    { reactStrictMode: true, initialProps: '01MACCOUNT' },
   );
   return { setRefreshCounter, setLoading, setError, setRows, ...utils };
 }
@@ -63,11 +64,29 @@ describe('useSubTableData with a model that is not installed', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
+  it('ignores a late response from the previous parent after navigation', async () => {
+    let release!: () => void;
+    const first = new Promise<void>(resolve => { release = resolve; });
+    mockFetchResult.mockImplementationOnce(async () => {
+      await first;
+      return { code: '0', data: { records: [{ pid: 'stale' }] } } as never;
+    });
+    mockFetchResult.mockResolvedValueOnce({ code: '0', data: { records: RECORDS } } as never);
+    const { rerender, setRows } = renderSubTableData();
+    await waitFor(() => expect(mockFetchResult).toHaveBeenCalledTimes(1));
+    rerender('01MSECOND');
+    await waitFor(() => expect(setRows).toHaveBeenCalledWith(RECORDS));
+    await act(async () => { release(); await first; });
+    expect(setRows).toHaveBeenLastCalledWith(RECORDS);
+    expect(mockFetchResult).toHaveBeenCalledTimes(2);
+  });
+
   it('leaves the table empty and raises no error', async () => {
     mockFetchResult.mockResolvedValue(NOT_INSTALLED as never);
     const { setLoading, setError, setRows } = renderSubTableData();
 
     await waitFor(() => expect(setLoading).toHaveBeenLastCalledWith(false));
+    expect(mockFetchResult).toHaveBeenCalledTimes(1);
     expect(setRows).toHaveBeenCalledWith([]);
     // setError(null) only clears a previous error; no error is raised.
     expect(setError.mock.calls.filter(([value]: [SetStateAction<string | null>]) => value != null)).toEqual([]);

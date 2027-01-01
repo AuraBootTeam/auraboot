@@ -1740,11 +1740,11 @@ describe('opt-in read projections', () => {
       expect(mockedFetchResult).toHaveBeenCalledTimes(2);
     },
   );
-  it('reads an opted-in GET list once with final filters, then rechecks unchanged time-sensitive filters', async () => {
+  it.each(['get', 'post'] as const)('reads an opted-in %s list once with final filters, then rechecks unchanged time-sensitive filters', async method => {
     mockedFetchResult.mockReset().mockResolvedValue({ code: '0', data: { records: [], total: 0 } } as any);
     const manager = new DataSourceManager(createExpressionContext({ state: { mode: 'initial' } }));
     manager.register('items', {
-      type: 'api', method: 'get', endpoint: '/api/dynamic/jobs/list', adaptor: 'raw',
+      type: 'api', method, endpoint: '/api/dynamic/jobs/list', adaptor: method === 'get' ? 'raw' : 'table',
       autoFetch: false, shareReadBatch: true, coalesceStateReads: true,
       dependOn: ['state.mode', 'state.status'], params: { mode: '${state.mode}' },
     });

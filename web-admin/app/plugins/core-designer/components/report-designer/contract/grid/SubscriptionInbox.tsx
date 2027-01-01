@@ -1,3 +1,5 @@
+import { calendarPreview } from './calendarPreview';
+import '../report-operations.css';
 import type { Plan } from './PaperSheet';
 import { validWatch } from '../watchCells';
 import { PolicyEditor, type Options } from '../DeliveryPolicy';
@@ -103,6 +105,16 @@ export function SubscriptionInbox({
     hour,
     minute,
   } = form;
+  const datesPreview = once
+    ? []
+    : calendarPreview(
+        new Date(),
+        zone,
+        time,
+        workdays,
+        holidays,
+        policy.work?.split(/[,，\s]+/).filter(Boolean) ?? [],
+      );
   return (
     <section data-subscribe className="rounded-lg border p-3">
       <h4 className="flex gap-2 font-semibold">
@@ -250,10 +262,52 @@ export function SubscriptionInbox({
           <option value="pdf">PDF</option>
           <option value="xlsx">Excel</option>
         </select>
+        <p data-testid="schedule-summary" className="basis-full">
+          {once
+            ? t('立即投递一次', 'Deliver once now')
+            : (workdays ? t('周一至周五', 'Weekdays') : t('每天', 'Daily')) +
+              ' · ' +
+              (time || t('请选择时间', 'Choose time')) +
+              ' · ' +
+              zone}{' '}
+          · {format === 'xlsx' ? 'Excel' : 'PDF'} ·{' '}
+          {policy.keep
+            ? t('清理时保留最近', 'Keep latest') + ' ' + policy.keep
+            : t('按到期时间', 'Until expiry')}
+        </p>
+        {!once && (
+          <div
+            className="w-full rounded-lg border p-3 text-sm"
+            aria-live="polite"
+            data-testid="schedule-preview"
+          >
+            {datesPreview ? (
+              <>
+                {t('预计执行日', 'Scheduled dates')} ·{' '}
+                {datesPreview.join(' / ') || t('一年内无执行日', 'No dates within a year')} · {time}{' '}
+                {zone}
+                <p>
+                  {t(
+                    '按日历试算，实际执行受时区切换、前置任务和条件影响',
+                    'Calendar only. DST, dependencies and rules can affect dispatch.',
+                  )}{' '}
+                  · {upstreams.length} {t('个前置任务', 'dependencies')}
+                </p>
+              </>
+            ) : (
+              <span role="alert">
+                {t(
+                  '检查时间、时区、日期格式和冲突日期',
+                  'Check time, zone, date format and conflicts',
+                )}
+              </span>
+            )}
+          </div>
+        )}
         <PolicyEditor preview={preview} value={policy} onChange={change} once={once} />
         <button
           className={buttonClass}
-          disabled={blocked || (!once && !time) || !validWatch(policy, once)}
+          disabled={blocked || !datesPreview || (!once && !time) || !validWatch(policy, once)}
           onClick={() =>
             act(() =>
               post(schedules, {

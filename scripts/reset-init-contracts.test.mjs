@@ -486,6 +486,15 @@ test('Docker quickstart CI always runs on main and manual dispatch, and detects 
     workflow,
     /if \[ "\$\{\{ github\.event_name \}\}" != "pull_request" \]; then[\s\S]*echo "run=true"[\s\S]*exit 0/,
   );
+  const matcher = workflow.match(/grep -E '([^']+)'/);
+  assert.ok(matcher);
+  const trigger = new RegExp(matcher[1]);
+  for (const input of ['web-admin/app/server/bff.server.ts', 'web-admin/app/routes/home.tsx',
+    'packages/ui/src/index.ts', 'web-admin/packages/core/package.json', 'web-admin/vite.config.ts',
+    'scripts/sync-platform-plugins.sh', 'scripts/generate-plugin-routes.mjs', '.dockerignore',
+    'pnpm-workspace.yaml', 'package.json', 'scripts/ci/verify-public-project-install.py']) {
+    assert.ok(trigger.test(input), input);
+  }
   assert.ok(workflow.includes('plugins/'));
   assert.ok(workflow.includes('scripts/quickstart\\.sh'));
   assert.ok(workflow.includes('scripts/docker-bootstrap\\.sh'));

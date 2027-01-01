@@ -1,0 +1,7 @@
+# P19 held-out evaluation fixtures
+
+The baseline comprises 48 prior suites. The five new folders contain four positive questions and one unsupported request each. The product revision and offline evaluator hashes precede selection. See freeze, locktime and lock. Each source is a complete manufacturer PDF, not redistributed here. Obtain the specified revision using sources.tsv and place it in the suite's sources/M1.pdf. Verify with `shasum -a 256 -c freeze.sha256` from each directory and `shasum -a 256 -c lock` from this directory. Changing a document revision requires a separate benchmark version.
+
+The reference page is the physical page in the PDF. Each oracle.txt is a compact transcription of selected data from a source page, with additional values and alternative columns. It is shared across the four answerable questions of the suite. English headers are translated into Chinese for this control. Never use these files, reference facts, or expected expressions in product ingestion or retrieval. Only the diagnostic control receives this supplied table. Ordinary answers use the fixed expressions in questions.tsv. Relations follow the evaluation center syntax. Human calibration is a separate task.
+
+Candidates that returned errors or lacked adequate model-level specification tables were excluded before scoring. These sets are regression data once opened. Do not reuse them to estimate performance on unseen manufacturers.

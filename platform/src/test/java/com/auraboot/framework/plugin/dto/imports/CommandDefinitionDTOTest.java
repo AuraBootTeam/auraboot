@@ -23,6 +23,19 @@ class CommandDefinitionDTOTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
+    void retainsAuthoringMetadataAcrossSnapshotRoundTrip() throws Exception {
+        var source = mapper.readTree("""
+                {"code":"crm:update","agent_hint":"Update","precondition_description":"Record exists",
+                 "idempotent":true,"reversible":false}
+                """);
+        var dto = mapper.treeToValue(source, CommandDefinitionDTO.class);
+        var snapshot = mapper.readTree(mapper.writeValueAsString(dto));
+        for (var key : source.properties()) {
+            assertEquals(key.getValue(), snapshot.get(key.getKey()));
+        }
+    }
+
+    @Test
     void formalExecutionSchemaAcceptsOnlyBooleanCachePolicy() throws Exception {
         var manifest = mapper.readTree(java.nio.file.Files.readString(
                 java.nio.file.Path.of("../plugins/schemas/plugin-manifest.schema.json")));

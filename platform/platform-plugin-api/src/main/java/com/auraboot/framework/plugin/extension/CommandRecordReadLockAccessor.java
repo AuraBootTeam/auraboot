@@ -4,6 +4,8 @@ import java.util.List;
 
 /** Transaction-bound locks for already readable records, never a mutation or execution grant. */
 public interface CommandRecordReadLockAccessor {
+    String SETTINGS_KEY = "__commandRecordReadLockAccessor";
+
     /**
      * Declare one complete set of at most 32 distinct physical PID roots before qualification.
      * The host checks ordinary human read authorization before and after acquiring ordered locks.

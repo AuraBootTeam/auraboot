@@ -384,12 +384,23 @@ export function Reconcile({
   );
 }
 
-export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; initial?: Item }) {
+export function PersonalDraft({
+  p,
+  initial,
+  ready,
+  compact,
+}: {
+  compact?: boolean;
+  ready: boolean;
+  p: Plan;
+  initial?: Item;
+}) {
   const t = useLabel();
   const [mode, choose] = useState<Mode>(initial?.mode ?? 'block'),
     [current, set] = useState(initial),
     [busy, wait] = useState(false),
     [failed, fail] = useState(false);
+
   const [picker, showPicker] = useState(false);
   const [readerLabel, nameReader] = useState(initial?.intent?.name ?? '');
   const [reader, target] = useState(initial?.intent?.role ?? '');
@@ -419,6 +430,7 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
     <fieldset
       className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3"
       disabled={busy || !ready}
+      hidden={compact && !current}
       data-testid="personal-draft"
     >
       {current?.status === 'PENDING' ? (
@@ -427,16 +439,24 @@ export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; 
         </span>
       ) : (
         <>
-          <label>
-            {t('个人草稿', 'Private draft')}{' '}
-            <select className={input} value={mode} onChange={(e) => choose(e.target.value as Mode)}>
-              <option value="block">Block</option>
-              <option value="grid">CellGrid</option>
-            </select>
-          </label>
-          <button className={btn} onClick={() => void act('SAVE')}>
-            {t('保存个人草稿', 'Save private draft')}
-          </button>
+          {!compact && (
+            <>
+              <label>
+                {t('个人草稿', 'Private draft')}{' '}
+                <select
+                  className={input}
+                  value={mode}
+                  onChange={(e) => choose(e.target.value as Mode)}
+                >
+                  <option value="block">{t('区块报表 · Block', 'Block report')}</option>
+                  <option value="grid">{t('自由表格 · CellGrid', 'CellGrid report')}</option>
+                </select>
+              </label>
+              <button className={btn} onClick={() => void act('SAVE')}>
+                {t('保存个人草稿', 'Save private draft')}
+              </button>
+            </>
+          )}
           {current && (
             <>
               <span role="status" className="break-all">

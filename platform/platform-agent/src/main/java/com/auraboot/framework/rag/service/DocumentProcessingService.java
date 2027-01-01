@@ -99,7 +99,7 @@ public class DocumentProcessingService {
             // 2-4. Chunk → store → embed via the shared pipeline (G9)
             KbChunkIngestPipeline.IngestOutcome outcome = ingestPipeline.ingestChunks(
                     doc.getTenantId(), kbPid, docPid, text,
-                    kb.getChunkSize(), kb.getChunkOverlap(), kb.getEmbeddingProvider(), null);
+                    kb.getChunkSize(), kb.getChunkOverlap(), kb.getEmbeddingProvider(), null, doc.getDocType());
             if (outcome.chunkCount() == 0) {
                 markFailed(tenantId, kbPid, docPid, "Chunking produced no results");
                 return;
@@ -118,6 +118,19 @@ public class DocumentProcessingService {
             log.error("Document processing failed: doc={}", docPid, e);
             markFailed(tenantId, kbPid, docPid, e.getMessage());
         }
+    }
+
+    public record TextPreview(String text, int characterCount, int chunkCount,
+                              List<ChunkingService.ChunkResult> chunks) {}
+
+    /** No storage, vision provider, embedding or index writes during preview. */
+    public TextPreview preview(InputStream stream, String type, KnowledgeBase kb) throws IOException {
+        String text = parserService.parse(stream, type);
+        var chunks = ingestPipeline.split(text, kb.getChunkSize(), kb.getChunkOverlap(),type);
+        int limit = Math.min(32_000, text.length());
+        if (limit > 0 && Character.isHighSurrogate(text.charAt(limit - 1))) limit--;
+        return new TextPreview(text.substring(0, limit), text.length(), chunks.size(),
+                chunks.stream().limit(50).toList());
     }
 
     /**

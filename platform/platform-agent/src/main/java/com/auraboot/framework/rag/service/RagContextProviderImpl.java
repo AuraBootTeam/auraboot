@@ -55,7 +55,7 @@ public class RagContextProviderImpl implements RagContextProvider {
                 ? d7KnowledgeProperties.getMaxCompiledPages()
                 : 3;
         List<D7CompiledKnowledgeMatch> compiledMatches =
-                d7CompiledKnowledgeService.retrieve(tenantId, query, compiledTopK);
+                compiledCandidates(tenantId, query, compiledTopK);
         List<RetrievalResult> rawResults = ragRetrievalService.retrieve(tenantId, query, kbPids, rawTopK, null);
         d7RetrievalTraceWriter.recordRetrieval(tenantId, query, compiledMatches, rawResults);
         // G5 (DDR-A option A1): RRF fusion replaces "compiled always first"
@@ -88,7 +88,9 @@ public class RagContextProviderImpl implements RagContextProvider {
             return new RetrievedContext(
                     context,
                     diagnostics(outcome),
-                    evidence(outcome, rawResults, query));
+                    evidence(outcome, rawResults, query),
+                    scopeFor(tenantId, query).sourceExcerpt(rawResults),
+                    sourceTexts(context, rawResults));
         }
 
         int rawTopK = d7KnowledgeProperties.getRawTopK() > 0
@@ -98,7 +100,7 @@ public class RagContextProviderImpl implements RagContextProvider {
                 ? d7KnowledgeProperties.getMaxCompiledPages()
                 : 3;
         List<D7CompiledKnowledgeMatch> compiledMatches =
-                d7CompiledKnowledgeService.retrieve(tenantId, query, compiledTopK);
+                compiledCandidates(tenantId, query, compiledTopK);
         RetrievalOutcome outcome = ragRetrievalService.retrieveWithDiagnostics(
                 tenantId, query, kbPids, rawTopK, null);
         List<RetrievalResult> rawResults = outcome.getResults();
@@ -111,7 +113,29 @@ public class RagContextProviderImpl implements RagContextProvider {
         return new RetrievedContext(
                 context,
                 diagnostics(outcome, compiledMatches.size()),
-                evidence(outcome, rawResults, query));
+                evidence(outcome, rawResults, query),
+                compiledMatches.isEmpty() ? scopeFor(tenantId, query).sourceExcerpt(rawResults) : null,
+                sourceTexts(context, rawResults));
+    }
+
+    private KnowledgeScope scopeFor(Long tenantId, String query) {
+        KnowledgeScope scope = ragRetrievalService.scope(tenantId, query);
+        return scope == null ? new KnowledgeScope(query) : scope;
+    }
+
+    private static List<String> sourceTexts(String context, List<RetrievalResult> rows) {
+        return rows.stream().map(RetrievalResult::getContent)
+                .filter(text -> text != null && !text.isBlank() && context.contains(text)).toList();
+    }
+
+    private List<D7CompiledKnowledgeMatch> compiledCandidates(Long tenantId, String query, int limit) {
+        KnowledgeScope scope = new KnowledgeScope(query);
+        return d7CompiledKnowledgeService.retrieve(tenantId, query, limit).stream()
+                .filter(match -> {
+                    var page = match.getPage();
+                    String text = String.join("\n", page.getTitle(), page.getSummary(), page.getBody());
+                    return scope.matchesDocument(text);
+                }).toList();
     }
 
     private static RetrievalDiagnostics diagnostics(RetrievalOutcome outcome) {

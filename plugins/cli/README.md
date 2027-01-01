@@ -11,7 +11,7 @@ set -eu
 mkdir tickets-lab
 cd tickets-lab
 npm init -y >/dev/null
-npm install --save-dev --save-exact --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.1
+npm install --save-dev --save-exact --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.2
 export PATH="$PWD/node_modules/.bin:$PATH"
 aura --version
 aura skills install --client codex --root .
@@ -56,7 +56,7 @@ approved manifest first. The CLI includes all seven Skills, MCP, schemas and
 templates. Back up customized Skill files before reinstalling them.
 
 ```bash
-npm install --ignore-scripts --save-dev /absolute/path/auraboot-cli-2.0.1.tgz
+npm install --ignore-scripts --save-dev /absolute/path/auraboot-cli-2.0.2.tgz
 ./node_modules/.bin/aura skills install --client codex --root .
 ./node_modules/.bin/aura skills check --client codex --root .
 ./node_modules/.bin/aura schema list

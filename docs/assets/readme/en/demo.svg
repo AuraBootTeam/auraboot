@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="266" height="60" viewBox="0 0 266 60" role="img" aria-label="Try AuraBoot">
+  <rect x="1" y="1" width="264" height="58" rx="11" fill="#fff" stroke="#5148df" stroke-width="1.4"/>
+  <circle cx="29" cy="30" r="20" fill="#5148df"/>
+  <g transform="translate(8.7,9) scale(.7)"><rect x="10" y="13" width="38" height="29" rx="5" fill="none" stroke="white" stroke-width="2.5"/><path d="M25 20 L36 27.5 L25 35Z" fill="white"/></g>
+  <g font-family="Arial, PingFang SC, Microsoft YaHei, sans-serif" font-weight="700">
+    <text x="60" y="22" fill="#5148df" font-size="10" letter-spacing="1">INTERACTIVE DEMO</text>
+    <text x="60" y="44" fill="#32368e" font-size="16">Try AuraBoot</text>
+  </g>
+  <path d="M238 30h13m-6-6 6 6-6 6" fill="none" stroke="#5148df" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

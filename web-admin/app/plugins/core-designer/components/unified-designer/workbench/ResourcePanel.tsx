@@ -63,7 +63,11 @@ export function ResourcePanel({
 }: ResourcePanelProps) {
   const { locale } = useI18n();
   const studio = React.useContext(StudioContext);
-  const [activeTab, setActiveTab] = useState<ResourcePanelTab>('outline');
+  const [activeTab, setActiveTab] = useState<ResourcePanelTab>(() => {
+    const hasField = (block: DslBlockV3): boolean =>
+      block.blockType === 'field' || Boolean(block.blocks?.some(hasField));
+    return studio?.add && !selectedBlockId && !document.blocks.some(hasField) ? 'blocks' : 'outline';
+  });
 
   const palette = (query = '', hasControls = true) => (
     <BlockPalette
@@ -95,7 +99,7 @@ export function ResourcePanel({
           testId="resource-tab-blocks"
           onClick={() => setActiveTab('blocks')}
         >
-          {studio ? (locale.startsWith('zh') ? '组件' : 'Controls') : resolveDesignerText(DESIGNER_I18N.unified.tabBlocks, locale)}
+          {studio ? (locale.startsWith('zh') ? '组件库' : 'Controls') : resolveDesignerText(DESIGNER_I18N.unified.tabBlocks, locale)}
         </ResourcePanelTabButton>
         <ResourcePanelTabButton
           active={activeTab === 'fields'}

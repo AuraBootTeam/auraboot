@@ -1,0 +1,5 @@
+01	@fact PRD||检测距离|4mm|感应面直径12mm
+02	@fact PRD||检测距离|15mm|感应面直径30mm
+03	@fact PRD||响应频率|250Hz|感应面直径18mm
+04	@fact PRD||响应频率|100Hz|感应面直径30mm
+05	-

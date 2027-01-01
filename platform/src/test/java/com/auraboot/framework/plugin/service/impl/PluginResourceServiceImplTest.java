@@ -132,6 +132,25 @@ class PluginResourceServiceImplTest {
     }
 
     @Test
+    void exportsCapabilitiesOnlyFromMatchingInstallation() throws Exception {
+        var mapper = new ObjectMapper();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "objectMapper", mapper);
+        var manifest = mapper.readValue("""
+                {"requires":[{"type":"model","code":"mfg_item"}],
+                 "provides":[{"type":"command","code":"lot:accept_batch"}],"i18nResources":[]}
+                """, com.auraboot.framework.plugin.dto.PluginManifest.class);
+        var record = PluginRecord.builder().pid("installed").tenantId(1L).manifest(manifest).build();
+        var other = PluginRecord.builder().pid("other").tenantId(1L).manifest(manifest).build();
+        when(pluginRecordMapper.findByTenantAndPluginId("lot")).thenReturn(record);
+        when(pluginRecordMapper.findIntegrationIdentity(1L, "lot")).thenReturn(other, record);
+        assertThat(service.exportPluginConfig("lot")).isEmpty();
+        var exported = service.exportPluginConfig("lot");
+        assertThat(exported.get("requires").get(0)).containsEntry("code", "mfg_item").containsEntry("optional", false);
+        assertThat(exported.get("provides").get(0)).containsEntry("code", "lot:accept_batch");
+        assertThat(exported.get("i18n")).isEmpty();
+    }
+
+    @Test
     @DisplayName("exportPluginConfig groups non-empty snapshots in mapper order")
     void exportPluginConfigGroupsSnapshots() {
         when(pluginRecordMapper.findByTenantAndPluginId("com.example.plugin"))

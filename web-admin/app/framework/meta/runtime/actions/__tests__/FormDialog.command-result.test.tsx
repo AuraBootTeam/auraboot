@@ -136,7 +136,10 @@ function Native({
   });
   const config = button(wait);
   if (receipt && typeof config.action === 'object' && config.action.type === 'command') {
-    config.action.inputFieldsPresentation = { ...presentation, resultFields: [
+    config.action.inputFieldsPresentation = { ...presentation,
+      resultTitle: { en: 'Transfer receipt', 'zh-CN': '转序回执' },
+      resultColumns: 2,
+      resultFields: [
       { field: 'state', label: 'Receipt', values: { VOID: 'Reversed' } },
       { field: 'qty', label: 'Quantity' },
     ] };
@@ -346,6 +349,8 @@ describe('actual FormDialog and native executor result handshake', () => {
       fixture.pending.resolve({ code: '0', data: { state: 'VOID', qty: 0, internal: 'not-for-display' } });
     });
     const summary = await screen.findByTestId('form-dialog-summary');
+    expect(screen.getByText('Transfer receipt')).toBeVisible();
+    expect(summary).toHaveClass('grid-cols-2');
     expect(summary).toHaveTextContent('Reversed');
     expect(summary).toHaveTextContent('Quantity0');
     expect(screen.queryByText('not-for-display')).not.toBeInTheDocument();

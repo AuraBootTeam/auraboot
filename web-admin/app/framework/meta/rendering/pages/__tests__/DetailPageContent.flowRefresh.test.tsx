@@ -147,6 +147,7 @@ describe('Actual Detail parent loader through FormButtons and registered flow', 
           />
         </ProfileProvider>
       </MemoryRouter>,
+      { reactStrictMode: true },
     );
     await waitFor(() =>
       expect(screen.getByTestId('record-inspector').querySelector('dd')).toHaveTextContent(/^1$/),
@@ -157,7 +158,9 @@ describe('Actual Detail parent loader through FormButtons and registered flow', 
     // Parent data can arrive before the independently lazy-loaded action block.
     expect(screen.queryByTestId('form-btn-save')).not.toBeInTheDocument();
     releaseFormButtons();
-    fireEvent.click(await screen.findByTestId('form-btn-save'));
+    const save = await screen.findByTestId('form-btn-save');
+    expect(owned.transport.mock.calls.filter(([path]) => path === '/api/example/parent')).toHaveLength(1);
+    fireEvent.click(save);
     await waitFor(() =>
       expect(screen.getByTestId('record-inspector').querySelector('dd')).toHaveTextContent(/^2$/),
     );

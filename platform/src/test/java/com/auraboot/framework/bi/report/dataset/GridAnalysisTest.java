@@ -48,6 +48,28 @@ class GridAnalysisTest {
     }
 
     @Test
+    void exportIsBoundedAndUsesTheSameAuthorizedProjectionAcrossPages() {
+        var query = new GridAnalysis.Query(0, List.of("East"), "1", "2", true, 0);
+        var all = new GridAnalysis(ds, spec, query, true);
+        var first = new GridAnalysis(ds, spec, query);
+        for (var q : List.of(all, first)) {
+            for (int i = 0; i < 30; i++) q.accept(row("East", "Direct", "2"));
+            q.accept(row("West", "Direct", "2"));
+            q.accept(row("East", "Direct", "3"));
+        }
+        assertEquals(25, first.result().rows().size());
+        var data = all.result();
+        assertEquals(30, data.rows().size());
+        assertEquals("60", data.total());
+        assertEquals(List.of("Direct", "2"), data.rows().getLast());
+        assertThrows(BusinessException.class, () -> new GridAnalysis(ds, spec,
+                new GridAnalysis.Query(0, List.of(), "", "", false, 0), true));
+        assertThrows(BusinessException.class, () -> {
+            for (int i = 0; i < 10000; i++) all.accept(row("East", "Direct", "2"));
+        });
+    }
+
+    @Test
     void cascadeAndProjection() {
         var q = query(List.of("East"), "0.10", "500", 0);
         q.accept(row("East", "Retail", "0.1"));
@@ -56,6 +78,7 @@ class GridAnalysisTest {
         q.accept(row("East", "Large", "600"));
         var result = q.result();
         assertEquals("0.3", result.total());
+        assertEquals(List.of("450.3"), result.ancestors());
         assertEquals(
                 List.of(List.of("East", "West"), List.of("Direct", "Retail")), result.options());
         assertEquals(List.of(List.of("Retail", "0.1"), List.of("Direct", "0.2")), result.rows());

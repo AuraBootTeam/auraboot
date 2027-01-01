@@ -280,6 +280,24 @@ describe('Header — polish', () => {
   });
 });
 
+it('keeps language switching available in workspaces and honors explicit opt-out', () => {
+  presentation.workspace = true;
+  const { rerender } = render(
+    <MemoryRouter>
+      <Header />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByTestId('header-tools'));
+  fireEvent.click(screen.getByRole('button', { name: 'Language' }));
+  expect(screen.getByTestId('lang-dropdown')).toBeVisible();
+  rerender(
+    <MemoryRouter>
+      <Header showLanguageSwitch={false} />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByTestId('lang-toggle')).not.toBeInTheDocument();
+});
+
 it('keeps the explicit AI action available in a business workspace', () => {
   presentation.workspace = true;
   render(

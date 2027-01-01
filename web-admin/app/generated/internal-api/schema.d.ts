@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 68f8dd7aae285d801365d7ec819da85eadb3cffa60ae1f2a65c807a310a87498
+ * Contract SHA-256: e94671d49412c1850aa1e9fd25774f0eb4dd4dbf3c639c575a91650aac06c571
  */
 export interface paths {
     "/api/activities": {
@@ -1309,6 +1309,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["testStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/knowledge-terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["vocabularyHistory"];
+        put?: never;
+        post: operations["publishVocabulary"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3488,6 +3504,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/knowledge/{kbPid}/documents/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/knowledge/{kbPid}/documents/upload": {
         parameters: {
             query?: never;
@@ -3498,6 +3530,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["uploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/knowledge/{kbPid}/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["evaluationHistory"];
+        put?: never;
+        post: operations["evaluateKnowledge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/knowledge/{kbPid}/evaluations/{runId}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reviewKnowledgeEvaluation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22736,6 +22800,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-runs/{id}/analysis/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["exportDetails"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-runs/{id}/charts": {
         parameters: {
             query?: never;
@@ -28116,6 +28196,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseEvaluationRun: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["EvaluationRun"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseEventPolicyActionLogDTO: {
             code?: string;
             context?: unknown;
@@ -28280,6 +28368,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["GovernanceStatsResponse"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseGridAnalysisResult: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["GridAnalysisResult"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -29105,6 +29201,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["EnvironmentResponse"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListEvaluationRun: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["EvaluationRun"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -30125,6 +30229,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["View"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListVocabularyVersion: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["VocabularyVersion"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -31904,6 +32016,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseTextPreview: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["TextPreview"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseTimezoneInfo: {
             code?: string;
             context?: unknown;
@@ -32125,6 +32245,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ViewShareStatusResponse"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseVocabularyVersion: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["VocabularyVersion"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -33550,6 +33678,15 @@ export interface components {
         Choice: {
             status: string;
             templateId: string;
+        };
+        ChunkResult: {
+            /** Format: int32 */
+            charCount?: number;
+            content?: string;
+            /** Format: int32 */
+            index?: number;
+            /** Format: int32 */
+            tokenCount?: number;
         };
         ClientConfig: {
             components?: components["schemas"]["ComponentConfig"][];
@@ -35560,6 +35697,7 @@ export interface components {
             };
         };
         DisplayMetric: {
+            additive?: boolean;
             kind?: string;
             label?: string;
             /** Format: int32 */
@@ -36320,6 +36458,58 @@ export interface components {
             steps?: components["schemas"]["Step"][];
             unknownReasons?: string[];
         };
+        EvaluationCase: {
+            candidate?: string;
+            expected?: string;
+            question?: string;
+        };
+        EvaluationJudgment: {
+            citation?: string;
+            model?: string;
+            reason?: string;
+            verdict?: string;
+        };
+        EvaluationReview: {
+            note?: string;
+            passed?: boolean;
+            reviewer?: string;
+            /** Format: int32 */
+            row?: number;
+            time?: string;
+        };
+        EvaluationReviewRequest: {
+            /** Format: int32 */
+            expectedCount?: number;
+            note?: string;
+            passed?: boolean;
+            /** Format: int32 */
+            row?: number;
+        };
+        EvaluationRow: {
+            documents?: string[];
+            generation?: components["schemas"]["GenerationScore"];
+            input?: components["schemas"]["EvaluationCase"];
+            passed?: boolean;
+            path?: string;
+            /** Format: int32 */
+            rank?: number;
+            retrievalPassed?: boolean;
+            verification?: string;
+            warnings?: string[];
+        };
+        EvaluationRun: {
+            author?: string;
+            id?: string;
+            name?: string;
+            /** Format: int32 */
+            passed?: number;
+            release?: string;
+            reviews?: components["schemas"]["EvaluationReview"][];
+            /** Format: int32 */
+            revision?: number;
+            rows?: components["schemas"]["EvaluationRow"][];
+            time?: string;
+        };
         EvaluationStep: {
             details?: {
                 [key: string]: unknown;
@@ -36328,6 +36518,12 @@ export interface components {
             reason?: string;
             /** @enum {string} */
             verdict?: "ALLOW" | "DENY" | "NOT_APPLICABLE";
+        };
+        EvaluationSuite: {
+            cases?: components["schemas"]["EvaluationCase"][];
+            generate?: boolean;
+            judge?: boolean;
+            name?: string;
         };
         EventDescriptor: {
             allowedDataFields?: string[];
@@ -37378,6 +37574,18 @@ export interface components {
             models?: number;
             outputDir?: string;
         };
+        GenerationScore: {
+            delivered?: string;
+            deliveredPassed?: boolean;
+            excerpt?: string;
+            excerptPassed?: boolean;
+            explanation?: string;
+            judgment?: components["schemas"]["EvaluationJudgment"];
+            model?: string;
+            modelPassed?: boolean;
+            raw?: string;
+            route?: string;
+        };
         GlobalSearchCandidates: {
             models?: components["schemas"]["ModelCandidate"][];
             preference?: components["schemas"]["GlobalSearchPreference"];
@@ -37432,6 +37640,7 @@ export interface components {
             total?: string;
         };
         GridAnalysisResult: {
+            ancestors?: string[];
             columns?: string[];
             /** Format: int64 */
             count?: number;
@@ -46329,6 +46538,14 @@ export interface components {
             tenantId?: number;
             tenantName?: string;
         };
+        TextPreview: {
+            /** Format: int32 */
+            characterCount?: number;
+            /** Format: int32 */
+            chunkCount?: number;
+            chunks?: components["schemas"]["ChunkResult"][];
+            text?: string;
+        };
         TimeRange: {
             field?: string;
             from?: string;
@@ -47072,6 +47289,22 @@ export interface components {
             fieldPath?: string;
             message?: string;
             severity?: string;
+        };
+        VocabularyPublication: {
+            entries?: {
+                [key: string]: string[];
+            };
+            /** Format: int32 */
+            expectedRevision?: number;
+        };
+        VocabularyVersion: {
+            author?: string;
+            entries?: {
+                [key: string]: string[];
+            };
+            publishedAt?: string;
+            /** Format: int32 */
+            revision?: number;
         };
         WebClientError: {
             appVersion?: string;
@@ -49519,6 +49752,50 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    vocabularyHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListVocabularyVersion"];
+                };
+            };
+        };
+    };
+    publishVocabulary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VocabularyPublication"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVocabularyVersion"];
                 };
             };
         };
@@ -53004,6 +53281,35 @@ export interface operations {
             };
         };
     };
+    previewDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kbPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: binary */
+                    file: Blob;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTextPreview"];
+                };
+            };
+        };
+    };
     uploadDocument: {
         parameters: {
             query?: never;
@@ -53029,6 +53335,81 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseKbDocumentDTO"];
+                };
+            };
+        };
+    };
+    evaluationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kbPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListEvaluationRun"];
+                };
+            };
+        };
+    };
+    evaluateKnowledge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kbPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationSuite"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseEvaluationRun"];
+                };
+            };
+        };
+    };
+    reviewKnowledgeEvaluation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kbPid: string;
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseEvaluationRun"];
                 };
             };
         };
@@ -85321,6 +85702,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseRunAnalysisOutput"];
+                };
+            };
+        };
+    };
+    exportDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Query"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGridAnalysisResult"];
                 };
             };
         };

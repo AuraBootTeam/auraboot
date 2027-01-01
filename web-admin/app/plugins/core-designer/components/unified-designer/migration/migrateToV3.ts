@@ -97,9 +97,10 @@ function migratePageBlocks(kind: PageSchemaV3Kind, blocks: LegacyDslBlockV2[]): 
   return blocks.map((block) => migrateGenericBlock(block, kind));
 }
 
-function migrateFormBlocks(blocks: LegacyDslBlockV2[]): DslBlockV3[] {
+export function migrateFormBlocks(blocks: LegacyDslBlockV2[]): DslBlockV3[] {
   return blocks.flatMap((block) => {
     if (block.blockType === 'form-section') return [migrateSectionBlock(block, 'form-section')];
+    if (block.blockType === 'toolbar') return [migrateActionBarBlock(block, 'toolbar')];
     if (block.blockType === 'form-buttons' && !normalizeExtension(block)?.designerButtons) return [migrateActionBarBlock(block, 'footer')];
     return [migrateGenericBlock(block, 'form')];
   });

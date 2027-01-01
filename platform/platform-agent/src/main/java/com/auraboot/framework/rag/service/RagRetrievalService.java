@@ -33,6 +33,13 @@ public class RagRetrievalService {
     private final RagRetrievalProperties retrievalProperties;
     private final KnowledgeBaseAccessPolicy accessPolicy;
 
+    private SemanticReranker semanticReranker;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSemanticReranker(@org.springframework.context.annotation.Lazy SemanticReranker reranker) {
+        this.semanticReranker = reranker;
+    }
+
     private static final int DEFAULT_TOP_K = 5;
     private static final double DEFAULT_THRESHOLD = 0.8;
     private static final double DEFAULT_VECTOR_WEIGHT = 0.7;
@@ -133,17 +140,56 @@ public class RagRetrievalService {
 
         List<RetrievalResult> results;
         String path;
-        if (queryEmbedding != null) {
-            path = "hybrid";
-            results = rerankedResults(
-                    hybridSearch(tenantId, queryEmbedding, searchQuery, targetKbs, k, dist),
-                    query, k);
-        } else {
-            path = "keyword";
-            results = rerankedResults(keywordSearch(tenantId, searchQuery, targetKbs, k), query, k);
+        ManufacturingTerms terms = terms(tenantId, query);
+        KnowledgeScope scope = new KnowledgeScope(query, terms);
+        searchQuery = scope.searchText(searchQuery);
+        int candidateLimit = scope.constrained() || !searchQuery.equals(query) ? Math.max(50, k) : k;
+        List<String> identifiers = scope.requiredPatterns();
+        path = queryEmbedding != null ? "hybrid" : "keyword";
+        List<RetrievalResult> candidates = queryEmbedding != null
+                ? hybridSearch(tenantId, queryEmbedding, searchQuery, targetKbs, candidateLimit, dist, identifiers)
+                : keywordSearch(tenantId, searchQuery, targetKbs, candidateLimit, identifiers);
+        List<RetrievalResult> eligible = scope.filter(candidates);
+        if (scope.shipmentLookup() && eligible.size() == 1) {
+            RetrievalResult origin = eligible.getFirst();
+            String order = KnowledgeScope.order(origin.getContent());
+            if (order != null && targetKbs.contains(origin.getKbPid())) {
+                // Follow one explicit work order within the original authorized KB and release.
+                var chain = new ArrayList<>(eligible);
+                chain.addAll(keywordSearch(tenantId, order, List.of(origin.getKbPid()), 50,
+                        new KnowledgeScope(order).requiredPatterns()).stream()
+                        .filter(row -> !java.util.Objects.equals(origin.getChunkPid(), row.getChunkPid())).toList());
+                eligible = scope.filter(chain);
+                if (eligible.size() != 2) eligible = List.of();
+            }
         }
+        String pattern = scope.parameterPattern();
+        var tableCandidates = pattern==null ? List.<RetrievalResult>of()
+                : keywordSearch(tenantId, searchQuery, targetKbs, 51, List.of(pattern));
+        var tableRows = scope.parameterRows(tableCandidates);
+        if (!tableRows.isEmpty()) {
+            // Do not truncate conflicting versions before checking completeness.
+            if (tableRows.size()>k || tableCandidates.size()>50) {
+                warnings.add("Too many matching specification records. Narrow the model or revision.");
+                metrics.recordRetrieval(path,System.currentTimeMillis()-startedAt,0);
+                return new RetrievalOutcome(List.of(),warnings,path);
+            }
+            eligible = tableRows;
+        }
+        results = terms == null ? queryRewriteService.rerank(eligible, query, k)
+                : queryRewriteService.rerank(eligible, query, k, terms);
         // G10: drop results below the relevance floor so off-topic queries return empty.
-        results = applyRejectionFloor(results, query);
+        results = applyRejectionFloor(results, query, scope);
+        RelatedConditions.attach(jdbcTemplate, tenantId, results);
+        String model = retrievalProperties.getRerankModel();
+        if (semanticReranker != null && model != null && !model.isBlank() && !scope.shipmentLookup()) {
+            try {
+                results = semanticReranker.rank(tenantId,model,query,results);
+            } catch (Exception failure) {
+                if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+                warnings.add("Semantic reranking unavailable. Original ranking retained.");
+            }
+        }
         metrics.recordRetrieval(path, System.currentTimeMillis() - startedAt, results.size());
         return new RetrievalOutcome(results, warnings, path);
     }
@@ -152,7 +198,7 @@ public class RagRetrievalService {
      * Hybrid search combining vector distance and BM25 keyword scoring.
      */
     private List<RetrievalResult> hybridSearch(Long tenantId, float[] queryEmbedding, String query,
-                                                 List<String> targetKbs, int topK, double threshold) {
+                                                 List<String> targetKbs, int topK, double threshold, List<String> identifiers) {
         String vectorStr = VectorUtils.toVectorString(queryEmbedding);
         String tsQuery = buildTsQuery(query);
         String placeholders = String.join(",", Collections.nCopies(targetKbs.size(), "?"));
@@ -172,6 +218,7 @@ public class RagRetrievalService {
                 + "WHERE c.tenant_id = ? AND c.kb_id IN (" + placeholders + ") "
                 + "AND c.index_release_pid = kb.active_index_release_pid "
                 + "AND (d.deleted_flag IS NULL OR d.deleted_flag = FALSE) "
+                + "AND c.content ~* ? ".repeat(identifiers.size())
                 + "AND ("
                 + "  (c.embedding IS NOT NULL AND c.embedding_status = 'completed' AND (c.embedding <=> ?::vector) < ?) "
                 + "  OR (c.tsv IS NOT NULL AND ?::tsquery @@ c.tsv)"
@@ -192,6 +239,7 @@ public class RagRetrievalService {
         params.add(tsQuery);
         params.add(tenantId);
         params.addAll(targetKbs);
+        params.addAll(identifiers);
         params.add(vectorStr);
         params.add(threshold);
         params.add(tsQuery);
@@ -203,7 +251,7 @@ public class RagRetrievalService {
         } catch (Exception e) {
             log.error("Hybrid search failed, falling back to vector-only: {}", e.getMessage());
             metrics.recordDegraded("hybrid_sql_failed");
-            return vectorOnlySearch(tenantId, queryEmbedding, targetKbs, topK, threshold);
+            return vectorOnlySearch(tenantId, queryEmbedding, targetKbs, topK, threshold, identifiers);
         }
     }
 
@@ -222,7 +270,7 @@ public class RagRetrievalService {
      * cluster 1.
      */
     private List<RetrievalResult> keywordSearch(
-            Long tenantId, String query, List<String> targetKbs, int topK) {
+            Long tenantId, String query, List<String> targetKbs, int topK, List<String> identifiers) {
         String tsQuery = buildTsQuery(query);
         String placeholders = String.join(",", Collections.nCopies(targetKbs.size(), "?"));
 
@@ -240,6 +288,7 @@ public class RagRetrievalService {
                 + "WHERE c.tenant_id = ? AND c.kb_id IN (" + placeholders + ") "
                 + "AND c.index_release_pid = kb.active_index_release_pid "
                 + "AND (d.deleted_flag IS NULL OR d.deleted_flag = FALSE) "
+                + "AND c.content ~* ? ".repeat(identifiers.size())
                 + "AND c.tsv IS NOT NULL AND ?::tsquery @@ c.tsv "
                 + "ORDER BY hybrid_score DESC LIMIT ?";
 
@@ -249,6 +298,7 @@ public class RagRetrievalService {
         params.add(tsQuery);
         params.add(tenantId);
         params.addAll(targetKbs);
+        params.addAll(identifiers);
         params.add(tsQuery);
         params.add(topK);
 
@@ -274,7 +324,7 @@ public class RagRetrievalService {
      * docs/backlog/2026-05-27-rag-catch-exception-audit.md cluster 1.
      */
     private List<RetrievalResult> vectorOnlySearch(Long tenantId, float[] queryEmbedding,
-                                                     List<String> targetKbs, int topK, double threshold) {
+                                                     List<String> targetKbs, int topK, double threshold, List<String> identifiers) {
         String vectorStr = VectorUtils.toVectorString(queryEmbedding);
         String placeholders = String.join(",", Collections.nCopies(targetKbs.size(), "?"));
 
@@ -290,6 +340,7 @@ public class RagRetrievalService {
                 + "WHERE c.tenant_id = ? AND c.kb_id IN (" + placeholders + ") "
                 + "AND c.index_release_pid = kb.active_index_release_pid "
                 + "AND (d.deleted_flag IS NULL OR d.deleted_flag = FALSE) "
+                + "AND c.content ~* ? ".repeat(identifiers.size())
                 + "AND c.embedding IS NOT NULL "
                 + "AND c.embedding_status = 'completed' "
                 + "AND (c.embedding <=> ?::vector) < ? "
@@ -300,6 +351,7 @@ public class RagRetrievalService {
         params.add(vectorStr);
         params.add(tenantId);
         params.addAll(targetKbs);
+        params.addAll(identifiers);
         params.add(vectorStr);
         params.add(threshold);
         params.add(vectorStr);
@@ -335,13 +387,19 @@ public class RagRetrievalService {
      * {@link com.auraboot.framework.rag.util.CjkBigramSegmenter}.
      */
     static String buildTsQuery(String query) {
-        List<String> terms = CjkBigramSegmenter.tsQueryTerms(query);
+        List<String> terms = new java.util.ArrayList<>(CjkBigramSegmenter.tsQueryTerms(query));
+        terms.addAll(CjkBigramSegmenter.compoundTerms(query));
         if (terms.isEmpty()) return "";
         return String.join(" | ", terms);
     }
 
-    private List<RetrievalResult> rerankedResults(List<RetrievalResult> results, String query, int maxK) {
-        return queryRewriteService.rerank(results, query, maxK);
+    KnowledgeScope scope(Long tenantId, String query) {
+        return new KnowledgeScope(query, terms(tenantId, query));
+    }
+
+    private ManufacturingTerms terms(Long tenantId, String query) {
+        String current = query.strip();
+        return queryRewriteService.terms(tenantId, current.substring(current.lastIndexOf('\n') + 1));
     }
 
     /**
@@ -369,7 +427,7 @@ public class RagRetrievalService {
      *
      * @see RagRetrievalProperties
      */
-    private List<RetrievalResult> applyRejectionFloor(List<RetrievalResult> results, String query) {
+    private List<RetrievalResult> applyRejectionFloor(List<RetrievalResult> results, String query, KnowledgeScope scope) {
         if (!retrievalProperties.isRejectionFloorEnabled() || results.isEmpty()) {
             return results;
         }
@@ -379,9 +437,11 @@ public class RagRetrievalService {
             boolean hasVector = r.getDistance() < 1.0;
             return hasVector
                     ? r.getSimilarity() >= minSim
-                    : KeywordCoverage.coverage(query, r.getContent()) >= minCov;
+                    : KeywordCoverage.coverage(query, r.getContent()) >= minCov || scope.supported(r.getContent());
         });
-        if (anyRelevant) {
+        // A unique cell has explicit row and column evidence even with low prose coverage.
+        if (anyRelevant || !scope.parameterRows(results).isEmpty() || (results.stream().allMatch(row -> row.getDistance() >= 1.0)
+                && scope.supportsCell(results))) {
             return results;
         }
         metrics.recordRejectionFloor(results.size());

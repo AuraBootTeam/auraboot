@@ -349,6 +349,7 @@ public final class InstalledIntegrationExecution {
                 com.auraboot.framework.plugin.extension.CommandDispatcherAccessor.SETTINGS_KEY,"__tenantRoleAssignmentAccessor","__verifiedPhoneGrantAccessor",
                 "__biTemporalAccessor","__aiProviderAccessor","__fileAccessor","__recordShareAccessor",
                 com.auraboot.framework.plugin.extension.AnnouncementAcknowledgementAccessor.SETTINGS_KEY,
+                com.auraboot.framework.plugin.extension.CommandRecordReadLockAccessor.SETTINGS_KEY,
                 com.auraboot.framework.plugin.extension.CommandMembershipLockAccessor.SETTINGS_KEY,
                 com.auraboot.framework.plugin.extension.RecordActionScopeAccessor.SETTINGS_KEY)) {
             if (com.auraboot.framework.plugin.extension.FileAccessor.SETTINGS_KEY.equals(key)

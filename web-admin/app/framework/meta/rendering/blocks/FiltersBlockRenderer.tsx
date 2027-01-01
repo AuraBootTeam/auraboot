@@ -3,6 +3,7 @@
  */
 
 import React from 'react';
+import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { TimeWindowFilter } from './TimeWindowFilter';
 import type { BlockConfig } from '~/framework/meta/schemas/types';
@@ -15,6 +16,10 @@ import {
   useRuntimeStateSubscription,
 } from './workbenchBlockUtils';
 import { evaluateCondition } from '~/framework/meta/runtime/expression/evaluator';
+
+const PersonalFilterViews = React.lazy(() =>
+  import('./PersonalFilterViews').then(module => ({ default: module.PersonalFilterViews })),
+);
 
 export interface FiltersBlockRendererProps {
   block: BlockConfig;
@@ -33,6 +38,10 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
   const fields = block.fields || [];
   const density = (block as any).density || 'default';
   const compact = density === 'compact';
+  const hasDates = fields.some(field =>
+    ['date', 'datetime'].includes(String(field.dataType)) ||
+    ['SmartDatePicker', 'SmartDateTimePicker'].includes(String(field.component)),
+  );
   // URL filter sync (P1-01 URL筛选): with `urlSync: true`, the declared filter
   // fields are restored from the URL query on mount and written back to the URL
   // (replace, no history spam) on search/reset, so filtered views are deep-linkable.
@@ -45,6 +54,17 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
       runtime.getStateManager().getFieldMeta(runtime.getScopeId(), field.field)?.hidden !== true &&
       (!field.visibleWhen || evaluateCondition(field.visibleWhen, runtime.getContext())),
   );
+
+  const [expanded, setExpanded] = React.useState(false);
+  const compactDates = compact && hasDates;
+  const collapsible = compactDates && visibleFields.length > 4;
+  const context = collapsible ? runtime.getContext() : null;
+  const extraCount = collapsible
+    ? visibleFields.slice(2).filter(field => {
+        const value = context?.form?.[field.field];
+        return value != null && String(value).trim() !== '';
+      }).length
+    : 0;
 
   const executeFilterHandler = async (handler: unknown) => {
     if (!handler) return;
@@ -106,6 +126,23 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
 
   // On mount: seed declared fields from the URL query once and restore the
   // filtered view through the declared search handler.
+  // A linked workspace may already be querying with these filters. Reflect that
+  // state without issuing a second search or replacing a draft on re-render.
+  const initialStateKey = block.props?.initialStateKey;
+  React.useEffect(() => {
+    if (urlSyncEnabled || typeof initialStateKey !== 'string' || !initialStateKey) return;
+    const manager = runtime.getStateManager();
+    const scope = runtime.getScopeId();
+    const source = manager.getScope(scope)?.state?.[initialStateKey];
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return;
+    for (const { field } of fields) {
+      if (!Object.prototype.hasOwnProperty.call(source, field)) continue;
+      const value = source[field];
+      if (typeof value !== 'string' && typeof value !== 'boolean' && !Number.isFinite(value)) continue;
+      if (manager.getFieldValue(scope, field) === undefined) manager.updateField(scope, field, value);
+    }
+  }, [runtime, initialStateKey, urlSyncEnabled, fields]);
+
   // Client navigation can initialise the form after the query binding.
   // Restore a missing field only while the binding still matches the deep link.
   React.useEffect(() => {
@@ -155,16 +192,40 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
       }
       data-density={density}
     >
-      <div className={compact ? 'flex flex-col gap-3 lg:flex-row lg:items-end' : undefined}>
+      {block.props?.personalViews && (
+        <React.Suspense fallback={null}>
+          <PersonalFilterViews
+            runtime={runtime}
+            config={block.props.personalViews}
+            fields={visibleFields}
+            search={handleSearch}
+          />
+        </React.Suspense>
+      )}
+      <div
+        className={
+          compact
+            ? compactDates
+              ? 'flex flex-col gap-3'
+              : 'flex flex-col gap-3 lg:flex-row lg:items-end'
+            : undefined
+        }
+      >
         <div
           className={
             compact
-              ? 'grid min-w-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4'
+              ? hasDates
+                ? 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3'
+                : 'grid min-w-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4'
               : 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
           }
         >
-          {visibleFields.map((field) => (
-            <div key={field.field} data-authoring-node-id={(field as any).id || field.field}>
+          {visibleFields.map((field, index) => (
+            <div
+              key={field.field}
+              className={collapsible && !expanded && index >= 2 ? 'hidden md:block' : undefined}
+              data-authoring-node-id={(field as any).id || field.field}
+            >
               <FieldRenderer field={field} runtime={runtime} />
             </div>
           ))}
@@ -174,6 +235,24 @@ const FieldFiltersBlockRenderer: React.FC<FiltersBlockRendererProps> = ({ block,
             compact ? 'flex shrink-0 justify-end gap-2' : 'mt-4 flex justify-end space-x-2'
           }
         >
+          {collapsible && (
+            <button
+              type="button"
+              className="text-accent mr-auto min-h-11 text-sm font-medium md:hidden"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(open => !open)}
+              data-testid="filter-btn-expand"
+            >
+              {getLocalizedText(
+                expanded
+                  ? { 'zh-CN': '收起筛选', en: 'Fewer filters' }
+                  : { 'zh-CN': '更多筛选', en: 'More filters' },
+                context?.locale || 'zh-CN',
+                t,
+              )}
+              {extraCount > 0 && ' (' + extraCount + ')'}
+            </button>
+          )}
           <button
             onClick={handleReset}
             data-testid="filter-btn-reset"

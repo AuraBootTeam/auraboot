@@ -443,7 +443,8 @@ describe('DSL Generated Schema', () => {
   it('SelectionConfig should publish the grouped-radio contract', () => {
     const selectionDefinition = defs.SelectionConfig;
     const selection = selectionDefinition.properties;
-    expect(selection?.presentation?.enum).toEqual(['table', 'grouped-radio', 'navigation']);
+    expect(selection?.presentation?.enum).toEqual(['table', 'grouped-radio', 'navigation', 'select', 'tabs']);
+    expect(selection?.initialRouteKey?.type).toBe('string');
     expect(selection?.exclusiveBy?.type).toBe('string');
     expect(selection?.optionLabelField?.type).toBe('string');
     expect(selection?.recommendedField?.type).toBe('string');
@@ -536,6 +537,19 @@ describe('DSL Generated Schema', () => {
   });
 
   // --- BlockConfig properties ---
+  it('validates native table details and metric history recursively', () => {
+    const validate = new Ajv({ strict: false }).compile({ ...defs.BlockConfig, definitions: defs });
+    const detail = { id: 'trend', blockType: 'metric-strip', history: { field: 'series', title: 'Trend' } };
+    const table = {
+      id: 'orders', blockType: 'table', rowsField: 'records', rowActionsAfter: 'title',
+      detailBlocks: [detail],
+    };
+    expect(validate(table)).toBe(true);
+    expect(validate({ ...table, detailBlocks: [{ ...detail, history: { field: 'series' } }] })).toBe(false);
+    expect(validate({ ...table, detailBlocks: [{ ...detail, unknownProperty: true }] })).toBe(false);
+    expect(validate({ ...table, rowsField: 1 })).toBe(false);
+  });
+
 
   it('BlockConfig should require id and blockType', () => {
     expect(defs.BlockConfig.required).toContain('id');

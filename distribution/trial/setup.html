@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AuraBoot · Setup</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fc;color:#17284a;font:15px/1.5 system-ui,sans-serif}
+main{max-width:504px;margin:5vh auto;padding:34px;background:white;border:1px solid #dde4f0;border-radius:20px;box-shadow:0 12px 44px #2345780c}
+b{color:#2449b4;font-size:20px}select{float:right}h1{font-size:26px;margin:28px 0 8px}
+p{color:#526484;margin:0 0 14px}label{display:block;margin:14px 0 4px;font-weight:500}
+input,select,button{border-radius:8px;border:1px solid #cbd6ea;background:white;font:inherit;padding:9px;color:inherit}
+input:not([type=radio]),button{display:block;width:100%;margin-top:5px}fieldset{padding:0;border:0;margin:18px 0}
+fieldset label{border:1px solid #dee6f3;padding:10px;border-radius:9px;margin:6px 0}
+label:has(:checked){color:#153ea3;border-color:#396ded;background:#f1f6ff}
+button{color:white;background:#2458d6;cursor:pointer}button:disabled{opacity:.65}small{display:block;margin-top:12px;color:#526484}
+</style>
+<main><b>AuraBoot</b><select id="lang" aria-label="Language"><option value="en-US">English</option><option value="zh-CN">简体中文</option></select>
+<h1 data-zh="创建本地工作区">Create a local workspace</h1>
+<p data-zh="仅用于本机试用。请设置独立的管理员密码。">Local evaluation only. Choose a unique administrator password.</p>
+<form method="post" action="/install">
+<input type="hidden" name="token" value="__TOKEN__">
+<label><span data-zh="组织名称">Organization</span><input name="company" maxlength="64" required pattern=".*\S.*"></label>
+<label><span data-zh="管理员邮箱">Administrator email</span><input name="email" type="email" required maxlength="128"></label>
+<label><span data-zh="密码（12–64 位，含大写、小写字母和数字）">Password (12–64 characters, upper/lowercase and digits)</span><input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="64" pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[ -~]{12,64}" required></label>
+<fieldset><label><input type="radio" name="mode" value="demo" checked> <span data-zh="官方案例 · 项目交付、报价与驾驶舱">Project delivery, quotes and dashboards</span></label>
+<label><input type="radio" name="mode" value="blank"> <span data-zh="空白工作区 · 仅初始化平台">Empty workspace · platform only</span></label></fieldset>
+<button data-zh="创建工作区">Create workspace</button>
+<small role="status" data-zh="示例数据为中文。仅首次导入，重启后保留修改。">The optional sample contains Chinese records. Changes persist across restarts.</small>
+</form></main>
+<script nonce="__TOKEN__">
+const lang=document.querySelector('select'),form=document.querySelector('form'),statusText=document.querySelector('small')
+const zh=()=>lang.value==='zh-CN'
+lang.onchange=()=>{document.documentElement.lang=lang.value;document.querySelectorAll('[data-zh]').forEach(el=>{el.dataset.en ||= el.textContent;el.textContent=zh()?el.dataset.zh:el.dataset.en})}
+lang.value=navigator.language.startsWith('zh')?'zh-CN':'en-US';lang.onchange()
+form.onsubmit=async e=>{
+ e.preventDefault()
+ const values=new URLSearchParams(new FormData(form));values.set('lang',lang.value)
+ form.querySelector('button').disabled=lang.disabled=true
+ statusText.textContent=zh()?'正在初始化，请保留此页面…':'Initializing your workspace. Keep this tab open…'
+ try{
+  const result=await fetch('/install',{method:'POST',body:values})
+  if(!result.ok)throw Error()
+  form.reset()
+  for(let i=0;i<90;i++){
+   await new Promise(r=>setTimeout(r,2000))
+   try{if((await fetch('/api/bootstrap/status')).ok){location.replace('/login');return}}catch{}
+  }
+ }catch{}
+ statusText.textContent=zh()?'安装未完成。请保留数据卷，查看 docker compose logs。':'Setup incomplete. Preserve the volumes and check docker compose logs.'
+}
+</script></html>

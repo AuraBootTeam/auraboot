@@ -30,6 +30,9 @@ export type PaperPlot = {
   scales?: Record<string, { min: number; max: number; ticks: string[] }>;
 };
 type Props = {
+  memberColors?: string[];
+  directLabels?: boolean;
+  valueLabels?: string[];
   paper?: PaperPlot;
   matrix?: HeatLayout;
   axes?: (Record<string, number> | undefined)[];
@@ -44,6 +47,9 @@ type Props = {
   legend?: boolean;
 };
 export function Plot({
+  memberColors,
+  directLabels,
+  valueLabels,
   matrix,
   labels,
   shape,
@@ -92,7 +98,7 @@ export function Plot({
       ' · ' +
       s.label +
       ' ' +
-      (s.values[i] ?? '—');
+      (valueLabels?.[i] ?? s.values[i] ?? '—');
     const focus = () => setHover({ text, pos: { x: box.x + box.w / 2, y: box.y } });
     return (
       <g
@@ -156,7 +162,8 @@ export function Plot({
             b = (angle += (v / sum) * Math.PI * 2),
             mid = (a + b) / 2;
           const slice = paper?.slices?.[i];
-          const color = slice?.color ?? (i ? colors[(i - 1) % colors.length] : s.color);
+          const color =
+            slice?.color ?? memberColors?.[i] ?? (i ? colors[(i - 1) % colors.length] : s.color);
           return (
             <g key={i}>
               {v > 0 &&
@@ -205,7 +212,10 @@ export function Plot({
       step = (horizontal ? bottom - top : right - left) / n;
     const axes = ['left', ...(right === 542 ? ['right'] : [])];
     const bars = series.filter((s) => s.mark === 'bar' || horizontal);
-    const bw = (step * 0.68) / Math.max(1, bars.length);
+    const bw = Math.min(
+      directLabels && !horizontal ? 104 : Infinity,
+      (step * 0.68) / Math.max(1, bars.length),
+    );
     return (
       <>
         {axes.map((axis) => {
@@ -319,7 +329,7 @@ export function Plot({
                     { x: x - 6, y: y - 6, w: 12, h: 12 },
                     <circle cx={x} cy={y} r={6} fill={s.color} stroke="#fff" strokeWidth={2} />,
                   );
-                const offset = step * (i + 0.16) + bars.indexOf(s) * bw;
+                const offset = step * i + (step - bw * bars.length) / 2 + bars.indexOf(s) * bw;
                 const box = horizontal
                   ? {
                       x: Math.min(y, origin),
@@ -337,14 +347,31 @@ export function Plot({
                   i,
                   s,
                   box,
-                  <rect
-                    x={box.x}
-                    y={box.y}
-                    width={box.w}
-                    height={box.h}
-                    fill={s.color}
-                    rx={Math.min(4, bw / 3)}
-                  />,
+                  <>
+                    {' '}
+                    <rect
+                      x={box.x}
+                      y={box.y}
+                      width={box.w}
+                      height={box.h}
+                      fill={memberColors?.[i] ?? s.color}
+                      rx={Math.min(5, bw / 3)}
+                    />
+                    {directLabels && !horizontal && n <= 7 && (
+                      <text
+                        x={box.x + box.w / 2}
+                        y={Math.max(13, box.y - 6)}
+                        fontSize="13"
+                        fontWeight="600"
+                        textAnchor="middle"
+                        fill="currentColor"
+                      >
+                        {(valueLabels?.[i] ?? String(s.values[i])).length <= 10
+                          ? (valueLabels?.[i] ?? s.values[i])
+                          : format(Number(s.values[i]))}
+                      </text>
+                    )}
+                  </>,
                 );
               })}
             </g>

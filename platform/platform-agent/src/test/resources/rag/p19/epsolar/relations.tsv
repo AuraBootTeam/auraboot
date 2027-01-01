@@ -1,0 +1,5 @@
+01	@fact Tracer1206AN||额定充电电流|10A|
+02	@fact Tracer3210AN||额定放电电流|30A|
+03	@fact Tracer4210AN||最大光伏输入功率|520W|12V系统
+04	@fact Tracer4210AN||最大光伏输入功率|1040W|24V系统
+05	-

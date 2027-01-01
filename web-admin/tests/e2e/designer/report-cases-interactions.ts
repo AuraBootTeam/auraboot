@@ -798,14 +798,53 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
     const marks = first.locator('[data-mark] rect');
     await expect(marks).toHaveCount(3, { timeout: 25000 });
     await expect(first.locator('dl')).toContainText('East100');
+    const board = reader.getByTestId('native-board');
+    await expect(board.getByTestId('native-chart')).toHaveCount(2);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await expect
+      .poll(async () => (await first.getByTestId('native-plot').boundingBox())?.y)
+      .toBeLessThanOrEqual(400);
+    const layout = board.getByTestId('chart-layout');
+    await layout.click();
+    await expect(board.getByTestId('native-chart')).toHaveCount(3);
+    await layout.click();
+    const tools = page.getByRole('button', { name: /更多工具|More tools/ });
+    await tools.click();
+    await expect(board.getByTestId('metric-comparison')).toBeVisible();
+    await page.getByRole('button', { name: /收起工具|Hide tools/ }).click();
+    await expect(board.getByTestId('metric-comparison')).toBeHidden();
+    await expect(first.locator('[data-mark] rect')).toHaveCount(3);
+    const eastColor = await first
+      .locator('[data-mark][aria-label*="East"] rect')
+      .getAttribute('fill');
+    expect(eastColor).toBeTruthy();
+    await expect(board.locator('[data-mark][aria-label*="East"] path')).toHaveAttribute(
+      'fill',
+      eastColor!,
+    );
     await expect(first.getByTestId('native-plot')).toBeInViewport({ ratio: 0.99 });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(first.locator('dl')).toBeInViewport({ ratio: 0.99 });
+    const dock = page.getByRole('navigation', { name: /阅读导航|Reading navigation/ });
+    await expect(dock).toBeInViewport({ ratio: 0.99 });
+    await expect(dock.getByRole('button')).toHaveCount(4);
+    expect(
+      await dock
+        .getByRole('button')
+        .evaluateAll((items) => items.every((el) => el.clientWidth >= 44 && el.clientHeight >= 44)),
+    ).toBe(true);
+    await dock.getByRole('button', { name: /结果|Results/ }).click();
+    await expect(first.getByTestId('native-plot')).toBeInViewport({ ratio: 0.99 });
+    await dock.getByRole('button', { name: /筛选|Filters/ }).click();
+    await expect(page.getByTestId('global-panel')).toBeInViewport();
+    await dock.getByRole('button', { name: /顶部|Top/ }).click();
     const east = dashboard.getByRole('button', { name: 'East', exact: true });
     await east.click();
     await expect(east).toHaveAttribute('aria-pressed', 'true');
     await expect(marks).toHaveCount(1, { timeout: 15000 });
     await expect(first.locator('dl')).toHaveText('East100');
+    await expect(first.locator('[data-mark] rect')).toHaveAttribute('fill', eastColor!);
+    await expect(board.getByTestId('scope-breakdown')).toContainText('East');
     await expect(reader.getByTestId('readable-detail')).toContainText('East');
     await expect(reader.getByTestId('readable-detail')).not.toContainText('West');
     await east.click();
@@ -867,7 +906,7 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
   await expect(charts.first()).toContainText('300', { timeout: 5000 });
   const selectedWest = area.getByRole('button', { name: 'West', exact: true });
   await expect(selectedWest).toHaveAttribute('aria-pressed', 'true');
-  await expect(selectedWest).toHaveCSS('background-color', 'rgb(85, 69, 206)');
+  await expect(selectedWest).toHaveCSS('background-color', 'rgb(39, 90, 231)');
   await expect(selectedWest).toHaveCSS('color', 'rgb(255, 255, 255)');
   await test.step('Keep the reader’s paper view through mobile dashboard queries', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -878,6 +917,7 @@ export const checkNC04NativeBrushAndMultiSelectDashboard: Scenario = async ({ pa
     await dashboard.getByRole('button', { name: 'East', exact: true }).click();
     await expect(marks).toHaveCount(2);
     await expect(paper).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: /更多工具|More tools/ }).click();
     await dashboard.getByTestId('screen-open').click();
     await screen.getByRole('button', { name: 'West', exact: true }).click();
     await screen.getByTestId('big-screen-exit').click();

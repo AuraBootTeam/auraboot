@@ -67,3 +67,7 @@ Start with the [Agent + DSL guide](system-reference/agent/README.md) for CLI-onl
 ## Agent runtime
 
 - [OSS Agent execution architecture and DSH evaluation](system-reference/agent-harness-evolution.md)
+
+## Design proposals
+
+- [Form Studio V5 interactive prototype and scenario guide](./system-reference/form-studio/README.md)

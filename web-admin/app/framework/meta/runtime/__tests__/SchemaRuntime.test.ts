@@ -92,6 +92,34 @@ describe('SchemaRuntime', () => {
     runtime.destroy();
   });
 
+  it('signals denied reads until a successful retry without exposing private errors', () => {
+    const manager = createManager();
+    manager.register('orders', { type: 'api', endpoint: '/api/orders', autoFetch: false });
+    const runtime = new SchemaRuntime({
+      schema: minimalSchema,
+      globalState: createGlobalState(),
+      dataSourceManager: manager,
+      disableAutoFetch: true,
+    });
+    for (const reason of [{ status: 403 }, { statusCode: 401 }, { response: { status: 403 } }]) {
+      manager.setData('orders', { records: [{ amount: 123 }] });
+      manager.setError('orders', Object.assign(new Error('private'), reason));
+      expect(runtime.getContext().dataSourceStatus.orders).toEqual({
+        loading: false,
+        error: true,
+        accessDenied: true,
+      });
+      expect(runtime.getContext().dataSource.orders).toBeNull();
+      manager.setLoading('orders', true);
+      expect(runtime.getContext().dataSourceStatus.orders.accessDenied).toBe(true);
+      manager.setData('orders', { records: [] });
+      expect(runtime.getContext().dataSourceStatus.orders.accessDenied).toBeUndefined();
+    }
+    manager.setError('orders', Object.assign(new Error('offline'), { status: 503 }));
+    expect(runtime.getContext().dataSourceStatus.orders.accessDenied).toBeUndefined();
+    runtime.destroy();
+  });
+
   it('registers missing data sources and cleans up only those it owns', () => {
     const manager = createManager();
 

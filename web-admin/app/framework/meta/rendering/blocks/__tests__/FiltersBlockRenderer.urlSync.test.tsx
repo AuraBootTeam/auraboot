@@ -44,6 +44,21 @@ function makeRuntime() {
 }
 
 describe('filters block URL sync', () => {
+  it('shows applied state without copying undeclared values or overwriting edits and resets', () => {
+    const { manager, runtime } = makeRuntime();
+    manager.updateState('filters', 'applied', { query: '原单', status: {}, unrelated: 'ignore' });
+    const block = { id: 'filters', blockType: 'filters', props: { initialStateKey: 'applied' }, fields: FIELDS };
+    const view = render(<FiltersBlockRenderer runtime={runtime} block={block as any} />);
+    expect(manager.getFieldValue('filters', 'query')).toBe('原单');
+    expect(manager.getFieldValue('filters', 'status')).toBeUndefined();
+    expect(manager.getFieldValue('filters', 'unrelated')).toBeUndefined();
+    for (const draft of ['新单', '', null]) {
+      act(() => manager.updateField('filters', 'query', draft));
+      view.rerender(<FiltersBlockRenderer runtime={runtime} block={{ ...block, fields: [...FIELDS] } as any} />);
+      expect(manager.getFieldValue('filters', 'query')).toBe(draft);
+    }
+  });
+
   it('seeds declared fields from the URL query and restores the filtered view on mount', async () => {
     urlState.params.set('query', '保温杯');
     const { manager, runtime } = makeRuntime();

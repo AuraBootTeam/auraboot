@@ -43,9 +43,15 @@ export function formatTemporalValue(
     : parsed.toLocaleString(locale);
 }
 
-export function readDataSourceRows(runtime: SchemaRuntime, dataSource?: string): any[] {
+export function readDataSourceRows(runtime: SchemaRuntime, dataSource?: string, rowsField?: string): any[] {
   if (!dataSource) return [];
   const data = runtime.getDataSourceManager().getData(dataSource);
+  if (rowsField !== undefined) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(rowsField) || !data ||
+        !Object.prototype.hasOwnProperty.call(data, rowsField)) return [];
+    const rows = data[rowsField];
+    return Array.isArray(rows) && rows.every(row => row && typeof row === 'object' && !Array.isArray(row)) ? rows : [];
+  }
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.records)) return data.records;
   if (Array.isArray(data?.list)) return data.list;
@@ -426,11 +432,12 @@ const KNOWN_WORKBENCH_ACTIONS = [
 export function prepareSimpleWorkbenchAction(
   runtime: SchemaRuntime,
   config: any,
+  onProgress?: (active: boolean) => void,
 ): () => Promise<any> {
   const resolved = config
     ? { ...config, args: snapshotActionValue(resolveRuntimeValue(runtime, config.args)) }
     : config;
-  return () => executePreparedWorkbenchAction(runtime, resolved);
+  return () => executePreparedWorkbenchAction(runtime, resolved, onProgress);
 }
 
 export async function executeSimpleWorkbenchAction(
@@ -440,7 +447,7 @@ export async function executeSimpleWorkbenchAction(
   return prepareSimpleWorkbenchAction(runtime, config)();
 }
 
-async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: any): Promise<any> {
+async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: any, onProgress?: (active: boolean) => void): Promise<any> {
   if (!config) return;
   if (!KNOWN_WORKBENCH_ACTIONS.includes(config.action)) {
     // An unrecognized action used to fall through every branch below and return
@@ -464,6 +471,7 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
     showCommandFeedback(runtime, {}, 'unknownAction', 'error', message);
     throw new Error(message);
   }
+  if (config.action !== 'command.execute') onProgress?.(true);
   if (config.action === 'state.set' && config.args && typeof config.args === 'object') {
     Object.entries(config.args).forEach(([key, value]) => {
       writeRuntimeState(runtime, key, value);
@@ -529,6 +537,9 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
       : runtime.getContext();
     try {
       if (remoteInput) {
+        // Fetching the authoritative form and submitting it are separate requests.
+        // Keep the action locked, but clear progress while the user edits.
+        onProgress?.(true);
         const loaded = await loadCommandInputSource(
           args.inputFieldsSource,
           commandPayload,
@@ -539,6 +550,7 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
             locale: inputContext.locale,
           },
         );
+        onProgress?.(false);
         inputFields = loaded.fields;
         commandPayload = loaded.payload;
         inputSignal = loaded.signal;
@@ -641,6 +653,7 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
           method: 'post',
           params,
         });
+      onProgress?.(true);
       let result = await sendCommand();
       if (
         !isSuccessResult(result) &&

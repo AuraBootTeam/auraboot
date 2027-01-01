@@ -415,6 +415,12 @@ public interface CommandHandlerExtension extends ExtensionPoint {
             return value instanceof RecordActionScopeAccessor accessor ? accessor : null;
         }
 
+        /** Transaction-bound locks for records the caller can already read. */
+        public CommandRecordReadLockAccessor commandRecordReadLockAccessor() {
+            Object value = settings != null ? settings.get(CommandRecordReadLockAccessor.SETTINGS_KEY) : null;
+            return value instanceof CommandRecordReadLockAccessor accessor ? accessor : null;
+        }
+
         /** Exact identity locks in the caller's Core transaction, or null if no host bridge is installed. */
         public CommandMembershipLockAccessor commandMembershipLockAccessor() {
             Object value = settings != null ? settings.get(CommandMembershipLockAccessor.SETTINGS_KEY) : null;

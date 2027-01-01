@@ -1,0 +1,5 @@
+# Developing this application
+
+Read the project-local AuraBoot Skills for data modeling, UI composition, permissions, workflows, runtime operations, testing and DSL GitOps. Use pnpm exec aura schema and command help from this workspace. Keep your changes in plugins/ and business assertions in tests/. Use standard layouts and translated labels. Keep model codes stable and add optional fields before migrating data.
+
+Run pnpm check and review pnpm plan <plugin> with the owner before applying a change. Never derive approval automatically, overwrite client changes, print credentials or delete existing volumes. Verify declarations and actual record behavior after each reviewed apply. Stop on unknown drift or mismatched runtime locks.

@@ -16798,6 +16798,35 @@ COMMENT ON TABLE public.ab_query_operator IS '查询操作符表';
 
 
 --
+-- Name: ab_rag_evaluation; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_rag_evaluation (
+    tenant_id bigint NOT NULL,
+    kb_pid character varying(64) NOT NULL,
+    run_pid uuid NOT NULL,
+    created_by bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    report jsonb NOT NULL
+);
+
+
+--
+-- Name: ab_rag_vocabulary; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_rag_vocabulary (
+    tenant_id bigint NOT NULL,
+    revision integer NOT NULL,
+    entries jsonb NOT NULL,
+    created_by bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ab_rag_vocabulary_entries_check CHECK ((jsonb_typeof(entries) = 'object'::text)),
+    CONSTRAINT ab_rag_vocabulary_revision_check CHECK ((revision > 0))
+);
+
+
+--
 -- Name: ab_receipt_quarantine; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -25854,6 +25883,22 @@ ALTER TABLE ONLY public.ab_query_operator
 
 
 --
+-- Name: ab_rag_evaluation ab_rag_evaluation_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_rag_evaluation
+    ADD CONSTRAINT ab_rag_evaluation_pkey PRIMARY KEY (tenant_id, kb_pid, run_pid);
+
+
+--
+-- Name: ab_rag_vocabulary ab_rag_vocabulary_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_rag_vocabulary
+    ADD CONSTRAINT ab_rag_vocabulary_pkey PRIMARY KEY (tenant_id, revision);
+
+
+--
 -- Name: ab_receipt_quarantine ab_receipt_quarantine_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -33701,6 +33746,13 @@ CREATE INDEX ix_query_audit_tenant_time ON public.ab_query_audit_log USING btree
 --
 
 CREATE INDEX ix_query_audit_user ON public.ab_query_audit_log USING btree (tenant_id, user_id, created_at);
+
+
+--
+-- Name: ix_rag_evaluation_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_rag_evaluation_recent ON public.ab_rag_evaluation USING btree (tenant_id, kb_pid, created_at DESC);
 
 
 --

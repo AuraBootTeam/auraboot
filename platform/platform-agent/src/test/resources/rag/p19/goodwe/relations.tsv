@@ -1,0 +1,5 @@
+01	@fact GW5K-DT||最大直流输入功率|7500Wp|
+02	@fact GW6K-DT||最大输出电流|9.6A|
+03	@fact GW8K-DT||额定输出功率|8000W|
+04	@fact GW6K-DT||启动电压|160V|
+05	-

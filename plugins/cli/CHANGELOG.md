@@ -2,6 +2,12 @@
 
 All notable changes to `@auraboot/cli`. Format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## 2.0.2 — Independent application delivery
+
+- Include translations and plugin dependencies in application delivery checks.
+- Improve command metadata handling and upgrade comparisons for existing applications.
+- After upgrading, run `aura skills check --client codex --root .` in your project. Use `claude` or `cursor` for those clients.
+
 ## 2.0.1 — Agent workflow guidance
 
 - Back up local edits, then run `aura skills update --client codex --root .` and `aura skills check --client codex --root .` from your workspace after upgrading. Substitute claude or cursor as needed.

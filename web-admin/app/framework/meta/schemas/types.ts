@@ -51,6 +51,8 @@ export interface PageExtensionConfig {
   detailHeaderLayout?: LayoutConfig;
   detailBodyOrder?: 'schema';
   /** Opt into tighter workspace detail spacing without changing the navigation shell. */
+  detailAsideWidth?: 'wide';
+  mobileTitleInShell?: boolean;
   detailWorkspaceDensity?: 'compact';
   /** Overrides the utility action menu default for standalone detail pages. */
   compactHeaderActions?: boolean;
@@ -194,7 +196,7 @@ export interface BlockConfig {
   /** Render nested child arrays while preserving the parent data source for grouping. */
   childrenField?: string;
   /** Reuse the same bound rows as cards, document lines, or a read-only table. */
-  itemPresentation?: 'cards' | 'rows' | 'table';
+  itemPresentation?: 'cards' | 'rows' | 'table' | 'timeline';
   collectionDialog?: {
     title: string | LocalizedText;
     headerFields?: FieldConfig[];
@@ -222,9 +224,15 @@ export interface BlockConfig {
   buttons?: ButtonConfig[];
 
   // 表格相关
+  /** Nested record array on the current API snapshot. */
+  rowsField?: string;
+  /** Optional, pre-aggregated series for a metric queue. */
+  history?: { field: string; title: string | LocalizedText };
   table?: TableConfig;
   columns?: number | ColumnConfig[];
   rowActions?: ButtonConfig[];
+  /** Nested native blocks for the focused row, independent of checkbox selection. */
+  detailBlocks?: BlockConfig[];
   /** Desktop data field after which row actions appear. Unknown fields keep the trailing position. */
   rowActionsAfter?: string;
   dataSource?: string | DataSourceConfig;
@@ -596,6 +604,9 @@ export interface CommandInputPreview {
 }
 
 export interface CommandInputPresentation {
+  /** Optional heading and layout for the retained result, independent of the input summary. */
+  resultTitle?: string | LocalizedText;
+  resultColumns?: 1 | 2;
   /** Keep this command input draft until the native executor reports its result. */
   waitForResult?: boolean;
   /** Keep only these scalar receipt fields visible after a confirmed command. Requires waitForResult. */
@@ -700,6 +711,8 @@ export type ActionDef =
 
 // Button 配置
 export interface ButtonConfig {
+  /** Pin a text input above the detail body and prefill this command dialog field. */
+  pinnedInputField?: string;
   code: string;
   /** Runtime personalization may reorder but never hide this baseline action. */
   mandatory?: boolean;
@@ -838,12 +851,14 @@ export interface SelectionConfig {
   mode: 'single' | 'multiple';
   bind: string;
   defaultFirst?: boolean;
+  initialRouteKey?: string;
   keyField?: string;
   /**
    * Renders exclusive multiple-selection rows as one decision card per group.
    * The bound value remains an array containing at most one row per group.
    */
-  presentation?: 'table' | 'grouped-radio' | 'navigation';
+  presentation?: 'table' | 'grouped-radio' | 'navigation' | 'select' | 'tabs';
+  descriptionField?: string;
   labelField?: string;
   countField?: string;
   searchPlaceholder?: string | LocalizedText;
@@ -865,6 +880,10 @@ export interface SelectionConfig {
    */
   safeField?: string;
   detailBind?: string;
+  /** Only show multi-select when at least one batch operation is authorized. */
+  batchAnyPermission?: string[];
+  /** Clear stale selections on page changes. A separate detailBind receives row clicks. */
+  pageLocal?: boolean;
   idsBind?: string;
   idField?: string;
 }

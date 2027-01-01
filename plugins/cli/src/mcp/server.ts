@@ -109,7 +109,7 @@ export async function startMcpServer(options: {
 
   const server = new McpServer({
     name: 'aura',
-    version: '2.0.1',
+    version: '2.0.2',
   });
 
   const discovery = await discoverAgent(client);

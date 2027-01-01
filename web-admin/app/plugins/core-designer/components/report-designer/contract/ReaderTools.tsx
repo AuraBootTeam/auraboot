@@ -165,10 +165,10 @@ export function ReadingMode({
       )}
       {detail ? (
         <div data-testid="readable-detail" className="min-w-0 space-y-2 text-base leading-6">
-          <p className="text-sm text-slate-600 max-md:sr-only">
+          <p className="text-sm text-slate-600">
             {t(
-              '按本页行序展示，图表、交互与完整排版请切换到纸面。',
-              'In page order. Switch to paper for charts, interactions and full layout.',
+              '表格下钻请切换到「纸面排版」，选择已配置的实时分析入口。',
+              'For table drill, switch to Paper layout and choose a configured live analysis.',
             )}
           </p>
           {lines.map(({ line, index }) => (

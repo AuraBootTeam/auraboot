@@ -24,6 +24,10 @@ export function refine(
   if (/原因|为什么|归因|为啥|怎么回事|同比|环比|还是|或者|忽略.*指令/.test(text))
     throw Error('CLARIFY');
   if (prior) {
+    text = text
+      .replace(/^那(?=上个?月|本月|今天|昨天|去年|今年|上季度)/, '')
+      .replace(/^上个月/, '上月')
+      .replace(/^(?:改成|换成)?按(.+)看(?:呢)?$/, '按$1分组');
     if (/^(取消排名|不限制排名|全部分组)$/.test(text)) return { ...prior, sort: 'source', top: 0 };
     if (/^(不限时间|清除时间)$/.test(text))
       return { ...prior, from: '', until: '', date: '', clearPeriod: true };

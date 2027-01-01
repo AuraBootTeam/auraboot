@@ -73,7 +73,9 @@ export function useSubTableFieldMetadata({
       }
     }
 
-    loadChildFieldMeta();
+    queueMicrotask(() => {
+      if (!cancelled) void loadChildFieldMeta();
+    });
     return () => {
       cancelled = true;
     };

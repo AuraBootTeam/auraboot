@@ -1,0 +1,5 @@
+01	@fact ADVC||理论伸出力|121N|缸径16mm、压力6bar
+02	@fact ADVC||理论退回力|91N|缸径16mm、压力6bar
+03	@fact ADVC||理论退回力|415N|缸径32mm、压力6bar
+04	@fact ADVC||最大末端冲击能量|0.36J|缸径40mm
+05	-

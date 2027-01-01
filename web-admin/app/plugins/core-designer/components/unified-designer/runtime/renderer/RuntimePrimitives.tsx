@@ -13,7 +13,7 @@ export function RuntimeColumn({ block }: { block: DslBlockV3 }) {
 
   return (
     <div
-      className="border-r border-slate-200 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 last:border-r-0"
+      className="border-r border-slate-200 px-3 py-2 text-xs font-semibold tracking-wide text-slate-500 last:border-r-0"
       style={{
         width: Number(block.layout?.width) || undefined,
         textAlign: block.props?.align === 'right' ? 'right' : block.props?.align === 'center' ? 'center' : 'left',

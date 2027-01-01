@@ -83,6 +83,7 @@ export function useSubTableData({
       return;
     }
 
+    let cancelled = false;
     const loadData = async () => {
       setLoading(true);
       setError(null);
@@ -121,6 +122,7 @@ export function useSubTableData({
             params,
             token,
           });
+          if (cancelled) return;
           if (!ResultHelper.isSuccess(result)) {
             setRows([]);
             // A sub-table for a model that is not installed has no records: an empty table.
@@ -160,6 +162,7 @@ export function useSubTableData({
             token,
           });
 
+          if (cancelled) return;
           if (!ResultHelper.isSuccess(intermediateRes)) {
             setRows([]);
             if (isUnknownModelResult(intermediateRes)) return;
@@ -212,6 +215,7 @@ export function useSubTableData({
           token,
         });
 
+        if (cancelled) return;
         if (!ResultHelper.isSuccess(result)) {
           setRows([]);
           if (isUnknownModelResult(result) && !config.crossRowRules?.length) return;
@@ -227,14 +231,20 @@ export function useSubTableData({
         }
         setRows(resultRecords);
       } catch (err) {
+        if (cancelled) return;
         console.error('[SubTableViewer] Failed to load data:', err);
         setError(err instanceof Error ? err.message : 'Failed to load data');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
-    loadData();
+    queueMicrotask(() => {
+      if (!cancelled) void loadData();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [
     parentRecordPid,
     parentRecordData,

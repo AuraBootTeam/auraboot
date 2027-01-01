@@ -70,6 +70,16 @@ public class CommandDefinitionDTO {
     @JsonAlias({"cmdRiskLevel", "riskLevel"})
     private String cmdRiskLevel;
 
+    // Declarative authoring metadata only. Never use these hints to authorize execution.
+    @JsonProperty("agent_hint")
+    private String agentHint;
+
+    @JsonProperty("precondition_description")
+    private String preconditionDescription;
+
+    private Boolean idempotent;
+    private Boolean reversible;
+
     /**
      * Target models affected by this command.
      */

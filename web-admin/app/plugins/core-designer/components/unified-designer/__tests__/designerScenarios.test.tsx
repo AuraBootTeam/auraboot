@@ -369,6 +369,17 @@ describe('Form inspector advanced settings', () => {
 });
 
 describe('Form studio', () => {
+  it('uses the action label independently of the drawer title and renders the authored divider', () => {
+    const doc = structuredClone(formDocument);
+    doc.blocks[0].blocks?.push(
+      { id: 'rule', blockType: 'divider', title: 'Details' },
+      { id: 'open', blockType: 'action', title: 'Drawer title', actionType: 'drawer', props: { label: 'Show details' } },
+    );
+    render(<UnifiedDesignerWorkbench initialDocument={doc} />);
+    expect(screen.getByTestId('canvas-block-open')).toHaveTextContent('Show details');
+    expect(screen.getByTestId('canvas-content-rule')).toHaveTextContent('Details');
+  });
+
   it('keeps width presets, undo and inline labels in sync with the document', () => {
     const changed = vi.fn();
     render(<UnifiedDesignerWorkbench initialDocument={formDocument} onDocumentChange={changed} />);
@@ -379,6 +390,11 @@ describe('Form studio', () => {
     fireEvent.click(screen.getByTestId('designer-undo'));
     expect(field()).toHaveAttribute('data-layout-span', '6');
     expect(screen.getByTestId('studio-width-6')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('canvas-field-preview-field_name')).toHaveAttribute('inert');
+    fireEvent.click(screen.getByTestId('studio-width-9'));
+    expect(field()).toHaveAttribute('data-layout-span', '9');
+    fireEvent.click(screen.getByTestId('studio-width-auto'));
+    expect(screen.getByTestId('studio-width-auto')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.doubleClick(field());
     const input = screen.getByTestId('studio-rename');
     fireEvent.change(input, { target: { value: '企业全称' } });

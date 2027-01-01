@@ -130,3 +130,63 @@ it('immediately rechecks a late allow and does not grant another interval', asyn
   expect(probe).toHaveBeenCalledTimes(2);
   expect(screen.getByTestId('reader-shield')).toBeVisible();
 });
+it('recovers an interrupted check inside the original lease without remounting', async () => {
+  const probe = vi.fn().mockRejectedValueOnce(new TypeError('fetch')).mockResolvedValue(true);
+  render(
+    <ReaderAccess probe={probe}>
+      <input aria-label="notes" />
+    </ReaderAccess>,
+  );
+  const field = screen.getByRole('textbox');
+  await act(() => vi.advanceTimersByTimeAsync(3300));
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('textbox')).toBe(field);
+});
+it('keeps expired contents unmounted and revalidates the original sealed run before resuming', async () => {
+  vi.mocked(request)
+    .mockReturnValueOnce(new Promise(() => {}))
+    .mockReturnValueOnce(new Promise(() => {}))
+    .mockResolvedValue(true);
+  render(
+    <ReaderAccess probe={async () => true}>
+      <Sealed />
+    </ReaderAccess>,
+  );
+  await act(() => vi.advanceTimersByTimeAsync(7501));
+  expect(screen.getByRole('alert')).toHaveTextContent('unavailable');
+  expect(screen.queryByText('download')).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(510));
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(request).mock.calls[2][0]).toContain('/old/access');
+  expect(screen.getByRole('button', { name: 'download' })).toBeVisible();
+});
+it('never delays a definitive denial behind an unresponsive parallel request', async () => {
+  vi.mocked(request).mockReturnValue(new Promise(() => {}));
+  const probe = vi.fn().mockResolvedValue(false);
+  render(
+    <ReaderAccess probe={probe}>
+      <Sealed />
+    </ReaderAccess>,
+  );
+  await act(() => vi.advanceTimersByTimeAsync(3001));
+  expect(screen.queryByText('download')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('Reopen');
+  await act(() => vi.advanceTimersByTimeAsync(8000));
+  expect(probe).toHaveBeenCalledTimes(1);
+});
+
+it('replaces a stalled request before expiry without losing the current page', async () => {
+  const probe = vi
+    .fn()
+    .mockReturnValueOnce(new Promise(() => {}))
+    .mockResolvedValue(true);
+  render(
+    <ReaderAccess probe={probe}>
+      <input aria-label="page" />
+    </ReaderAccess>,
+  );
+  const field = screen.getByRole('textbox');
+  await act(() => vi.advanceTimersByTimeAsync(5900));
+  expect(probe.mock.calls[0][0].aborted).toBe(true);
+  expect(screen.getByRole('textbox')).toBe(field);
+});

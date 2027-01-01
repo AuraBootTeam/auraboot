@@ -6344,6 +6344,32 @@
         },
         "type": "object"
       },
+      "ApiResponseEvaluationRun": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseEventPolicyActionLogDTO": {
         "properties": {
           "code": {
@@ -6874,6 +6900,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/GovernanceStatsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseGridAnalysisResult": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GridAnalysisResult"
               },
               {
                 "type": "null"
@@ -9479,6 +9531,31 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/EnvironmentResponse"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListEvaluationRun": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationRun"
             },
             "type": [
               "array",
@@ -12661,6 +12738,31 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/View"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListVocabularyVersion": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/VocabularyVersion"
             },
             "type": [
               "array",
@@ -18323,6 +18425,32 @@
         },
         "type": "object"
       },
+      "ApiResponseTextPreview": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseTimezoneInfo": {
         "properties": {
           "code": {
@@ -19032,6 +19160,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ViewShareStatusResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseVocabularyVersion": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VocabularyVersion"
               },
               {
                 "type": "null"
@@ -23042,6 +23196,26 @@
           "status",
           "templateId"
         ],
+        "type": "object"
+      },
+      "ChunkResult": {
+        "properties": {
+          "charCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "content": {
+            "type": "string"
+          },
+          "index": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tokenCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "ClientConfig": {
@@ -29035,6 +29209,9 @@
       },
       "DisplayMetric": {
         "properties": {
+          "additive": {
+            "type": "boolean"
+          },
           "kind": {
             "type": "string"
           },
@@ -31150,6 +31327,156 @@
         },
         "type": "object"
       },
+      "EvaluationCase": {
+        "properties": {
+          "candidate": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationJudgment": {
+        "properties": {
+          "citation": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationReview": {
+        "properties": {
+          "note": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "row": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "time": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationReviewRequest": {
+        "properties": {
+          "expectedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "row": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationRow": {
+        "properties": {
+          "documents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "generation": {
+            "$ref": "#/components/schemas/GenerationScore"
+          },
+          "input": {
+            "$ref": "#/components/schemas/EvaluationCase"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "rank": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "retrievalPassed": {
+            "type": "boolean"
+          },
+          "verification": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationRun": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "passed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "release": {
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationReview"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationRow"
+            },
+            "type": "array"
+          },
+          "time": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "EvaluationStep": {
         "properties": {
           "details": {
@@ -31168,6 +31495,26 @@
               "DENY",
               "NOT_APPLICABLE"
             ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationSuite": {
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationCase"
+            },
+            "type": "array"
+          },
+          "generate": {
+            "type": "boolean"
+          },
+          "judge": {
+            "type": "boolean"
+          },
+          "name": {
             "type": "string"
           }
         },
@@ -34100,6 +34447,41 @@
         },
         "type": "object"
       },
+      "GenerationScore": {
+        "properties": {
+          "delivered": {
+            "type": "string"
+          },
+          "deliveredPassed": {
+            "type": "boolean"
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "excerptPassed": {
+            "type": "boolean"
+          },
+          "explanation": {
+            "type": "string"
+          },
+          "judgment": {
+            "$ref": "#/components/schemas/EvaluationJudgment"
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelPassed": {
+            "type": "boolean"
+          },
+          "raw": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GlobalSearchCandidates": {
         "properties": {
           "models": {
@@ -34257,6 +34639,12 @@
       },
       "GridAnalysisResult": {
         "properties": {
+          "ancestors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "columns": {
             "items": {
               "type": "string"
@@ -60221,6 +60609,28 @@
         },
         "type": "object"
       },
+      "TextPreview": {
+        "properties": {
+          "characterCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "chunkCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/ChunkResult"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "TimeRange": {
         "properties": {
           "field": {
@@ -62584,6 +62994,48 @@
           },
           "severity": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "VocabularyPublication": {
+        "properties": {
+          "entries": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "expectedRevision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "VocabularyVersion": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "entries": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -66309,6 +66761,54 @@
         },
         "tags": [
           "infrastructure-controller"
+        ]
+      }
+    },
+    "/api/admin/knowledge-terms": {
+      "get": {
+        "operationId": "vocabularyHistory",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListVocabularyVersion"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "tenant-vocabulary-controller"
+        ]
+      },
+      "post": {
+        "operationId": "publishVocabulary",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VocabularyPublication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseVocabularyVersion"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "tenant-vocabulary-controller"
         ]
       }
     },
@@ -71135,6 +71635,54 @@
         ]
       }
     },
+    "/api/ai/knowledge/{kbPid}/documents/preview": {
+      "post": {
+        "operationId": "previewDocument",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kbPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTextPreview"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "knowledge-base-controller"
+        ]
+      }
+    },
     "/api/ai/knowledge/{kbPid}/documents/upload": {
       "post": {
         "operationId": "uploadDocument",
@@ -71304,6 +71852,123 @@
         },
         "tags": [
           "knowledge-base-controller"
+        ]
+      }
+    },
+    "/api/ai/knowledge/{kbPid}/evaluations": {
+      "get": {
+        "operationId": "evaluationHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kbPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListEvaluationRun"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "knowledge-evaluation-controller"
+        ]
+      },
+      "post": {
+        "operationId": "evaluateKnowledge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kbPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationSuite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEvaluationRun"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "knowledge-evaluation-controller"
+        ]
+      }
+    },
+    "/api/ai/knowledge/{kbPid}/evaluations/{runId}/reviews": {
+      "post": {
+        "operationId": "reviewKnowledgeEvaluation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kbPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEvaluationRun"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "knowledge-evaluation-controller"
         ]
       }
     },
@@ -118844,6 +119509,47 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseRunAnalysisOutput"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-runs/{id}/analysis/export": {
+      "post": {
+        "operationId": "exportDetails",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseGridAnalysisResult"
                 }
               }
             },

@@ -1,6 +1,9 @@
+import { DesignerFormFrame } from '../DesignerFormFrame';
+import { DesignerSubTableRows } from '~/framework/meta/rendering/pages/formPage/DesignerSubTable';
+import type { BlockConfig } from '~/framework/meta/schemas/types';
 import { formActionWidth, orderByFormRegion, renderBlockGroup } from '~/shared/designer/formBlockGrid';
-import { withSectionSpan } from '../../utils/formLayout';
-import { resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
+import { designerFormPresentation, withSectionSpan } from '../../utils/formLayout';
+import { formGridClass, resolveFormPresentation } from '~/framework/meta/rendering/pages/formPage/formPresentation';
 import { FormSection } from '~/framework/meta/rendering/pages/form/FormSection';
 import { getCustomBlockRenderer } from '../customBlockRendererRegistry';
 import { DesignerPageModelCodeContext, PreviewListTable } from '../platformTablePreview';
@@ -97,6 +100,11 @@ export function RuntimeBlock({ block, runtimeServices, pageContext, blockPath }:
           pageContext={pageContext}
           blockPath={blockPath}
         />
+      );
+    case 'columns':
+      return (
+        <RuntimeContainer block={block} runtimeServices={runtimeServices}
+          pageContext={pageContext} blockPath={blockPath} />
       );
     case 'form-section':
     case 'detail-section':
@@ -287,7 +295,20 @@ export function RuntimeBlock({ block, runtimeServices, pageContext, blockPath }:
     case 'filters':
       return <RuntimeFiltersPreview block={block} />;
     case 'form-wizard':
-      return <RuntimeFormWizardPreview block={block} />;
+      return (
+        <RuntimeFormWizardPreview
+          block={block}
+          renderChild={child => (
+            <RuntimeBlock
+              key={child.id}
+              block={child}
+              runtimeServices={runtimeServices}
+              pageContext={pageContext}
+              blockPath={[...blockPath, child.id]}
+            />
+          )}
+        />
+      );
     case 'trace-graph':
       return <RuntimeTraceGraphPreview block={block} />;
     case 'selection-info':
@@ -511,17 +532,21 @@ function RuntimeForm({ block, runtimeServices, pageContext, blockPath }: Runtime
     [block, errors, hasPermission, validate, values],
   );
 
+  const locale = React.useContext(RuntimeLocaleContext);
+  const presentation = designerFormPresentation(block, block.extension);
   return (
-    <FormPresentationContext.Provider value={resolveFormPresentation(block.extension)}>
-    <RuntimeFormValueContext.Provider value={formContext}>
-      <RuntimeContainer
-        block={block}
-        className="space-y-3"
-        runtimeServices={runtimeServices}
-        pageContext={pageContext}
-        blockPath={blockPath}
-      />
-    </RuntimeFormValueContext.Provider>
+    <FormPresentationContext.Provider value={presentation}>
+      <RuntimeFormValueContext.Provider value={formContext}>
+        <DesignerFormFrame style={getSpanGridStyle(block)} presentation={presentation} extension={block.extension} locale={locale}>
+          <RuntimeContainer
+            block={block}
+            className="space-y-3"
+            runtimeServices={runtimeServices}
+            pageContext={pageContext}
+            blockPath={blockPath}
+          />
+        </DesignerFormFrame>
+      </RuntimeFormValueContext.Provider>
     </FormPresentationContext.Provider>
   );
 }
@@ -611,7 +636,17 @@ function RuntimeContainer({
       <RuntimeTitle block={block} />
       {block.blockType === 'form'
         ? renderBlockGroup(orderByFormRegion(block.blocks ?? []), renderChild)
-        : block.blocks?.map(renderChild)}
+        : block.blockType === 'columns' ? (
+          <div
+            className="grid grid-cols-1 md:grid-cols-[repeat(var(--columns),minmax(0,1fr))] [&>section]:!col-auto"
+            style={{
+              '--columns': Math.max(1, Math.min(4, Number(block.layout?.columns) || 2)),
+              gap: Math.max(0, Number(block.layout?.gap ?? 12)),
+            } as React.CSSProperties}
+          >
+            {block.blocks?.map(renderChild)}
+          </div>
+        ) : block.blocks?.map(renderChild)}
     </section>
   );
 }
@@ -621,6 +656,11 @@ function RuntimeSection({ block, runtimeServices, pageContext, blockPath }: Runt
   const formContext = React.useContext(RuntimeFormValueContext);
   const locale = React.useContext(RuntimeLocaleContext);
   if (!isRuntimeBlockVisible(block, formContext?.values)) return null;
+
+  const automatic = block.blockType === 'form-section' && block.blocks?.every(child =>
+    child.blockType === 'field' && child.layout?.span == null && child.layout?.colSpan == null);
+  const count = Number(block.props?.columns ?? block.layout?.columns) || presentation.columns;
+  const grid = automatic ? `${formGridClass(count)} [&>*]:!col-auto` : 'grid-cols-12';
 
   return (
     <FormSection
@@ -633,7 +673,7 @@ function RuntimeSection({ block, runtimeServices, pageContext, blockPath }: Runt
       defaultCollapsed={Boolean(block.props?.defaultCollapsed ?? block.extension?.defaultCollapsed)}
       testId={`runtime-block-${block.id}`}
     >
-      <div className="grid grid-cols-12 gap-3"
+      <div className={`grid ${grid} ${presentation.density === 'compact' ? 'gap-x-4 gap-y-3' : 'gap-x-6 gap-y-4'}`}
         style={typeof block.layout?.gap === 'number' ? { gap: block.layout.gap } : undefined}>
         {block.blocks?.map((child) => (
           <RuntimeBlock
@@ -679,6 +719,23 @@ function RuntimeTable({ block, runtimeServices, pageContext, blockPath }: Runtim
   );
   const rowActionBlocks = getRuntimeTableRowActionBlocks(block);
   const columns = getRuntimeTableColumns(block, rows, columnBlocks, configuredColumnBlocks.length > 0);
+
+  if (block.blockType === 'sub-table' && configuredColumnBlocks.length && !rowActionBlocks.length) {
+    return (
+      <section className="overflow-auto rounded-card border" data-testid={`runtime-block-${block.id}`}>
+        {block.title && <RuntimeTitle block={block} />}
+        {columnBlocks.length > 0 && (
+          <DesignerSubTableRows
+            columns={columnBlocks as BlockConfig[]}
+            rows={rows}
+            locale={locale}
+            previewId={block.id}
+          />
+        )}
+        {!rows.length && <p className="p-3">{t(DESIGNER_I18N.unified.runtime.noRecords)}</p>}
+      </section>
+    );
+  }
 
   // True WYSIWYG: for a page `table` with real columns and no author-supplied
   // representative rows, render the live data table (RecordListView fetches a small page
@@ -800,6 +857,7 @@ function RuntimeTable({ block, runtimeServices, pageContext, blockPath }: Runtim
 function RuntimeActionBar({ block, runtimeServices, pageContext, blockPath }: RuntimeBlockProps) {
   return (
     <div className="flex flex-wrap items-center gap-2" style={getSpanGridStyle(block)}
+      data-form-footer={block.region === 'footer' || undefined}
       data-testid={`runtime-block-${block.id}`}>
       {block.title && <RuntimeTitle block={block} />}
       {block.blocks?.map((child) => (

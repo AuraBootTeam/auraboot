@@ -1,0 +1,15 @@
+{
+  "name": "create-auraboot",
+  "version": "0.1.0",
+  "description": "Create an independent AuraBoot application with a project-local CLI",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "bin": {"create-auraboot": "./index.mjs"},
+  "files": ["index.mjs", "template", "dist", "LICENSE.txt", "NOTICE", "LICENSE-SCOPE.md"],
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "prepack": "node prepare.mjs",
+    "pretest": "node prepare.mjs",
+    "test": "node --test test.mjs"
+  }
+}

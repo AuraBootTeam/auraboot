@@ -222,6 +222,25 @@ public class KnowledgeBaseController {
                 kbService.listDocuments(MetaContext.getCurrentTenantId(), kbPid));
     }
 
+    @PostMapping("/{kbPid}/documents/preview")
+    @RequirePermission(MetaPermission.AI_KNOWLEDGE_MANAGE)
+    public ApiResponse<DocumentProcessingService.TextPreview> previewDocument(
+            @PathVariable String kbPid, @RequestParam("file") MultipartFile file) {
+        Long tenantId = MetaContext.getCurrentTenantId();
+        accessPolicy.requireActiveManage(tenantId, kbPid);
+        var kb = kbService.requireActiveKnowledgeBase(tenantId, kbPid);
+        String type = resolveDocType(extensionOf(file.getOriginalFilename()));
+        if (type == null || "image".equals(type) || file.isEmpty() || file.getSize() > 10L * 1024 * 1024) {
+            return ApiResponse.error("Select a non-empty text document or workbook up to 10 MiB");
+        }
+        try (var input = file.getInputStream()) {
+            return ApiResponse.success(docProcessingService.preview(input, type, kb));
+        } catch (java.io.IOException | IllegalArgumentException ex) {
+            log.warn("Knowledge preview failed for type {}: {}", type, ex.getClass().getSimpleName());
+            return ApiResponse.error("Unable to parse the selected document");
+        }
+    }
+
     @PostMapping("/{kbPid}/documents/upload")
     @RequirePermission(MetaPermission.AI_KNOWLEDGE_MANAGE)
     public ApiResponse<KbDocumentDTO> uploadDocument(@PathVariable String kbPid,

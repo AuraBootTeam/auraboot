@@ -145,6 +145,17 @@ describe('actual detail presentation body', () => {
     if (detailWorkspaceDensity) expect(body.parentElement).not.toHaveClass('p-5');
   });
 
+  it('keeps direct workspaces stacked on phones and expands the aside on wide screens', () => {
+    const view = args(null);
+    view.schema = { ...view.schema!, extension: { presentation: 'workspace', detailAsideWidth: 'wide',
+      detailWorkspaceDensity: 'compact', mobileTitleInShell: true, showBack: false } };
+    view.asideBlockIds = new Set(['receipt']);
+    render(<MemoryRouter>{renderDetailPageView(view)}</MemoryRouter>);
+    expect(screen.getByTestId('detail-workspace-layout')).toHaveClass('grid-cols-1', 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]');
+    expect(screen.getByTestId('detail-workspace-layout').parentElement).not.toHaveClass('p-5');
+    expect(screen.getByRole('heading')).toHaveClass('sr-only', 'sm:not-sr-only');
+  });
+
   it('keeps the normal detail heading and reads the same actual-height variable for its minimum height', () => {
     render(<MemoryRouter>{renderDetailPageView(args(null))}</MemoryRouter>);
     expect(screen.getByRole('heading', { name: 'Actual event subject' })).toBeInTheDocument();
@@ -275,4 +286,21 @@ describe('detail header business status', () => {
       expect(screen.getByText('All suppliers replied')).toBeInTheDocument();
     },
   );
+});
+
+vi.mock('~/framework/smart/components/approval/InlineApprovalPanel', () => ({
+  InlineApprovalPanel: ({ recordPid, onRecordChange }: { recordPid: string; onRecordChange?: () => Promise<void> }) => (
+    <button onClick={onRecordChange}>Refresh {recordPid}</button>
+  ),
+}));
+
+it('passes the existing detail refresh handler to the workflow contribution', () => {
+  const view = args(null);
+  view.schema = { ...view.schema, extension: { ...view.schema?.extension, showInlineApprovalPanel: true } };
+  view.recordData = { ...view.recordData, pid: 'case-23' };
+  const refresh = vi.fn(async () => {});
+  view.refreshDetailAfterChildChange = refresh;
+  render(<MemoryRouter>{renderDetailPageView(view)}</MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh case-23' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
 });

@@ -329,7 +329,8 @@ function RuntimeContent({
       <ChartArea
         glance={dashboard}
         initial={shown.board}
-        scope={input.pid + '.' + shown.job.revision}
+        criteria={shown.criteria}
+        scope={input.pid + '.' + shown.job.revision + '.' + (input.publication ?? 'draft')}
         rotation={rotation}
         key={shown.job.runId}
         id={shown.job.runId}
@@ -339,6 +340,8 @@ function RuntimeContent({
     );
   const sheet = shown && (
     <LiveAnalysis
+      foldOriginal={primary && !open}
+      exportable={primary && exportable}
       widthMm={primary ? (shown.plan.pages[0].frame?.paper ?? shown.plan).width : undefined}
       key={shown.job.runId}
       id={shown.job.runId}
@@ -354,7 +357,7 @@ function RuntimeContent({
       page={shown.plan.pages[0]}
     >
       <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
-      {dashboard ? sheet : charts(sheet)}
+      {primary ? sheet : charts(sheet)}
     </ResultLineage>
   );
   const reading = shown && (
@@ -411,7 +414,7 @@ function RuntimeContent({
                 page={shown.plan.pages[0]}
               />
             )}
-          {primary ? (dashboard ? charts(reading) : reading) : null}
+          {primary ? charts(reading) : null}
           {primary && input.publication != null && (
             <Discussion
               key={'discussion:' + shown.job.jobId}
@@ -446,7 +449,41 @@ function RuntimeContent({
             >
               {t('向前翻页', 'Back')}
             </button>
-            {shown.page} / {shown.job.pages}
+            {primary && (shown.job.pages ?? 0) > 1 ? (
+              <label>
+                <input
+                  type="number"
+                  className="w-14 rounded border p-1 text-center"
+                  aria-label={t('转到页码', 'Go to page')}
+                  key={shown.job.runId + ':' + shown.page}
+                  min={1}
+                  max={shown.job.pages}
+                  defaultValue={shown.page}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  onBlur={(e) => {
+                    const n = e.currentTarget.valueAsNumber;
+                    e.currentTarget.value = String(shown.page);
+                    if (
+                      Number.isInteger(n) &&
+                      n !== shown.page &&
+                      n >= 1 &&
+                      n <= (shown.job.pages ?? 0)
+                    )
+                      act(() => preview(shown.job, n));
+                  }}
+                />
+                <span className="sr-only">{shown.page}</span> / {shown.job.pages}
+              </label>
+            ) : (
+              <>
+                {shown.page} / {shown.job.pages}
+              </>
+            )}
             <button
               className={buttonClass}
               disabled={shown.page === shown.job.pages}
@@ -512,6 +549,44 @@ function RuntimeContent({
               >
                 <ArrowDownToLine size={15} />
                 {t('输出选项', 'Output options')}
+              </button>
+            )}
+            {shown && input.publication != null && (
+              <button
+                className={buttonClass}
+                onClick={() => {
+                  const box = root.current?.parentElement?.querySelector<HTMLDetailsElement>(
+                    '[data-testid="report-discussion"]',
+                  );
+                  if (box) {
+                    box.open = true;
+                    box.scrollIntoView({ block: 'center' });
+                    box.querySelector('select')?.focus();
+                  }
+                }}
+              >
+                {t('查看与添加批注', 'Review or add notes')}
+              </button>
+            )}
+            {subscribe && (
+              <button
+                disabled={blocked || busy}
+                className={buttonClass}
+                onClick={() => {
+                  toggle(true);
+                  requestAnimationFrame(() => {
+                    const policy = root.current?.querySelector<HTMLDetailsElement>(
+                      '[data-testid="subscription-policy"]',
+                    );
+                    if (policy) {
+                      policy.open = true;
+                      policy.scrollIntoView({ block: 'center' });
+                      policy.querySelector<HTMLSelectElement>('[data-alert-rule]')?.focus();
+                    }
+                  });
+                }}
+              >
+                {t('异常提醒', 'Metric alert')}
               </button>
             )}
             {subscribe && (

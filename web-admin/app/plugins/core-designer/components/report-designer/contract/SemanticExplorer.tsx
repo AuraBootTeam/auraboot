@@ -1,3 +1,4 @@
+import { DrillPath } from './DrillPath';
 import { request } from '../services/reportDesignerService';
 import { useState } from 'react';
 import { post, type Recipe } from './catalog';
@@ -272,15 +273,12 @@ function Explorer({ dataset, model, version, metric, metricVersion, label, runUr
                 {field(k)} = {v}
               </span>
             ))}
-            {path.map((s, i) => (
-              <button
-                key={s.field}
-                className={buttonClass}
-                onClick={() => load(path.slice(0, i), s.field)}
-              >
-                {t('返回', 'Back to')} {field(s.field)} · {member(s.field, s.value)}
-              </button>
-            ))}
+            <DrillPath
+              root={t('返回全部分组', 'Back to all groups')}
+              steps={path.map((s) => field(s.field) + ' · ' + member(s.field, s.value))}
+              current={level.dimension ? field(level.dimension) : t('指标汇总', 'Metric total')}
+              onGo={(i) => void load(path.slice(0, i), path[i].field)}
+            />
           </div>
           <strong data-testid="semantic-total">
             {t('当前合计', 'Scope total')} {level.total ?? '—'}

@@ -292,6 +292,8 @@ export const checkDS04DragModelsConnectTwoHopsInspect: Scenario = async ({ page,
   }
   await studio(page, code);
   const board = page.getByTestId('model-board');
+  await page.getByRole('button', { name: /关联画布|Model canvas/ }).click();
+  await expect(page.getByTestId('model-canvas')).toBeFocused();
   await page.getByLabel(/搜索模型|Find models/).fill('e2et_customer');
   await page
     .getByTestId('palette-e2et_customer')
@@ -584,6 +586,16 @@ export const checkDP01PrepareTwoModelProjectionsInspectFused: Scenario = async (
   await expect(command(page, /发布数据集|Publish dataset/)).toBeDisabled();
   await panel.getByTestId('stage-6').click();
   await expect(panel.getByTestId('stage-preview')).toContainText('46');
+  const qualityToggle = panel
+    .getByTestId('stage-preview')
+    .locator('summary')
+    .filter({ hasText: /样本质量|Sample quality/ });
+  await qualityToggle.click();
+  await expect(panel.getByTestId('stage-preview').locator('meter').first()).toBeVisible();
+  await panel
+    .getByTestId('stage-preview')
+    .screenshot({ path: test.info().outputPath('sample.png') });
+  await qualityToggle.click();
   await panel.getByTestId('stage-7').click();
   await panel.getByRole('button', { name: /编辑步骤|Edit step/ }).click();
   await form
@@ -612,6 +624,7 @@ export const checkDP01PrepareTwoModelProjectionsInspectFused: Scenario = async (
   await panel.screenshot({ path: test.info().outputPath('prep-pivot.png') });
   await panel.getByTestId('stage-8').click();
   await expect(panel.getByTestId('stage-preview')).toContainText('online');
+  await expect(panel.getByTestId('step-changes')).toContainText('→');
   await panel.screenshot({ path: test.info().outputPath('prep-flow.png') });
   const trace = panel.getByTestId('field-trace');
   await trace.locator('summary').click();

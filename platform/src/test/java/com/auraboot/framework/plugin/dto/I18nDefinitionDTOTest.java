@@ -27,6 +27,19 @@ class I18nDefinitionDTOTest {
     // ==================== JSON Deserialization ====================
 
     @Test
+    void preservesTranslationsInTheInstalledManifest() throws Exception {
+        var manifest = objectMapper.readValue("""
+                {"pluginId":"org.example.crm","i18nResources":[
+                 {"key":"customer","zh-CN":"客户","en-US":"Customer","fr-FR":"Client"}]}
+                """, PluginManifest.class);
+        var saved = objectMapper.writeValueAsString(manifest);
+        var restored = objectMapper.readValue(saved, PluginManifest.class);
+        assertThat(restored.getI18nResources()).hasSize(1);
+        assertThat(restored.getI18nResources().getFirst().getAllTranslations())
+                .containsExactlyInAnyOrderEntriesOf(Map.of("zh-CN", "客户", "en-US", "Customer", "fr-FR", "Client"));
+    }
+
+    @Test
     @DisplayName("Should deserialize standard JSON with zh-CN and en-US")
     void shouldDeserializeStandardJson() throws Exception {
         String json = """

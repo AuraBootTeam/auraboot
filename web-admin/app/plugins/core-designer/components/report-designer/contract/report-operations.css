@@ -1,0 +1,189 @@
+:is(
+  [data-testid='report-entry'],
+  [data-testid='publication'],
+  [data-testid='report-task-center'],
+  [data-testid='asset-stewards'],
+  [data-testid='my-responsibilities'],
+  [data-subscribe],
+  [data-testid='record-actions'],
+  [data-testid='follow-record']
+) {
+  color: var(--report-ink);
+  background: var(--report-panel);
+  border: 1px solid var(--report-line);
+  border-radius: var(--report-radius);
+  font-variant-numeric: tabular-nums;
+  & :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+    max-width: 100%;
+    border-radius: var(--report-control);
+    border-color: var(--report-line);
+  }
+  & :is(button, select, input, summary):focus-visible {
+    outline: 2px solid var(--report-focus);
+    outline-offset: 2px;
+  }
+  & :is(button:enabled:not(.report-action):hover, button[aria-current='true']) {
+    background: var(--report-selected);
+    color: var(--report-accent);
+  }
+  & > summary {
+    font-weight: 600;
+    line-height: 28px;
+  }
+  & [role='alert'] {
+    padding: 10px;
+    background: #fff2ef;
+    color: #982715;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+  }
+  & [role='alert'] button {
+    margin-inline-start: 10px;
+  }
+  &
+    :is(
+      [data-testid='release-comparison'],
+      [data-testid='schedule-summary'],
+      [data-testid='release-quality'],
+      [data-testid='release-receipt']
+    ) {
+    background: var(--report-selected);
+    color: var(--report-hover);
+    padding: 10px;
+    border-radius: 8px;
+  }
+  & [data-testid='release-receipt'] {
+    margin-top: 8px;
+    background: #ecfaf4;
+    color: var(--report-success);
+  }
+  & .release-actions {
+    padding-block: 12px;
+    border-block: 1px solid var(--report-line);
+  }
+  & .release-actions span {
+    margin-right: auto;
+    font-weight: 600;
+  }
+  & [data-testid='simulate-reader'] [role='status'] span {
+    padding: 6px 12px;
+    background: var(--report-canvas);
+    border-radius: 6px;
+    font-weight: 600;
+  }
+  & .asset-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    gap: 6px;
+    padding: 5px;
+  }
+  & .asset-list button {
+    padding: 10px 12px;
+    border: 1px solid var(--report-line);
+    border-radius: 8px;
+    height: 100%;
+    overflow-wrap: anywhere;
+  }
+  & [data-testid='dependency-review'] {
+    background: var(--report-canvas);
+    padding: 16px;
+  }
+}
+[data-testid='report-entry'] {
+  & .entry-state {
+    padding: 5px 10px;
+    color: var(--report-hover);
+    background: var(--report-selected);
+    border-radius: 8px;
+  }
+  & .entry-state[data-dirty='true'] {
+    background: #fff5dc;
+    color: var(--report-warning);
+  }
+  & [aria-invalid='true'] {
+    background: #fff2ef;
+    border-color: #b23122 !important;
+    outline: 2px solid #b23122 !important;
+  }
+  & tr:focus-within {
+    background: var(--report-selected);
+  }
+  & thead {
+    background: var(--report-canvas);
+    color: var(--report-muted);
+  }
+  & [data-testid='entry-exact'] {
+    color: var(--report-hover);
+  }
+  & [id^='entry-area-'] h3 {
+    padding: 9px 12px;
+    background: var(--report-canvas);
+    border-radius: 8px;
+  }
+  & [id^='entry-area-'] small {
+    color: var(--report-muted);
+  }
+}
+[data-testid='report-task-center'] {
+  & .task-switch {
+    display: flex;
+    gap: 4px;
+    overflow: auto;
+    white-space: nowrap;
+    padding: 3px;
+  }
+  & .task-switch button {
+    padding: 7px 12px;
+    border-radius: 7px;
+    color: var(--report-muted);
+    font-weight: 500;
+  }
+  & .task-switch button[aria-pressed='true'] {
+    background: var(--report-selected);
+    color: var(--report-accent);
+  }
+  & .task-filters {
+    align-items: center;
+  }
+  & .task-filters input {
+    flex: 1;
+    min-width: 165px;
+  }
+  & .task-summary {
+    font-size: 13px;
+    color: var(--report-muted);
+  }
+  & li {
+    padding: 14px 4px;
+    gap: 12px;
+  }
+  & li a {
+    color: var(--report-hover);
+  }
+  & li time {
+    font-size: 13px;
+    color: var(--report-muted);
+  }
+  & [data-task-state] {
+    font-size: 13px;
+    padding: 4px 10px;
+    border-radius: 20px;
+  }
+  & :is([data-task-state='FAILED'], [data-task-state='REJECTED'], [data-task-state='DENIED']) {
+    background: #fff2ef;
+    color: #982715;
+  }
+  & :is([data-task-state='PENDING'], [data-task-state='WAIT_RETRY'], [data-task-state='RUNNING']) {
+    background: #fff5dc;
+    color: var(--report-warning);
+  }
+  & :is([data-task-state='SUCCEEDED'], [data-task-state='POSTED'], [data-task-state='ACCEPTED']) {
+    background: #ecfaf4;
+    color: var(--report-success);
+  }
+  @media (max-width: 999px) {
+    & .task-switch {
+      display: none;
+    }
+  }
+}

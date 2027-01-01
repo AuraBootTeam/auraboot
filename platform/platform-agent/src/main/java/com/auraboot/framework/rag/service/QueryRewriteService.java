@@ -23,6 +23,24 @@ public class QueryRewriteService {
 
     private final SynonymConfig synonymConfig;
 
+    private TenantVocabulary vocabulary;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setVocabulary(TenantVocabulary vocabulary) {
+        this.vocabulary = vocabulary;
+    }
+
+    ManufacturingTerms terms(Long tenantId, String question) {
+        if (vocabulary == null) return terms(question);
+        var dictionary = new LinkedHashMap<>(synonymConfig.getIndustry());
+        dictionary.putAll(vocabulary.current(tenantId).entries());
+        return ManufacturingTerms.from(question, dictionary);
+    }
+
+    ManufacturingTerms terms(String question) {
+        return ManufacturingTerms.from(question, synonymConfig.getIndustry());
+    }
+
     /**
      * Expand a query by adding related terms for short or domain-specific queries.
      *
@@ -73,6 +91,10 @@ public class QueryRewriteService {
      * @return reranked list (highest relevance first)
      */
     public List<RetrievalResult> rerank(List<RetrievalResult> results, String query, int maxResults) {
+        return rerank(results, query, maxResults, terms(query == null ? "" : query));
+    }
+
+    List<RetrievalResult> rerank(List<RetrievalResult> results, String query, int maxResults, ManufacturingTerms terms) {
         if (results == null || results.isEmpty() || query == null || query.isBlank()) {
             return results != null ? results : List.of();
         }
@@ -84,6 +106,21 @@ public class QueryRewriteService {
 
         if (queryTerms.isEmpty()) return results;
 
+
+        boolean manual=query.length()<=300 && SpecificationTable.subjects(query).size()==1
+                && results.stream().anyMatch(r -> r.getContent().matches("(?s).*(?:指南|手册|规格书|说明书).*"));
+        // Bind a field and its operating point before the top-k cut, within eligible hits only.
+        Set<RetrievalResult> exact=Collections.newSetFromMap(new IdentityHashMap<>());
+        if (query.length()<=300 && !SpecificationTable.subjects(query).isEmpty()) {
+            String condition=ConditionGraph.requested(query);
+            for (var hit:SpecificationTable.matchingRows(query,results)) {
+                if (hit.getContent().startsWith(SpecificationTable.PREFIX)
+                        && hit.getContent().lines().skip(1).anyMatch(line -> {
+                    var kv=line.split("\t",2);
+                    return kv.length==2 && query.contains(kv[0]) && condition.equals(ConditionGraph.condition(kv[1]));
+                })) exact.add(hit);
+            }
+        }
         // Score each result by term overlap
         List<ScoredResult> scored = results.stream()
                 .map(r -> {
@@ -94,10 +131,16 @@ public class QueryRewriteService {
                     }
                     // Overlap ratio (0..1)
                     double overlapScore = termHits / queryTerms.size();
+                    if (!terms.anchors().isEmpty()) {
+                        double lexical = com.auraboot.framework.rag.util.KeywordCoverage.coverage(query, r.getContent());
+                        overlapScore = 0.7 * terms.coverage(r.getContent()) + 0.3 * lexical;
+                    }
 
                     // Combined score: 60% hybrid (vector+bm25) + 40% term overlap
                     double rerankedScore = 0.6 * r.getHybridScore() + 0.4 * overlapScore;
 
+                    if (exact.contains(r)) rerankedScore+=0.65;
+                    if (manual) rerankedScore+=0.45*TechnicalPassage.lineCoverage(query,r.getContent());
                     return new ScoredResult(r, rerankedScore);
                 })
                 .sorted(Comparator.comparingDouble(ScoredResult::score).reversed())

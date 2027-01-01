@@ -26,7 +26,7 @@
 # root and commit the regenerated pnpm-lock.yaml.
 
 # ── Stage 1: Build ──────────────────────────────────────────
-FROM node:26-alpine AS builder
+FROM node:26-alpine AS dependencies
 
 # Optional registry override — useful in environments where
 # https://registry.npmjs.org is firewalled or rate-limited. Pass at build
@@ -39,10 +39,6 @@ ARG NPM_REGISTRY=https://registry.npmjs.org
 ENV npm_config_registry=$NPM_REGISTRY
 
 WORKDIR /app
-
-# Bash is needed for scripts/sync-platform-plugins.sh (called by
-# `pnpm --filter web-admin build` → `pnpm sync-plugins`).
-RUN apk add --no-cache bash
 
 # Install pnpm directly via npm. We avoid `corepack prepare` because it
 # probes registry.npmjs.org regardless of the npm config registry, which
@@ -60,13 +56,18 @@ COPY packages ./packages
 COPY web-admin/package.json ./web-admin/package.json
 COPY web-admin/packages ./web-admin/packages
 
-# 3. Install everything (devDeps + workspace deps) using the repo-root
+# 3. Install the BFF and UI graph once, including tsx, using the repo-root
 #    lockfile. --frozen-lockfile keeps builds reproducible. HUSKY=0
 #    skips the git hook install (no .git/ inside the build context).
 #    --ignore-scripts skips puppeteer's ~200MB chrome download which is
 #    only needed by tests, not the build.
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
-    HUSKY=0 pnpm install --frozen-lockfile --ignore-scripts --store-dir /root/.local/share/pnpm/store
+    HUSKY=0 pnpm install --frozen-lockfile --filter auraboot-app... --ignore-scripts --store-dir /root/.local/share/pnpm/store
+
+FROM dependencies AS builder
+# Bash is needed for scripts/sync-platform-plugins.sh (called by
+# `pnpm --filter web-admin build` → `pnpm sync-plugins`).
+RUN apk add --no-cache bash
 
 # 4. Source needed for the web-admin build. The build script chains
 #    `pnpm sync-plugins` which reads plugins/platform/** + scripts/**.
@@ -87,45 +88,14 @@ RUN pnpm sync-plugins && pnpm exec react-router build
 WORKDIR /app
 
 # ── Stage 2: Runtime ────────────────────────────────────────
-FROM node:26-alpine
+FROM dependencies AS runtime
 
-ARG NPM_REGISTRY=https://registry.npmjs.org
-
-# `npm_config_registry` is honored by both npm AND pnpm and survives a
-# USER switch (unlike `pnpm config set` which writes per-user files).
-ENV npm_config_registry=$NPM_REGISTRY
-
-# Create non-root user up front so subsequent COPYs use --chown without
-# triggering a massive recursive chown over the installed node_modules tree.
+# Keep the dependency tree read-only for the unprivileged BFF process.
 RUN addgroup -g 1001 -S appuser && \
     adduser -S -u 1001 -G appuser appuser && \
-    mkdir -p /app && chown appuser:appuser /app
-
-WORKDIR /app
-
-RUN --mount=type=cache,target=/root/.npm \
-    --mount=type=bind,source=package.json,target=/tmp/workspace.json \
-    npm install -g "$(node -p 'require("/tmp/workspace.json").packageManager')"
-
+    mkdir -p /app/logs/traces && chown -R appuser:appuser /app/logs && chmod 700 /app/logs/traces
 USER appuser
-RUN mkdir -p /app/logs/traces && chmod 700 /app/logs/traces
 ENV AURA_TRACE_LOG_DIR=/app/logs/traces
-
-# 1. Workspace manifests + lockfile (so `pnpm install --prod` resolves the
-#    same dependency graph used at build time).
-COPY --chown=appuser:appuser package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
-COPY --chown=appuser:appuser packages ./packages
-COPY --chown=appuser:appuser web-admin/package.json ./web-admin/package.json
-COPY --chown=appuser:appuser web-admin/packages ./web-admin/packages
-
-# 2. Install the web-admin workspace's dependency graph. We deliberately
-#    do NOT pass `--prod` because the BFF entry point is a TypeScript file
-#    executed via `tsx` (a devDep) at runtime, and removing devDeps would
-#    also strip tsx + its tsconfig-discovery internals. HUSKY=0 disables
-#    the `prepare` hook (no .git/ in the build context) and
-#    --ignore-scripts skips puppeteer's ~200MB chrome download.
-RUN --mount=type=cache,target=/home/appuser/.local/share/pnpm/store,uid=1001,gid=1001 \
-    HUSKY=0 pnpm install --frozen-lockfile --filter auraboot-app... --ignore-scripts --store-dir /home/appuser/.local/share/pnpm/store
 
 # 3. Built application + BFF runtime source. The BFF imports are not
 #    confined to app/server/ — bff.server.ts (and its transitive deps)

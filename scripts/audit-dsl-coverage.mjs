@@ -147,6 +147,13 @@ export async function inspect() {
   const model = source(dto + '/PluginManifestExtended.java');
   const mappings = Object.fromEntries([...model.matchAll(/^    private List<([\w.]+)> (\w+);/gm)]
     .filter(m => m[2] !== 'semanticResources').map(m => [m[2], m[1]]));
+  // Include resource DTOs inherited from the installed manifest, without
+  // treating capability declarations or dependency metadata as imported rows.
+  const baseManifest = source(java + '/plugin/dto/PluginManifest.java');
+  for (const [, type, key] of baseManifest.matchAll(/^    private List<([\w.]+DTO)> (\w+);/gm)) {
+    assert.ok(!Object.hasOwn(mappings, key), 'Shadowed plugin resource ' + key);
+    mappings[key] = type;
+  }
   const aliases = { pageContributions: 'page-contributions', modelFieldBindings: 'bindings', i18nResources: 'i18n', namedQueries: 'named-queries', savedViews: 'saved-views' };
   const dtoFiles = Object.fromEntries(files(dto, '.java').map(path => [path.split('/').at(-1).slice(0, -5), path]));
   for (const resource of sorted([...keys(mappings), ...emitted, ...keys(schema.properties).filter(key => schema.properties[key].items?.$ref)])) {
@@ -164,6 +171,7 @@ export async function inspect() {
       dtoVsSchema: compare(dtoKeys, fields), usedVsSchema: compare(used, fields) };
   }
   assert.ok(resources.models.dtoVsSchema.both.includes('code') && resources.commands.emitted);
+  assert.ok(resources.i18nResources.file?.endsWith('/I18nDefinitionDTO.java'));
   assert.equal(keys(resources).length >= 29, true);
   for (const [name,resource] of Object.entries(resources)) {
     assert.ok(resource.contract,'Missing standalone contract for ' + name);

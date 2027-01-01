@@ -317,6 +317,24 @@ it('shows at most three recent links, scoped to authorized rows and removed duri
   expect(screen.queryByText('Revenue 4')).toBeNull();
 });
 
+it('opens one matching asset on Enter, ignores composition and restores browsing on Escape', async () => {
+  read.mockResolvedValue({
+    items: [{ report: { pid: 'profit', title: 'Retail' }, favorite: false }],
+  });
+  render(view());
+  await screen.findByText('Retail');
+  const input = screen.getByRole('searchbox');
+  fireEvent.change(input, { target: { value: 'Retail' } });
+  const link = (await screen.findByText('Retail')).closest('a')!;
+  const click = vi.spyOn(link, 'click').mockImplementation(() => {});
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+  expect(click).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(click).toHaveBeenCalledOnce();
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(input).toHaveValue('');
+});
+
 it('clears only the period, preserving the query, trust requirement and first page', async () => {
   read.mockImplementation(async (url: string) => ({
     items: url.includes('period=true')
@@ -344,7 +362,7 @@ it('clears only the period, preserving the query, trust requirement and first pa
   });
 });
 
-it('removes both recent cards and list items when a refresh revokes access', async () => {
+it('renders a single recent asset and removes it when a refresh revokes access', async () => {
   read.mockResolvedValueOnce({
     items: [
       {
@@ -356,7 +374,7 @@ it('removes both recent cards and list items when a refresh revokes access', asy
   });
   render(view());
   await screen.findByText('Recently viewed');
-  expect(screen.getAllByText('Confidential')).toHaveLength(2);
+  expect(screen.getAllByText('Confidential')).toHaveLength(1);
   fireEvent.click(screen.getByLabelText('Refresh assets'));
   await screen.findByText('No matching assets');
   expect(screen.queryByText('Confidential')).toBeNull();

@@ -134,6 +134,15 @@ public class PluginResourceServiceImpl implements PluginResourceService {
         var installed = pluginRecordMapper.findIntegrationIdentity(record.getTenantId(),pluginId);
         if (installed != null && installed.getManifest()!=null && record.getPid().equals(installed.getPid())) {
             var manifest = installed.getManifest();
+            if (manifest.getRequires() != null) {
+                byType.put("requires", objectMapper.convertValue(manifest.getRequires(), new TypeReference<>() {}));
+            }
+            if (manifest.getProvides() != null) {
+                byType.put("provides", objectMapper.convertValue(manifest.getProvides(), new TypeReference<>() {}));
+            }
+            if (manifest.getI18nResources() != null) {
+                byType.put("i18n", objectMapper.convertValue(manifest.getI18nResources(), new TypeReference<>() {}));
+            }
             if (manifest.getRules()!=null && !manifest.getRules().isEmpty())
                 byType.put("rule",objectMapper.convertValue(manifest.getRules(),new TypeReference<>() {}));
             if (manifest.getSlaConfigs()!=null && !manifest.getSlaConfigs().isEmpty())
