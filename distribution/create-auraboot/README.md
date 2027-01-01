@@ -24,7 +24,7 @@ To add a customer lot number, add an optional text field to the item, bind it to
 
 ### Runtime compatibility
 
-The pinned trial image may lack installed localization and command metadata needed for reconciliation. First import and verified upgrade are separate checks. Stop if the plan reports an unknown baseline. Use a runtime with matching resource export support for the upgrade exercise. Never replace a live installation with a fresh import. A workflow application also requires the independently installed BPM runtime.
+Trial revision 1.0.0-3 supports reconciliation of installed localization and command metadata. Older trial images may lack this data. First import and verified upgrade are separate checks. Stop if the plan reports an unknown baseline. Use a runtime with matching resource export support for the upgrade exercise. Never replace a live installation with a fresh import. A workflow application also requires the independently installed BPM runtime.
 
 ## Before staging the creator
 

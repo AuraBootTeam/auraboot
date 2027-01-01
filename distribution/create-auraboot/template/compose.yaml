@@ -1,7 +1,7 @@
 # Local evaluation only. The directory name scopes all persistent volumes.
 services:
   keys:
-    image: ghcr.io/aurabootteam/auraboot-frontend@sha256:e84ebe7b56d41c740edbbc6822857d9580754864d8ebb1d844ef6e694e2a0cfe
+    image: ghcr.io/aurabootteam/auraboot-frontend@sha256:cb17e8e04731940a403ed71b8982b0fd6d2ca112a08b9fe61d09b884ff289599
     user: "0:0"
     network_mode: none
     entrypoint: ["python3", "/trial/keys.py"]
@@ -10,7 +10,7 @@ services:
       - api-keys:/api-keys
       - web-key:/web-key
   postgres:
-    image: ghcr.io/aurabootteam/auraboot-postgres@sha256:0147e1033cbbb2f2a52d2be8af2906217ffe16b16d7f33007e629555d06c3d53
+    image: ghcr.io/aurabootteam/auraboot-postgres@sha256:21864c878ee6d94831d9eb207fa1e1900071e88c54884a541b55f67e484f3fc8
     depends_on:
       keys:
         condition: service_completed_successfully
@@ -27,7 +27,7 @@ services:
       retries: 30
       timeout: 5s
   backend:
-    image: ghcr.io/aurabootteam/auraboot@sha256:9eb31e92e539981dc946e599e6d10fc52eb7ee579fbef3cde8829ee2d6447dc5
+    image: ghcr.io/aurabootteam/auraboot@sha256:95ee2139941e39d572e05e55cf824ca7940293b70e903c5381d7692d8d8d24ff
     depends_on:
       postgres:
         condition: service_healthy
@@ -53,7 +53,7 @@ services:
       retries: 60
       timeout: 5s
   frontend:
-    image: ghcr.io/aurabootteam/auraboot-frontend@sha256:e84ebe7b56d41c740edbbc6822857d9580754864d8ebb1d844ef6e694e2a0cfe
+    image: ghcr.io/aurabootteam/auraboot-frontend@sha256:cb17e8e04731940a403ed71b8982b0fd6d2ca112a08b9fe61d09b884ff289599
     network_mode: service:backend
     depends_on:
       backend:

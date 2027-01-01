@@ -15,7 +15,7 @@ Use Node 22 LTS or newer and pnpm. Skip `pnpm init` for an existing pnpm project
 
 ```sh
 pnpm init
-pnpm add -D -E --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.1
+pnpm add -D -E --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.2
 pnpm exec aura --version
 pnpm exec aura skills install --client codex --root .
 pnpm exec aura skills check --client codex --root .
@@ -32,7 +32,7 @@ set -eu
 mkdir tickets-lab
 cd tickets-lab
 npm init -y >/dev/null
-npm install --save-dev --save-exact --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.1
+npm install --save-dev --save-exact --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.2
 export PATH="$PWD/node_modules/.bin:$PATH"
 aura --version
 aura skills install --client codex --root .
@@ -43,12 +43,12 @@ aura skills show testing --section 'Design checks'
 
 Open tickets-lab as the agent workspace. Keep package.json and the lockfile. When returning to the project run `npm ci --ignore-scripts` if dependencies are missing, then `export PATH="$PWD/node_modules/.bin:$PATH"` from tickets-lab in each shell. Confirm the version and seven installed Skills.
 
-## Upgrade from 2.0.0
+## Upgrade from 2.0.0 or 2.0.1
 
-The [2.0.1 package](https://www.npmjs.com/package/@auraboot/cli/v/2.0.1) includes updated guidance in [all seven Skills](../../../plugins/cli/skills). Upgrading the CLI leaves existing project copies in place. Back up custom edits first. From the project root, use your installed client name throughout.
+The [2.0.2 package](https://www.npmjs.com/package/@auraboot/cli/v/2.0.2) checks translations, plugin dependencies and command metadata when comparing an application with its installed version. It includes [all seven Skills](../../../plugins/cli/skills). Upgrading the CLI leaves existing project copies in place. Back up custom edits first. From the project root, use your installed client name throughout.
 
 ```bash
-npm install --save-dev --save-exact --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.1
+npm install --save-dev --save-exact --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.2
 export PATH="$PWD/node_modules/.bin:$PATH"
 aura skills check --client codex --root .
 aura skills update --client codex --root .

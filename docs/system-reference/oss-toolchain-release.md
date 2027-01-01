@@ -13,7 +13,7 @@ created: 2026-12-29
 
 - 2026-12-29 UTC，[@auraboot/cli 2.0.0](https://www.npmjs.com/package/@auraboot/cli/v/2.0.0) 首次人工暂存并经 npm 人工审批，latest 回读为 2.0.0。[候选](https://github.com/AuraBootTeam/auraboot/actions/runs/52422122073)与[公开复验](https://github.com/AuraBootTeam/auraboot/actions/runs/52423755389)基于 b57e79403b19f0dbbe7c0ce2f546c0dfc875cb1f。公开 tarball 与候选 SHA-512 一致，独立安装比对 318 个文件。
 - 公共 CLI 配套同版源码平台通过采购全流程、两租户隔离、存量授权增撤、迁移恢复、浏览器回读和连续两轮定标演练。R06 的双公开制品复验仍待 R04、R05。历史演练结果按当时制品解释。
-- 当前推荐安装 [@auraboot/cli 2.0.1](https://www.npmjs.com/package/@auraboot/cli/v/2.0.1)，包含更新后的[七个 Skills](../../plugins/cli/skills)。旧项目按[升级指引](agent/README.md#upgrade-from-200)备份、更新和检查本地副本。详见 [R10 集成记录](#r10-集成记录)。四个 SDK 包按接入需求独立发布，均不阻塞 Agent + DSL 开发。
+- 当前推荐安装 [@auraboot/cli 2.0.2](https://www.npmjs.com/package/@auraboot/cli/v/2.0.2)，包含更新后的[七个 Skills](../../plugins/cli/skills)。旧项目按[升级指引](agent/README.md#upgrade-from-200-or-201)备份、更新和检查本地副本。详见 [R10 集成记录](#r10-集成记录)。四个 SDK 包按接入需求独立发布，均不阻塞 Agent + DSL 开发。
 
 ## 发布任务与顺序
 
@@ -22,7 +22,7 @@ created: 2026-12-29
 | R01 P0 | 冻结 CLI 2.0.0，核对锁文件、MCP 版本、7 个 Skills、Schema、模板、许可与发行说明 | 本地通过 |
 | R02 P0 | CLI 单测、空 HOME 安装确切 tarball、三种客户端目录检查、npm 发布演练、摘要清单 | 本地通过 |
 | R03 P0 | CLI 2.0.0 首包登记、人工审批、匿名回读 | 已完成，2.0.0 已批准并匿名回读 |
-| R10 P0 | 与 R03 同批上线五包统一 OIDC 暂存、人工审批、公开回读 | CLI 2.0.1 已完成 OIDC 暂存、人工审批、匿名回读与采购复验。四个 SDK 仅完成 prepare |
+| R10 P0 | 与 R03 同批上线五包统一 OIDC 暂存、人工审批、公开回读 | CLI 2.0.2 已完成 OIDC 暂存、人工审批、匿名回读与采购复验。四个 SDK 仅完成 prepare |
 | R04 P0 | 固定平台源码，按现有流程构建 Linux amd64 原生包、镜像、源码包及校验文件，核实全量采购依赖 | 已核对基线，待平台构建冻结 |
 | R05 P0 | 候选安装、安全扫描、升级复验、版本兼容表，获授权后发布 RC 与镜像并匿名回读 | 等 R04 |
 | R06 P0 | 公开 CLI 和公开平台同批复验，采购、跨租户、存量授权、回滚、浏览器、交付包重放 | 公开 CLI 配套源码验收通过，双公开制品待 R05 |
@@ -100,6 +100,7 @@ node --test scripts/release/*.test.mjs scripts/ci/release-publishing-policy.test
 
 ## R10 集成记录
 
+- [CLI 2.0.2](https://github.com/AuraBootTeam/auraboot/pull/2990) 从 `05461f5b2420187fddf5a3a8ed92132c66c952b5` [暂存](https://github.com/AuraBootTeam/auraboot/actions/runs/53114678150)并经维护者审批。公开 latest、[下载包](https://registry.npmjs.org/@auraboot/cli/-/cli-2.0.2.tgz) 和 [Actions 复验](https://github.com/AuraBootTeam/auraboot/actions/runs/53145938406) 均对应 `sha512-trWnTpb5E/xot1FOyB+yvvfjgeFHU9X8mRj+rFr60UZNEOQIIfsuByFS6CPfXQkeghBErSMCM64DhmmD0ImoTQ==`。已验证独立新装和从 2.0.1 升级。
 - [CLI 2.0.1 变更](https://github.com/AuraBootTeam/auraboot/pull/2945)合入 main 后，[发布工作流](https://github.com/AuraBootTeam/auraboot/actions/runs/52434482671)从 `923db891d2440915283c7f8b0c5369efc215d48e` 构建并通过 OIDC 暂存。npm 记录发布方为 GitHub Actions（trusted automation），目标标签为 latest。2026-12-29 02:39:35 UTC 创建暂存记录，维护者人工审批后于 02:47:30 UTC 公开。
 - 本地候选、Actions 制品、npm 暂存与[公开下载](https://registry.npmjs.org/@auraboot/cli/-/cli-2.0.1.tgz)逐字节一致，共 318 个文件，273324 字节。完整性值为 `sha512-dM7GyHY2jPE/oUK93NXZzGIF7aritIdpcIBb/N2EyU4Khn0v0ibcssgNRfvxN1pkZ0mLwnpm4gyGtc73nkvP1w==`。
 - 从公开 2.0.0 升级到本地候选后，Codex、Claude、Cursor 三种布局各七份 Skill 副本均识别为过期，更新后三组逐文件比对通过。候选包通过双租户采购、存量角色授权增撤、迁移恢复与交付重放。公开 2.0.0 升级到公开 2.0.1 也通过同一组副本检查。
