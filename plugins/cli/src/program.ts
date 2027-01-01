@@ -100,7 +100,7 @@ const program = new Command();
 program
   .name('aura')
   .description('AuraBoot CLI — AI-powered Company OS console')
-  .version('2.0.1');
+  .version('2.0.2');
 
 // ── Global options ──────────────────────────────────────────────────────────
 

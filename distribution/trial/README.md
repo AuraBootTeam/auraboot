@@ -50,7 +50,7 @@ Use a verified linux/amd64 build, the matching release license files and
 a new output path. From the repository root:
 
 ```sh
-docker image save auraboot-local/trial-db:1.0.0-1 auraboot-local/trial-core:1.0.0-1 auraboot-local/trial-web:1.0.0-1 > images.tar
+docker image save auraboot-local/trial-db:1.0.0-3 auraboot-local/trial-core:1.0.0-3 auraboot-local/trial-web:1.0.0-3 > images.tar
 gzip -1 images.tar
 python3 distribution/trial/package-offline.py images.tar.gz trial.zip --release "$RELEASE_DIR"
 ```

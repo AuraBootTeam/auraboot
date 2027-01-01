@@ -13,7 +13,7 @@ def package(source, output, release):
     template = (HERE / 'compose.yaml').read_text()
     compose = template.replace('${AURA_REGISTRY:-auraboot-local}', 'auraboot-local')
     if 'AURA_REGISTRY' in compose or any(
-            f'image: auraboot-local/trial-{image}:1.0.0-1' not in compose for image in IMAGES):
+            f'image: auraboot-local/trial-{image}:1.0.0-3' not in compose for image in IMAGES):
         raise ValueError('Unexpected image references; review the offline bundle')
     files = {'compose.yaml': compose.encode(), 'README.md': (HERE / 'offline.md').read_bytes()}
     for name in ('LICENSE.txt', 'NOTICE', 'LICENSE-SCOPE.md'):

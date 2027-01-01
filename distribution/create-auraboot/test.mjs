@@ -104,3 +104,21 @@ test("resolves only declared local dependencies and rejects missing or ambiguous
   plugin("duplicate", "corp.base");
   assert.throws(() => run(app, "app.mjs", "bundle", "child"), /duplicate plugin ID/);
 });
+
+test("release CLI must match both the receipt and package identity", async (t) => {
+  const { digest, verifyCli } = await import("./cli-archive.mjs");
+  const cli = readFileSync(join(import.meta.dirname, "dist/cli.tgz"));
+  verifyCli(cli, digest(cli));
+  assert.throws(() => verifyCli(cli, digest(Buffer.from("other"))), /differs/);
+  const dir = mkdtempSync(join(tmpdir(), "creator-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "package"));
+  for (const [name, error] of [
+    ["unrelated", /Unexpected CLI package/],
+    ["@auraboot/cli", /Unexpected CLI version/],
+  ]) {
+    writeFileSync(join(dir, "package/package.json"), JSON.stringify({ name, version: "0.0.0" }));
+    const bytes = execFileSync("tar", ["-czf", "-", "package/package.json"], { cwd: dir });
+    assert.throws(() => verifyCli(bytes, digest(bytes)), error);
+  }
+});
