@@ -153,18 +153,6 @@ jobs:
           npm test
           npm run test:consumer
 
-      - name: Verify independent application creation from the packed candidate
-        working-directory: distribution/create-auraboot
-        run: |
-          npm test
-          dest="$(mktemp -d)"
-          npm pack --pack-destination "$dest"
-          cd "$dest"
-          pnpm dlx "$dest"/create-auraboot-*.tgz example --blank
-          cd example
-          test -s AGENTS.md
-          pnpm exec aura skills check --client codex --root .
-
       - name: Check DSL coverage and publishable CLI contents
         run: |
           node scripts/audit-dsl-coverage.mjs --out "$RUNNER_TEMP/dsl-coverage.json"
@@ -220,3 +208,32 @@ jobs:
           name: npm-toolchain-compatibility
           path: ${{ runner.temp }}/npm-toolchain-compatibility
           if-no-files-found: error
+
+  application-creator:
+    name: Independent application creator (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: plugins/cli/package-lock.json
+      - name: Install the locked CLI build toolchain
+        working-directory: plugins/cli
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify independent application creation from the packed candidate
+        working-directory: distribution/create-auraboot
+        run: |
+          npm test
+          dest="$(mktemp -d)"
+          npm pack --pack-destination "$dest"
+          cd "$dest"
+          pnpm dlx "$dest"/create-auraboot-*.tgz example
+          cd example
+          test -s AGENTS.md
+          pnpm check
+          pnpm bundle tickets
+          pnpm exec aura skills check --client codex --root .
