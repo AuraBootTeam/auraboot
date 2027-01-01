@@ -68,7 +68,7 @@ for (const file of ["AGENTS.md", "README.md", "app.mjs"])
 write(".gitignore", "node_modules/\n.env*\n.aura/\n**/.aura/\n*.log\n");
 json("runtime.lock.json", {
   schema: 1,
-  trial: "1.0.0-2",
+  trial: "1.0.0-3",
   cliSha256: digest(cli),
   composeSha256: digest(compose),
   client: values.client,
