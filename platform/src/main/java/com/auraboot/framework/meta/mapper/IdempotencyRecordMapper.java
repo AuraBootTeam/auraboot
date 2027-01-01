@@ -16,6 +16,14 @@ public interface IdempotencyRecordMapper extends BaseMapper<IdempotencyRecord> {
     @Select("SELECT * FROM ab_idempotency_record WHERE tenant_id = #{tenantId} AND client_request_id = #{clientRequestId} AND expires_at > NOW()")
     IdempotencyRecord findByClientRequestId(@Param("tenantId") Long tenantId, @Param("clientRequestId") String clientRequestId);
 
+    @Select("""
+        SELECT id FROM ab_idempotency_record
+        WHERE tenant_id=#{tenantId} AND client_request_id=#{storageKey}
+          AND command_code=#{operation} AND status='processing' AND expires_at > NOW()
+        """)
+    Long processingClaimId(@Param("tenantId") Long tenantId, @Param("storageKey") String storageKey,
+                           @Param("operation") String operation);
+
     @Delete("""
         DELETE FROM ab_idempotency_record
         WHERE tenant_id = #{tenantId}

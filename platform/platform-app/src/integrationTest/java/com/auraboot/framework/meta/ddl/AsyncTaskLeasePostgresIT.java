@@ -68,8 +68,10 @@ class AsyncTaskLeasePostgresIT {
                 result.setId(id); result.setTenantId(1L); result.setExecutionToken("first");
                 result.setStatus("completed"); result.setProgress(100); result.setRetryCount(0);
                 assertEquals(0, owner.finishOwned(result));
-                assertEquals(0, other.cancelActive(id, 2L));
-                assertEquals(1, other.cancelActive(id, 1L));
+                assertEquals(0, other.cancelActive(id, 2L, "running", "second"));
+                assertEquals(0, other.cancelActive(id, 1L, "running", "first"));
+                assertEquals(0, other.cancelActive(id, 1L, "pending", null));
+                assertEquals(1, other.cancelActive(id, 1L, "running", "second"));
                 result.setExecutionToken("second");
                 assertEquals(0, other.finishOwned(result));
                 assertEquals("cancelled", jdbc.queryForObject("SELECT status FROM ab_async_task WHERE id=?", String.class, id));

@@ -19,10 +19,13 @@ class SessionRenewalServiceImplTest {
     private final UserService users = mock(UserService.class);
     private final TenantService tenants = mock(TenantService.class);
     private final TenantMemberService members = mock(TenantMemberService.class);
-    private final SessionRenewalServiceImpl service = new SessionRenewalServiceImpl(sessions, jwt, users, tenants, members);
+    private final SessionRenewalServiceImpl service =
+            new SessionRenewalServiceImpl(sessions, jwt, users, tenants, members);
 
     private void active() {
         UserSession row = new UserSession(); row.setPid("session-1");
+        row.setId(7L);
+        when(sessions.lockForRenewal(row, 1L, null)).thenReturn(true);
         when(sessions.findByToken("old")).thenReturn(row);
         when(jwt.extractTenantId("old")).thenReturn(null);
         when(jwt.extractIdentifier("old")).thenReturn("user");
@@ -52,6 +55,12 @@ class SessionRenewalServiceImplTest {
     @Test void security_version_change_rejects() {
         active(); when(jwt.extractSecurityVersion("old")).thenReturn(2);
         assertThatThrownBy(() -> service.renew("old", null, null)).hasMessageContaining("security version");
+    }
+    @Test void no_issuance_when_the_final_session_check_fails() {
+        active();
+        when(sessions.lockForRenewal(any(), eq(1L), isNull())).thenReturn(false);
+        assertThatThrownBy(() -> service.renew("old", null, null)).hasMessageContaining("no longer valid");
+        verify(jwt, never()).renewSessionToken(any(), any());
     }
     @Test void removed_user_rejects() {
         active(); when(users.findByPid("user")).thenReturn(null);

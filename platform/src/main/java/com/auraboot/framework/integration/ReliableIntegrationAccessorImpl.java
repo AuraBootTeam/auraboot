@@ -157,6 +157,10 @@ public class ReliableIntegrationAccessorImpl implements ReliableIntegrationAcces
         return false;
     }
 
+    OutboxEvent strictEvent(IntegrationEventEnvelope envelope) {
+        return toEvent(prepareProvenance(envelope));
+    }
+
     private IntegrationEventEnvelope prepareProvenance(IntegrationEventEnvelope envelope) {
         InventoryReceiptEnqueueProvenance.rejectReservedHeaders(envelope);
         if (!InventoryReceiptEnqueueProvenance.EVENT.equals(envelope.eventType())) return envelope;

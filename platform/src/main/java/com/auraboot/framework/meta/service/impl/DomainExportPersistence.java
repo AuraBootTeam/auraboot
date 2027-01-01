@@ -28,7 +28,7 @@ public class DomainExportPersistence {
     @Transactional
     public void complete(ExportTask task,ExportArtifactStore.Stored artifact) {
         var execution=AsyncTaskExecutionContext.require();lock(execution,task);
-        if(exports.complete(execution.tenantId(),execution.createdBy(),task.getPid(),artifact.key(),artifact.size(),artifact.checksum())!=1)
+        if(exports.complete(execution.tenantId(),execution.createdBy(),task.getPid(),artifact.key(),artifact.size(),artifact.checksum(),execution.token())!=1)
             throw new CannotAcquireLockException("Domain export completion lost its ownership fence");
     }
     private void lock(AsyncTaskExecutionContext.Snapshot execution,ExportTask task) {

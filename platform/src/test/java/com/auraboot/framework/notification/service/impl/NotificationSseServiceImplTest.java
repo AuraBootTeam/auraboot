@@ -133,4 +133,29 @@ class NotificationSseServiceImplTest {
         Mockito.verify(registry).removeConnection(42L);
         assertEquals(3, service.getActiveConnectionCount(7L));
     }
+
+    @Test void failedInitialQueryReleasesBothRegistries() {
+        metaContextMock.when(MetaContext::getCurrentUserId).thenReturn(7L);
+        metaContextMock.when(MetaContext::getCurrentTenantId).thenReturn(8L);
+        var registry = new DataSyncSseRegistry();
+        var query = Mockito.mock(NotificationQueryService.class);
+        Mockito.when(query.getUnreadCount(7L)).thenThrow(new IllegalStateException("retry"));
+        var controller = new NotificationSseController(service,query,registry);
+        assertThrows(IllegalStateException.class,controller::stream);
+        assertEquals(0,registry.getActiveConnectionCount());
+        assertEquals(0,service.getTotalActiveConnections());
+    }
+
+    @Test void drainRefusesNewConnectionsAndWaitsForExistingCleanup() {
+        metaContextMock.when(MetaContext::getCurrentUserId).thenReturn(1L);
+        var runtime = new com.auraboot.framework.runtime.LocalRuntime();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "runtime", runtime);
+        var emitter = service.subscribe(1L);
+        runtime.drain();
+        assertThrows(IllegalStateException.class, () -> service.subscribe(1L));
+        org.junit.jupiter.api.Assertions.assertEquals(1, runtime.snapshot().active());
+        service.removeEmitter(1L, emitter);
+        service.removeEmitter(1L, emitter);
+        org.junit.jupiter.api.Assertions.assertTrue(runtime.snapshot().drained());
+    }
 }

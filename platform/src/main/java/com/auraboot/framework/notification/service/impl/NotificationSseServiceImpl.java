@@ -1,5 +1,8 @@
 package com.auraboot.framework.notification.service.impl;
 
+import com.auraboot.framework.runtime.LocalRuntime;
+import com.auraboot.framework.runtime.RuntimeLifecycle;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Capability.NOTIFICATION_STREAM;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.notification.service.NotificationSseService;
 import lombok.extern.slf4j.Slf4j;
@@ -23,10 +26,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 @Slf4j
 @Service
 public class NotificationSseServiceImpl implements NotificationSseService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeLifecycle runtime = new LocalRuntime();
 
     record Audience(Long tenant, Long user) {}
     private static final class Connection extends SseEmitter {
         final Audience audience;
+        final RuntimeLifecycle.Reservation permit;
         private Integer lastCount;
         private volatile boolean evicted;
 
@@ -35,9 +41,10 @@ public class NotificationSseServiceImpl implements NotificationSseService {
             send(SseEmitter.event().name("unread-count").data(Map.of("count", count)));
             lastCount = count;
         }
-        Connection(Audience audience) {
+        Connection(Audience audience, RuntimeLifecycle.Reservation permit) {
             super(SSE_TIMEOUT);
             this.audience = audience;
+            this.permit = permit;
         }
     }
 
@@ -78,7 +85,9 @@ public class NotificationSseServiceImpl implements NotificationSseService {
         }
 
         var audience = new Audience(MetaContext.getCurrentTenantId(), userId);
-        var emitter = new Connection(audience);
+        var permit = runtime.begin(NOTIFICATION_STREAM)
+                .orElseThrow(() -> new IllegalStateException("Notification stream admission closed"));
+        var emitter = new Connection(audience, permit);
         var evicted = new java.util.ArrayList<Connection>();
         userEmitters.compute(audience, (key, current) -> {
             var list = current == null ? new CopyOnWriteArrayList<Connection>() : current;
@@ -88,6 +97,7 @@ public class NotificationSseServiceImpl implements NotificationSseService {
         });
         evicted.forEach(old -> {
             old.evicted = true;
+            old.permit.close();
             old.complete();
         });
         log.debug("SSE connection established for user {}, total connections: {}",
@@ -220,7 +230,7 @@ public class NotificationSseServiceImpl implements NotificationSseService {
     public void removeEmitter(Long userId, SseEmitter emitter) {
         if (!(emitter instanceof Connection connection) || !connection.audience.user().equals(userId)) return;
         userEmitters.computeIfPresent(connection.audience, (key, list) -> {
-            list.remove(emitter);
+            if (list.remove(emitter)) connection.permit.close();
             return list.isEmpty() ? null : list;
         });
     }

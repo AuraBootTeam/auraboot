@@ -160,8 +160,8 @@ public class WebhookDispatcherImpl implements WebhookDispatcher {
         delivery.setRetryCount(0);
         delivery.setMaxRetries(subscription.getMaxRetries() != null ? subscription.getMaxRetries() : 3);
         delivery.setDeliveryStatus("pending");
-        delivery.setNextRetryAt(Instant.now());
-        delivery.setCreatedAt(Instant.now());
+        delivery.setNextRetryAt(deliveryLogMapper.writerTime());
+        delivery.setCreatedAt(delivery.getNextRetryAt());
         Object eventId = payload.get("id");
         if (eventId == null && subscription.getInstallationPid() == null) {
             eventId = payload.get("_eventId");
@@ -211,6 +211,8 @@ public class WebhookDispatcherImpl implements WebhookDispatcher {
     /** Execute exactly one persisted and leased attempt. The worker owns retries and recovery. */
     @Override
     public void processClaimed(WebhookDeliveryLog delivery) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("Webhook transport cannot join a caller transaction");
         WebhookSubscription subscription = subscriptionMapper.findByPid(
                 delivery.getTenantId(), delivery.getSubscriptionPid());
         if (subscription == null || !Boolean.TRUE.equals(subscription.getEnabled())) {
@@ -218,6 +220,7 @@ public class WebhookDispatcherImpl implements WebhookDispatcher {
                     "Webhook subscription is missing or disabled");
             return;
         }
+        HttpResponse<String> response;
         try {
             String receiverKey = com.auraboot.framework.webhook.service.WebhookReceiverKey.of(
                     subscription.getTargetUrl(), subscription.getPid());
@@ -294,36 +297,44 @@ public class WebhookDispatcherImpl implements WebhookDispatcher {
             }
             requestBuilder.POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
 
-            HttpResponse<String> response = PINNED_HTTP_CLIENT.send(
-                    requestBuilder.build(), HttpResponse.BodyHandlers.ofString());
-
+            var request = requestBuilder.build();
+            if (Thread.currentThread().isInterrupted() || !deliveryLogMapper.maySend(delivery, subscription)) return;
+            response = PINNED_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
             int status = response.statusCode();
-            if (status >= 400) {
+            if (status < 200 || status >= 300) {
                 throw new ResponseFailure(status, truncate(response.body()));
             }
-            deliveryLogMapper.markSuccess(delivery.getId(), delivery.getLeaseToken(),
-                    status, truncate(response.body()));
-
-            log.debug("Webhook delivered: subscription={}, url={}, status={}",
-                    subscription.getPid(), subscription.getTargetUrl(), status);
-
+        } catch (org.springframework.dao.DataAccessException failure) {
+            throw failure;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return;
         } catch (org.springframework.security.access.AccessDeniedException exception) {
             deliveryLogMapper.markPermanentFailure(delivery.getId(), delivery.getLeaseToken(),
                     "Published model event authority revoked or unavailable");
+            return;
         } catch (IllegalArgumentException exception) {
             log.warn("SSRF blocked or invalid URL for webhook: subscription={}, url={}, reason={}",
                     subscription.getPid(), subscription.getTargetUrl(), exception.getMessage());
             deliveryLogMapper.markPermanentFailure(delivery.getId(), delivery.getLeaseToken(),
                     truncate(exception.getMessage()));
+            return;
         } catch (Exception exception) {
             int retryCount = delivery.getRetryCount() == null ? 0 : delivery.getRetryCount();
-            Instant nextRetryAt = Instant.now().plus(retryPolicy.delayForRetry(retryCount));
+            long delayMillis = retryPolicy.delayForRetry(retryCount).toMillis();
             Integer status = exception instanceof ResponseFailure failure ? failure.status : null;
             String body = exception instanceof ResponseFailure failure ? failure.body : null;
-            deliveryLogMapper.markFailure(delivery.getId(), delivery.getLeaseToken(), status, body,
-                    truncate(exception.getMessage()), nextRetryAt);
-            log.warn("Webhook delivery attempt failed: delivery={}, retry={}, nextRetryAt={}, error={}",
-                    delivery.getPid(), retryCount + 1, nextRetryAt, exception.getMessage());
+            if (deliveryLogMapper.markFailureAfter(delivery.getId(), delivery.getLeaseToken(), status, body,
+                    truncate(exception.getMessage()), delayMillis) == 1) {
+                log.warn("Webhook delivery attempt failed: delivery={}, retry={}, delayMillis={}",
+                        delivery.getPid(), retryCount + 1, delayMillis);
+            }
+            return;
+        }
+        // A lost response to the database commit must never be classified as an HTTP failure.
+        if (deliveryLogMapper.markSuccess(delivery.getId(), delivery.getLeaseToken(),
+                response.statusCode(), truncate(response.body())) == 1) {
+            log.debug("Webhook delivered: subscription={}, status={}", subscription.getPid(), response.statusCode());
         }
     }
 

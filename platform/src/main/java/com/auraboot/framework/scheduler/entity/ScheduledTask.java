@@ -18,6 +18,9 @@ public class ScheduledTask {
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
+    @TableField(value = "definition_revision", insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
+    private Long definitionRevision;
+
     @TableField("tenant_id")
     private Long tenantId;
 
@@ -94,7 +97,7 @@ public class ScheduledTask {
     @TableField("sharding_enabled")
     private Boolean shardingEnabled;
 
-    @TableField("last_run_at")
+    @TableField(value = "last_run_at", updateStrategy = FieldStrategy.NEVER)
     private Instant lastRunAt;
 
     @TableField("next_run_at")

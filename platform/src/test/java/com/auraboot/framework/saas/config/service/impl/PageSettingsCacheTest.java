@@ -34,4 +34,35 @@ class PageSettingsCacheTest {
         assertThat(service.get("unrelated")).isEmpty();
         verify(mapper).findByKey("unrelated");
     }
+
+    @Test void rollbackNeverPublishesUncommittedSettingsAndCommitForcesReadThrough() {
+        var mapper = mock(SystemConfigMapper.class);
+        var service = new SystemConfigServiceImpl(mapper);
+        var row = new SystemConfigEntity();
+        var key = SystemConfigKeys.SYSTEM_INITIALIZED;
+        row.setConfigKey(key);
+        row.setConfigValue("false");
+        when(mapper.findByKey(key)).thenReturn(row);
+        assertThat(service.isInitialized()).isFalse();
+        for (boolean commit : List.of(false, true)) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+            try {
+                service.set(key, "true");
+                assertThat(service.isInitialized()).isTrue();
+                if (commit) org.springframework.transaction.support.TransactionSynchronizationUtils.triggerAfterCommit();
+            } finally {
+                org.springframework.transaction.support.TransactionSynchronizationManager.clear();
+            }
+            assertThat(service.isInitialized()).isEqualTo(commit);
+        }
+    }
+
+    @Test void deploymentPropertiesCannotBeCreatedAsBusinessSettings() {
+        var mapper = mock(SystemConfigMapper.class);
+        var service = new SystemConfigServiceImpl(mapper);
+        org.junit.jupiter.api.Assertions.assertThrows(com.auraboot.framework.exception.BusinessException.class,
+                () -> service.initialize("aura.runtime.topology", "cluster", "system", "string", "", false));
+        verifyNoInteractions(mapper);
+    }
 }

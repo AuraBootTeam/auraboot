@@ -29,6 +29,17 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 
 class CommandHandlerAsyncTaskExecutorTest {
+    private AsyncTaskExecutionContext.Scope claim;
+
+    @org.junit.jupiter.api.BeforeEach
+    void installClaim() {
+        claim = AsyncTaskExecutionContext.enter(new AsyncTaskExecutionContext.Snapshot(
+                10L,"job",123L,45L,"claim"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void releaseClaim() { claim.close(); }
+
 
     private ExtensionRegistry extensionRegistry;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -153,7 +164,17 @@ class CommandHandlerAsyncTaskExecutorTest {
                 .thenReturn(Optional.of(handler));
         var input = params("bom:import_material_library");
         input.put("resumeOnRestart", true);
-        assertThat(executor.execute(input, noop).isSuccess()).isFalse();
+        var mapper = mock(com.auraboot.framework.meta.mapper.AsyncTaskMapper.class);
+        when(mapper.lockOwnedExecution(10L,123L,"claim")).thenReturn(10L);
+        try (var scope = AsyncTaskExecutionContext.enter(AsyncTaskExecutionContext.require(), () -> false, input, mapper)) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+            try {
+                assertThat(executor.execute(input, noop).isSuccess()).isFalse();
+            } finally {
+                org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(false);
+            }
+        }
+        org.mockito.Mockito.verify(mapper).lockOwnedExecution(10L,123L,"claim");
         org.mockito.Mockito.verify(manager).rollback(status);
         org.mockito.Mockito.verify(manager, org.mockito.Mockito.never()).commit(status);
     }
@@ -521,5 +542,20 @@ class CommandHandlerAsyncTaskExecutorTest {
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getErrorMessage()).contains("handlerCode");
         assertThat(result.isRetryable()).isFalse();
+    }
+
+    @Test void directAndPipelineRejectChangedTargetOrActorBeforeLookup() {
+        for (boolean pipeline : new boolean[]{false,true}) {
+            var original = params("bom:import_material_library").put("recordPid","target").put("dispatchThroughPipeline",pipeline);
+            var mapper = mock(com.auraboot.framework.meta.mapper.AsyncTaskMapper.class);
+            try (var scope = AsyncTaskExecutionContext.enter(AsyncTaskExecutionContext.require(), () -> false, original, mapper)) {
+                for (var changed : java.util.List.of(original.deepCopy().put("recordPid","other"),
+                        original.deepCopy().put("userId",46),original.deepCopy().put("tenantId",124),
+                        original.deepCopy().put("commandCode","other"))) {
+                    assertThat(executor.execute(changed,noop).isSuccess()).isFalse();
+                }
+            }
+        }
+        org.mockito.Mockito.verifyNoInteractions(extensionRegistry);
     }
 }

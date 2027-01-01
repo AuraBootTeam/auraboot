@@ -70,6 +70,23 @@ class DefaultTaskExecutorTest {
     }
 
     @Test
+    void completionWriteFailureNeverRetriesSuccessfulHandler() {
+        var job = task("inboxCleanupTask", "run");
+        job.setMaxRetries(3);
+        job.setDefinitionRevision(4L);
+        var recorder = org.mockito.Mockito.spy(new Recorder());
+        when(applicationContext.getBean("inboxCleanupTask")).thenReturn(recorder);
+        when(taskMapper.recordCompletion(org.mockito.ArgumentMatchers.eq("sys-test"),
+                org.mockito.ArgumentMatchers.eq(4L),any())).thenThrow(new IllegalStateException("projection failed"));
+        var worker = executor();
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->worker.execute(job))
+                    .isInstanceOf(IllegalStateException.class).hasMessage("projection failed");
+            verify(recorder).run();
+        } finally { worker.shutdownExecutor(); }
+    }
+
+    @Test
     void systemTaskHandlerBeansAreAllOnTheAllowlist() {
         // Every handler bean SystemTaskInitializer registers must pass the allowlist
         // and reach getBean. Before the fix, the *Task/*Impl/*Service beans below hit

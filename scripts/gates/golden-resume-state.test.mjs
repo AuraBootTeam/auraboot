@@ -173,6 +173,17 @@ test('production resume requires the exact compiled frontend bytes and mode', ()
   f.plan.sessionSecretFile = { root: '/owned/session-secret', hash: 'private-input-hash' };
   f.sessionSecretFile = { ...f.plan.sessionSecretFile };
   assert.equal(verifyResumeState(f).telemetryEnvironment.AURA_WEB_MODE, 'production');
+  f.plan.telemetryEnvironment.SESSION_SECRET_SECONDARY_FILE = '/owned/other';
+  assert.throws(() => verifyResumeState(f), /secondary session configuration changed/);
+  f.plan.secondarySessionFile = { root: '/owned/other', hash: 'other-hash' };
+  f.secondarySessionFile = { ...f.plan.secondarySessionFile };
+  assert.equal(verifyResumeState(f).telemetryEnvironment.SESSION_SECRET_SECONDARY_FILE, '/owned/other');
+  f.secondarySessionFile.hash = 'changed';
+  assert.throws(() => verifyResumeState(f), /secondary session configuration changed/);
+  f.secondarySessionFile = { ...f.plan.secondarySessionFile };
+  delete f.plan.telemetryEnvironment.SESSION_SECRET_SECONDARY_FILE;
+  assert.throws(() => verifyResumeState(f), /secondary session configuration changed/);
+  f.plan.telemetryEnvironment.SESSION_SECRET_SECONDARY_FILE = '/owned/other';
   f.frontendBuild.hash = 'changed';
   assert.throws(() => verifyResumeState(f), /production frontend changed/);
   f.frontendBuild = { ...f.plan.frontendBuild };

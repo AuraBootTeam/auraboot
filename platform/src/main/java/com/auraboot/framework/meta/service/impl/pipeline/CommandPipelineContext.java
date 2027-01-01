@@ -38,6 +38,9 @@ public class CommandPipelineContext {
     /** Host-only delivery evaluation; task JSON cannot select authorization policy. */
     private boolean deferredHandlerAuthorization;
 
+    /** Set only after the cluster submission port accepted a task. Never inferred from plugin output. */
+    private String clusterSubmittedTaskCode;
+
     // ==================== Populated during pipeline ====================
 
     /** Loaded command definition (set by LoadPhase) */
@@ -70,6 +73,9 @@ public class CommandPipelineContext {
 
     /** Immutable canonical request intent claimed by the idempotency phase. */
     private Map<String, Object> idempotencyIntent;
+
+    /** Only populated after a successful new claim, never on a cached reply. */
+    private String claimedRequestId;
 
     /** Parsed executionConfig JSON */
     @Builder.Default

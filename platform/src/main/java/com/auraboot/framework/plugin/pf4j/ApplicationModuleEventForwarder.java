@@ -46,6 +46,12 @@ public class ApplicationModuleEventForwarder implements ApplicationListener<Comm
         this.moduleRegistry = moduleRegistry;
     }
 
+    // Transaction synchronization is thread-bound even when the host multicaster has an executor.
+    @Override
+    public boolean supportsAsyncExecution() {
+        return false;
+    }
+
     @Override
     public void onApplicationEvent(CommandCompletedEvent event) {
         Set<CommandCompletedEvent> currentRound = forwarded.get();

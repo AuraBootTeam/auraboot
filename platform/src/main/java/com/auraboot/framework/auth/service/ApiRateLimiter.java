@@ -1,14 +1,8 @@
 package com.auraboot.framework.auth.service;
 
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.util.Deque;
-import java.util.Iterator;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
  * General-purpose sliding-window rate limiter for API endpoints.
@@ -24,63 +18,23 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  *   rateLimiter.isAllowed("reset-pwd:ip:" + ip, 5);     // 5 per minute per IP for token reset
  * </pre>
  */
-@Slf4j
 @Component
 public class ApiRateLimiter {
 
     private static final long WINDOW_MS = 60_000L;
-    private static final int MAX_KEYS = 50_000;
+    private RateLimitProvider provider = new LocalRateLimitProvider();
 
-    private final Map<String, Deque<Long>> windows = new ConcurrentHashMap<>();
+    @org.springframework.beans.factory.annotation.Autowired
+    void useProvider(RateLimitProvider provider) {
+        this.provider = provider;
+    }
 
-    /**
-     * Check if an operation is allowed within the rate limit.
-     *
-     * @param key namespaced key (e.g. "login:ip:1.2.3.4")
-     * @param max maximum allowed attempts per window
-     * @return true if allowed, false if rate limited
-     */
-    public synchronized boolean isAllowed(String key, int max) {
-        long now = System.currentTimeMillis();
-
-        if (windows.size() >= MAX_KEYS && !windows.containsKey(key)) {
-            log.warn("API rate limiter map full ({} keys), rejecting new key", windows.size());
-            return false;
-        }
-
-        long cutoff = now - WINDOW_MS;
-        Deque<Long> timestamps = windows.computeIfAbsent(key, k -> new ConcurrentLinkedDeque<>());
-
-        while (!timestamps.isEmpty() && timestamps.peekFirst() < cutoff) {
-            timestamps.pollFirst();
-        }
-
-        if (timestamps.size() >= max) {
-            log.warn("API rate limit exceeded");
-            return false;
-        }
-
-        timestamps.addLast(now);
-        return true;
+    public boolean isAllowed(String key, int max) {
+        return max > 0 && provider.acquire(RateLimitProvider.Scope.API, key, max, WINDOW_MS).allowed();
     }
 
     @Scheduled(fixedRate = 300_000)
-    synchronized void evictStaleEntries() {
-        long cutoff = System.currentTimeMillis() - WINDOW_MS;
-        Iterator<Map.Entry<String, Deque<Long>>> it = windows.entrySet().iterator();
-        int removed = 0;
-        while (it.hasNext()) {
-            Deque<Long> timestamps = it.next().getValue();
-            while (!timestamps.isEmpty() && timestamps.peekFirst() < cutoff) {
-                timestamps.pollFirst();
-            }
-            if (timestamps.isEmpty()) {
-                it.remove();
-                removed++;
-            }
-        }
-        if (removed > 0) {
-            log.debug("Rate limiter evicted {} stale entries, remaining: {}", removed, windows.size());
-        }
+    void evictStaleEntries() {
+        provider.evict(RateLimitProvider.Scope.API, WINDOW_MS);
     }
 }

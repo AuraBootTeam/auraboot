@@ -56,6 +56,7 @@ public class PluginHotloadController {
      */
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<HotloadResult> uploadPlugin(@RequestParam("file") MultipartFile file) {
+        pluginManager.requireRuntimeRegistration();
         log.info("Uploading plugin JAR: {} ({} bytes)", file.getOriginalFilename(), file.getSize());
 
         if (file.isEmpty()) {
@@ -83,6 +84,7 @@ public class PluginHotloadController {
                     : findLoadedPluginByPath(targetPath).orElse(null);
             if (existingPluginId != null && pluginManager.isPluginLoaded(existingPluginId)) {
                 pluginManager.requireTenantLifecycleChange(existingPluginId);
+                pluginManager.requireExclusiveBackend(existingPluginId);
                 backgroundComponentRegistry.unregister(existingPluginId);
                 extensionRegistry.removePluginFromCache(existingPluginId);
                 boolean unloaded = pluginManager.hotUnloadPlugin(existingPluginId);
@@ -134,7 +136,9 @@ public class PluginHotloadController {
      */
     @PostMapping("/{pluginId}/reload")
     public ResponseEntity<HotloadResult> reloadPlugin(@PathVariable String pluginId) {
+        pluginManager.requireRuntimeRegistration();
         pluginManager.requireTenantLifecycleChange(pluginId);
+        pluginManager.requireExclusiveBackend(pluginId);
         log.info("Reloading plugin: {}", pluginId);
 
         if (!pluginManager.isPluginLoaded(pluginId)) {
@@ -166,6 +170,7 @@ public class PluginHotloadController {
             @PathVariable String pluginId,
             @RequestParam(defaultValue = "false") boolean deleteJar) {
         pluginManager.requireTenantLifecycleChange(pluginId);
+        pluginManager.requireExclusiveBackend(pluginId);
         log.info("Unloading plugin: {} (deleteJar: {})", pluginId, deleteJar);
 
         PluginWrapper wrapper = pluginManager.getPluginWrapper(pluginId);
@@ -259,6 +264,7 @@ public class PluginHotloadController {
     @PostMapping("/{pluginId}/stop")
     public ResponseEntity<HotloadResult> stopPlugin(@PathVariable String pluginId) {
         pluginManager.requireTenantLifecycleChange(pluginId);
+        pluginManager.requireExclusiveBackend(pluginId);
         log.info("Stopping plugin: {}", pluginId);
 
         PluginWrapper wrapper = pluginManager.getPluginWrapper(pluginId);

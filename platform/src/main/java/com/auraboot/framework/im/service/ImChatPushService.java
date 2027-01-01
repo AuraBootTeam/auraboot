@@ -5,13 +5,14 @@ import com.auraboot.framework.im.model.ImMessage;
 import com.auraboot.framework.im.websocket.ImSessionRegistry;
 import com.auraboot.framework.notification.channel.NotificationMessage;
 import com.auraboot.framework.notification.channel.PushNotificationChannel;
-import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import com.auraboot.framework.im.pubsub.ImPresenceProbe;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 /**
  * Sends push notifications to offline chat conversation members
@@ -28,7 +29,6 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ImChatPushService {
 
     private static final String CATEGORY = "chat";
@@ -38,6 +38,24 @@ public class ImChatPushService {
     private final ImSessionRegistry sessionRegistry;
     private final ImConversationMemberMapper memberMapper;
     private final ImConversationService conversationService;
+
+    private final @Nullable ImPresenceProbe presence;
+
+    public ImChatPushService(PushNotificationChannel channel, ImSessionRegistry sessions,
+                             ImConversationMemberMapper members, ImConversationService conversations) {
+        this(channel, sessions, members, conversations, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ImChatPushService(PushNotificationChannel channel, ImSessionRegistry sessions,
+                             ImConversationMemberMapper members, ImConversationService conversations,
+                             @Nullable ImPresenceProbe presence) {
+        this.pushNotificationChannel = channel;
+        this.sessionRegistry = sessions;
+        this.memberMapper = members;
+        this.conversationService = conversations;
+        this.presence = presence;
+    }
 
     /**
      * Send push notifications for a new chat message to offline members.
@@ -55,10 +73,12 @@ public class ImChatPushService {
         List<Long> memberIds = memberMapper.findHumanMemberIds(conversationId, tenantId);
 
         // Filter: exclude sender + exclude online users
-        List<Long> offlineRecipients = memberIds.stream()
+        List<Long> candidates = memberIds.stream().distinct()
                 .filter(id -> !id.equals(senderId))
-                .filter(id -> !sessionRegistry.isOnline(id))
-                .collect(Collectors.toList());
+                .filter(id -> !sessionRegistry.isOnline(tenantId, id))
+                .toList();
+        Set<Long> remote = presence == null ? Set.of() : presence.online(tenantId, candidates);
+        List<Long> offlineRecipients = candidates.stream().filter(id -> !remote.contains(id)).toList();
 
         if (offlineRecipients.isEmpty()) {
             log.debug("No offline members to push for conversationId={}", conversationId);

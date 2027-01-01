@@ -1,12 +1,15 @@
 package com.auraboot.framework.im.websocket;
 
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Tracks online users and their WebSocket sessions.
@@ -16,33 +19,59 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class ImSessionRegistry {
 
     // userId -> list of active sessions
-    private final ConcurrentHashMap<Long, CopyOnWriteArrayList<WebSocketSession>> sessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, List<WebSocketSession>> sessions = new ConcurrentHashMap<>();
 
     public void register(Long userId, WebSocketSession session) {
-        sessions.computeIfAbsent(userId, k -> new CopyOnWriteArrayList<>()).add(session);
+        sessions.compute(userId, (id, current) -> {
+            if (current == null) return List.of(session);
+            if (current.contains(session)) return current;
+            var next = new ArrayList<>(current);
+            next.add(session);
+            return List.copyOf(next);
+        });
     }
 
     public void unregister(Long userId, WebSocketSession session) {
-        CopyOnWriteArrayList<WebSocketSession> userSessions = sessions.get(userId);
-        if (userSessions != null) {
-            userSessions.remove(session);
-            if (userSessions.isEmpty()) {
-                sessions.remove(userId);
-            }
-        }
+        sessions.computeIfPresent(userId, (id, current) -> {
+            var next = new ArrayList<>(current);
+            next.remove(session);
+            return next.isEmpty() ? null : List.copyOf(next);
+        });
     }
 
     public List<WebSocketSession> getSessions(Long userId) {
-        CopyOnWriteArrayList<WebSocketSession> userSessions = sessions.get(userId);
-        return userSessions != null ? List.copyOf(userSessions) : List.of();
+        return sessions.getOrDefault(userId, List.of());
     }
 
     public boolean isOnline(Long userId) {
-        CopyOnWriteArrayList<WebSocketSession> userSessions = sessions.get(userId);
-        return userSessions != null && !userSessions.isEmpty();
+        return sessions.containsKey(userId);
+    }
+
+    public boolean isOnline(Long tenantId, Long userId) {
+        return tenantId != null && getSessions(userId).stream().anyMatch(session -> {
+            if (!session.isOpen() || !tenantId.equals(session.getAttributes().get("tenantId"))) return false;
+            var writer = ImSocketWriter.get(session);
+            return writer == null || writer.accepting();
+        });
     }
 
     public Collection<Long> getOnlineUserIds() {
-        return sessions.keySet();
+        return Set.copyOf(sessions.keySet());
+    }
+
+    /** Direct replies and broadcasts share a writer. Non-Jakarta transports use a per-session lock. */
+    public static void sendIfOpen(WebSocketSession session, TextMessage message, Long tenantId) throws IOException {
+        var writer = ImSocketWriter.get(session);
+        if (writer != null) {
+            if (session.isOpen() && (tenantId == null || tenantId.equals(session.getAttributes().get("tenantId")))) {
+                writer.offer(message);
+            }
+            return;
+        }
+        synchronized (session) {
+            if (session.isOpen() && (tenantId == null || tenantId.equals(session.getAttributes().get("tenantId")))) {
+                session.sendMessage(message);
+            }
+        }
     }
 }

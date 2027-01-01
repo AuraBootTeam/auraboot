@@ -1,3 +1,4 @@
+import { toExpectedVersion } from '~/framework/meta/utils/commandRequestPolicy';
 import {
   loadCommandInputSource,
   snapshotCommandInputValue as snapshotActionValue,
@@ -578,17 +579,8 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
         ? String(args.operationType).toUpperCase()
         : undefined;
       const versionInput = args.expectedVersion;
-      const expectedVersion =
-        versionInput === undefined
-          ? undefined
-          : typeof versionInput === 'number' ||
-              (typeof versionInput === 'string' && versionInput.trim() !== '')
-            ? Number(versionInput)
-            : Number.NaN;
-      if (
-        expectedVersion !== undefined &&
-        (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0)
-      ) {
+      const expectedVersion = toExpectedVersion(versionInput);
+      if (versionInput !== undefined && expectedVersion === undefined) {
         throw new Error(
           '[workbench] command.execute expectedVersion must be a non-negative integer',
         );
@@ -652,6 +644,8 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
       let result = await sendCommand();
       if (
         !isSuccessResult(result) &&
+        expectedVersion === undefined &&
+        !params.clientRequestId &&
         (result as any)?.context?.errorCode === 'CAS_VERSION_REQUIRED' &&
         targetRecordPid
       ) {
@@ -662,8 +656,8 @@ async function executePreparedWorkbenchAction(runtime: SchemaRuntime, config: an
         );
         if (isSuccessResult(recordResult)) {
           const record = (recordResult as any)?.data?.data ?? (recordResult as any)?.data;
-          const version = Number(record?.row_version ?? record?.rowVersion);
-          if (Number.isFinite(version)) {
+          const version = toExpectedVersion(record?.row_version ?? record?.rowVersion);
+          if (version !== undefined) {
             params.expectedVersion = version;
             result = await sendCommand();
           }

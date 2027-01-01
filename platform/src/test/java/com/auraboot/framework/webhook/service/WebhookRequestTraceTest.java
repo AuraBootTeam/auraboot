@@ -14,7 +14,6 @@ import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -53,17 +52,13 @@ class WebhookRequestTraceTest {
             delivery.setRequestBody("{\"id\":\"retry-source\"}"); delivery.setRetryCount(1);
             var dispatcher = new WebhookDispatcherImpl(subscriptions, deliveries, new ObjectMapper(),
                     mock(FieldEncryptionService.class), new WebhookSignature(), new OpenApiEventCatalog());
-            Instant before = Instant.now();
+            when(deliveries.maySend(delivery, subscription)).thenReturn(true);
             delivery.setReceiverKey(WebhookReceiverKey.of(subscription.getTargetUrl(), subscription.getPid()));
             dispatcher.processClaimed(delivery);
-            Instant after = Instant.now();
-            var nextAttempt = ArgumentCaptor.forClass(Instant.class);
-            verify(deliveries).markFailure(eq(9L), eq("retry-lease"), eq(503),
-                    eq("receiver unavailable"), anyString(), nextAttempt.capture());
+            verify(deliveries).markFailureAfter(eq(9L), eq("retry-lease"), eq(503),
+                    eq("receiver unavailable"), anyString(), eq(1250L));
             assertThat(policies.constructed()).hasSize(1);
             verify(policies.constructed().getFirst()).delayForRetry(1);
-            assertThat(nextAttempt.getValue()).isAfterOrEqualTo(before.plusMillis(1250));
-            assertThat(nextAttempt.getValue()).isBeforeOrEqualTo(after.plusMillis(1250));
             assertThat(bodies).containsExactly(delivery.getRequestBody());
             verify(deliveries, never()).markSuccess(anyLong(), anyString(), anyInt(), any());
             verify(deliveries, never()).markPermanentFailure(any(), any(), any());
@@ -153,6 +148,7 @@ class WebhookRequestTraceTest {
             WebhookDeliveryLog restored = json.readValue(json.writeValueAsString(queued.getValue()), WebhookDeliveryLog.class);
             restored.setId(1L); restored.setLeaseToken("claimed-lease");
             restored.setReceiverKey(queued.getValue().getReceiverKey());
+            when(deliveries.maySend(restored, subscription)).thenReturn(true);
             MDC.put("requestId", "unrelated-worker");
             dispatcher.processClaimed(restored);
             dispatcher.processClaimed(restored);

@@ -25,32 +25,55 @@ public class AnnouncementDeliveryConsumer implements ReliableEventConsumerExtens
     private final AnnouncementReminderService reminders;
     private final StrictInAppDeliveryWriter writer;
     private final ReliableIntegrationAccessor outbox;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AnnouncementPublicationStreams publicationStreams;
     private final InboxService inbox;
     @Value("${aura.notification.plugin-delivery.enabled:false}") private boolean enabled;
     public String consumerCode(){return "core.announcement.delivery.v1";}
-    public Set<String> subscribedEventTypes(){return Set.of(AnnouncementReleaseService.RELEASED_EVENT,EXPAND,DELIVER,ACK,AnnouncementReminderService.EXPAND);}
+    public Set<String> subscribedEventTypes() {
+        return reminders == null ? Set.of(AnnouncementReleaseService.RELEASED_EVENT,EXPAND,DELIVER,ACK)
+                : Set.of(AnnouncementReleaseService.RELEASED_EVENT,EXPAND,DELIVER,ACK,AnnouncementReminderService.EXPAND);
+    }
+
+    /** A dedicated publication worker has neither a reminder service nor an ordinary producer. */
+    static AnnouncementDeliveryConsumer publicationOnly(AnnouncementDeliveryMapper deliveries, AnnouncementCodec codec,
+            StrictInAppDeliveryWriter writer, InboxService inbox, AnnouncementPublicationStreams streams) {
+        var consumer = new AnnouncementDeliveryConsumer(deliveries,
+                new AnnouncementDeliveryPlanResolver(deliveries,codec,null),codec,null,writer,null,inbox);
+        consumer.publicationStreams = Objects.requireNonNull(streams);
+        consumer.enabled = true;
+        return consumer;
+    }
 
     public void consume(IntegrationEventEnvelope event) {
         if(!enabled) throw new IllegalStateException("Announcement notification bridge is disabled");
         if(!Objects.equals(MetaContext.getCurrentTenantId(),event.tenantId()) || !"auraboot.announcement".equals(event.source()))
             throw new SecurityException("Announcement delivery context is invalid");
+        if (reminders == null && !event.orderingKey().startsWith("ab-strict/v1/"))
+            throw new SecurityException("Publication-only consumer requires a strict stream");
+        if (event.orderingKey().startsWith("ab-strict/v1/")) {
+            if (publicationStreams == null) throw new IllegalStateException("Strict announcement binding missing");
+            publicationStreams.verify(event);
+        }
         if(AnnouncementReminderService.EXPAND.equals(event.eventType())) {reminders.expand(event);return;}
         String version=required(event,"versionPid"),batch=required(event,"batchPid");
         if(!DELIVER.equals(event.eventType()) && !ACK.equals(event.eventType())) {
             if(!"succeeded".equals(deliveries.releaseState(event.tenantId(),batch,version)))
                 throw new SecurityException("Announcement delivery has no committed release");
             String after=Objects.toString(event.payload().get("after"),"");
-            List<Map<String,Object>> rows=deliveries.recipients(event.tenantId(),version,after);
+            // A strict recipient opens two independent streams inside the same receipt transaction.
+            int pageSize=event.orderingKey().startsWith("ab-strict/v1/") ? 50 : 500;
+            List<Map<String,Object>> rows=deliveries.recipients(event.tenantId(),version,after,pageSize);
             for(Map<String,Object> row:rows) {
                 String user=(String)row.get("user_pid");
                 deliveries.intent(event.tenantId(),batch,version,user,"publication");
                 Map<String,Object> payload=Map.of("versionPid",version,"batchPid",batch,"userPid",user);
-                outbox.enqueueIdempotent(envelope(event,batch+":"+user,DELIVER,payload));
-                outbox.enqueueIdempotent(envelope(event,"ack:"+batch+":"+user,ACK,payload));
+                enqueue(envelope(event,batch+":"+user,DELIVER,payload));
+                enqueue(envelope(event,"ack:"+batch+":"+user,ACK,payload));
             }
-            if(rows.size()==500) {
+            if(rows.size()==pageSize) {
                 String cursor=(String)rows.get(rows.size()-1).get("user_pid");
-                outbox.enqueueIdempotent(envelope(event,"expand:"+batch+":"+cursor,EXPAND,Map.of("versionPid",version,"batchPid",batch,"after",cursor)));
+                enqueue(envelope(event,"expand:"+batch+":"+cursor,EXPAND,Map.of("versionPid",version,"batchPid",batch,"after",cursor)));
             }
             return;
         }
@@ -59,6 +82,8 @@ public class AnnouncementDeliveryConsumer implements ReliableEventConsumerExtens
         Map<String,Object> row=deliveries.plan(event.tenantId(),batch,user);
         if(row==null) {deliveries.complete(event.tenantId(),batch,user,"canceled","RECIPIENT_OR_VERSION_INACTIVE");return;}
         if(!version.equals(row.get("version_pid"))) throw new SecurityException("Announcement delivery binding changed");
+        if (event.orderingKey().startsWith("ab-strict/v1/") && !"publication".equals(row.get("kind")))
+            throw new SecurityException("Publication stream cannot deliver reminders");
         if("reminder".equals(row.get("kind"))) {
             if(ACK.equals(event.eventType())) throw new SecurityException("Reminders cannot create acknowledgement tasks");
             String reason=reminders.deliveryEligibility(event.tenantId(),batch,version,row);
@@ -84,6 +109,11 @@ public class AnnouncementDeliveryConsumer implements ReliableEventConsumerExtens
             inbox.createItem(item);
         }
     }
+    private void enqueue(IntegrationEventEnvelope child) {
+        if (child.orderingKey().startsWith("ab-strict/v1/")) publicationStreams.append(child);
+        else outbox.enqueueIdempotent(child);
+    }
+
     private IntegrationEventEnvelope envelope(IntegrationEventEnvelope source,String id,String type,Map<String,Object> payload) {
         return new IntegrationEventEnvelope("1.0",id,type,"auraboot.announcement",source.subject(),source.occurredAt(),source.tenantId(),
             source.correlationId(),source.eventId(),source.orderingKey(),source.sequence(),payload,Map.of());

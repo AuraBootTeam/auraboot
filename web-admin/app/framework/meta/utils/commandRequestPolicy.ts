@@ -34,6 +34,15 @@ export function projectCommandPayload(
   );
 }
 
+/** A zero version identifies a newly inserted row. Never coerce null or false into it. */
+export function toExpectedVersion(value: unknown): number | undefined {
+  if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+$/.test(value.trim()))) {
+    return undefined;
+  }
+  const numeric = Number(value);
+  return Number.isSafeInteger(numeric) && numeric >= 0 ? numeric : undefined;
+}
+
 export function commandRequestMetadata(
   policy: CommandRequestPolicy | undefined,
   record: Record<string, unknown> | null | undefined,
@@ -41,8 +50,9 @@ export function commandRequestMetadata(
   previous?: CommandRequestIdentity,
 ): { metadata: Record<string, unknown>; identity?: CommandRequestIdentity } {
   const metadata: Record<string, unknown> = {};
-  const version = policy?.versionField ? record?.[policy.versionField] : undefined;
-  if (typeof version === 'number' && Number.isInteger(version) && version > 0) {
+  const rawVersion = policy?.versionField ? record?.[policy.versionField] : undefined;
+  const version = typeof rawVersion === 'number' ? toExpectedVersion(rawVersion) : undefined;
+  if (version !== undefined) {
     metadata.expectedVersion = version;
   }
   if (policy?.newIntentAfterSuccess === true && policy.idempotent !== true) {

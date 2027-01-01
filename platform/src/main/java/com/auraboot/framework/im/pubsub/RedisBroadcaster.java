@@ -15,6 +15,7 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.io.IOException;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -66,7 +67,7 @@ public class RedisBroadcaster implements MessageListener, ImMessageBroadcaster {
             payload.setTenantId(tenantId);
             payload.setScopedUserId(userId);
             payload.setInstanceId(instanceId);
-            payload.setTargetUserIds(targetUserIds);
+            payload.setTargetUserIds(List.copyOf(new LinkedHashSet<>(targetUserIds)));
             payload.setFrame(frame);
 
             String json = objectMapper.writeValueAsString(payload);
@@ -89,19 +90,12 @@ public class RedisBroadcaster implements MessageListener, ImMessageBroadcaster {
             Long tenantId = payload.getTenantId();
             if ((tenantId == null) != (payload.getScopedUserId() == null)) return;
             var targets = tenantId == null ? payload.getTargetUserIds() : List.of(payload.getScopedUserId());
-            for (Long userId : targets) {
-                List<WebSocketSession> localSessions = sessionRegistry.getSessions(userId);
-                if (localSessions.isEmpty()) continue;
-
-                String frameJson = objectMapper.writeValueAsString(payload.getFrame());
-                TextMessage textMessage = new TextMessage(frameJson);
-
-                for (WebSocketSession session : localSessions) {
+            TextMessage textMessage = new TextMessage(objectMapper.writeValueAsString(payload.getFrame()));
+            for (Long userId : new LinkedHashSet<>(targets)) {
+                for (WebSocketSession session : sessionRegistry.getSessions(userId)) {
                     try {
-                        if (session.isOpen() && (tenantId == null || tenantId.equals(session.getAttributes().get("tenantId")))) {
-                            session.sendMessage(textMessage);
-                        }
-                    } catch (IOException e) {
+                        ImSessionRegistry.sendIfOpen(session, textMessage, tenantId);
+                    } catch (IOException | IllegalStateException e) {
                         log.warn("RedisBroadcaster failed to push to session {}", session.getId(), e);
                     }
                 }

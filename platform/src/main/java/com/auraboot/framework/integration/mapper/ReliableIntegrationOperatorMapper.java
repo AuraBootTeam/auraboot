@@ -91,7 +91,8 @@ public interface ReliableIntegrationOperatorMapper {
 
     @Insert("WITH replayed AS (UPDATE ab_integration_dead_letter d SET status = 'replayed', "
             + "replayed_at = #{requestedAt}, replayed_by = #{requestedBy} FROM ab_outbox o "
-            + "WHERE d.outbox_id = o.id AND d.tenant_id = #{tenantId} AND d.event_id = #{eventId} "
+            + "WHERE d.outbox_id = o.id AND d.tenant_id = o.tenant_id AND d.event_id = o.event_id "
+            + "AND o.status = 'failed' AND d.tenant_id = #{tenantId} AND d.event_id = #{eventId} "
             + "AND d.status = 'open' AND o.replay_count = #{expectedReplayCount} "
             + "RETURNING d.outbox_id, d.tenant_id, d.event_id, o.correlation_id, "
             + "o.replay_count + 1 AS replay_attempt), reset AS (UPDATE ab_outbox o "

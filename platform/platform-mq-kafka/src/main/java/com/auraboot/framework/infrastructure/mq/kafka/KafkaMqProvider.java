@@ -5,6 +5,7 @@ import com.auraboot.framework.infrastructure.mq.MqProperties;
 import com.auraboot.framework.infrastructure.mq.MqProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRebalanceListener;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -203,7 +204,7 @@ public class KafkaMqProvider implements MqProvider, DisposableBean {
     public void subscribe(String topic, String groupId, MqMessageHandler handler) {
         Objects.requireNonNull(handler, "handler");
         startSubscription(topic, groupId,
-                record -> handler.handle(record.topic(), record.value(), extractHeaders(record)), false);
+                record -> handler.handle(record.topic(), record.value(), extractHeaders(record)), false, null);
     }
 
     /**
@@ -224,7 +225,11 @@ public class KafkaMqProvider implements MqProvider, DisposableBean {
      *         completion on receive, commit or close failure
      */
     public CompletionStage<Void> subscribeDurably(String topic, String groupId, DurableMessageHandler handler) {
-        return startSubscription(topic, groupId, Objects.requireNonNull(handler, "handler"), true);
+        return startSubscription(topic, groupId, Objects.requireNonNull(handler, "handler"), true, null);
+    }
+
+    CompletionStage<Void> startReceipt(KafkaReceiptSubscription owner, String topic) {
+        return startSubscription(topic, owner.groupId(), owner::handle, true, owner);
     }
 
     @FunctionalInterface
@@ -233,15 +238,19 @@ public class KafkaMqProvider implements MqProvider, DisposableBean {
     }
 
     private synchronized CompletionStage<Void> startSubscription(String topic, String groupId,
-                                                     DurableMessageHandler handler, boolean durable) {
+                                                     DurableMessageHandler handler, boolean durable,
+                                                     KafkaReceiptSubscription owner) {
         if (destroyed) {
             throw new IllegalStateException("Kafka provider is closed");
         }
         if (topic == null || topic.isBlank() || groupId == null || groupId.isBlank()) {
             throw new IllegalArgumentException("Topic and groupId must be nonblank");
         }
+        if (groupId.startsWith(KafkaReceiptSubscription.PREFIX)
+                && owner == null)
+            throw new IllegalArgumentException("Reserved receipt consumer group");
         String key = buildKey(topic, groupId);
-        ConsumerEntry entry = new ConsumerEntry();
+        ConsumerEntry entry = new ConsumerEntry(owner);
         Thread thread = new Thread(() -> runConsumer(key, entry, topic, groupId, handler, durable),
                 "kafka-consumer-" + topic + "-" + groupId);
         thread.setDaemon(true);
@@ -258,12 +267,51 @@ public class KafkaMqProvider implements MqProvider, DisposableBean {
         return entry.stopped.minimalCompletionStage();
     }
 
+    /**
+     * Recheck every newly assigned partition, including after a rebalance. A missing
+     * checkpoint is only replayable from zero. Never reset past a retention gap.
+     * Kafka must also reject an out-of-range fetch after the assignment check.
+     */
+    private record DurableAssignment(Consumer<String, String> consumer) implements ConsumerRebalanceListener {
+        @Override public void onPartitionsRevoked(Collection<TopicPartition> revoked) {
+            // Only the receipt callback path may commit an offset.
+        }
+
+        @Override public void onPartitionsAssigned(Collection<TopicPartition> partitions) {
+            if (partitions.isEmpty()) return;
+            var committed = consumer.committed(Set.copyOf(partitions));
+            var starts = consumer.beginningOffsets(partitions);
+            var ends = consumer.endOffsets(partitions);
+            for (var partition : partitions) {
+                var checkpoint = committed.get(partition);
+                long next = checkpoint == null ? 0L : checkpoint.offset();
+                Long first = starts.get(partition);
+                Long end = ends.get(partition);
+                if (!committed.containsKey(partition) || first == null || end == null
+                        || first < 0 || next < first || next > end) {
+                    throw new IllegalStateException("KAFKA_RECEIPT_POSITION_UNAVAILABLE partition=" + partition
+                            + " checkpoint=" + (checkpoint == null ? "missing" : next)
+                            + " first=" + first + " end=" + end);
+                }
+            }
+            for (var partition : partitions) {
+                var checkpoint = committed.get(partition);
+                if (checkpoint == null) consumer.seek(partition, 0L);
+                else consumer.seek(partition, checkpoint);
+            }
+        }
+    }
+
     private void runConsumer(String key, ConsumerEntry entry, String topic, String groupId,
                              DurableMessageHandler handler, boolean durable) {
         Throwable failure = null;
         try (Consumer<String, String> consumer = createSubscriptionConsumer(groupId, durable)) {
             entry.consumer = consumer;
-            consumer.subscribe(Collections.singletonList(topic));
+            if (durable) {
+                consumer.subscribe(Collections.singletonList(topic), new DurableAssignment(consumer));
+            } else {
+                consumer.subscribe(Collections.singletonList(topic));
+            }
             while (entry.running.get()) {
                 ConsumerRecords<String, String> records = consumer.poll(POLL_TIMEOUT);
                 for (ConsumerRecord<String, String> record : records) {
@@ -308,9 +356,13 @@ public class KafkaMqProvider implements MqProvider, DisposableBean {
 
     @Override
     public void unsubscribe(String topic, String groupId) {
+        unsubscribe(topic, groupId, null);
+    }
+
+    void unsubscribe(String topic, String groupId, KafkaReceiptSubscription owner) {
         String key = buildKey(topic, groupId);
         ConsumerEntry entry = consumers.get(key);
-        if (entry == null) {
+        if (entry == null || entry.owner != owner) {
             log.warn("No subscription found for topic={}, group={}", topic, groupId);
             return;
         }
@@ -515,8 +567,12 @@ public class KafkaMqProvider implements MqProvider, DisposableBean {
         props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
         props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
-        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, durable ? "none" : "earliest");
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, Boolean.toString(!durable));
+        if (durable) {
+            props.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
+            props.put(ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG, "false");
+        }
         return props;
     }
 
@@ -593,6 +649,10 @@ public class KafkaMqProvider implements MqProvider, DisposableBean {
      * The consumer reference is set after thread start (since KafkaConsumer is created inside the thread).
      */
     static final class ConsumerEntry {
+        private final KafkaReceiptSubscription owner;
+
+        ConsumerEntry(KafkaReceiptSubscription owner) { this.owner = owner; }
+
         private volatile Consumer<String, String> consumer;
         private Thread thread;
         private final AtomicBoolean running = new AtomicBoolean(true);

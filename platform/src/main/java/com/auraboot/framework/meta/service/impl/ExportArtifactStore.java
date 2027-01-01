@@ -27,12 +27,14 @@ public class ExportArtifactStore {
 
     /** Verify the full private object before returning any bytes to the HTTP response. */
     public Download verified(String key,long size,String checksum) throws IOException {
-        if(size<0 || checksum==null || !checksum.matches("[0-9a-f]{64}") || !storage.exists(key))
+        if(size<0 || checksum==null || !checksum.matches("[0-9a-f]{64}"))
             throw BusinessException.i18n("export.artifact_unavailable");
         Path verified=Files.createTempFile("verified-export-",".csv");boolean ready=false;
         try {
             var digest=digest();
-            try(var source=storage.download(key);var target=Files.newOutputStream(verified)) {
+            try(var source=storage.openIfPresent(key).orElseThrow(
+                    () -> BusinessException.i18n("export.artifact_unavailable"));
+                var target=Files.newOutputStream(verified)) {
                 hash(source,digest,target,size);
             }
             if(!MessageDigest.isEqual(HexFormat.of().parseHex(checksum),digest.digest()))

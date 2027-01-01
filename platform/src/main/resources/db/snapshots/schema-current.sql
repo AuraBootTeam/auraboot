@@ -710,6 +710,68 @@ END $$;
 
 
 --
+-- Name: ab_check_outbox_stream(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_check_outbox_stream() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+    IF TG_RELID <> 'public.ab_outbox'::regclass OR TG_WHEN <> 'AFTER' OR TG_LEVEL <> 'ROW'
+       OR (TG_OP,TG_NAME) NOT IN (('INSERT','ab_outbox_stream_insert'),('UPDATE','ab_outbox_stream_update')) THEN
+        RAISE EXCEPTION 'Unexpected strict stream trigger';
+    END IF;
+    IF TG_OP='INSERT' THEN
+        IF NEW.strict_stream_id IS NULL THEN
+            IF NEW.ordering_key LIKE 'ab-strict/v1/%' THEN
+                RAISE EXCEPTION 'Reserved strict outbox key';
+            END IF;
+            RETURN NEW;
+        END IF;
+        IF NEW.status <> 'pending' OR NEW.schema_version IS DISTINCT FROM '1.0'
+           OR NEW.event_source IS NULL OR NEW.event_sequence IS NULL THEN
+            RAISE EXCEPTION 'Invalid strict envelope';
+        END IF;
+        UPDATE public.ab_outbox_stream SET committed_tail=NEW.event_sequence
+        WHERE id=NEW.strict_stream_id AND tenant_id=NEW.tenant_id AND ordering_key=NEW.ordering_key
+          AND source_namespace=CASE WHEN NEW.event_source LIKE 'open-platform/%/%'
+              THEN split_part(NEW.event_source,'/',2) ELSE '' END
+          AND committed_tail+1=NEW.event_sequence;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Strict outbox sequence gap'; END IF;
+        RETURN NEW;
+    END IF;
+    IF OLD.strict_stream_id IS DISTINCT FROM NEW.strict_stream_id
+       OR (OLD.ordering_key IS DISTINCT FROM NEW.ordering_key AND NEW.ordering_key LIKE 'ab-strict/v1/%') THEN
+        RAISE EXCEPTION 'Cannot reassign outbox stream';
+    END IF;
+    IF OLD.strict_stream_id IS NULL THEN RETURN NEW; END IF;
+    IF (NEW.tenant_id,NEW.event_id,NEW.ordering_key,NEW.event_sequence,NEW.event_source,
+        NEW.event_type,NEW.schema_version,NEW.command_code,NEW.payload,NEW.headers,
+        NEW.subject,NEW.occurred_at,NEW.correlation_id,NEW.causation_id)
+       IS DISTINCT FROM
+       (OLD.tenant_id,OLD.event_id,OLD.ordering_key,OLD.event_sequence,OLD.event_source,
+        OLD.event_type,OLD.schema_version,OLD.command_code,OLD.payload,OLD.headers,
+        OLD.subject,OLD.occurred_at,OLD.correlation_id,OLD.causation_id)
+       OR OLD.status='delivered' THEN
+        RAISE EXCEPTION 'Immutable strict envelope or terminal status';
+    END IF;
+    IF NEW.status='delivered' THEN
+        IF OLD.status<>'processing' OR OLD.lease_token IS NULL OR OLD.lease_until IS NULL
+           OR OLD.lease_until<=clock_timestamp() THEN RAISE EXCEPTION 'Strict delivery lease lost'; END IF;
+        UPDATE public.ab_outbox_stream SET delivered_through=NEW.event_sequence
+        WHERE id=NEW.strict_stream_id AND delivered_through+1=NEW.event_sequence;
+        IF NOT FOUND OR OLD.lease_until<=clock_timestamp() THEN RAISE EXCEPTION 'Strict delivery head lost'; END IF;
+    ELSIF NEW.status='processing' AND NOT EXISTS (
+        SELECT FROM public.ab_outbox_stream WHERE id=NEW.strict_stream_id AND delivered_through+1=NEW.event_sequence
+    ) THEN
+        RAISE EXCEPTION 'Strict predecessor unsettled';
+    END IF;
+    RETURN NEW;
+END $$;
+
+
+--
 -- Name: ab_guard_announcement_reminder_batch(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1208,6 +1270,70 @@ BEGIN
     RETURN NULL;
 END;
 $$;
+
+
+--
+-- Name: ab_schedule_record_change(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_schedule_record_change() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    action text;
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        INSERT INTO public.ab_schedule_definition_change(task_pid,revision,tenant_id,operation)
+        VALUES (OLD.pid,OLD.definition_revision+1,OLD.tenant_id,'DELETE');
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        -- A tombstoned pid already has revision 1. The PK prevents concurrent reuse.
+        action := 'CREATE';
+    ELSIF NEW.definition_revision = OLD.definition_revision THEN
+        RETURN NEW;
+    ELSIF NEW.enabled IS DISTINCT FROM OLD.enabled THEN
+        action := CASE WHEN NEW.enabled THEN 'ENABLE' ELSE 'DISABLE' END;
+    ELSE
+        action := 'EDIT';
+    END IF;
+    INSERT INTO public.ab_schedule_definition_change(task_pid,revision,tenant_id,operation)
+    VALUES (NEW.pid,NEW.definition_revision,NEW.tenant_id,action);
+    RETURN NEW;
+END $$;
+
+
+--
+-- Name: ab_schedule_revision(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_schedule_revision() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        NEW.definition_revision := 1;
+        RETURN NEW;
+    END IF;
+    IF (NEW.pid,NEW.id,NEW.tenant_id) IS DISTINCT FROM (OLD.pid,OLD.id,OLD.tenant_id) THEN
+        RAISE EXCEPTION 'Scheduled task identity cannot be reassigned';
+    END IF;
+    NEW.definition_revision := OLD.definition_revision;
+    -- A legacy completion must not be allowed to erase an edited plan.
+    IF NEW.last_run_at IS DISTINCT FROM OLD.last_run_at AND
+       NEW.next_run_at IS DISTINCT FROM OLD.next_run_at THEN
+        RAISE EXCEPTION 'Execution history cannot change a schedule';
+    END IF;
+    -- The remote job ID and sync status are receipts. The executor app and engine are definition inputs.
+    IF (to_jsonb(NEW) - ARRAY['last_run_at','updated_at','updated_by','external_job_id','external_sync_status','external_sync_error'])
+        IS DISTINCT FROM
+       (to_jsonb(OLD) - ARRAY['last_run_at','updated_at','updated_by','external_job_id','external_sync_status','external_sync_error']) THEN
+        NEW.definition_revision := OLD.definition_revision + 1;
+    END IF;
+    RETURN NEW;
+END $$;
 
 
 --
@@ -5262,7 +5388,32 @@ CREATE TABLE public.ab_async_task (
     cancelled_at timestamp with time zone,
     timeout_seconds integer DEFAULT 3600,
     execution_token character varying(36),
-    lease_until timestamp with time zone
+    lease_until timestamp with time zone,
+    checkpoint_at timestamp with time zone
+);
+
+
+--
+-- Name: ab_async_task_archive; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_async_task_archive (
+    tenant_id bigint NOT NULL,
+    task_id bigint NOT NULL,
+    task_code character varying(100) NOT NULL,
+    task_type character varying(100) NOT NULL,
+    created_by bigint NOT NULL,
+    parent_code character varying(100),
+    input_digest character varying(64) NOT NULL,
+    result_digest character varying(64) NOT NULL,
+    proof_digest character varying(64) NOT NULL,
+    completed_at timestamp with time zone NOT NULL,
+    retain_until timestamp with time zone NOT NULL,
+    archived_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT ab_async_task_archive_check CHECK (((completed_at <= retain_until) AND (retain_until <= archived_at))),
+    CONSTRAINT ab_async_task_archive_input_digest_check CHECK (((input_digest)::text ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT ab_async_task_archive_proof_digest_check CHECK (((proof_digest)::text ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT ab_async_task_archive_result_digest_check CHECK (((result_digest)::text ~ '^[a-f0-9]{64}$'::text))
 );
 
 
@@ -14339,7 +14490,8 @@ CREATE TABLE public.ab_outbox (
     lease_token text,
     lease_until timestamp with time zone,
     claimed_at timestamp with time zone,
-    replay_count integer DEFAULT 0 NOT NULL
+    replay_count integer DEFAULT 0 NOT NULL,
+    strict_stream_id bigint
 );
 
 
@@ -14356,6 +14508,41 @@ COMMENT ON TABLE public.ab_outbox IS 'Outbox table for reliable event delivery w
 
 ALTER TABLE public.ab_outbox ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
     SEQUENCE NAME public.ab_outbox_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: ab_outbox_stream; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_outbox_stream (
+    id bigint NOT NULL,
+    tenant_id bigint NOT NULL,
+    source_namespace text NOT NULL,
+    ordering_key text NOT NULL,
+    sequence_mode text NOT NULL,
+    committed_tail bigint DEFAULT 0 NOT NULL,
+    delivered_through bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT ab_outbox_stream_check CHECK (((delivered_through >= 0) AND (delivered_through <= committed_tail))),
+    CONSTRAINT ab_outbox_stream_committed_tail_check CHECK ((committed_tail >= 0)),
+    CONSTRAINT ab_outbox_stream_ordering_key_check CHECK (((length(ordering_key) <= 269) AND (ordering_key ~ '^ab-strict/v1/[A-Za-z0-9._:/-]+$'::text))),
+    CONSTRAINT ab_outbox_stream_sequence_mode_check CHECK ((sequence_mode = ANY (ARRAY['LOCAL'::text, 'UPSTREAM'::text]))),
+    CONSTRAINT ab_outbox_stream_source_namespace_check CHECK ((length(source_namespace) <= 128)),
+    CONSTRAINT ab_outbox_stream_tenant_id_check CHECK ((tenant_id > 0))
+);
+
+
+--
+-- Name: ab_outbox_stream_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ab_outbox_stream ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ab_outbox_stream_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -16611,6 +16798,30 @@ COMMENT ON TABLE public.ab_query_operator IS '查询操作符表';
 
 
 --
+-- Name: ab_receipt_quarantine; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_receipt_quarantine (
+    tenant_id bigint NOT NULL,
+    feed character varying(48) NOT NULL,
+    topic character varying(128) NOT NULL,
+    partition_id integer NOT NULL,
+    broker_offset bigint NOT NULL,
+    stream_key character varying(96) NOT NULL,
+    reason character varying(48) NOT NULL,
+    original_body bytea NOT NULL,
+    body_sha256 bytea NOT NULL,
+    isolated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT ab_receipt_quarantine_body_sha256_check CHECK ((octet_length(body_sha256) = 32)),
+    CONSTRAINT ab_receipt_quarantine_broker_offset_check CHECK ((broker_offset >= 0)),
+    CONSTRAINT ab_receipt_quarantine_original_body_check CHECK (((octet_length(original_body) >= 1) AND (octet_length(original_body) <= 1048576))),
+    CONSTRAINT ab_receipt_quarantine_partition_id_check CHECK ((partition_id >= 0)),
+    CONSTRAINT ab_receipt_quarantine_reason_check CHECK (((reason)::text = ANY ((ARRAY['UNSUPPORTED_VERSION'::character varying, 'UNSUPPORTED_REQUIREMENT'::character varying])::text[]))),
+    CONSTRAINT ab_receipt_quarantine_tenant_id_check CHECK ((tenant_id > 0))
+);
+
+
+--
 -- Name: ab_reconciliation_item; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -17991,6 +18202,144 @@ ALTER TABLE public.ab_saved_view ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDE
 
 
 --
+-- Name: ab_schedule_cursor; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_schedule_cursor (
+    task_pid character varying(32) NOT NULL,
+    revision bigint NOT NULL,
+    domain_id uuid NOT NULL,
+    scope_key text NOT NULL,
+    contract text NOT NULL,
+    resource_key text NOT NULL,
+    concurrency_policy text NOT NULL,
+    anchor_at timestamp with time zone NOT NULL,
+    next_fire_at timestamp with time zone NOT NULL,
+    misfire text NOT NULL,
+    grace_ms bigint NOT NULL,
+    window_ms bigint NOT NULL,
+    batch_limit integer NOT NULL,
+    CONSTRAINT ab_schedule_cursor_batch_limit_check CHECK (((batch_limit >= 1) AND (batch_limit <= 1024))),
+    CONSTRAINT ab_schedule_cursor_check CHECK ((next_fire_at >= anchor_at)),
+    CONSTRAINT ab_schedule_cursor_check1 CHECK ((window_ms >= grace_ms)),
+    CONSTRAINT ab_schedule_cursor_concurrency_policy_check CHECK ((concurrency_policy = ANY (ARRAY['ALLOW'::text, 'SERIAL_QUEUE'::text]))),
+    CONSTRAINT ab_schedule_cursor_grace_ms_check CHECK ((grace_ms >= 0)),
+    CONSTRAINT ab_schedule_cursor_misfire_check CHECK ((misfire = ANY (ARRAY['SKIP'::text, 'ONCE'::text, 'CATCH_UP'::text]))),
+    CONSTRAINT ab_schedule_cursor_scope_key_check CHECK ((scope_key = 'SYSTEM'::text))
+);
+
+
+--
+-- Name: ab_schedule_definition_change; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_schedule_definition_change (
+    task_pid character varying(32) NOT NULL,
+    revision bigint NOT NULL,
+    tenant_id bigint,
+    operation character varying(12) NOT NULL,
+    changed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    source_role name DEFAULT SESSION_USER NOT NULL,
+    CONSTRAINT ab_schedule_definition_change_operation_check CHECK (((operation)::text = ANY ((ARRAY['BASELINE'::character varying, 'CREATE'::character varying, 'EDIT'::character varying, 'ENABLE'::character varying, 'DISABLE'::character varying, 'DELETE'::character varying])::text[]))),
+    CONSTRAINT ab_schedule_definition_change_revision_check CHECK ((revision > 0))
+);
+
+
+--
+-- Name: ab_schedule_group; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_schedule_group (
+    domain_id uuid NOT NULL,
+    scope_key text NOT NULL,
+    resource_key text NOT NULL,
+    concurrency_policy text NOT NULL,
+    tail bigint DEFAULT 0 NOT NULL,
+    retired_through bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT ab_schedule_group_check CHECK (((retired_through >= 0) AND (retired_through <= tail))),
+    CONSTRAINT ab_schedule_group_concurrency_policy_check CHECK ((concurrency_policy = ANY (ARRAY['ALLOW'::text, 'SERIAL_QUEUE'::text]))),
+    CONSTRAINT ab_schedule_group_tail_check CHECK ((tail >= 0))
+);
+
+
+--
+-- Name: ab_schedule_omission; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_schedule_omission (
+    task_pid character varying(32) NOT NULL,
+    revision bigint NOT NULL,
+    start_at timestamp with time zone NOT NULL,
+    until_at timestamp with time zone NOT NULL,
+    reason text NOT NULL,
+    CONSTRAINT ab_schedule_omission_check CHECK ((until_at > start_at)),
+    CONSTRAINT ab_schedule_omission_reason_check CHECK ((reason = ANY (ARRAY['SKIP'::text, 'ONCE'::text])))
+);
+
+
+--
+-- Name: ab_schedule_result; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_schedule_result (
+    work_ref uuid NOT NULL,
+    state text NOT NULL,
+    attempt bigint NOT NULL,
+    finished_at timestamp with time zone,
+    resolution_ref uuid,
+    CONSTRAINT ab_schedule_result_attempt_check CHECK ((attempt > 0)),
+    CONSTRAINT ab_schedule_result_state_check CHECK ((state = ANY (ARRAY['UNKNOWN'::text, 'SUCCEEDED'::text, 'FAILED'::text, 'CANCELLED'::text])))
+);
+
+
+--
+-- Name: ab_schedule_trigger; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_schedule_trigger (
+    work_ref uuid NOT NULL,
+    domain_id uuid NOT NULL,
+    scope_key text NOT NULL,
+    task_pid character varying(32) NOT NULL,
+    revision bigint NOT NULL,
+    contract text NOT NULL,
+    fire_at timestamp with time zone,
+    request_id uuid,
+    actor text,
+    request_digest text,
+    accepted_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    timeout_ms bigint,
+    CONSTRAINT ab_schedule_trigger_check CHECK ((((fire_at IS NOT NULL) AND (request_id IS NULL) AND (actor IS NULL) AND (request_digest IS NULL)) OR ((fire_at IS NULL) AND (request_id IS NOT NULL) AND (actor IS NOT NULL) AND (request_digest IS NOT NULL)))),
+    CONSTRAINT ab_schedule_trigger_timeout_ms_check CHECK ((timeout_ms > 0))
+);
+
+
+--
+-- Name: ab_schedule_work; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_schedule_work (
+    work_ref uuid NOT NULL,
+    domain_id uuid NOT NULL,
+    scope_key text NOT NULL,
+    resource_key text NOT NULL,
+    position_no bigint NOT NULL,
+    state text DEFAULT 'PENDING'::text NOT NULL,
+    attempt bigint DEFAULT 0 NOT NULL,
+    owner_incarnation uuid,
+    claim_token uuid,
+    lease_until timestamp with time zone,
+    started_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    resolution_ref uuid,
+    CONSTRAINT ab_scan_ownership CHECK ((((state = 'PENDING'::text) AND (owner_incarnation IS NULL) AND (claim_token IS NULL) AND (lease_until IS NULL) AND (started_at IS NULL) AND (finished_at IS NULL) AND (resolution_ref IS NULL)) OR ((state <> 'PENDING'::text) AND (attempt > 0) AND (owner_incarnation IS NOT NULL) AND (claim_token IS NOT NULL) AND (lease_until IS NOT NULL) AND ((started_at IS NOT NULL) OR (state = 'RUNNING'::text)) AND (((state = ANY (ARRAY['RUNNING'::text, 'UNKNOWN'::text])) AND (finished_at IS NULL) AND (resolution_ref IS NULL)) OR ((state = ANY (ARRAY['SUCCEEDED'::text, 'FAILED'::text, 'CANCELLED'::text])) AND (finished_at IS NOT NULL)))))),
+    CONSTRAINT ab_schedule_work_attempt_check CHECK ((attempt >= 0)),
+    CONSTRAINT ab_schedule_work_position_no_check CHECK ((position_no > 0)),
+    CONSTRAINT ab_schedule_work_state_check CHECK ((state = ANY (ARRAY['PENDING'::text, 'RUNNING'::text, 'UNKNOWN'::text, 'SUCCEEDED'::text, 'FAILED'::text, 'CANCELLED'::text])))
+);
+
+
+--
 -- Name: ab_scheduled_task; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -18024,7 +18373,9 @@ CREATE TABLE public.ab_scheduled_task (
     created_by bigint,
     updated_by bigint,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    definition_revision bigint DEFAULT 1 NOT NULL,
+    CONSTRAINT ab_scheduled_task_definition_revision_check CHECK ((definition_revision > 0))
 );
 
 
@@ -22279,6 +22630,22 @@ ALTER TABLE ONLY public.ab_approval_policy
 
 
 --
+-- Name: ab_async_task_archive ab_async_task_archive_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_async_task_archive
+    ADD CONSTRAINT ab_async_task_archive_pkey PRIMARY KEY (tenant_id, task_code);
+
+
+--
+-- Name: ab_async_task_archive ab_async_task_archive_tenant_id_task_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_async_task_archive
+    ADD CONSTRAINT ab_async_task_archive_tenant_id_task_id_key UNIQUE (tenant_id, task_id);
+
+
+--
 -- Name: ab_async_task ab_async_task_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24887,6 +25254,22 @@ ALTER TABLE ONLY public.ab_outbox
 
 
 --
+-- Name: ab_outbox_stream ab_outbox_stream_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_outbox_stream
+    ADD CONSTRAINT ab_outbox_stream_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ab_outbox_stream ab_outbox_stream_tenant_id_source_namespace_ordering_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_outbox_stream
+    ADD CONSTRAINT ab_outbox_stream_tenant_id_source_namespace_ordering_key_key UNIQUE (tenant_id, source_namespace, ordering_key);
+
+
+--
 -- Name: ab_page_schema_contribution ab_page_schema_contribution_pid_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -25471,6 +25854,14 @@ ALTER TABLE ONLY public.ab_query_operator
 
 
 --
+-- Name: ab_receipt_quarantine ab_receipt_quarantine_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_receipt_quarantine
+    ADD CONSTRAINT ab_receipt_quarantine_pkey PRIMARY KEY (tenant_id, feed, topic, partition_id, broker_offset, stream_key, body_sha256);
+
+
+--
 -- Name: ab_reconciliation_item ab_reconciliation_item_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -25940,6 +26331,110 @@ ALTER TABLE ONLY public.ab_saved_view
 
 ALTER TABLE ONLY public.ab_saved_view
     ADD CONSTRAINT ab_saved_view_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ab_schedule_cursor ab_schedule_cursor_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_cursor
+    ADD CONSTRAINT ab_schedule_cursor_pkey PRIMARY KEY (task_pid);
+
+
+--
+-- Name: ab_schedule_definition_change ab_schedule_definition_change_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_definition_change
+    ADD CONSTRAINT ab_schedule_definition_change_pkey PRIMARY KEY (task_pid, revision);
+
+
+--
+-- Name: ab_schedule_group ab_schedule_group_domain_id_scope_key_resource_key_concurre_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_group
+    ADD CONSTRAINT ab_schedule_group_domain_id_scope_key_resource_key_concurre_key UNIQUE (domain_id, scope_key, resource_key, concurrency_policy);
+
+
+--
+-- Name: ab_schedule_group ab_schedule_group_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_group
+    ADD CONSTRAINT ab_schedule_group_pkey PRIMARY KEY (domain_id, scope_key, resource_key);
+
+
+--
+-- Name: ab_schedule_omission ab_schedule_omission_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_omission
+    ADD CONSTRAINT ab_schedule_omission_pkey PRIMARY KEY (task_pid, revision, start_at);
+
+
+--
+-- Name: ab_schedule_result ab_schedule_result_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_result
+    ADD CONSTRAINT ab_schedule_result_pkey PRIMARY KEY (work_ref);
+
+
+--
+-- Name: ab_schedule_trigger ab_schedule_trigger_domain_id_scope_key_task_pid_fire_at_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_trigger
+    ADD CONSTRAINT ab_schedule_trigger_domain_id_scope_key_task_pid_fire_at_key UNIQUE (domain_id, scope_key, task_pid, fire_at);
+
+
+--
+-- Name: ab_schedule_trigger ab_schedule_trigger_domain_id_scope_key_task_pid_request_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_trigger
+    ADD CONSTRAINT ab_schedule_trigger_domain_id_scope_key_task_pid_request_id_key UNIQUE (domain_id, scope_key, task_pid, request_id);
+
+
+--
+-- Name: ab_schedule_trigger ab_schedule_trigger_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_trigger
+    ADD CONSTRAINT ab_schedule_trigger_pkey PRIMARY KEY (work_ref);
+
+
+--
+-- Name: ab_schedule_trigger ab_schedule_trigger_work_ref_domain_id_scope_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_trigger
+    ADD CONSTRAINT ab_schedule_trigger_work_ref_domain_id_scope_key_key UNIQUE (work_ref, domain_id, scope_key);
+
+
+--
+-- Name: ab_schedule_work ab_schedule_work_domain_id_scope_key_resource_key_position__key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_work
+    ADD CONSTRAINT ab_schedule_work_domain_id_scope_key_resource_key_position__key UNIQUE (domain_id, scope_key, resource_key, position_no);
+
+
+--
+-- Name: ab_schedule_work ab_schedule_work_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_work
+    ADD CONSTRAINT ab_schedule_work_pkey PRIMARY KEY (work_ref);
+
+
+--
+-- Name: ab_schedule_work ab_schedule_work_resolution_ref_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_work
+    ADD CONSTRAINT ab_schedule_work_resolution_ref_key UNIQUE (resolution_ref);
 
 
 --
@@ -27658,6 +28153,13 @@ CREATE INDEX ab_report_warm ON public.ab_report_run USING btree (tenant_id, env_
 
 
 --
+-- Name: ab_schedule_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_schedule_due ON public.ab_schedule_cursor USING btree (domain_id, next_fire_at, task_pid);
+
+
+--
 -- Name: email_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -29349,6 +29851,13 @@ CREATE INDEX idx_apv_outbox_pending ON public.ab_agent_approval_notification_out
 --
 
 CREATE INDEX idx_async_task_created ON public.ab_async_task USING btree (tenant_id, created_at DESC);
+
+
+--
+-- Name: idx_async_task_parent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_async_task_parent ON public.ab_async_task USING btree (tenant_id, (((input_params -> 'checkpointParent'::text) ->> 'taskCode'::text))) WHERE ((task_type)::text = 'command-handler'::text);
 
 
 --
@@ -33748,6 +34257,13 @@ CREATE UNIQUE INDEX uq_outbox_reliable_tenant_event ON public.ab_outbox USING bt
 
 
 --
+-- Name: uq_outbox_strict_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_outbox_strict_position ON public.ab_outbox USING btree (strict_stream_id, event_sequence) WHERE (strict_stream_id IS NOT NULL);
+
+
+--
 -- Name: uq_party_capability_current; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -34091,6 +34607,20 @@ CREATE TRIGGER ab_menu_navigation_revision AFTER INSERT OR DELETE OR UPDATE ON p
 
 
 --
+-- Name: ab_outbox ab_outbox_stream_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ab_outbox_stream_insert AFTER INSERT ON public.ab_outbox FOR EACH ROW WHEN (((new.strict_stream_id IS NOT NULL) OR (new.ordering_key ~~ 'ab-strict/v1/%'::text))) EXECUTE FUNCTION public.ab_check_outbox_stream();
+
+
+--
+-- Name: ab_outbox ab_outbox_stream_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ab_outbox_stream_update AFTER UPDATE ON public.ab_outbox FOR EACH ROW WHEN (((old.strict_stream_id IS NOT NULL) OR (new.strict_stream_id IS NOT NULL) OR ((old.ordering_key IS DISTINCT FROM new.ordering_key) AND (new.ordering_key ~~ 'ab-strict/v1/%'::text)))) EXECUTE FUNCTION public.ab_check_outbox_stream();
+
+
+--
 -- Name: ab_page_schema ab_page_navigation_revision; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -34102,6 +34632,20 @@ CREATE TRIGGER ab_page_navigation_revision AFTER INSERT OR DELETE OR UPDATE ON p
 --
 
 CREATE TRIGGER ab_report_sync_refs AFTER INSERT OR DELETE OR UPDATE OF dsl, deleted_flag, pid, tenant_id ON public.ab_report FOR EACH ROW EXECUTE FUNCTION public.ab_report_sync_refs();
+
+
+--
+-- Name: ab_scheduled_task ab_schedule_record_change; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ab_schedule_record_change AFTER INSERT OR DELETE OR UPDATE ON public.ab_scheduled_task FOR EACH ROW EXECUTE FUNCTION public.ab_schedule_record_change();
+
+
+--
+-- Name: ab_scheduled_task ab_schedule_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ab_schedule_revision BEFORE INSERT OR UPDATE ON public.ab_scheduled_task FOR EACH ROW EXECUTE FUNCTION public.ab_schedule_revision();
 
 
 --
@@ -35598,6 +36142,14 @@ ALTER TABLE ONLY public.ab_ot_data_log
 
 
 --
+-- Name: ab_outbox ab_outbox_strict_stream_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_outbox
+    ADD CONSTRAINT ab_outbox_strict_stream_id_fkey FOREIGN KEY (strict_stream_id) REFERENCES public.ab_outbox_stream(id);
+
+
+--
 -- Name: ab_plugin_field_rename_row ab_plugin_field_rename_row_migration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -35715,6 +36267,70 @@ ALTER TABLE ONLY public.ab_role_navigation_menu
 
 ALTER TABLE ONLY public.ab_role_navigation_state
     ADD CONSTRAINT ab_role_navigation_state_tenant_id_role_id_fkey FOREIGN KEY (tenant_id, role_id) REFERENCES public.ab_role(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: ab_schedule_cursor ab_schedule_cursor_domain_id_scope_key_resource_key_concur_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_cursor
+    ADD CONSTRAINT ab_schedule_cursor_domain_id_scope_key_resource_key_concur_fkey FOREIGN KEY (domain_id, scope_key, resource_key, concurrency_policy) REFERENCES public.ab_schedule_group(domain_id, scope_key, resource_key, concurrency_policy);
+
+
+--
+-- Name: ab_schedule_cursor ab_schedule_cursor_task_pid_revision_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_cursor
+    ADD CONSTRAINT ab_schedule_cursor_task_pid_revision_fkey FOREIGN KEY (task_pid, revision) REFERENCES public.ab_schedule_definition_change(task_pid, revision);
+
+
+--
+-- Name: ab_schedule_omission ab_schedule_omission_task_pid_revision_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_omission
+    ADD CONSTRAINT ab_schedule_omission_task_pid_revision_fkey FOREIGN KEY (task_pid, revision) REFERENCES public.ab_schedule_definition_change(task_pid, revision);
+
+
+--
+-- Name: ab_schedule_result ab_schedule_result_work_ref_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_result
+    ADD CONSTRAINT ab_schedule_result_work_ref_fkey FOREIGN KEY (work_ref) REFERENCES public.ab_schedule_work(work_ref);
+
+
+--
+-- Name: ab_schedule_trigger ab_schedule_trigger_task_pid_revision_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_trigger
+    ADD CONSTRAINT ab_schedule_trigger_task_pid_revision_fkey FOREIGN KEY (task_pid, revision) REFERENCES public.ab_schedule_definition_change(task_pid, revision);
+
+
+--
+-- Name: ab_schedule_trigger ab_schedule_trigger_work_ref_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_trigger
+    ADD CONSTRAINT ab_schedule_trigger_work_ref_fkey FOREIGN KEY (work_ref) REFERENCES public.ab_schedule_work(work_ref) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: ab_schedule_work ab_schedule_work_domain_id_scope_key_resource_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_work
+    ADD CONSTRAINT ab_schedule_work_domain_id_scope_key_resource_key_fkey FOREIGN KEY (domain_id, scope_key, resource_key) REFERENCES public.ab_schedule_group(domain_id, scope_key, resource_key);
+
+
+--
+-- Name: ab_schedule_work ab_schedule_work_work_ref_domain_id_scope_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_schedule_work
+    ADD CONSTRAINT ab_schedule_work_work_ref_domain_id_scope_key_fkey FOREIGN KEY (work_ref, domain_id, scope_key) REFERENCES public.ab_schedule_trigger(work_ref, domain_id, scope_key);
 
 
 --

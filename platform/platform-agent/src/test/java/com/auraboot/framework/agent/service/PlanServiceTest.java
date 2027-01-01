@@ -181,7 +181,7 @@ class PlanServiceTest {
                 .thenThrow(new RuntimeException("database unavailable"));
 
         assertThatThrownBy(() -> service.persistPlan(
-                "run-1",
+                1L, "run-1",
                 List.of(new AgentPlanStep(0, "Step 1")),
                 0))
                 .isInstanceOf(IllegalStateException.class)

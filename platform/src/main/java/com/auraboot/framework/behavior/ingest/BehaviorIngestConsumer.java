@@ -1,5 +1,9 @@
 package com.auraboot.framework.behavior.ingest;
 
+import com.auraboot.framework.runtime.LocalRuntime;
+import com.auraboot.framework.runtime.RuntimeLifecycle;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Capability.MESSAGE_CONSUMER;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Intent.REGISTER;
 import com.auraboot.framework.infrastructure.mq.MqProvider;
 import com.auraboot.framework.observability.W3cTraceparent;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -26,6 +30,8 @@ import java.util.Map;
 @Slf4j
 @Component
 public class BehaviorIngestConsumer {
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeLifecycle runtime = new LocalRuntime();
 
     public static final String CONSUMER_GROUP = "aura-behavior-ingest";
 
@@ -75,6 +81,7 @@ public class BehaviorIngestConsumer {
 
     @PostConstruct
     public void subscribe() {
+        if (!runtime.evaluate(MESSAGE_CONSUMER, REGISTER).allowed()) return;
         mqProvider.subscribe(BehaviorIngestPublisher.TOPIC_EVENTS, group, this::onMessage);
         metrics.recordConsumerLag(BehaviorIngestPublisher.TOPIC_EVENTS, group, 0);
         log.info("Behavior ingest consumer subscribed: topic={}, group={}",
@@ -82,6 +89,13 @@ public class BehaviorIngestConsumer {
     }
 
     void onMessage(String topic, String body, Map<String, String> headers) {
+        try (var delivery = runtime.begin(MESSAGE_CONSUMER)
+                .orElseThrow(() -> new IllegalStateException("Ingest consumer not accepting messages"))) {
+            deliver(topic, body, headers);
+        }
+    }
+
+    private void deliver(String topic, String body, Map<String, String> headers) {
         Span consumerSpan = startConsumerSpan(topic, headers);
         try (Tracer.SpanInScope ignored = tracer.withSpan(consumerSpan)) {
             BehaviorIngestEnvelope env;

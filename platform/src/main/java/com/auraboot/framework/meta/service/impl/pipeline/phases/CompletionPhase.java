@@ -1,5 +1,7 @@
 package com.auraboot.framework.meta.service.impl.pipeline.phases;
 
+import com.auraboot.framework.meta.service.impl.AsyncTaskExecutionContext;
+import com.auraboot.framework.meta.service.impl.AsyncPipelineReview;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.constant.CommandResultCachePolicy;
 import com.auraboot.framework.connector.service.ApiConnectorService;
@@ -46,6 +48,17 @@ public class CompletionPhase implements CommandPhase {
     @Override
     public void execute(CommandPipelineContext ctx) {
         boolean cacheResult = CommandResultCachePolicy.enabled(ctx.getExecConfig());
+        String submittedTask = ctx.getClusterSubmittedTaskCode();
+        boolean accepted = submittedTask != null;
+        if (accepted && (!cacheResult || ctx.getRequest() == null || ctx.getRequest().isDryRun()
+                || !StringUtils.hasText(ctx.getRequest().getClientRequestId())
+                || !StringUtils.hasText(submittedTask) || AsyncTaskExecutionContext.pipelineReview() != null
+                || !submittedTask.equals(ctx.getHandlerResults().get("taskCode"))
+                || !Boolean.TRUE.equals(ctx.getHandlerResults().get("async"))
+                || !"command-handler".equals(ctx.getHandlerResults().get("taskType"))
+                || ctx.getRulesByType().values().stream().anyMatch(rules -> !rules.isEmpty()))) {
+            throw new IllegalStateException("Invalid cluster command acceptance");
+        }
         boolean dryRun = ctx.getRequest() != null && ctx.getRequest().isDryRun();
 
         // EFFECT phase (PR-62 R2-N2): effectExecutor.executeEffectPhase writes
@@ -75,7 +88,11 @@ public class CompletionPhase implements CommandPhase {
         // setRollbackOnly already suppresses AFTER_COMMIT, but we avoid
         // even publishing the event to keep any @EventListener that runs
         // IN_COMMIT / immediately (non-transactional) from firing.
-        if (!dryRun) {
+        // The Worker owns the execution event. Publishing it here would run listeners
+        // (including external notifications) even if the task is subsequently rejected.
+        if (accepted) {
+            log.debug("Queued asynchronous command {}", ctx.getCommandCode());
+        } else if (!dryRun) {
             publishDomainEvent(ctx);
         } else {
             log.info("Dry-run: skipped domain event publication for command {}", ctx.getCommand().getCode());
@@ -124,6 +141,7 @@ public class CompletionPhase implements CommandPhase {
         // A failed outcome write must roll back the command mutation as well.
         analyticsOutcomes.record(ctx);
 
+        var review=AsyncTaskExecutionContext.pipelineReview();
         // Save idempotency record
         if (cacheResult && StringUtils.hasText(ctx.getRequest().getClientRequestId())) {
             var resultData = ctx.resultData();
@@ -131,10 +149,10 @@ public class CompletionPhase implements CommandPhase {
                 throw new IllegalStateException("Command idempotency intent was not claimed");
             }
             idempotencyService.recordScopedOutcome(ctx.getRequest().getClientRequestId(),
-                    ctx.getCommandCode(), ctx.getIdempotencyIntent(), resultData, ctx.getTenantId());
+                    review==null ? ctx.getCommandCode() : AsyncPipelineReview.OPERATION, ctx.getIdempotencyIntent(), resultData, ctx.getTenantId());
         }
 
-        // Audit log (after-commit)
+        // Cluster acceptance and reviewed execution require a durable audit before commit.
         final long execTimeMs = System.currentTimeMillis() - ctx.getStartTime();
         ctx.getPhaseTimings().put(ctx.getCurrentPhase(), System.currentTimeMillis() - ctx.getCurrentPhaseStart());
         final var auditTimings = new LinkedHashMap<>(ctx.getPhaseTimings());
@@ -152,7 +170,14 @@ public class CompletionPhase implements CommandPhase {
         // transaction is rollback-only so afterCommit would not fire, but
         // we also don't want to churn TransactionSynchronizationManager
         // state when we know the success path is synthetic.
-        if (!dryRun) {
+        if (accepted) {
+            effectExecutor.saveJoinedAudit(tenantId,commandCode,commandPid,userId,
+                    auditPayload,auditResult,execTimeMs,"async_accepted",auditTimings);
+        } else if (review!=null) {
+            effectExecutor.saveJoinedAudit(tenantId,commandCode,commandPid,userId,
+                    auditPayload,auditResult,execTimeMs,phase,auditTimings);
+            review.completed(ctx);
+        } else if (!dryRun) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
@@ -171,6 +196,14 @@ public class CompletionPhase implements CommandPhase {
     // ==================== Inlined delegate methods ====================
 
     private void publishDomainEvent(CommandPipelineContext ctx) {
+        // Never silently downgrade a claimed command to a transient event identity.
+        Long claimId = null;
+        if (ctx.getClaimedRequestId() != null) {
+            String operation = AsyncTaskExecutionContext.pipelineReview() == null
+                    ? ctx.getCommandCode() : AsyncPipelineReview.OPERATION;
+            claimId = idempotencyService.processingClaimId(ctx.getClaimedRequestId(), operation, ctx.getTenantId());
+            if (claimId <= 0) throw new IllegalStateException("Invalid processing command claim");
+        }
         try {
             String recordId = resolveEventRecordId(ctx);
             String actorName = MetaContext.exists() ? MetaContext.getCurrentUsername() : null;
@@ -193,14 +226,21 @@ public class CompletionPhase implements CommandPhase {
                     && StringUtils.hasText(toState)) {
                 extraMeta.put("commandStateTransition", Map.of("stateField", stateField, "toState", toState));
             }
-            domainEventPublisher.publishCommandCompleted(
-                    ctx.getCommand().getCode(),
-                    resolveOperationType(ctx),
-                    ctx.getTenantId(), recordId, ctx.getCommand().getModelCode(), ctx.getPayload(),
-                    ctx.getUserId(), actorName, extraMeta);
+            String code = ctx.getCommand().getCode();
+            String type = resolveOperationType(ctx);
+            String model = ctx.getCommand().getModelCode();
+            if (claimId == null) {
+                domainEventPublisher.publishCommandCompleted(code, type, ctx.getTenantId(), recordId, model,
+                        ctx.getPayload(), ctx.getUserId(), actorName, extraMeta);
+            } else {
+                domainEventPublisher.publishCommandCompleted(code, type, ctx.getTenantId(), recordId, model,
+                        ctx.getPayload(), ctx.getUserId(), actorName, extraMeta, claimId);
+            }
         } catch (org.springframework.dao.CannotSerializeTransactionException conflict) {
             throw conflict;
         } catch (Exception e) {
+            if (AsyncTaskExecutionContext.pipelineReview()!=null)
+                throw new IllegalStateException("Pipeline event publication failed",e);
             log.warn("Failed to publish domain event for command {}: {}", ctx.getCommand().getCode(), e.getMessage());
         }
     }

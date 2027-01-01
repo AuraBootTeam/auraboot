@@ -59,6 +59,11 @@ public interface IdempotencyService {
         throw new UnsupportedOperationException("Retained scoped idempotency is not supported by this provider");
     }
 
+    /** Resolve the ledger identity of a claim already won in this command transaction. */
+    default long processingClaimId(String requestId, String operation, Long tenantId) {
+        throw new UnsupportedOperationException("Command claim identity unavailable");
+    }
+
     /**
      * Record successful execution outcome for future idempotent replay.
      *

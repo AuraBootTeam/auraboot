@@ -17,6 +17,15 @@ class AsyncTaskAccessorImplTest {
     @org.junit.jupiter.api.BeforeEach void setup() { MetaContext.setContext(10L, 20L, "user-pid", "tester"); }
     @AfterEach void clear() { MetaContext.clear(); }
 
+    @Test void checkpointSubmissionCannotEscapeTheParentTransaction() {
+        var service = mock(AsyncTaskServiceImpl.class);
+        var accessor = new AsyncTaskAccessorImpl(service,new ObjectMapper(),10L,20L);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                accessor.submitCheckpointCommandTask("activate","v1","activate","member","target",Map.of()))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(service);
+    }
+
     @Test void restart_replay_requires_explicit_host_api_opt_in() {
         var service = mock(AsyncTaskServiceImpl.class);
         var accessor = new AsyncTaskAccessorImpl(service, new ObjectMapper(), 10L, 20L);

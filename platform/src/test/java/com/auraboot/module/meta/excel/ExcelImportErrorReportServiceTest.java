@@ -231,12 +231,20 @@ class ExcelImportErrorReportServiceTest {
     }
 
     @Test
+    void findDownload_requiresContextBeforeLookingUpTheReport() {
+        MetaContext.clear();
+        assertNull(reportService.findDownload("crm_lead", "01KREPORT"));
+        org.mockito.Mockito.verifyNoInteractions(importJobMapper, storageProvider);
+    }
+
+    @Test
     void findDownload_shouldFailClosedWhenScopedJobIsNotVisible() {
         MetaContext.setContext(7L, 99L, "other", "other");
         when(importJobMapper.selectOne(any())).thenReturn(null);
 
         assertNull(reportService.findDownload("crm_lead", "01KREPORT"));
 
+        verify(storageProvider, never()).openIfPresent(anyString());
         verify(storageProvider, never()).exists(anyString());
         verify(storageProvider, never()).download(anyString());
     }
@@ -250,6 +258,7 @@ class ExcelImportErrorReportServiceTest {
 
         assertNull(reportService.findDownload("crm_lead", job.getPid()));
 
+        verify(storageProvider, never()).openIfPresent(anyString());
         verify(storageProvider, never()).exists(anyString());
         verify(storageProvider, never()).download(anyString());
     }

@@ -178,6 +178,14 @@ public class PluginManagerServiceImpl implements PluginManagerService {
         }
 
         try {
+            auraPluginManager.requireRuntimeRegistration();
+            // A DSL package may refer to an independently versioned backend.
+            if (Boolean.TRUE.equals(record.getHasBackend()) && record.getPluginId().equals(backendId(record))) {
+                var loaded = auraPluginManager.getPluginWrapper(backendId(record));
+                if (loaded != null && !java.util.Objects.equals(loaded.getDescriptor().getVersion(), record.getVersion())) {
+                    throw new IllegalStateException("Incompatible plugin version in this runtime");
+                }
+            }
             // Call plugin onEnable if instance registered
             Plugin plugin = pluginInstances.get(pluginId);
             if (plugin != null) {
@@ -258,8 +266,10 @@ public class PluginManagerServiceImpl implements PluginManagerService {
 
             // Tear down BackgroundComponentExtension beans first so their
             // @PreDestroy runs while plugin instance state is still consistent.
-            applicationModuleRegistry.unregister(pluginId);
-            backgroundComponentRegistry.unregister(pluginId);
+            if (!auraPluginManager.isSharedBackend(backendId(record))) {
+                applicationModuleRegistry.unregister(pluginId);
+                backgroundComponentRegistry.unregister(pluginId);
+            }
 
             // Update status
             pluginRecordMapper.markAsDisabled(record.getPid());
@@ -314,8 +324,10 @@ public class PluginManagerServiceImpl implements PluginManagerService {
 
             // Defensive: tear down any leftover BackgroundComponentExtension
             // beans (no-op if plugin was already disabled).
-            applicationModuleRegistry.unregister(pluginId);
-            backgroundComponentRegistry.unregister(pluginId);
+            if (!auraPluginManager.isSharedBackend(backendId(record))) {
+                applicationModuleRegistry.unregister(pluginId);
+                backgroundComponentRegistry.unregister(pluginId);
+            }
 
             // Soft delete the record
             pluginRecordMapper.softDelete(record.getPid());
@@ -496,6 +508,11 @@ public class PluginManagerServiceImpl implements PluginManagerService {
 
     // ========== Helper Methods ==========
 
+    private static String backendId(PluginRecord record) {
+        String backend = record.getBackendPluginId();
+        return backend == null || backend.isBlank() ? record.getPluginId() : backend;
+    }
+
     private PluginInfo toPluginInfo(PluginRecord record) {
         return PluginInfo.builder()
                 .pid(record.getPid())
@@ -589,6 +606,7 @@ public class PluginManagerServiceImpl implements PluginManagerService {
      * @param pluginId the plugin ID
      */
     public void removePf4jPlugin(String pluginId) {
+        auraPluginManager.requireExclusiveBackend(pluginId);
         auraPluginManager.requireTenantLifecycleChange(pluginId);
         Long tenantId = MetaContext.getCurrentTenantId();
         log.info("Removing PF4J plugin: {} for tenant {}", pluginId, tenantId);

@@ -31,9 +31,12 @@ public interface DomainExportMapper {
         UPDATE ab_export_task SET status='completed',progress=100,processed_rows=total_rows,file_key=#{key},file_size=#{size},
             completed_at=clock_timestamp(),request_params=jsonb_set(request_params,'{checksumSha256}',to_jsonb(CAST(#{checksum} AS text)))
         WHERE tenant_id=#{tenant} AND created_by=#{actor} AND pid=#{pid} AND status='running' AND expires_at>clock_timestamp()
+          AND EXISTS (SELECT 1 FROM ab_domain_export_attempt a
+              WHERE a.tenant_id=#{tenant} AND a.export_task_pid=#{pid} AND a.execution_token=#{token}
+                AND a.file_key=#{key} AND a.expires_at>clock_timestamp() AND a.cleaned_at IS NULL)
         """)
     int complete(@Param("tenant") Long tenant,@Param("actor") Long actor,@Param("pid") String pid,@Param("key") String key,
-        @Param("size") long size,@Param("checksum") String checksum);
+        @Param("size") long size,@Param("checksum") String checksum,@Param("token") String token);
     @Select("""
         SELECT pid,tenant_id,export_task_pid,file_key,temp_path FROM ab_domain_export_attempt
         WHERE next_cleanup_at<=#{now} AND expires_at<=#{now} ORDER BY next_cleanup_at,pid LIMIT 100

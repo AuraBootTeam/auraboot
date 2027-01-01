@@ -154,4 +154,21 @@ class RedisBroadcasterTest {
         verify(other, never()).sendMessage(any());
         verify(unknown, never()).sendMessage(any());
     }
+
+    @Test
+    void duplicateRecipientsFromOlderPublishersReachEveryOpenConnectionOnce() throws Exception {
+        var first = mock(WebSocketSession.class);
+        var second = mock(WebSocketSession.class);
+        when(first.isOpen()).thenReturn(true);
+        when(second.isOpen()).thenReturn(true);
+        when(sessionRegistry.getSessions(5L)).thenReturn(List.of(first, second));
+        var payload = new RedisBroadcaster.BroadcastPayload();
+        payload.setTargetUserIds(List.of(5L, 5L));
+        payload.setFrame(WsFrame.builder().type("MESSAGE").build());
+        var incoming = mock(Message.class);
+        when(incoming.getBody()).thenReturn(objectMapper.writeValueAsBytes(payload));
+        broadcaster.onMessage(incoming, null);
+        verify(first).sendMessage(any(TextMessage.class));
+        verify(second).sendMessage(any(TextMessage.class));
+    }
 }

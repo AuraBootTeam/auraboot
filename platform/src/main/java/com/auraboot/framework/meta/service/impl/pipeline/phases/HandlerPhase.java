@@ -1,5 +1,6 @@
 package com.auraboot.framework.meta.service.impl.pipeline.phases;
 
+import com.auraboot.framework.meta.service.impl.AsyncTaskExecutionContext;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.service.impl.pipeline.CommandAuthorizationVerdict;
 import com.auraboot.framework.common.constant.ResponseCode;
@@ -24,6 +25,10 @@ import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.meta.service.MetaModelService;
 import com.auraboot.framework.meta.service.QueryCommandParams;
 import com.auraboot.framework.meta.dto.AsyncTaskDTO;
+import com.auraboot.framework.meta.service.CommandTaskSubmission;
+import com.auraboot.framework.runtime.RuntimeIdentity;
+import com.auraboot.framework.runtime.RuntimeAdmission;
+import com.auraboot.framework.runtime.LocalRuntime;
 import com.auraboot.framework.meta.dto.AsyncTaskSubmitRequest;
 import com.auraboot.framework.meta.service.DataDomainService;
 import com.auraboot.framework.meta.service.DataPermissionEngine;
@@ -143,6 +148,12 @@ public class HandlerPhase implements CommandPhase {
     private AsyncTaskServiceImpl asyncTaskService;
 
     @Autowired
+    private RuntimeAdmission runtime = new LocalRuntime();
+
+    @Autowired(required = false)
+    private CommandTaskSubmission commandSubmission;
+
+    @Autowired
     private com.auraboot.framework.i18n.util.I18nLocaleResolver i18nLocaleResolver;
 
     @Autowired(required = false)
@@ -178,6 +189,27 @@ public class HandlerPhase implements CommandPhase {
     @Override
     public void execute(CommandPipelineContext ctx) {
         var handlerRules = ctx.getRulesByType().getOrDefault("handler", Collections.emptyList());
+        boolean clusterAsync = runtime.identity().topology() == RuntimeIdentity.Topology.CLUSTER
+                && isAsyncHandler(resolveHandlerParams(ctx.getExecConfig()));
+        if (clusterAsync) {
+            // Validate before any inline binding runs. A worker-only handler must never
+            // run synchronously on the API host, even for a rollback-only preview.
+            var request = ctx.getRequest();
+            var intent = ctx.getIdempotencyIntent();
+            if (request.isDryRun() || !handlerRules.isEmpty() || extensionRegistry == null
+                    || ctx.getExecConfig().containsKey("bpmTrigger")
+                    || List.of("effect", "api_call", "webhook").stream()
+                            .anyMatch(type -> !ctx.getRulesByType().getOrDefault(type, List.of()).isEmpty())
+                    || !StringUtils.hasText(ctx.getClaimedRequestId())
+                    || !ctx.getClaimedRequestId().equals(request.getClientRequestId())
+                    || intent == null || !Objects.equals(ctx.getUserId(), intent.get("actorUserId"))
+                    || !Objects.equals(ctx.getCommand().getCode(), intent.get("commandCode"))
+                    || !Objects.equals(request.getTargetRecordId(), intent.get("targetRecordPid"))
+                    || !Boolean.FALSE.equals(intent.get("dryRun"))
+                    || !com.auraboot.framework.meta.constant.CommandResultCachePolicy.enabled(ctx.getExecConfig())) {
+                throw new IllegalStateException("Cluster async command requires a new direct request claim");
+            }
+        }
         Map<String, Object> handlerResults = withHandlerReadProjection(ctx, () -> withCommandAggregate(ctx, () ->
                 withCommandAuthority(ctx, () -> executeHandlerPhase(
                         handlerRules, ctx.getCommand(), ctx.getPayload(), ctx.getFieldMapResults(),
@@ -186,6 +218,8 @@ public class HandlerPhase implements CommandPhase {
                             && ctx.getPermitPlan() != null && ctx.getPermitPlan().isPermitted()
                             && ctx.getAuthorizationVerdict() != null && ctx.getAuthorizationVerdict().isAuthorized(), ctx))));
         ctx.setHandlerResults(handlerResults);
+        // An enqueue receipt is never a mutation of the target model.
+        if (clusterAsync) return;
         // A query read by the executor answers with records. They are the response, never
         // field values to copy onto the record the request named.
         if (!ctx.isHandlerOwnedMutation() && !ExecutorReadQuery.isReadByExecutor(ctx, extensionRegistry)) {
@@ -644,6 +678,11 @@ public class HandlerPhase implements CommandPhase {
         // Opt-in secondaries chain AFTER the primary (same transaction + context). Empty for every
         // command with no opt-in secondaries, i.e. every command today — so this is a no-op now.
         List<CommandHandlerExtension> secondaryHandlers = extensionRegistry.getSecondaryCommandHandlers(handlerCode);
+        if (runtime.identity().topology() == RuntimeIdentity.Topology.CLUSTER
+                && isAsyncHandler(resolveHandlerParams(execConfig))
+                && (pluginHandler.isEmpty() || !secondaryHandlers.isEmpty())) {
+            throw new IllegalStateException("Cluster async command requires exactly one primary handler");
+        }
         com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.verifyHandler(
                 commandCode, pluginHandler.orElse(null), secondaryHandlers);
         if (pluginHandler.isEmpty() && secondaryHandlers.isEmpty()) {
@@ -668,6 +707,8 @@ public class HandlerPhase implements CommandPhase {
         // The primary may be absent when a command is otherwise declarative (e.g. a pure
         // state-transition) but a downstream plugin chains a secondary onto it.
         CommandHandlerExtension handler = pluginHandler.orElse(null);
+        var reviewedAttempt=AsyncTaskExecutionContext.pipelineReview();
+        if (reviewedAttempt!=null) reviewedAttempt.checkHandler(pipelineContext,handler,!secondaryHandlers.isEmpty());
 
         if (handler != null) {
             com.auraboot.framework.plugin.pf4j.CommandHandlerCapabilityGuard.requireAvailable(
@@ -707,11 +748,15 @@ public class HandlerPhase implements CommandPhase {
         // synchronous — its side effects must roll back inside the JDBC envelope.
         // Async dispatch applies to the primary only; chained secondaries are for
         // synchronous, same-transaction side effects and are not run on the async path.
-        if (handler != null && !request.isDryRun() && isAsyncHandler(asyncHandlerParams) && asyncTaskService != null) {
+        if (handler != null && !request.isDryRun() && isAsyncHandler(asyncHandlerParams)
+                && (asyncTaskService != null || runtime.identity().topology() == RuntimeIdentity.Topology.CLUSTER)) {
             String effectiveRecordId = resolveEffectiveRecordId(request, fieldMapResults);
             String taskCode = submitAsyncHandlerTask(handlerCode, commandCode, modelCode,
                     effectiveRecordId, payload, asyncHandlerParams,
                     tenantId, userId, request.getClientRequestId(), request.getExpectedVersion());
+            if (runtime.identity().topology() == RuntimeIdentity.Topology.CLUSTER) {
+                pipelineContext.setClusterSubmittedTaskCode(taskCode);
+            }
             handlerResults.put("async", true);
             handlerResults.put("taskCode", taskCode);
             handlerResults.put("taskType", CommandHandlerAsyncTaskExecutor.TASK_TYPE);
@@ -1145,6 +1190,16 @@ public class HandlerPhase implements CommandPhase {
         taskRequest.setTaskName(commandCode != null ? commandCode : handlerCode);
         taskRequest.setInputParams(objectMapper.valueToTree(input));
 
+        if (runtime.identity().topology() == RuntimeIdentity.Topology.CLUSTER) {
+            if (commandSubmission == null || !runtime.identity().roles().contains(RuntimeIdentity.Role.API)
+                    || tenantId == null || userId == null || !tenantId.equals(MetaContext.getCurrentTenantId())
+                    || !userId.equals(MetaContext.getCurrentUserId())) {
+                throw new IllegalStateException("Command submission unavailable");
+            }
+            String code = commandSubmission.submit(taskRequest, tenantId, userId);
+            if (!StringUtils.hasText(code)) throw new IllegalStateException("Missing command tracking code");
+            return code;
+        }
         AsyncTaskDTO dto = asyncTaskService.submitTask(taskRequest, tenantId, userId);
         return dto.getTaskCode();
     }

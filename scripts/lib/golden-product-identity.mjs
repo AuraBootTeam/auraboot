@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { collectPrivateRedis, privateRedisPort, verifyBackendRedisConnection } from './golden-private-redis.mjs';
 
-const environmentKeys = ['SESSION_SECRET_FILE', 'NODE_ENV', 'AURA_WEB_MODE', 'AURA_RUNTIME_NAME', 'AURA_RUNTIME_OWNERSHIP_TOKEN',
+const environmentKeys = ['SESSION_SECRET_FILE', 'SESSION_SECRET_SECONDARY_FILE', 'NODE_ENV', 'AURA_WEB_MODE', 'AURA_RUNTIME_NAME', 'AURA_RUNTIME_OWNERSHIP_TOKEN',
   'AURA_STORAGE_TYPE', 'AURA_STORAGE_LOCAL_BASE_PATH',
   'SERVER_PORT', 'SPRING_DATASOURCE_URL', 'SPRING_DATA_REDIS_DATABASE', 'SPRING_DATA_REDIS_HOST', 'SPRING_DATA_REDIS_PORT',
   'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'MANAGEMENT_TRACING_ENABLED', 'MANAGEMENT_TRACING_SAMPLING_PROBABILITY',
@@ -37,6 +37,9 @@ export function verifyGoldenProduct({ report, repo, environments, commands, toke
   if (webMode === 'production') {
     requireIdentity(environments.web.NODE_ENV === 'production' && environments.bff.NODE_ENV === 'production' &&
       environments.bff.AURA_WEB_MODE === webMode, 'Production frontend mode drift');
+    for (const input of ['SESSION_SECRET_FILE', 'SESSION_SECRET_SECONDARY_FILE']) {
+      requireIdentity(environments.web[input] === environments.bff[input], 'Production Web session mount drift');
+    }
   }
   const backend = environments.backend;
   requireIdentity(fileStorage?.runtime === report.runtime && fileStorage.repo === repo &&

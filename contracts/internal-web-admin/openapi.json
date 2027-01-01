@@ -21150,6 +21150,17 @@
         },
         "type": "object"
       },
+      "BindingResult": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "BindingRuleDTO": {
         "properties": {
           "commandId": {
@@ -56644,6 +56655,10 @@
           "cronExpression": {
             "type": "string"
           },
+          "definitionRevision": {
+            "format": "int64",
+            "type": "integer"
+          },
           "description": {
             "type": "string"
           },
@@ -56740,6 +56755,11 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "expectedRevision": {
+            "exclusiveMinimum": 0,
+            "format": "int64",
+            "type": "integer"
           },
           "handlerBean": {
             "minLength": 1,
@@ -81111,6 +81131,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingResult"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -120784,6 +120811,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expectedRevision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -120880,6 +120916,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expectedRevision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -120909,6 +120954,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedRevision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
             }
           }
         ],

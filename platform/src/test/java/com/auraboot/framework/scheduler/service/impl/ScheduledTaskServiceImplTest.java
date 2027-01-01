@@ -30,6 +30,8 @@ class ScheduledTaskServiceImplTest {
     @Mock
     private TaskExecutor taskExecutor;
 
+    @Mock private ScheduleChangeListener changes;
+
     @InjectMocks
     private ScheduledTaskServiceImpl service;
 
@@ -79,7 +81,8 @@ class ScheduledTaskServiceImplTest {
         assertThat(result.getName()).isEqualTo("nightly");
         assertThat(result.getPid()).isNotBlank();
         verify(taskMapper).insert(any(ScheduledTask.class));
-        verify(schedulerEngine).scheduleTask(any(ScheduledTask.class));
+        verify(changes).changed(anyString());
+        verifyNoInteractions(schedulerEngine);
     }
 
     @Test
@@ -103,7 +106,7 @@ class ScheduledTaskServiceImplTest {
         assertThat(result.getTaskType()).isEqualTo("one_time");
         assertThat(result.getNextRunAt()).isEqualTo(nextRunAt);
         verify(taskMapper).insert(any(ScheduledTask.class));
-        verify(schedulerEngine).scheduleTask(result);
+        verify(changes).changed(result.getPid());
     }
 
     @Test
@@ -132,19 +135,23 @@ class ScheduledTaskServiceImplTest {
     void update_existing_reschedules() {
         ScheduledTask existing = new ScheduledTask();
         existing.setPid("p");
+        existing.setDefinitionRevision(1L);
+        when(taskMapper.editDefinition(existing)).thenReturn(1);
         existing.setEnabled(true);
         when(taskMapper.findByPid("p")).thenReturn(existing);
 
         ScheduledTask result = service.update("p", baseRequest());
         assertThat(result.getName()).isEqualTo("nightly");
-        verify(schedulerEngine).unscheduleTask("p");
-        verify(schedulerEngine).scheduleTask(existing);
+        verify(changes).changed("p");
+        verifyNoInteractions(schedulerEngine);
     }
 
     @Test
     void update_oneTimeTask_updatesNextRunAt() {
         ScheduledTask existing = new ScheduledTask();
         existing.setPid("p");
+        existing.setDefinitionRevision(1L);
+        when(taskMapper.editDefinition(existing)).thenReturn(1);
         existing.setEnabled(true);
         when(taskMapper.findByPid("p")).thenReturn(existing);
         ScheduledTaskCreateRequest req = baseRequest();
@@ -156,21 +163,23 @@ class ScheduledTaskServiceImplTest {
         ScheduledTask result = service.update("p", req);
 
         assertThat(result.getNextRunAt()).isEqualTo(nextRunAt);
-        verify(taskMapper).updateById(existing);
-        verify(schedulerEngine).unscheduleTask("p");
-        verify(schedulerEngine).scheduleTask(existing);
+        verify(taskMapper).editDefinition(existing);
+        verify(changes).changed("p");
+        verifyNoInteractions(schedulerEngine);
     }
 
     @Test
     void update_disabled_skipsScheduling() {
         ScheduledTask existing = new ScheduledTask();
         existing.setPid("p");
+        existing.setDefinitionRevision(1L);
+        when(taskMapper.editDefinition(existing)).thenReturn(1);
         when(taskMapper.findByPid("p")).thenReturn(existing);
         ScheduledTaskCreateRequest req = baseRequest();
         req.setEnabled(false);
 
         service.update("p", req);
-        verify(schedulerEngine).unscheduleTask("p");
+        verify(changes).changed("p");
         verify(schedulerEngine, never()).scheduleTask(any());
     }
 
@@ -193,18 +202,24 @@ class ScheduledTaskServiceImplTest {
 
     @Test
     void delete_unschedulesAndDeletes() {
+        var task = new ScheduledTask();
+        task.setDefinitionRevision(4L);
+        when(taskMapper.findByPid("p")).thenReturn(task);
+        when(taskMapper.deleteDefinition("p",4L)).thenReturn(1);
         service.delete("p");
-        verify(schedulerEngine).unscheduleTask("p");
-        verify(taskMapper).deleteByPid("p");
+        verify(changes).changed("p");
+        verify(taskMapper).deleteDefinition("p",4L);
     }
 
     @Test
     void enable_updatesAndSchedules() {
         ScheduledTask t = new ScheduledTask();
         when(taskMapper.findByPid("p")).thenReturn(t);
+        t.setDefinitionRevision(1L);
+        when(taskMapper.updateEnabled("p",true,1L)).thenReturn(1);
         service.enable("p");
-        verify(taskMapper).updateEnabled("p", true);
-        verify(schedulerEngine).scheduleTask(t);
+        verify(taskMapper).updateEnabled("p",true,1L);
+        verify(changes).changed("p");
     }
 
     @Test
@@ -216,15 +231,20 @@ class ScheduledTaskServiceImplTest {
 
     @Test
     void disable_updatesAndUnschedules() {
+        var task = new ScheduledTask();
+        task.setDefinitionRevision(1L);
+        when(taskMapper.findByPid("p")).thenReturn(task);
+        when(taskMapper.updateEnabled("p",false,1L)).thenReturn(1);
         service.disable("p");
-        verify(taskMapper).updateEnabled("p", false);
-        verify(schedulerEngine).unscheduleTask("p");
+        verify(taskMapper).updateEnabled("p",false,1L);
+        verify(changes).changed("p");
     }
 
     @Test
     void triggerManually_existingTask_executes() {
         ScheduledTask t = new ScheduledTask();
         t.setName("n");
+        t.setEnabled(true);
         when(taskMapper.findByPid("p")).thenReturn(t);
         service.triggerManually("p");
         verify(schedulerEngine).triggerTask(t);

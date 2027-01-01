@@ -1,5 +1,8 @@
 package com.auraboot.framework.meta.service.impl;
 
+import com.auraboot.framework.runtime.LocalRuntime;
+import com.auraboot.framework.runtime.RuntimeLifecycle;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Capability.OUTBOX;
 import com.auraboot.framework.exception.BusinessException;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.integration.IntegrationBackoffPolicy;
@@ -41,6 +44,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeLifecycle runtime = new LocalRuntime();
 
     /** A committed ordered head may have unblocked its successor at the poll boundary. */
     public record OrderedBatchAdvanced() {}
@@ -71,7 +76,12 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
     public void pollAndDispatch() {
         // Bound scheduler work; each batch retains its own original lease fence.
         for (int batch = 0; batch < MAX_BATCHES_PER_POLL; batch++) {
-            DispatchBatch dispatched = dispatchReadyBatch();
+            var permit = runtime.begin(OUTBOX);
+            if (permit.isEmpty()) return;
+            DispatchBatch dispatched;
+            try (var batchPermit = permit.get()) {
+                dispatched = dispatchReadyBatch();
+            }
             // An ordered claim exposes only the head. Once that head is delivered its successor
             // can be ready immediately, even if the previous batch did not fill all claim slots.
             if (dispatched.result().claimed() < BATCH_SIZE && !dispatched.advancedOrderedGroup()) return;
@@ -106,10 +116,14 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
                 throw new IllegalArgumentException("No reliable consumer registered for event type: " + type);
             }
         }
-        String token = UUID.randomUUID().toString();
-        List<OutboxEvent> events = claims.claimTenant(tenant, source, eventTypes.stream().sorted().toList(),
-                limit, LEASE_OWNER, token, Instant.now().plus(LEASE_DURATION));
-        return dispatchClaimed(events, token).result();
+        var permit = runtime.begin(OUTBOX);
+        if (permit.isEmpty()) return new DispatchResult(0, 0, 0, 0, List.of());
+        try (var batchPermit = permit.get()) {
+            String token = UUID.randomUUID().toString();
+            List<OutboxEvent> events = claims.claimTenant(tenant, source, eventTypes.stream().sorted().toList(),
+                    limit, LEASE_OWNER, token, Instant.now().plus(LEASE_DURATION));
+            return dispatchClaimed(events, token).result();
+        }
     }
 
     private void requireContractCode(String value, String name) {
@@ -186,7 +200,7 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
     }
 
     private void dispatchReliable(OutboxEvent event, String leaseToken) {
-        IntegrationEventEnvelope envelope = toEnvelope(event);
+        IntegrationEventEnvelope envelope = toEnvelope(event, objectMapper);
         List<ReliableEventConsumerExtension> consumers = consumerRegistry.consumersFor(event.getEventType());
         if (consumers.isEmpty()) {
             throw new BusinessException("No reliable consumer registered for event type: " + event.getEventType());
@@ -202,7 +216,7 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
         dispatchToWebhooks(event);
     }
 
-    private IntegrationEventEnvelope toEnvelope(OutboxEvent event) {
+    public static IntegrationEventEnvelope toEnvelope(OutboxEvent event, ObjectMapper objectMapper) {
         try {
             var reader = objectMapper.readerFor(new TypeReference<Map<String, Object>>() {})
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);

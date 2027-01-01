@@ -40,6 +40,12 @@ class MinioStorageProviderTest {
 
     private MinioStorageProvider provider;
 
+    @Test
+    void destroyClosesHttpDispatcher() throws Exception {
+        provider.destroy();
+        verify(minioClient).close();
+    }
+
     @BeforeEach
     void setUp() {
         provider = new MinioStorageProvider(minioClient, BUCKET);
@@ -195,18 +201,31 @@ class MinioStorageProviderTest {
     }
 
     @Test
-    @DisplayName("exists() returns false when statObject throws ErrorResponseException")
+    @DisplayName("exists() returns false for a missing key")
     void existsReturnsFalseWhenObjectNotFound() throws Exception {
-        ErrorResponseException notFound = new ErrorResponseException(
-                new ErrorResponse("NoSuchKey", "Object not found", BUCKET, KEY, "", "", ""),
-                okhttp3.Response.Builder.class.getName().isEmpty()
-                        ? null
-                        : null,
-                ""
-        );
-        when(minioClient.statObject(any(StatObjectArgs.class))).thenThrow(notFound);
-
+        when(minioClient.statObject(any(StatObjectArgs.class))).thenThrow(response("NoSuchKey"));
         assertFalse(provider.exists(KEY));
+    }
+
+    private ErrorResponseException response(String code) {
+        return new ErrorResponseException(new ErrorResponse(code, "Storage error", BUCKET, KEY, "", "", ""), null, "");
+    }
+
+    @Test
+    void openMissingKeyUsesOneGetWithoutPreflight() throws Exception {
+        when(minioClient.getObject(any(GetObjectArgs.class))).thenThrow(response("NoSuchKey"));
+        assertTrue(provider.openIfPresent(KEY).isEmpty());
+        verify(minioClient).getObject(any(GetObjectArgs.class));
+        verifyNoMoreInteractions(minioClient);
+    }
+
+    @Test
+    void bucketAndAccessFailuresRemainDiagnosable() throws Exception {
+        when(minioClient.statObject(any(StatObjectArgs.class))).thenThrow(response("AccessDenied"));
+        when(minioClient.getObject(any(GetObjectArgs.class))).thenThrow(response("NoSuchBucket"), response("AccessDenied"));
+        assertThrows(MinioStorageProvider.StorageException.class, () -> provider.exists(KEY));
+        assertThrows(MinioStorageProvider.StorageException.class, () -> provider.openIfPresent(KEY));
+        assertThrows(MinioStorageProvider.StorageException.class, () -> provider.openIfPresent(KEY));
     }
 
     @Test

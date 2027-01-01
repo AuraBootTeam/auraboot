@@ -1,5 +1,9 @@
 package com.auraboot.framework.automation.scheduler;
 
+import com.auraboot.framework.runtime.LocalRuntime;
+import com.auraboot.framework.runtime.RuntimeLifecycle;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Capability.SCHEDULER;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Intent.START_NEW;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.automation.entity.Automation;
 import com.auraboot.framework.automation.entity.TriggerConfig;
@@ -33,6 +37,8 @@ import java.util.Map;
 @Component
 @RequiredArgsConstructor
 public class AutomationScheduler {
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeLifecycle runtime = new LocalRuntime();
 
     private final AutomationMapper automationMapper;
     private final AutomationTriggerService automationTriggerService;
@@ -41,6 +47,14 @@ public class AutomationScheduler {
 
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
     public void checkScheduledAutomations() {
+        var permit = runtime.begin(SCHEDULER);
+        if (permit.isEmpty()) return;
+        try (var scan = permit.get()) {
+            checkScheduledAutomationsAdmitted();
+        }
+    }
+
+    private void checkScheduledAutomationsAdmitted() {
         try {
             // Cross-tenant scan; per-automation execution below binds each row's
             // tenant context. Explicit scope instead of a blanket table exemption
@@ -59,6 +73,7 @@ public class AutomationScheduler {
                     if (shouldExecute(automation)) {
                         log.info("Executing scheduled automation: pid={}, name={}",
                                 automation.getPid(), automation.getName());
+                        if (!runtime.evaluate(SCHEDULER, START_NEW).allowed()) return;
                         automationTriggerService.executeAutomation(
                                 automation,
                                 null,
@@ -87,6 +102,14 @@ public class AutomationScheduler {
             fixedDelayString = "${automation.inactivity.fixed-delay-ms:300000}",
             initialDelayString = "${automation.inactivity.initial-delay-ms:60000}")
     public void checkInactivityAutomations() {
+        var permit = runtime.begin(SCHEDULER);
+        if (permit.isEmpty()) return;
+        try (var scan = permit.get()) {
+            checkInactivityAutomationsAdmitted();
+        }
+    }
+
+    private void checkInactivityAutomationsAdmitted() {
         try {
             List<Automation> inactivityRules = automationMapper.findEnabledInactivity();
             if (inactivityRules.isEmpty()) {
@@ -169,6 +192,7 @@ public class AutomationScheduler {
         for (Map<String, Object> record : inactiveRecords) {
             String recordPid = String.valueOf(record.get("pid"));
             try {
+                if (!runtime.evaluate(SCHEDULER, START_NEW).allowed()) return;
                 automationTriggerService.executeAutomation(
                         automation,
                         recordPid,

@@ -1,5 +1,9 @@
 package com.auraboot.framework.plugin.pf4j;
 
+import com.auraboot.framework.runtime.LocalRuntime;
+import com.auraboot.framework.runtime.RuntimeLifecycle;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Capability.PLUGIN_BACKGROUND;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Intent.REGISTER;
 import com.auraboot.framework.plugin.extension.BackgroundComponentExtension;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.config.BeanPostProcessor;
@@ -47,6 +51,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 @Service
 public class BackgroundComponentRegistry {
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeLifecycle runtime = new LocalRuntime();
 
     private final ConfigurableApplicationContext applicationContext;
     private final AuraPluginManager pluginManager;
@@ -68,7 +74,18 @@ public class BackgroundComponentRegistry {
      *
      * @param pluginId the PF4J plugin id (matches {@code Plugin-Id} manifest attr)
      */
-    public void register(String pluginId) {
+    public synchronized void register(String pluginId) {
+        pluginManager.requireRuntimeRegistration();
+        if (!runtime.evaluate(PLUGIN_BACKGROUND, REGISTER).allowed()) {
+            throw new IllegalStateException("Background component registration denied");
+        }
+        try (var registration = runtime.begin(PLUGIN_BACKGROUND)
+                .orElseThrow(() -> new IllegalStateException("Background registration closed"))) {
+            registerAdmitted(pluginId);
+        }
+    }
+
+    private void registerAdmitted(String pluginId) {
         List<BackgroundComponentExtension> components =
                 pluginManager.getExtensionsOfType(BackgroundComponentExtension.class, pluginId);
         if (components.isEmpty()) {
@@ -116,7 +133,7 @@ public class BackgroundComponentRegistry {
      *
      * @param pluginId the PF4J plugin id
      */
-    public void unregister(String pluginId) {
+    public synchronized void unregister(String pluginId) {
         List<String> names = registeredBeans.remove(pluginId);
         if (names == null || names.isEmpty()) {
             return;

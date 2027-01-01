@@ -496,4 +496,38 @@ class PluginManagerServiceImplTest {
         assertThat(result.getErrorMessage()).contains("Installation failed");
         verify(adminEventLogService).record(any(AdminEventLog.class));
     }
+
+    @Test void anotherEnabledTenantKeepsTheSharedRuntime() {
+        String id = "com.example.p";
+        when(pluginRecordMapper.findByTenantAndPluginId(id)).thenReturn(recordWithStatus(PluginStatus.ENABLED));
+        when(auraPluginManager.isSharedBackend(id)).thenReturn(true);
+        service.disable(id);
+        verify(pluginRecordMapper).markAsDisabled("PID-1");
+        verify(backgroundComponentRegistry, never()).unregister(id);
+        verify(applicationModuleRegistry, never()).unregister(id);
+    }
+
+    @Test void independentBackendDoesNotShareTheDslVersion() {
+        var record = recordWithStatus(PluginStatus.INSTALLED);
+        record.setHasBackend(true);
+        record.setBackendPluginId("com.example.backend");
+        when(pluginRecordMapper.findByTenantAndPluginId("com.example.p")).thenReturn(record);
+        assertThat(service.enable("com.example.p").isSuccess()).isTrue();
+        verify(auraPluginManager, never()).getPluginWrapper("com.example.backend");
+    }
+
+    @Test void incompatibleBackendCannotActivate() {
+        String id = "com.example.p";
+        var record = recordWithStatus(PluginStatus.INSTALLED);
+        record.setHasBackend(true);
+        when(pluginRecordMapper.findByTenantAndPluginId(id)).thenReturn(record);
+        var wrapper = org.mockito.Mockito.mock(org.pf4j.PluginWrapper.class);
+        var descriptor = org.mockito.Mockito.mock(org.pf4j.PluginDescriptor.class);
+        when(descriptor.getVersion()).thenReturn("2.0.0");
+        when(wrapper.getDescriptor()).thenReturn(descriptor);
+        when(auraPluginManager.getPluginWrapper(id)).thenReturn(wrapper);
+        assertThatThrownBy(() -> service.enable(id)).isInstanceOf(PluginLifecycleException.class);
+        verify(pluginRecordMapper, never()).markAsEnabled("PID-1");
+        verify(backgroundComponentRegistry, never()).register(id);
+    }
 }

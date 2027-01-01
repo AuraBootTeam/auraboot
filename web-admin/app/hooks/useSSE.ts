@@ -2,7 +2,6 @@
  * useSSE - Managed SSE connection hook with:
  * - Exponential backoff on errors (1s → 30s max)
  * - Tab visibility pause (disconnect when hidden, reconnect when visible)
- * - Auth error detection (stop reconnecting on 401)
  * - Heartbeat monitoring (reconnect if no message received within timeout)
  * - Automatic cleanup on unmount
  */
@@ -30,9 +29,9 @@ interface UseSSEOptions {
   /** Maximum retry attempts before giving up (default: 20) */
   maxRetries?: number;
   /**
-   * Heartbeat timeout in ms. If no message (including keep-alive comments)
+   * Heartbeat timeout in ms. If no message or named heartbeat
    * is received within this window, the connection is assumed dead and
-   * will be closed + reconnected. Set to 0 to disable. (default: 30000)
+   * will be closed + reconnected. Set to 0 to disable. (default: 75000)
    */
   heartbeatTimeoutMs?: number;
 }
@@ -45,7 +44,7 @@ export function useSSE({
   initialDelay = 1000,
   maxDelay = 30000,
   maxRetries = 20,
-  heartbeatTimeoutMs = 30_000,
+  heartbeatTimeoutMs = 75_000,
 }: UseSSEOptions): void {
   const esRef = useRef<EventSource | null>(null);
   const retryCount = useRef(0);
@@ -87,6 +86,12 @@ export function useSSE({
 
       const es = new EventSource(url);
       esRef.current = es;
+      // Include a stalled handshake in the timeout. Named heartbeats never reach onmessage.
+      resetHeartbeat();
+      es.addEventListener('heartbeat', () => {
+        if (disposed.current || esRef.current !== es) return;
+        resetHeartbeat();
+      });
 
       for (const { event, handler } of listeners) {
         es.addEventListener(event, (ev: MessageEvent) => {
@@ -96,7 +101,8 @@ export function useSSE({
             handler(JSON.parse(ev.data));
           } catch (error) {
             // ignore parse errors
- console.warn('[useSSE] previously-silent catch', error);          }
+            console.warn('[useSSE] invalid event', error);
+          }
         });
       }
 
@@ -189,5 +195,5 @@ export function useSSE({
       suspend();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, enabled, connectionKey]);
+  }, [url, enabled, connectionKey, heartbeatTimeoutMs, initialDelay, maxDelay, maxRetries]);
 }

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { liveEnvironment } from './golden-product-identity.mjs';
 import { readPrivateRedisConfig, privateRedisPort } from './golden-private-redis.mjs';
 
-const TELEMETRY_KEYS = ['SESSION_SECRET_FILE', 'AURA_WEB_MODE', 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'MANAGEMENT_TRACING_ENABLED',
+const TELEMETRY_KEYS = ['SESSION_SECRET_FILE', 'SESSION_SECRET_SECONDARY_FILE', 'AURA_WEB_MODE', 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'MANAGEMENT_TRACING_ENABLED',
   'MANAGEMENT_TRACING_SAMPLING_PROBABILITY', 'OTEL_TRACES_SAMPLER', 'OTEL_TRACES_SAMPLER_ARG',
   'VITE_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'VITE_OTEL_TRACES_SAMPLE_RATE'];
 const need = (condition, message) => { if (!condition) throw new Error(message); };
@@ -42,7 +42,7 @@ export function fingerprintDirectory(root) {
   return { root: realpathSync(root), hash: digest.digest('hex') };
 }
 
-export function verifyResumeState({ report, repo, plan, planHash, manifest, dependencies, plugins, logging = null, frontendBuild = null, sessionSecretFile = null, isolatedRedis = null }) {
+export function verifyResumeState({ report, repo, plan, planHash, manifest, dependencies, plugins, logging = null, frontendBuild = null, sessionSecretFile = null, secondarySessionFile = null, isolatedRedis = null }) {
   need(report.verdict === 'ok', 'Workspace identity verification failed');
   need(plan.schemaVersion === 1 && plan.runtime === report.runtime && plan.repo === repo,
     'Resume plan owner mismatch');
@@ -76,6 +76,13 @@ export function verifyResumeState({ report, repo, plan, planHash, manifest, depe
       'Retained production frontend changed');
     need(plan.sessionSecretFile && sessionSecretFile && plan.sessionSecretFile.root === sessionSecretFile.root &&
       plan.sessionSecretFile.hash === sessionSecretFile.hash, 'Retained production session configuration changed');
+    const overlap = plan.telemetryEnvironment.SESSION_SECRET_SECONDARY_FILE;
+    if (overlap || plan.secondarySessionFile || secondarySessionFile) {
+      need(overlap && plan.secondarySessionFile && secondarySessionFile &&
+        plan.secondarySessionFile.root === secondarySessionFile.root &&
+        plan.secondarySessionFile.hash === secondarySessionFile.hash,
+        'Retained secondary session configuration changed');
+    }
   }
   need(typeof (plan.redisHost ?? '127.0.0.1') === 'string' && !/[\r\n]/.test(plan.redisHost || ''), 'Invalid Redis host');
   const redisPort = plan.redisPort ?? '6379';
@@ -158,7 +165,10 @@ export function recordResumeState(name, repo, cli) {
   need(backend?.status === 'ok', 'Verified backend is missing');
   const backendEnv = liveEnvironment(backend.expected.pid);
   const web = report.processes.find(item => item.key === 'web');
-  const liveEnv = { ...backendEnv, ...(web ? liveEnvironment(web.expected.pid) : {}) };
+  const webEnv = web ? liveEnvironment(web.expected.pid) : {};
+  const liveEnv = { ...backendEnv, ...webEnv,
+    SESSION_SECRET_FILE: webEnv.SESSION_SECRET_FILE,
+    SESSION_SECRET_SECONDARY_FILE: webEnv.SESSION_SECRET_SECONDARY_FILE };
   const llmStubMode = backendEnv.AGENT_LLM_STUB_MODE;
   need(['true', 'false'].includes(llmStubMode), 'Live LLM mode is not reproducible');
   const plan = { schemaVersion: 1, runtime: name, repo, sourceCommit: manifest.sourceCommit,
@@ -177,6 +187,9 @@ export function recordResumeState(name, repo, cli) {
     plan.frontendBuild = fingerprintDirectory(join(repo, 'web-admin/build'));
     need(Boolean(liveEnv.SESSION_SECRET_FILE), 'Production session input missing');
     plan.sessionSecretFile = fingerprintDirectory(liveEnv.SESSION_SECRET_FILE);
+    if (liveEnv.SESSION_SECRET_SECONDARY_FILE) {
+      plan.secondarySessionFile = fingerprintDirectory(liveEnv.SESSION_SECRET_SECONDARY_FILE);
+    }
     manifest.frontendBuild = plan.frontendBuild;
   }
   const digest = demoKeyDigest(goldenStackState(report.stateDir, name));
@@ -185,7 +198,7 @@ export function recordResumeState(name, repo, cli) {
   const planHash = hash(JSON.stringify(plan, null, 2) + '\n');
   verifyResumeState({ report, repo, plan, planHash, manifest: { ...manifest, resumePlan: { hash: planHash } },
     dependencies: plan.dependencies, plugins: plan.plugins, logging: plan.logging, frontendBuild: plan.frontendBuild,
-    sessionSecretFile: plan.sessionSecretFile, isolatedRedis });
+    sessionSecretFile: plan.sessionSecretFile, secondarySessionFile: plan.secondarySessionFile, isolatedRedis });
   atomicJson(planFile, plan);
   manifest.resumePlan = { hash: hash(readFileSync(planFile)) };
   atomicJson(file, manifest);
@@ -206,7 +219,8 @@ export function loadResumeState(name, repo, cli) {
     dependencies: fingerprintDirectory(join(repo, 'web-admin/node_modules')),
     plugins: fingerprintDirectory(join(goldenStackState(report.stateDir, name), 'pf4j-plugins')),
     logging: loggingInput(report, name), frontendBuild: plan.frontendBuild ? fingerprintDirectory(join(repo, 'web-admin/build')) : null,
-    sessionSecretFile: plan.sessionSecretFile ? fingerprintDirectory(plan.sessionSecretFile.root) : null,
+    sessionSecretFile: plan.sessionSecretFile ? fingerprintDirectory(plan.telemetryEnvironment.SESSION_SECRET_FILE) : null,
+    secondarySessionFile: plan.secondarySessionFile ? fingerprintDirectory(plan.telemetryEnvironment.SESSION_SECRET_SECONDARY_FILE) : null,
     isolatedRedis: readPrivateRedisConfig(report, repo) });
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

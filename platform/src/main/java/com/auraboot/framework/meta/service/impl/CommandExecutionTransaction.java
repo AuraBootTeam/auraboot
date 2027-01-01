@@ -26,6 +26,28 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 @lombok.extern.slf4j.Slf4j
 public class CommandExecutionTransaction {
+    private java.util.Set<String> snapshotEventSources = java.util.Set.of();
+
+    /** Synchronous listeners that use native model projections must share a coherent source transaction. */
+    @org.springframework.beans.factory.annotation.Value("${aura.commands.snapshot-event-sources:}")
+    void configureSnapshotEventSources(String sources) {
+        var codes = new java.util.HashSet<String>();
+        if (!sources.isBlank()) {
+            for (String item : sources.split(",", -1)) {
+                String code = item.trim();
+                if (code.isEmpty() || code.contains("*") || !codes.add(code)) {
+                    throw new IllegalArgumentException("Invalid or repeated snapshot event source");
+                }
+            }
+        }
+        snapshotEventSources = java.util.Set.copyOf(codes);
+    }
+
+    /** Effective server-side policy, also used by synchronous listener startup checks. */
+    public boolean isSnapshotEventSource(String commandCode) {
+        return commandCode != null && snapshotEventSources.contains(commandCode);
+    }
+
     private static final ThreadLocal<Boolean> IN_COMMAND_TRANSACTION = new ThreadLocal<>();
     private record HeldConcurrency(String commandCode, String key) {}
     private static final ThreadLocal<HeldConcurrency> HELD_CONCURRENCY = new ThreadLocal<>();
@@ -248,6 +270,7 @@ public class CommandExecutionTransaction {
             throw new AccessDeniedException("Conflicting command owner transaction requirements");
         var isolation = resourceIsolation != null ? resourceIsolation : handlerIsolation;
         var template = new TransactionTemplate(transactions);
+        if (AsyncTaskExecutionContext.pipelineReview()!=null) template.setTimeout(8);
         boolean domain = domainCommand(config);
         if (isolation == null && domain) isolation = coherentMinimum(config);
         // Chained secondaries run in this same transaction and are verified against it before
@@ -293,17 +316,24 @@ public class CommandExecutionTransaction {
         if (readDerived) {
             isolation = coherentMinimum(config);
         }
+        boolean eventSource = !dryRun && isSnapshotEventSource(commandCode);
+        if (eventSource) {
+            if (isolation == BusinessResourceAuthorization.ReadIsolation.READ_COMMITTED) {
+                throw new AccessDeniedException("Synchronous event source conflicts with command isolation");
+            }
+            if (isolation == null) isolation = coherentMinimum(config);
+        }
         if (isolation != null) {
             // Preserve the caller's atomic unit: never suspend it just to satisfy an owner.
             // An existing transaction must already attest the exact required isolation.
             if (TransactionSynchronizationManager.isActualTransactionActive()
                     && !Objects.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel(), isolation.jdbcLevel())) {
-                // Only an owner contract closes a weaker caller transaction. The minimum derived
+                // Owner and synchronous listener contracts close a weaker caller transaction. The minimum derived
                 // from a declared effect or from the executor's own read does not: a delivery that
                 // runs the command inside its own transaction keeps that transaction (machine
                 // deliveries never reach the native field authorization), and a write that is
                 // gated there is refused with the level it needs.
-                if (!effectDerived && !readDerived) {
+                if (eventSource || (!effectDerived && !readDerived)) {
                     throw new AccessDeniedException("The existing command transaction does not satisfy the resource isolation contract");
                 }
                 isolation = null;

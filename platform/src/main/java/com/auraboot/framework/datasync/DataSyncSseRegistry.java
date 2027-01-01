@@ -8,7 +8,7 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Per-emitter subscription registry for real-time data sync.
@@ -19,7 +19,8 @@ import java.util.concurrent.atomic.AtomicLong;
 @Component
 public class DataSyncSseRegistry {
 
-    private final AtomicLong connectionIdSeq = new AtomicLong(0);
+    // Numeric wire contract: use the safe integer range supported by browser clients.
+    private static final long ID_LIMIT = 1L << 53;
 
     record ConnectionInfo(
         Long connectionId,
@@ -44,8 +45,11 @@ public class DataSyncSseRegistry {
      * the second registration silently replaces the first.
      */
     public Long registerEmitter(Long userId, Long tenantId, SseEmitter emitter) {
-        Long connId = connectionIdSeq.incrementAndGet();
-        connections.put(connId, new ConnectionInfo(connId, userId, tenantId, emitter, ConcurrentHashMap.newKeySet()));
+        Long connId;
+        do {
+            connId = ThreadLocalRandom.current().nextLong(1, ID_LIMIT);
+        } while (connections.putIfAbsent(connId, new ConnectionInfo(connId, userId, tenantId, emitter,
+                ConcurrentHashMap.newKeySet())) != null);
 
         log.debug("DataSync: registered connection {} for user {}", connId, userId);
         return connId;
@@ -55,28 +59,38 @@ public class DataSyncSseRegistry {
      * Subscribe a connection to modelCodes. Replaces previous subscription.
      */
     public void subscribe(Long connectionId, Set<String> modelCodes) {
-        ConnectionInfo conn = connections.get(connectionId);
-        if (conn == null) {
-            log.debug("DataSync: subscribe called for unknown connection {}", connectionId);
-            return;
-        }
+        var local = connections.get(connectionId);
+        if (local != null) bind(connectionId,local.tenantId(),local.userId(),modelCodes);
+    }
 
-        // Remove old subscriptions
-        for (String old : conn.modelCodes()) {
-            modelIndex.computeIfPresent(old, (k, set) -> {
-                set.remove(connectionId);
-                return set.isEmpty() ? null : set;
+    boolean bind(Long connectionId, Long tenantId, Long userId, Set<String> modelCodes) {
+        if (connectionId == null || tenantId == null || userId == null) return false;
+        var conn = connections.get(connectionId);
+        if (conn == null || !tenantId.equals(conn.tenantId()) || !userId.equals(conn.userId())) return false;
+        synchronized (conn) {
+            if (connections.get(connectionId) != conn) return false;
+            if (conn.modelCodes().equals(modelCodes)) return true;
+            unindex(conn);
+            conn.modelCodes().addAll(modelCodes);
+            for (String model : modelCodes) {
+                modelIndex.compute(model, (k, old) -> {
+                    Set<Long> ids = old == null ? ConcurrentHashMap.newKeySet() : old;
+                    ids.add(connectionId);
+                    return ids;
+                });
+            }
+            return true;
+        }
+    }
+
+    private void unindex(ConnectionInfo conn) {
+        for (String model : conn.modelCodes()) {
+            modelIndex.computeIfPresent(model, (k, ids) -> {
+                ids.remove(conn.connectionId());
+                return ids.isEmpty() ? null : ids;
             });
         }
         conn.modelCodes().clear();
-
-        // Add new subscriptions
-        conn.modelCodes().addAll(modelCodes);
-        for (String mc : modelCodes) {
-            modelIndex.computeIfAbsent(mc, k -> ConcurrentHashMap.newKeySet()).add(connectionId);
-        }
-
-        log.debug("DataSync: connection {} subscribed to {}", connectionId, modelCodes);
     }
 
     /**
@@ -89,7 +103,7 @@ public class DataSyncSseRegistry {
 
         for (Long connId : connIds) {
             ConnectionInfo conn = connections.get(connId);
-            if (conn == null) continue;
+            if (conn == null || !conn.modelCodes().contains(message.modelCode())) continue;
 
             // Tenant isolation
             if (!conn.tenantId().equals(message.tenantId())) continue;
@@ -102,7 +116,7 @@ public class DataSyncSseRegistry {
                         "operationType", message.operationType(),
                         "userId", message.userId() != null ? message.userId() : 0
                     )));
-            } catch (IOException e) {
+            } catch (IOException | IllegalStateException e) {
                 log.debug("DataSync: failed to push to connection {}, removing", connId);
                 removeConnection(connId);
             }
@@ -114,13 +128,10 @@ public class DataSyncSseRegistry {
      * Called by the controller's unified lifecycle callbacks.
      */
     public void removeConnection(Long connId) {
-        ConnectionInfo conn = connections.remove(connId);
+        ConnectionInfo conn = connections.get(connId);
         if (conn == null) return;
-        for (String mc : conn.modelCodes()) {
-            modelIndex.computeIfPresent(mc, (k, set) -> {
-                set.remove(connId);
-                return set.isEmpty() ? null : set;
-            });
+        synchronized (conn) {
+            if (connections.remove(connId,conn)) unindex(conn);
         }
         log.debug("DataSync: removed connection {}", connId);
     }

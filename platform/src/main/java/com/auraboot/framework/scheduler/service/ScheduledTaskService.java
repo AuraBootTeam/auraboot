@@ -23,9 +23,15 @@ public interface ScheduledTaskService {
 
     void delete(String pid);
 
+    void delete(String pid, Long expectedRevision);
+
     void enable(String pid);
 
+    void enable(String pid, Long expectedRevision);
+
     void disable(String pid);
+
+    void disable(String pid, Long expectedRevision);
 
     /**
      * Manually trigger a task execution.

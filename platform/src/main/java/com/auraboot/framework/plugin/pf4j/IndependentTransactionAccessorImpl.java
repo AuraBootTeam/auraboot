@@ -1,6 +1,7 @@
 package com.auraboot.framework.plugin.pf4j;
 
 import com.auraboot.framework.meta.service.DynamicDataService;
+import com.auraboot.framework.meta.service.impl.AsyncTaskExecutionContext;
 import com.auraboot.framework.plugin.extension.DataAccessor;
 import com.auraboot.framework.plugin.extension.IndependentTransactionAccessor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -13,6 +14,7 @@ import java.util.function.Function;
 /** Platform implementation of the plugin checkpoint transaction bridge. */
 public final class IndependentTransactionAccessorImpl implements IndependentTransactionAccessor {
 
+    private final AsyncTaskExecutionContext.Checkpoint checkpoint = new AsyncTaskExecutionContext.Checkpoint();
     private final TransactionTemplate requiresNew;
     private final DataAccessor dataAccessor;
     private final javax.sql.DataSource lockSource;
@@ -24,6 +26,7 @@ public final class IndependentTransactionAccessorImpl implements IndependentTran
         this.lockSource = transactionManager instanceof org.springframework.jdbc.datasource.DataSourceTransactionManager jdbc
                 ? jdbc.getDataSource() : null;
         this.requiresNew = new TransactionTemplate(transactionManager);
+        if (AsyncTaskExecutionContext.isActive()) requiresNew.setTimeout(8);
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         // Each independent checkpoint must keep physical rows and complete grants in one
         // snapshot. REQUIRES_NEW suspends the caller's isolation, including human commands.
@@ -34,11 +37,13 @@ public final class IndependentTransactionAccessorImpl implements IndependentTran
     @Override
     public <T> T requiresNew(Function<DataAccessor, T> work) {
         Objects.requireNonNull(work, "work");
-        return requiresNew.execute(status -> work.apply(dataAccessor));
+        checkpoint.beforeBegin();
+        return requiresNew.execute(status -> checkpoint.apply(() -> work.apply(dataAccessor)));
     }
     @Override
     public <T> T requiresNewSerialized(String modelCode, String recordPid, Function<DataAccessor, T> work) {
         Objects.requireNonNull(work, "work");
+        checkpoint.beforeBegin();
         Long tenant = com.auraboot.framework.application.tenant.MetaContext.getCurrentTenantId();
         if (tenant == null || tenant <= 0 || modelCode == null
                 || !modelCode.matches("[A-Za-z][A-Za-z0-9_]{0,127}") || recordPid == null
@@ -58,13 +63,24 @@ public final class IndependentTransactionAccessorImpl implements IndependentTran
             try {
                 try (var statement = lock.prepareStatement(
                         "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
-                    statement.setQueryTimeout(30);
+                    statement.setQueryTimeout(AsyncTaskExecutionContext.isActive() ? 1 : 30);
                     statement.setString(1, "plugin-checkpoint:" + tenant + ":" + modelCode + ":" + recordPid);
                     statement.execute();
                 }
                 return requiresNew(db -> {
                     requireReadableRoot(modelCode, recordPid, tenant);
-                    return work.apply(db);
+                    T result = work.apply(db);
+                    // Detect a lost serialization session before publishing. Domain version
+                    // checks are still mandatory since this session cannot fence the commit.
+                    if (AsyncTaskExecutionContext.isActive()) {
+                        try (var probe = lock.prepareStatement("SELECT 1")) {
+                            probe.setQueryTimeout(1);
+                            probe.execute();
+                        } catch (java.sql.SQLException lost) {
+                            throw new IllegalStateException("Checkpoint lock connection lost", lost);
+                        }
+                    }
+                    return result;
                 });
             } catch (RuntimeException | Error error) {
                 failure = error;

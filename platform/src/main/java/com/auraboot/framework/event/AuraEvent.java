@@ -41,8 +41,14 @@ public abstract class AuraEvent extends ApplicationEvent {
     protected AuraEvent(Long tenantId, String eventType,
                         String modelCode, String recordId,
                         Map<String, Object> payload) {
+        this(UniqueIdGenerator.generate(), Instant.now(), tenantId, eventType, modelCode, recordId, payload);
+    }
+
+    /** Preserve the publisher's identity and time across transport redelivery. */
+    protected AuraEvent(String eventId, Instant occurredAt, Long tenantId, String eventType,
+                        String modelCode, String recordId, Map<String, Object> payload) {
         super("AuraEventBus");
-        this.eventId = UniqueIdGenerator.generate();
+        this.eventId = Objects.requireNonNull(eventId);
         this.eventType = eventType;
         this.tenantId = tenantId;
         this.modelCode = modelCode;
@@ -55,7 +61,7 @@ public abstract class AuraEvent extends ApplicationEvent {
             snapshot.keySet().forEach(key -> Objects.requireNonNull(key, "Payload key must not be null"));
             this.payload = Collections.unmodifiableMap(snapshot);
         }
-        this.occurredAt = Instant.now();
+        this.occurredAt = Objects.requireNonNull(occurredAt);
         this.mutableMetadata = new HashMap<>();
     }
 

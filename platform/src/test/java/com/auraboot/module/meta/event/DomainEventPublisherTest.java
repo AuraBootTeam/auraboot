@@ -131,4 +131,29 @@ class DomainEventPublisherTest {
         verifyNoInteractions(auraEventBus);
     }
 
+
+    @Test
+    void rebuiltCommandKeepsClaimAcrossDifferentEventIds() {
+        for (int i=0;i<2;i++) {
+            domainEventPublisher.publishCommandCompleted("orders:close", "update", 17L, "record", "orders",
+                    Map.of("commandClaimId", "client"), 1L, "actor", Map.of(), 71L);
+        }
+        var captured = ArgumentCaptor.forClass(CommandCompletedEvent.class);
+        verify(auraEventBus, times(2)).publish(captured.capture());
+        var first = captured.getAllValues().getFirst();
+        var second = captured.getAllValues().getLast();
+        assertThat(first.getEventId()).isNotEqualTo(second.getEventId());
+        assertThat(first.getMetadata()).containsEntry("commandClaimId", "71");
+        assertThat(second.getMetadata()).containsEntry("commandClaimId", "71");
+        assertThatThrownBy(() -> first.addMetadata("commandClaimId", "72"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void ordinaryEventCannotAcquireClaimFromExtraMetadata() {
+        assertThatThrownBy(() -> domainEventPublisher.publishCommandCompleted("orders:close", "update",
+                17L, "record", "orders", Map.of(), 1L, "actor", Map.of("commandClaimId", "71")))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(auraEventBus);
+    }
 }

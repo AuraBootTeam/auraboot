@@ -58,6 +58,17 @@ class RunLifecycleServiceTest {
     }
 
     @Test
+    void shutdownStopsAllScopedHeartbeats() {
+        service.startHeartbeat(1L, "run", "task");
+        service.startHeartbeat(2L, "run", "task");
+        service.stopHeartbeat(1L, "run", "task");
+        org.junit.jupiter.api.Assertions.assertTrue(service.hasHeartbeat(2L, "run", "task"));
+        service.shutdownHeartbeats();
+        org.junit.jupiter.api.Assertions.assertFalse(service.hasHeartbeat(2L, "run", "task"));
+        org.junit.jupiter.api.Assertions.assertTrue(service.heartbeatExecutor.isShutdown());
+    }
+
+    @Test
     @DisplayName("stub-routed memory extraction skips LLM extraction")
     void stubRoutedMemoryExtractionSkipsLlmExtraction() {
         LlmProviderFactory.ProviderConfig stubConfig = LlmProviderFactory.ProviderConfig.builder()

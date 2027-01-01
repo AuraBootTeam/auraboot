@@ -53,6 +53,7 @@ class StepLoopParallelToolTest {
 
     private RecordingToolLoopService toolLoopService;
     private StepLoopService stepLoopService;
+    @Mock private AgentRunTerminalStore terminalStore;
     private AgentProperties agentProperties;
     private ThreadPoolTaskExecutor executor;
     private SimpleMeterRegistry meterRegistry;
@@ -73,7 +74,7 @@ class StepLoopParallelToolTest {
         executor.initialize();
         meterRegistry = new SimpleMeterRegistry();
         parallelToolMetrics = new ParallelToolMetrics(meterRegistry);
-        stepLoopService = new StepLoopService(
+        stepLoopService = new StepLoopService(terminalStore,
                 toolLoopService,
                 dynamicDataMapper,
                 new ObjectMapper(),
@@ -179,11 +180,36 @@ class StepLoopParallelToolTest {
                 blocks, tools, 101L, "run_003", null, "agent_a", TraceContext.builder().traceId("t").tenantId(101L).build());
 
         assertThat(results).hasSize(3);
-        // approval tool ran on the calling thread (serial-first), reads ran on async pool
+        // A DSL command keeps the entire mixed batch on the step owner.
         String approvalThread = toolLoopService.threadByCall.get("cmd:delete_account");
         String readThread = toolLoopService.threadByCall.get("nq:list_users");
         assertThat(approvalThread).doesNotStartWith("test-async-");
-        assertThat(readThread).startsWith("test-async-");
+        assertThat(readThread).isEqualTo(approvalThread);
+        assertThat(toolLoopService.threadByCall.get("nq:list_orders")).isEqualTo(approvalThread);
+    }
+
+    @Test void approvalBeforeParallelReads() {
+        MetaContext.setContext(101L,9L,"u","t");
+        var approval = AgentToolDefinition.builder().name("review").toolType("dsl_query")
+                .sourceCode("review").requiresApproval(true).riskLevel("L3").build();
+        stepLoopService.processToolUseBlocksParallel(
+                List.of(toolBlock("a","review"),toolBlock("b","one"),toolBlock("c","two")),
+                List.of(approval,readTool("one"),readTool("two")),101L,"run","task","agent",null);
+        assertThat(toolLoopService.threadByCall.get("review")).isEqualTo(Thread.currentThread().getName());
+        assertThat(toolLoopService.threadByCall.get("one")).startsWith("test-async-");
+        assertThat(toolLoopService.threadByCall.get("two")).startsWith("test-async-");
+    }
+
+    @Test void cancellationAfterFirstCommandStopsNextDispatch() {
+        MetaContext.setContext(101L,9L,"u","t");
+        var command = AgentToolDefinition.builder().name("cmd").toolType("dsl_command").sourceCode("cmd").build();
+        org.mockito.Mockito.doNothing().doThrow(new java.util.concurrent.CancellationException("peer cancelled"))
+                .when(terminalStore).requireRunning(101L,"run","task");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> stepLoopService.processToolUseBlocksParallel(
+                List.of(toolBlock("a","cmd"),toolBlock("b","read")),
+                List.of(command,readTool("read")),101L,"run","task","agent",null))
+                .isInstanceOf(java.util.concurrent.CancellationException.class);
+        assertThat(toolLoopService.threadByCall).containsOnlyKeys("cmd");
     }
 
     // -------------------------------------------------------------------

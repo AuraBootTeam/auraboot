@@ -13,6 +13,10 @@ import java.time.Instant;
 @Data
 public class ScheduledTaskCreateRequest {
 
+    /** Optional on legacy edits. New callers should echo the revision read from the definition. */
+    @jakarta.validation.constraints.Positive
+    private Long expectedRevision;
+
     @NotBlank
     private String name;
 

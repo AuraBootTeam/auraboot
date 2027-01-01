@@ -117,6 +117,15 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
 
     @Override
     public AsyncTaskResult execute(JsonNode inputParams, ProgressCallback callback) {
+        return executeReviewed(inputParams, callback, platformTransactionManager, null, null);
+    }
+
+    AsyncTaskResult executeReviewed(JsonNode inputParams, ProgressCallback callback,
+                                    PlatformTransactionManager checkpoints,
+                                    java.util.function.Supplier<CommandHandlerExtension> approvedInstance,
+                                    ClaimedCommandRunner.Terminal terminal) {
+        if (terminal != null && (approvedInstance == null || checkpoints == null))
+            throw new IllegalArgumentException("Terminal delivery requires a reviewed claim");
         if (inputParams == null) {
             return AsyncTaskResult.nonRetryableFailure("Missing input params for command-handler task");
         }
@@ -130,6 +139,8 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
         }
         Long tenantId = longValue(inputParams, "tenantId");
         Long userId = longValue(inputParams, "userId");
+        if (!AsyncTaskExecutionContext.matches(tenantId,userId,inputParams))
+            return AsyncTaskResult.nonRetryableFailure("Command identity does not match the claimed task");
         String currentUserPid = text(inputParams, "currentUserPid");
         String modelCode = text(inputParams, "modelCode");
         String recordPid = text(inputParams, "recordPid");
@@ -165,12 +176,24 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
                     || !tenantId.equals(member.getTenantId()) || !userId.equals(member.getUserId())
                     || Boolean.TRUE.equals(member.getDeletedFlag())
                     || !com.auraboot.framework.common.constant.StatusConstants.ACTIVE.equalsIgnoreCase(member.getStatus())) {
+                if (approvedInstance != null) return ClaimedCommandRunner.membershipRejected();
                 return AsyncTaskResult.nonRetryableFailure("Command task initiator is not an active tenant member");
             }
             var roles = userRoleService.getRoleIdsByMemberIdAndTenantId(member.getId(), tenantId);
             MetaContext.setContext(tenantId, userId, currentUserPid, String.valueOf(userId),
                     roles == null ? java.util.Set.of() : new java.util.HashSet<>(roles));
             MetaContext.setMemberId(member.getId());
+            var initialRoles = java.util.Set.copyOf(MetaContext.getCurrentRoleIds());
+            Long memberId = member.getId();
+            AsyncTaskExecutionContext.authorizeCheckpoints(() -> {
+                var current = tenantMemberService.findByTenantIdAndUserId(tenantId,userId);
+                if (current == null || !memberId.equals(current.getId()) || !memberId.equals(MetaContext.getCurrentMemberId())
+                        || !tenantId.equals(current.getTenantId()) || !userId.equals(current.getUserId())
+                        || Boolean.TRUE.equals(current.getDeletedFlag()) || !"active".equalsIgnoreCase(current.getStatus())
+                        || !initialRoles.equals(MetaContext.getCurrentRoleIds())
+                        || !initialRoles.equals(java.util.Set.copyOf(userRoleService.getRoleIdsByMemberIdAndTenantId(memberId,tenantId))))
+                    throw new org.springframework.security.access.AccessDeniedException("Checkpoint membership changed");
+            });
             if (inputParams.path("dispatchThroughPipeline").asBoolean(false)) {
                 // Checkpointed follow-ups need the current command definition, target authority,
                 // secret capabilities and audit boundary, not the enqueue caller's old settings.
@@ -184,6 +207,8 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
                 request.setTargetRecordId(recordPid);
                 request.setPayload(payload);
                 if (clientRequestId != null && !clientRequestId.isBlank()) request.setClientRequestId(clientRequestId);
+                var review=AsyncTaskExecutionContext.pipelineReview();
+                if (review!=null) review.bind(request,commandCode,handler);
                 var result = commandExecutor.execute(commandCode, request);
                 if (result == null || !"completed".equals(result.getPhaseReached())) {
                     return AsyncTaskResult.nonRetryableFailure("Resumable pipeline command did not complete");
@@ -193,8 +218,26 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
             }
             if (deferredAuthorization == null) throw new org.springframework.security.access.AccessDeniedException(
                     "Deferred command authorization is unavailable");
-            var delivery = deferredAuthorization.authorize(commandCode, handlerCode, modelCode, recordPid,
-                    payload, clientRequestId, commandExpectedVersion);
+            DeferredCommandAuthorization.Decision delivery;
+            try {
+                delivery = deferredAuthorization.authorize(commandCode, handlerCode, modelCode, recordPid,
+                        payload, clientRequestId, commandExpectedVersion);
+            } catch (com.auraboot.framework.meta.service.impl.pipeline.CommandPipeline.DeferredVersionConflict stale) {
+                if (approvedInstance == null) throw stale;
+                if (terminal != null) {
+                    if (!(checkpoints instanceof org.springframework.jdbc.datasource.DataSourceTransactionManager manager)
+                            || commandEffectExecutor == null)
+                        throw new IllegalStateException("Missing version rejection audit writer");
+                    var owner = AsyncTaskExecutionContext.require();
+                    long duration = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+                    String reason = stale.getMessage();
+                    return ClaimedCommandRunner.pendingVersionRejection(owner, manager.getDataSource(),
+                            () -> commandEffectExecutor.saveJoinedVersionRejection(tenantId, commandCode,
+                                    userId, payload, owner.taskCode(), reason, duration));
+                }
+                recordAsyncAudit(tenantId, userId, commandCode, payload, Map.of(), false, stale.getMessage(), startedAt);
+                return ClaimedCommandRunner.versionRejected();
+            }
 
             com.auraboot.framework.plugin.pf4j.CommandHandlerCapabilityGuard.requireAvailable(
                     handler, handlerCode, aiProviderAccessorFactory != null, knowledgeBaseAccessor != null);
@@ -242,9 +285,9 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
                 pluginSettings.put(CommandHandlerExtension.ASYNC_TASK_ACCESSOR_KEY,
                         new AsyncTaskAccessorImpl(asyncTaskService, objectMapper, tenantId, userId));
             }
-            if (platformTransactionManager != null) {
+            if (checkpoints != null) {
                 pluginSettings.put(CommandHandlerExtension.INDEPENDENT_TRANSACTION_ACCESSOR_KEY,
-                        new IndependentTransactionAccessorImpl(platformTransactionManager, dynamicDataService));
+                        new IndependentTransactionAccessorImpl(checkpoints, dynamicDataService));
             } else if (inputParams.path("resumeOnRestart").asBoolean(false)) {
                 return AsyncTaskResult.nonRetryableFailure("Resumable command requires checkpoint transactions");
             }
@@ -282,9 +325,16 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
 
             // Only a current delivery decision can install execution authority. The task's
             // commandAuthority/commandPermitScope and handlerParams are historical intent.
+            // Snapshot the authorized payload before the handler can modify nested values.
+            JsonNode terminalPayload = terminal == null ? null : objectMapper.valueToTree(delivery.payload());
+            if (terminal != null && !terminalPayload.isObject())
+                throw new IllegalArgumentException("Terminal delivery requires an object payload");
             String commandAuthority = delivery.authority();
             java.util.function.Supplier<Object> invocation = () -> {
                 try {
+                    if (approvedInstance != null && (approvedInstance.get() != handler
+                            || extensionRegistry.getCommandHandler(handlerCode).orElse(null) != handler))
+                        throw new org.springframework.security.access.AccessDeniedException("Reviewed handler changed");
                     return handler.execute(pluginContext);
                 } catch (Exception ex) {
                     throw new CommandHandlerInvocationException(ex);
@@ -307,11 +357,21 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
                             modelCode,
                             recordPid,
                             commandScopedInvocation);
-            callback.report(100, "Completed");
-
             JsonNode data = result == null
                     ? objectMapper.createObjectNode()
                     : objectMapper.valueToTree(result);
+            if (terminal != null) {
+                if (result == null || !data.isObject())
+                    throw new IllegalStateException("Terminal delivery requires an object result");
+                var accessor = new IndependentTransactionAccessorImpl(checkpoints, dynamicDataService);
+                appendTerminal(work -> accessor.requiresNew(ignored -> {
+                    if (extensionRegistry.getCommandHandler(handlerCode).orElse(null) != handler)
+                        throw new org.springframework.security.access.AccessDeniedException("Reviewed handler changed");
+                    work.run();
+                    return null;
+                }), () -> terminal.append(commandCode, modelCode, mapValue(terminalPayload), mapValue(data)));
+            }
+            callback.report(100, "Completed");
             recordAsyncAudit(tenantId, userId, commandCode != null ? commandCode : handlerCode, payload,
                     result instanceof Map<?, ?> ? mapValue(data) : Map.of(),
                     true, null, startedAt);
@@ -380,6 +440,33 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
         CommandHandlerInvocationException(Throwable cause) {
             super(cause);
         }
+    }
+
+    // A shared strict stream can change after the independent REPEATABLE_READ snapshot.
+    // Only a rejected append may be repeated. Never retry plugin code, commit or rollback errors.
+    static void appendTerminal(java.util.function.Consumer<Runnable> checkpoint, Runnable append) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                checkpoint.accept(() -> {
+                    try {
+                        append.run();
+                    } catch (RuntimeException failure) {
+                        Throwable cause = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(failure);
+                        if (cause instanceof java.sql.SQLException sql && "40001".equals(sql.getSQLState()))
+                            throw new TerminalSerializationFailure(failure);
+                        throw failure;
+                    }
+                });
+                return;
+            } catch (TerminalSerializationFailure rejected) {
+                if (attempt >= 3) throw (RuntimeException) rejected.getCause();
+                log.info("Retrying rolled-back terminal append after serialization conflict, attempt {}", attempt + 1);
+            }
+        }
+    }
+
+    private static final class TerminalSerializationFailure extends RuntimeException {
+        private TerminalSerializationFailure(RuntimeException cause) { super(cause); }
     }
 
     private Map<String, Object> mapValue(JsonNode node) {

@@ -12,7 +12,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.lang.management.ManagementFactory;
-import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Semaphore;
@@ -24,7 +23,6 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class WebhookDeliveryWorker {
     private static final int CONCURRENCY = 8;
-    private static final long LEASE_SECONDS = 90;
     private final WebhookDeliveryLogMapper deliveryMapper;
     private final WebhookDispatcher dispatcher;
     private final Semaphore available = new Semaphore(CONCURRENCY);
@@ -42,7 +40,7 @@ public class WebhookDeliveryWorker {
         java.util.List<WebhookDeliveryLog> claimed;
         try {
             claimed = deliveryMapper.claimReady(capacity, ManagementFactory.getRuntimeMXBean().getName(),
-                    token, Instant.now().plusSeconds(LEASE_SECONDS));
+                    token, null); // The database calculates the lease deadline.
             deliveryMapper.releaseUnusedReceivers(token);
         } catch (RuntimeException error) {
             available.release(capacity);

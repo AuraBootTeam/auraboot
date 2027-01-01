@@ -100,4 +100,16 @@ class LocalBroadcasterTest {
         verify(other, never()).sendMessage(any());
         verify(unknown, never()).sendMessage(any());
     }
+
+    @Test
+    void concurrentCloseIsIsolatedAndRepeatedUserGetsOneDelivery() throws Exception {
+        var closing = mock(WebSocketSession.class);
+        var healthy = mock(WebSocketSession.class);
+        when(closing.isOpen()).thenReturn(true);
+        when(healthy.isOpen()).thenReturn(true);
+        when(sessionRegistry.getSessions(1L)).thenReturn(List.of(closing, healthy));
+        doThrow(new IllegalStateException("closed during send")).when(closing).sendMessage(any());
+        broadcaster.publish(List.of(1L, 1L), WsFrame.builder().type("MESSAGE").build());
+        verify(healthy).sendMessage(any(TextMessage.class));
+    }
 }

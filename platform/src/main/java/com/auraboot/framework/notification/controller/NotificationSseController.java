@@ -53,7 +53,13 @@ public class NotificationSseController {
         SseEmitter emitter = notificationSseService.subscribe(userId);
 
         // Register for data sync and get connectionId
-        Long connectionId = dataSyncSseRegistry.registerEmitter(userId, tenantId, emitter);
+        Long connectionId;
+        try {
+            connectionId = dataSyncSseRegistry.registerEmitter(userId, tenantId, emitter);
+        } catch (RuntimeException failed) {
+            notificationSseService.removeEmitter(userId, emitter);
+            throw failed;
+        }
 
         // Set unified lifecycle callbacks that clean up BOTH services.
         // SseEmitter only keeps the last callback per type, so we must set them
@@ -71,19 +77,20 @@ public class NotificationSseController {
         });
 
         // Send initial unread count immediately after connection
-        int unreadCount = notificationQueryService.getUnreadCount(userId);
         try {
+            int unreadCount = notificationQueryService.getUnreadCount(userId);
             notificationSseService.sendInitialCount(emitter, unreadCount);
             // Send connectionId for data sync subscription binding
             emitter.send(SseEmitter.event()
                     .name("data-sync-connected")
                     .data(Map.of("connectionId", connectionId)));
-        } catch (IllegalStateException e) {
-            // A fourth tab can retire this emitter while the initial query is running.
-            if (!notificationSseService.wasEvicted(emitter)) throw e;
+        } catch (RuntimeException e) {
             cleanup.run();
+            // A fourth tab can retire this emitter while the initial query is running.
+            if (!(e instanceof IllegalStateException) || !notificationSseService.wasEvicted(emitter)) throw e;
         } catch (IOException e) {
-            log.warn("Failed to send initial events to user {}: {}", userId, e.getMessage());
+            cleanup.run();
+            emitter.completeWithError(e);
         }
 
         return emitter;

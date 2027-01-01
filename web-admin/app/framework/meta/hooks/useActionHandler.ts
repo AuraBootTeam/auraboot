@@ -11,6 +11,7 @@ import {
 } from '~/framework/meta/utils/commandExecutionError';
 import {
   commandRequestMetadata,
+  toExpectedVersion,
   completeCommandRequestIdentity,
   commandPolicyFor,
   projectCommandPayload,
@@ -122,14 +123,6 @@ function toNonBlankString(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
   const text = String(value).trim();
   return text.length > 0 ? text : undefined;
-}
-
-function toExpectedVersion(value: unknown): number | undefined {
-  if (value == null || (typeof value === 'string' && value.trim().length === 0)) {
-    return undefined;
-  }
-  const numeric = typeof value === 'number' ? value : Number(value);
-  return Number.isSafeInteger(numeric) && numeric >= 0 ? numeric : undefined;
 }
 
 function resolveTargetExpectedVersion(
@@ -673,11 +666,11 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
       };
       let result = await sendWithRecovery();
 
-      // Strict CAS contract (#1752): when no version was resolvable up front, a
-      // CAS_VERSION_REQUIRED conflict names the target model — complete the
-      // version handshake with its current row_version and retry once.
+      // The legacy version handshake (#1752) changes the request body.
+      // Never apply it to a pinned intent, including after a lost reply.
       if (
         !ResultHelper.isSuccess(result) &&
+        !commandOptions.clientRequestId &&
         commandOptions.expectedVersion == null &&
         targetRecordPid &&
         (result as any)?.context?.errorCode === 'CAS_VERSION_REQUIRED'

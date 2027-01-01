@@ -54,7 +54,14 @@ public class MinioStorageProvider implements StorageProvider, DisposableBean {
                 .credentials(minioConfig.getAccessKey(), minioConfig.getSecretKey())
                 .build();
 
-        ensureBucketExists();
+        try {
+            ensureBucketExists();
+        } catch (RuntimeException startupFailure) {
+            // Spring does not destroy a bean whose constructor failed.
+            try { minioClient.close(); }
+            catch (Exception closeFailure) { startupFailure.addSuppressed(closeFailure); }
+            throw startupFailure;
+        }
         log.info("MinioStorageProvider initialized: endpoint={}, bucket={}",
                 minioConfig.getEndpoint(), bucket);
     }
@@ -101,6 +108,22 @@ public class MinioStorageProvider implements StorageProvider, DisposableBean {
     }
 
     @Override
+    public java.util.Optional<InputStream> openIfPresent(String key) {
+        try {
+            return java.util.Optional.of(download(key));
+        } catch (StorageException failure) {
+            if (failure.getCause() instanceof ErrorResponseException response && missingObject(response)) {
+                return java.util.Optional.empty();
+            }
+            throw failure;
+        }
+    }
+
+    private static boolean missingObject(ErrorResponseException response) {
+        return response.errorResponse() != null && "NoSuchKey".equals(response.errorResponse().code());
+    }
+
+    @Override
     public void delete(String key) {
         try {
             minioClient.removeObject(RemoveObjectArgs.builder()
@@ -136,17 +159,17 @@ public class MinioStorageProvider implements StorageProvider, DisposableBean {
                     .build());
             return true;
         } catch (ErrorResponseException e) {
-            // Object does not exist
-            return false;
+            if (missingObject(e)) return false;
+            throw new StorageException("Failed to check existence of: " + key, e);
         } catch (Exception e) {
             throw new StorageException("Failed to check existence of: " + key, e);
         }
     }
 
     @Override
-    public void destroy() {
+    public void destroy() throws Exception {
         log.info("MinioStorageProvider shutting down (bucket={})", bucket);
-        // MinioClient is HTTP-based and has no persistent connections to close
+        minioClient.close();
     }
 
     private void ensureBucketExists() {

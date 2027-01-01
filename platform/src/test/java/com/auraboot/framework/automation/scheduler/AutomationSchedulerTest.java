@@ -237,4 +237,13 @@ class AutomationSchedulerTest {
         scheduler.checkInactivityAutomations();
         verifyNoInteractions(jdbcTemplate);
     }
+
+    @Test void drainBlocksBothScheduledScansBeforeTenantLookup() {
+        var runtime = new com.auraboot.framework.runtime.LocalRuntime();
+        org.springframework.test.util.ReflectionTestUtils.setField(scheduler, "runtime", runtime);
+        runtime.drain();
+        scheduler.checkScheduledAutomations();
+        scheduler.checkInactivityAutomations();
+        verifyNoInteractions(automationMapper, automationTriggerService, jdbcTemplate);
+    }
 }

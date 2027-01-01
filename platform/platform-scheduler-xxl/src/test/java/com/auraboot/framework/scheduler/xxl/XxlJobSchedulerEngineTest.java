@@ -27,6 +27,18 @@ class XxlJobSchedulerEngineTest {
     @Mock
     private XxlJobAdminClient adminClient;
 
+    @Test
+    void clusterOwnedTaskNeverCallsAdmin() {
+        var engine = engine();
+        var task = cronTask("owned", "owned", 7L);
+        task.setSchedulerType("cluster");
+        when(taskMapper.findByPid("owned")).thenReturn(task);
+        engine.scheduleTask(task);
+        engine.triggerTask(task);
+        engine.unscheduleTask("owned");
+        verifyNoInteractions(adminClient);
+    }
+
     @ParameterizedTest
     @CsvSource({"1,1", "1000,1", "1001,2", "300000,300", "9223372036854775807,9223372036854776"})
     void intervalScheduleRoundsUpWithoutOverflow(long milliseconds, String expectedSeconds) {
@@ -61,11 +73,12 @@ class XxlJobSchedulerEngineTest {
         assertThat(request.getExecutorAppName()).isEqualTo("auraboot-platform");
         assertThat(request.getExecutorHandler()).isEqualTo("aurabootScheduledTaskJob");
         assertThat(request.getExecutorPayload()).contains("\"taskPid\":\"task-1\"");
+        assertThat(request.getExecutorPayload()).contains("\"definitionRevision\":3");
         assertThat(task.getSchedulerType()).isEqualTo("xxl");
         assertThat(task.getExternalJobId()).isEqualTo("501");
         assertThat(task.getExternalExecutorApp()).isEqualTo("auraboot-platform");
         assertThat(task.getExternalSyncStatus()).isEqualTo("synced");
-        verify(taskMapper).updateById(task);
+        verify(taskMapper).recordExternalState(task);
     }
 
     @Test
@@ -93,6 +106,20 @@ class XxlJobSchedulerEngineTest {
         engine.unscheduleTask("task-1");
 
         verify(adminClient).disableJob("task-1");
+    }
+
+    @Test
+    void ownerChangePublishesOnlyTheReReadRevision() {
+        var local = cronTask("task-1","local",7L);
+        local.setSchedulerType("local");
+        var bound = cronTask("task-1","bound",7L);
+        bound.setDefinitionRevision(4L);
+        when(taskMapper.bindExternal("task-1",3L,"auraboot-platform")).thenReturn(1);
+        when(taskMapper.findByPid("task-1")).thenReturn(bound);
+        when(adminClient.upsertJob(any())).thenReturn(successResponse("502"));
+        engine().scheduleTask(local);
+        verify(adminClient).upsertJob(argThat(r -> r.getExecutorPayload().contains("\"definitionRevision\":4")));
+        verify(taskMapper).recordExternalState(bound);
     }
 
     @Test
@@ -162,6 +189,9 @@ class XxlJobSchedulerEngineTest {
         task.setMaxRetries(2);
         task.setTimeoutMs(300000L);
         task.setEnabled(true);
+        task.setSchedulerType("xxl");
+        task.setExternalExecutorApp("auraboot-platform");
+        task.setDefinitionRevision(3L);
         return task;
     }
 }

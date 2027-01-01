@@ -8,16 +8,16 @@ import com.auraboot.framework.saas.config.service.SystemConfigService;
 import com.auraboot.framework.saas.constant.SaasKernelErrorCode;
 import com.auraboot.framework.saas.constant.SystemConfigKeys;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SystemConfigServiceImpl implements SystemConfigService {
@@ -32,20 +32,27 @@ public class SystemConfigServiceImpl implements SystemConfigService {
             SystemConfigKeys.SYSTEM_ACTOR_SWITCH_ENABLED);
     private final Object pageLoad = new Object();
     private volatile long cacheExpiry = 0;
+    private volatile long cacheGeneration;
     private static final long CACHE_TTL_MS = 60_000;
 
     @Override
     public Optional<String> get(String key) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            return Optional.ofNullable(systemConfigMapper.findByKey(key)).map(SystemConfigEntity::getConfigValue);
+        }
         String cached = getCached(key);
         if (cached != null) {
             return Optional.of(cached);
         }
+        long epoch = cacheGeneration;
         SystemConfigEntity entity = systemConfigMapper.findByKey(key);
         if (entity == null) {
             return Optional.empty();
         }
-        cache.put(key, entity.getConfigValue());
-        return Optional.of(entity.getConfigValue());
+        synchronized (this) {
+            if (cacheGeneration == epoch && entity.getConfigValue() != null) cache.put(key, entity.getConfigValue());
+        }
+        return Optional.ofNullable(entity.getConfigValue());
     }
 
     @Override
@@ -66,6 +73,7 @@ public class SystemConfigServiceImpl implements SystemConfigService {
     @Override
     @Transactional
     public void set(String key, String value) {
+        requireRegistered(key);
         SystemConfigEntity entity = systemConfigMapper.findByKey(key);
         if (entity == null) {
             throw new BusinessException(
@@ -80,14 +88,14 @@ public class SystemConfigServiceImpl implements SystemConfigService {
         entity.setConfigValue(value);
         entity.setUpdatedAt(Instant.now());
         systemConfigMapper.updateById(entity);
-        cache.put(key, value);
-        log.info("System config updated: {} = {}", key, value);
+        invalidateAfterCommit();
     }
 
     @Override
     @Transactional
     public void initialize(String key, String value, String scope, String valueType,
                            String description, boolean readonly) {
+        requireRegistered(key);
         SystemConfigEntity existing = systemConfigMapper.findByKey(key);
         if (existing != null) {
             if (!value.equals(existing.getConfigValue())) {
@@ -95,7 +103,7 @@ public class SystemConfigServiceImpl implements SystemConfigService {
                 existing.setUpdatedAt(Instant.now());
                 systemConfigMapper.updateById(existing);
             }
-            cache.put(key, value);
+            invalidateAfterCommit();
             return;
         }
         SystemConfigEntity entity = new SystemConfigEntity();
@@ -109,8 +117,25 @@ public class SystemConfigServiceImpl implements SystemConfigService {
         entity.setCreatedAt(Instant.now());
         entity.setUpdatedAt(Instant.now());
         systemConfigMapper.insert(entity);
-        cache.put(key, value);
-        log.info("System config initialized: {} = {} (readonly={})", key, value, readonly);
+        invalidateAfterCommit();
+    }
+
+    private static void requireRegistered(String key) {
+        if (key == null || !SystemConfigKeys.REGISTERED.contains(key)) {
+            throw new BusinessException(SaasKernelErrorCode.CONFIG_KEY_NOT_FOUND.getMessage());
+        }
+    }
+
+    private void invalidateAfterCommit() {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            evictCache();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                evictCache();
+            }
+        });
     }
 
     @Override
@@ -125,11 +150,11 @@ public class SystemConfigServiceImpl implements SystemConfigService {
         if (cache.keySet().containsAll(PAGE_KEYS)) return;
         synchronized (pageLoad) {
             // Keep the normal TTL and default-value rules. Absent rows are never negative-cached.
-            long epoch = cacheExpiry;
+            long epoch = cacheGeneration;
             if (cache.keySet().containsAll(PAGE_KEYS)) return;
             var rows = systemConfigMapper.findPageSettings(PAGE_KEYS);
             synchronized (this) {
-                if (epoch != cacheExpiry) return;
+                if (epoch != cacheGeneration) return;
                 for (var row : rows) {
                     if (row.getConfigValue() != null) cache.putIfAbsent(row.getConfigKey(), row.getConfigValue());
                 }
@@ -139,6 +164,7 @@ public class SystemConfigServiceImpl implements SystemConfigService {
 
     @Override
     public synchronized void evictCache() {
+        cacheGeneration++;
         cache.clear();
         cacheExpiry = 0;
     }
@@ -152,6 +178,7 @@ public class SystemConfigServiceImpl implements SystemConfigService {
         if (System.currentTimeMillis() <= cacheExpiry) return;
         synchronized (this) {
             if (System.currentTimeMillis() > cacheExpiry) {
+                cacheGeneration++;
                 cache.clear();
                 cacheExpiry = System.currentTimeMillis() + CACHE_TTL_MS;
             }

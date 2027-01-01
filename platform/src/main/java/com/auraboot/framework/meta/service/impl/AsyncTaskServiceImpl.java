@@ -1,5 +1,10 @@
 package com.auraboot.framework.meta.service.impl;
 
+import com.auraboot.framework.runtime.LocalRuntime;
+import com.auraboot.framework.runtime.RuntimeLifecycle;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Capability.ASYNC_TASK;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Intent.START_NEW;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Intent.MAINTAIN_OWNED;
 import com.auraboot.framework.common.util.UlidGenerator;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.dto.AsyncTaskDTO;
@@ -42,14 +47,14 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class AsyncTaskServiceImpl {
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeLifecycle runtime = new LocalRuntime();
 
     private final AsyncTaskMapper asyncTaskMapper;
     private final List<AsyncTaskExecutor> executors;
 
-    /** Self-reference for @Async proxy to work on internal calls */
     @org.springframework.beans.factory.annotation.Autowired
-    @org.springframework.context.annotation.Lazy
-    private AsyncTaskServiceImpl self;
+    private com.auraboot.framework.meta.service.AsyncTaskDispatcher dispatcher;
 
     @org.springframework.beans.factory.annotation.Autowired
     private AsyncTaskCompletionService completions;
@@ -57,38 +62,78 @@ public class AsyncTaskServiceImpl {
     /** Registered executors keyed by task type */
     private final Map<String, AsyncTaskExecutor> executorRegistry = new ConcurrentHashMap<>();
 
-    /** Running task futures for cancellation support */
-    private final ConcurrentHashMap<String, Thread> runningTaskThreads = new ConcurrentHashMap<>();
+    private enum Signal { ACTIVE, LEASE_UNKNOWN, LEASE_LOST, CANCEL_REQUESTED, STOP_REQUESTED, EXITED }
 
-    private record Execution(Long id, Long tenantId, String token, Thread thread,
-                             java.util.concurrent.atomic.AtomicBoolean active) {}
+    private static final class Execution {
+        final Long id, tenant;
+        final String token;
+        final Thread worker = Thread.currentThread();
+        volatile Signal signal = Signal.ACTIVE;
+
+        Execution(Long id, Long tenant, String token) {
+            this.id = id;
+            this.tenant = tenant;
+            this.token = token;
+        }
+
+        synchronized void stop(Signal reason) {
+            if (signal != Signal.ACTIVE) return;
+            signal = reason;
+            worker.interrupt();
+        }
+
+        boolean stopped() {
+            if (worker.isInterrupted()) stop(Signal.STOP_REQUESTED);
+            return signal != Signal.ACTIVE;
+        }
+
+        synchronized void exit() { signal = Signal.EXITED; }
+    }
+
+    private boolean clustered() {
+        return runtime.identity().topology() == com.auraboot.framework.runtime.RuntimeIdentity.Topology.CLUSTER;
+    }
+
     private final ConcurrentHashMap<String, Execution> executions = new ConcurrentHashMap<>();
+
+    private record Unstarted(Long taskId, Long tenantId, RuntimeLifecycle.Reservation permit) {}
+    private final Map<String, Unstarted> unresolved = new ConcurrentHashMap<>();
 
     @Scheduled(fixedDelay = 15000, initialDelay = 15000, scheduler = "asyncTaskLeaseScheduler")
     public void renewExecutionLeases() {
+        if (!runtime.evaluate(ASYNC_TASK, MAINTAIN_OWNED).allowed()) return;
         // @Scheduled threads have no propagated MetaContext (only @Async executors
         // carry TenantAwareTaskDecorator) — explicit scope (tenant-exemption W3).
         MetaContext.runWithoutTenantFilter(() -> {
             for (Execution execution : executions.values()) {
-                synchronized (execution) {
-                    if (!execution.active().get()) continue;
-                    try {
-                        if (asyncTaskMapper.renewLease(execution.id(), execution.tenantId(), execution.token()) == 1) continue;
-                    } catch (RuntimeException failure) {
-                        log.error("Async task lease renewal failed: id={}", execution.id(), failure);
-                    }
-                    // Finish waits for this check, so an already-reused pool thread cannot be interrupted.
-                    // Interrupt is cooperative; database writes remain fenced independently.
-                    execution.thread().interrupt();
+                if (execution.signal != Signal.ACTIVE) continue;
+                try {
+                    if (asyncTaskMapper.renewLease(execution.id, execution.tenant, execution.token) != 1)
+                        execution.stop(Signal.LEASE_LOST);
+                } catch (RuntimeException unavailable) {
+                    execution.stop(Signal.LEASE_UNKNOWN);
+                    log.warn("Async lease outcome unknown: id={}", execution.id);
                 }
             }
+            unresolved.forEach((token, pending) -> {
+                try {
+                    asyncTaskMapper.probeClaim(pending.taskId(), pending.tenantId());
+                    asyncTaskMapper.releaseUnstarted(pending.taskId(), pending.tenantId(), token);
+                    if (unresolved.remove(token, pending)) pending.permit().resolve();
+                } catch (RuntimeException unavailable) {
+                    log.warn("Unstarted task needs reconciliation: id={}", pending.taskId(), unavailable);
+                }
+            });
         });
     }
 
     @PostConstruct
     public void init() {
         for (AsyncTaskExecutor executor : executors) {
-            executorRegistry.put(executor.getTaskType(), executor);
+            String type = executor.getTaskType();
+            if (type == null || type.isBlank() || executorRegistry.putIfAbsent(type, executor) != null) {
+                throw new IllegalStateException("Invalid or duplicate async executor: " + type);
+            }
             log.info("Registered async task executor: type={}, class={}",
                     executor.getTaskType(), executor.getClass().getSimpleName());
         }
@@ -97,13 +142,14 @@ public class AsyncTaskServiceImpl {
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 5000, initialDelay = 30000)
     public void recoverResumablePendingTasks() {
+        if (clustered() || !runtime.evaluate(ASYNC_TASK, START_NEW).allowed()) return;
         // @Scheduled thread: explicit scope (tenant-exemption W3). Re-dispatch goes
         // through the @Async proxy so the executor's decorator re-propagates tenant.
         MetaContext.runWithoutTenantFilter(() -> {
             asyncTaskMapper.requeueExpiredResumableTasks();
             asyncTaskMapper.failExpiredTasks();
             for (AsyncTask task : asyncTaskMapper.findResumablePendingTasks(100)) {
-                self.executeTaskAsync(task.getId(), task.getTenantId());
+                dispatcher.signal(task.getTenantId(), task.getId());
             }
         });
     }
@@ -147,37 +193,51 @@ public class AsyncTaskServiceImpl {
     }
 
     public AsyncTaskDTO submitTask(AsyncTaskSubmitRequest request, Long tenantId, Long userId) {
+        return insertTask(request,tenantId,userId,UlidGenerator.generate());
+    }
+
+    /** The checkpoint already holds the parent row until the enclosing transaction ends. */
+    @org.springframework.transaction.annotation.Transactional(
+            propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public String submitCheckpointChild(AsyncTaskSubmitRequest request, String operation, String revision,
+                                         AsyncTaskExecutionContext.Checkpoint scope) {
+        var parent = scope.requireParent();
+        if (!CommandHandlerAsyncTaskExecutor.TASK_TYPE.equals(request.getTaskType())
+                || !(request.getInputParams() instanceof com.fasterxml.jackson.databind.node.ObjectNode input)
+                || operation == null || !operation.matches("[A-Za-z0-9._:-]{1,128}")
+                || revision == null || !revision.matches("[A-Za-z0-9._:-]{1,128}")
+                || input.path("tenantId").asLong()!=parent.tenantId()
+                || input.path("userId").asLong()!=parent.createdBy())
+            throw new IllegalArgumentException("Invalid child command binding");
+        input.putObject("checkpointParent").put("taskCode",parent.taskCode())
+                .put("operation",operation).put("revision",revision);
+        // The existing tenant/task_code constraint is the uniqueness barrier. Compare
+        // the entire persisted JSONB including the source key even on a digest match.
+        String code;
+        try {
+            byte[] key = (parent.tenantId()+"\n"+parent.taskCode()+"\n"+operation).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            code = "ck1-" + java.util.HexFormat.of().formatHex(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(key));
+        } catch (java.security.NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException(unavailable);
+        }
+        var same = asyncTaskMapper.matchesChild(parent.tenantId(),parent.createdBy(),code,input);
+        if (Boolean.FALSE.equals(same)) throw new IllegalStateException("Child operation conflicts with its original input");
+        if (same == null) {
+            if (asyncTaskMapper.archived(parent.tenantId(),code))
+                throw new IllegalStateException("Child operation already archived");
+            insertTask(request,parent.tenantId(),parent.createdBy(),code);
+        }
+        return code;
+    }
+
+    private AsyncTaskDTO insertTask(AsyncTaskSubmitRequest request, Long tenantId, Long userId, String code) {
         // Validate executor exists
         if (!executorRegistry.containsKey(request.getTaskType())) {
             throw new MetaServiceException("No executor registered for task type: " + request.getTaskType());
         }
 
-        // Create task record
-        AsyncTask task = new AsyncTask();
-        task.setTenantId(tenantId);
-        task.setTaskCode(UlidGenerator.generate());
-        task.setTaskType(request.getTaskType());
-        task.setTaskName(request.getTaskName());
-        task.setStatus(AsyncTask.STATUS_PENDING);
-        task.setPriority(request.getPriority() != null ? request.getPriority() : 5);
-        task.setProgress(0);
-        task.setInputParams(request.getInputParams());
-        task.setRetryCount(0);
-        task.setMaxRetries(request.getMaxRetries() != null ? request.getMaxRetries() : 3);
-        task.setCreatedBy(userId);
-        task.setCreatedAt(Instant.now());
-        task.setTimeoutSeconds(request.getTimeoutSeconds() != null ? request.getTimeoutSeconds() : 3600);
-
-        asyncTaskMapper.insert(task);
-
-        log.info("Async task submitted: code={}, type={}, name={}",
-                task.getTaskCode(), task.getTaskType(), task.getTaskName());
-
-        // Kick off async execution via self-proxy (required for @Async to work).
-        // Deferred to after-commit when inside a transaction: see triggerExecution.
-        triggerExecution(task.getId(), tenantId);
-
-        return toDTO(task);
+        return toDTO(AsyncTaskSubmissionCatalog.persist(asyncTaskMapper,dispatcher,request,tenantId,userId,code));
     }
 
     /**
@@ -222,6 +282,7 @@ public class AsyncTaskServiceImpl {
      * Cancel a pending or running task.
      */
     public AsyncTaskDTO cancelTask(String taskCode) {
+        if (clustered()) throw new MetaServiceException("Managed task mutation is disabled");
         AsyncTask task = asyncTaskMapper.findByTaskCode(taskCode);
         if (task == null) {
             throw new MetaServiceException("Async task not found: " + taskCode);
@@ -230,17 +291,24 @@ public class AsyncTaskServiceImpl {
             throw new MetaServiceException("Task cannot be cancelled in status: " + task.getStatus());
         }
 
-        if (asyncTaskMapper.cancelActive(task.getId(), task.getTenantId()) != 1) {
+        String expectedToken = task.getExecutionToken();
+        if (asyncTaskMapper.cancelActive(task.getId(), task.getTenantId(), task.getStatus(), expectedToken) != 1) {
             throw new MetaServiceException("Task changed before cancellation: " + taskCode);
         }
         task.setStatus(AsyncTask.STATUS_CANCELLED);
         task.setCancelledAt(Instant.now());
 
-        // Interrupt the running thread if applicable
-        Thread taskThread = runningTaskThreads.remove(taskCode);
-        if (taskThread != null) {
-            taskThread.interrupt();
-            log.info("Interrupted running task thread: code={}", taskCode);
+        if (expectedToken != null) {
+            Runnable notifyOwner = () -> {
+                Execution owner = executions.get(expectedToken);
+                if (owner != null && owner.id.equals(task.getId()) && owner.tenant.equals(task.getTenantId()))
+                    owner.stop(Signal.CANCEL_REQUESTED);
+            };
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override public void afterCommit() { notifyOwner.run(); }
+                });
+            } else if (!TransactionSynchronizationManager.isActualTransactionActive()) notifyOwner.run();
         }
 
         log.info("Async task cancelled: code={}", taskCode);
@@ -251,6 +319,7 @@ public class AsyncTaskServiceImpl {
      * Delete a completed/failed/cancelled task record.
      */
     public void deleteTask(String taskCode) {
+        if (clustered()) throw new MetaServiceException("Managed task mutation is disabled");
         // Reachable pre-context via the plugin-import accessor during bootstrap —
         // explicit scope (tenant-exemption W3, found by the W5 real-stack gate).
         MetaContext.runWithoutTenantFilter(() -> {
@@ -267,7 +336,8 @@ public class AsyncTaskServiceImpl {
                             task.getCreatedAt().plus(DomainExportTaskService.ARTIFACT_RETENTION)))) {
                 throw com.auraboot.framework.exception.BusinessException.i18n("export.domain_task_retained");
             }
-            asyncTaskMapper.deleteById(task.getId());
+            if (asyncTaskMapper.deleteUnprotected(task.getId(),task.getTenantId(),taskCode)!=1)
+                throw new MetaServiceException("Task changed or checkpoint evidence is retained");
             log.info("Async task deleted: code={}", taskCode);
         });
     }
@@ -286,16 +356,7 @@ public class AsyncTaskServiceImpl {
      * or a direct REST submit with no surrounding tx) we trigger immediately.</p>
      */
     private void triggerExecution(Long taskId, Long tenantId) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    self.executeTaskAsync(taskId, tenantId);
-                }
-            });
-        } else {
-            self.executeTaskAsync(taskId, tenantId);
-        }
+        AsyncTaskSubmissionCatalog.signal(dispatcher,taskId,tenantId);
     }
 
     /**
@@ -305,6 +366,7 @@ public class AsyncTaskServiceImpl {
      */
     @Async("asyncTaskExecutor")
     public void executeTaskAsync(Long taskId, Long tenantId) {
+        if (clustered()) return;
         // The trusted registry lookup can run after restart with no caller identity.
         // Verify the persisted tenant before claiming or exposing the job to an executor.
         AsyncTask task = MetaContext.runWithoutTenantFilter(() -> asyncTaskMapper.selectById(taskId));
@@ -328,18 +390,36 @@ public class AsyncTaskServiceImpl {
             return;
         }
 
+        var reserved = runtime.reserve(ASYNC_TASK);
+        if (reserved.isEmpty()) return;
+        try (var permit = reserved.get()) {
+            claimAndExecute(task, tenantId, permit);
+        }
+    }
+
+    private void claimAndExecute(AsyncTask candidate, Long tenantId, RuntimeLifecycle.Reservation permit) {
+        Long taskId = candidate.getId();
+        AsyncTask task;
         // Claim once even if after-commit dispatch and recovery race.
         String token = UUID.randomUUID().toString();
-        if (MetaContext.runWithoutTenantFilter(() -> asyncTaskMapper.claimPending(task.getId(), tenantId, token)) != 1) return;
-        task.setExecutionToken(token);
-        Execution execution = new Execution(taskId, tenantId, token, Thread.currentThread(),
-                new java.util.concurrent.atomic.AtomicBoolean(true));
+        try {
+            if (MetaContext.runWithoutTenantFilter(() -> asyncTaskMapper.claimPending(taskId, tenantId, token)) != 1) return;
+            task = MetaContext.runWithoutTenantFilter(() -> asyncTaskMapper.selectById(taskId));
+            if (task == null || !tenantId.equals(task.getTenantId()) || !token.equals(task.getExecutionToken())
+                    || !AsyncTask.STATUS_RUNNING.equals(task.getStatus())
+                    || MetaContext.runWithoutTenantFilter(() -> asyncTaskMapper.liveExecution(taskId, tenantId, token)) == null
+                    || !permit.start()) {
+                MetaContext.runWithoutTenantFilter(() -> asyncTaskMapper.releaseUnstarted(taskId, tenantId, token));
+                return;
+            }
+        } catch (RuntimeException uncertain) {
+            permit.unknown();
+            unresolved.put(token, new Unstarted(taskId, tenantId, permit));
+            throw uncertain;
+        }
+        Execution execution = new Execution(taskId, tenantId, token);
         executions.put(token, execution);
-        task.setStatus(AsyncTask.STATUS_RUNNING);
-        task.setStartedAt(Instant.now());
-
-        // Register thread for cancellation support
-        runningTaskThreads.put(task.getTaskCode(), Thread.currentThread());
+        boolean publishing = false;
 
         try {
             AsyncTaskExecutor executor = executorRegistry.get(task.getTaskType());
@@ -349,7 +429,7 @@ public class AsyncTaskServiceImpl {
             }
             // Create a progress callback that persists to DB
             AsyncTaskExecutor.ProgressCallback callback = (percentage, message) -> {
-                if (MetaContext.runWithoutTenantFilter(() -> asyncTaskMapper.updateOwnedProgress(task.getId(), tenantId, token,
+                if (execution.stopped() || MetaContext.runWithoutTenantFilter(() -> asyncTaskMapper.updateOwnedProgress(task.getId(), tenantId, token,
                         Math.max(0, Math.min(percentage, 99)), message)) != 1) {
                     throw new IllegalStateException("Async task execution lease is no longer owned");
                 }
@@ -358,27 +438,21 @@ public class AsyncTaskServiceImpl {
             // Execute with timeout awareness
             AsyncTaskResult result;
             var identity=new AsyncTaskExecutionContext.Snapshot(task.getId(),task.getTaskCode(),task.getTenantId(),task.getCreatedBy(),token);
-            try (var scope = AsyncTaskExecutionContext.enter(identity)) {
+            try (var scope = AsyncTaskExecutionContext.enter(identity, execution::stopped, task.getInputParams(), asyncTaskMapper)) {
                 result = executor.execute(task.getInputParams(), callback);
             }
 
-            if (Thread.currentThread().isInterrupted()) {
-                // Task was cancelled during execution
-                task.setStatus(AsyncTask.STATUS_CANCELLED);
-                task.setCancelledAt(Instant.now());
-                finishOwnedTask(task);
-                log.info("Task execution interrupted (cancelled): code={}", task.getTaskCode());
-                return;
-            }
+            if (execution.stopped()) return;
 
             if (result.isSuccess()) {
+                publishing = true;
                 task.setStatus(AsyncTask.STATUS_COMPLETED);
                 task.setProgress(100);
                 task.setProgressMessage("Completed");
                 task.setResultData(result.getData());
                 task.setCompletedAt(Instant.now());
                 if(result.getTransactionalCompletion()!=null) {
-                    try(var scope=AsyncTaskExecutionContext.enter(identity)) {
+                    try(var scope=AsyncTaskExecutionContext.enter(identity, execution::stopped, task.getInputParams(), null)) {
                         if(!completions.complete(task,result.getTransactionalCompletion())) return;
                     }
                 } else if (finishOwnedTask(task) != 1) return;
@@ -388,22 +462,17 @@ public class AsyncTaskServiceImpl {
             }
 
         } catch (Exception e) {
-            if (Thread.currentThread().isInterrupted()) {
-                task.setStatus(AsyncTask.STATUS_CANCELLED);
-                task.setCancelledAt(Instant.now());
-                finishOwnedTask(task);
-                log.info("Task execution interrupted by cancellation: code={}", task.getTaskCode());
-            } else {
-                log.error("Async task execution failed: code={}, type={}",
-                        task.getTaskCode(), task.getTaskType(), e);
-                handleFailure(task, e.getMessage(), AsyncTaskFailureClassifier.isRetryable(e));
+            if (execution.stopped()) return;
+            if (publishing && !(e instanceof AsyncTaskCompletionService.PublicationRejected)) {
+                // A failed commit response cannot establish rollback. Never enqueue a second execution here.
+                log.warn("Async publication requires reconciliation: id={}", taskId);
+                return;
             }
+            log.error("Async execution failed: id={}, type={}", taskId, task.getTaskType(), e);
+            handleFailure(task, e.getMessage(), AsyncTaskFailureClassifier.isRetryable(e));
         } finally {
-            synchronized (execution) {
-                execution.active().set(false);
-                executions.remove(token);
-            }
-            runningTaskThreads.remove(task.getTaskCode(), Thread.currentThread());
+            execution.exit();
+            executions.remove(token, execution);
         }
     }
 
@@ -415,15 +484,10 @@ public class AsyncTaskServiceImpl {
      */
     @Scheduled(fixedDelay = 21600000) // 6 hours
     public void cleanupOldTasks() {
+        if (clustered()) return;
         // @Scheduled thread: explicit scope (tenant-exemption W3, missed in W3b).
         MetaContext.runWithoutTenantFilter(() -> {
-            Instant cutoff = Instant.now().minusSeconds(7 * 24 * 3600);
-            LambdaQueryWrapper<AsyncTask> wrapper = new LambdaQueryWrapper<>();
-            wrapper.in(AsyncTask::getStatus,
-                    AsyncTask.STATUS_COMPLETED, AsyncTask.STATUS_FAILED, AsyncTask.STATUS_CANCELLED);
-            wrapper.lt(AsyncTask::getCreatedAt, cutoff);
-
-            int deleted = asyncTaskMapper.delete(wrapper);
+            int deleted = asyncTaskMapper.cleanupUnprotected();
             if (deleted > 0) {
                 log.info("Cleaned up {} old async tasks (older than 7 days)", deleted);
             }
@@ -457,7 +521,7 @@ public class AsyncTaskServiceImpl {
             task.setProgressMessage("Retry " + task.getRetryCount() + "/" + task.getMaxRetries());
             if (finishOwnedTask(task) != 1) return;
 
-            // Re-submit for execution via self-proxy
+            // Re-submit for execution via dispatcher
             triggerExecution(task.getId(), task.getTenantId());
         } else {
             failTask(task, errorMessage);

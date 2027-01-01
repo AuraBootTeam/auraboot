@@ -35,6 +35,13 @@ public class AuraBootScheduledTaskJobHandler {
             throw new BusinessException("Scheduled task not found for XXL-JOB payload: " + payload.getTaskPid());
         }
 
+        if (!Boolean.TRUE.equals(task.getEnabled()) || !"xxl".equals(task.getSchedulerType())
+                || !"synced".equals(task.getExternalSyncStatus())
+                || payload.getDefinitionRevision() == null
+                || !payload.getDefinitionRevision().equals(task.getDefinitionRevision())
+                || !java.util.Objects.equals(payload.getTenantId(), task.getTenantId())) {
+            throw new BusinessException("Inactive or stale XXL-JOB definition");
+        }
         taskExecutor.execute(task);
     }
 

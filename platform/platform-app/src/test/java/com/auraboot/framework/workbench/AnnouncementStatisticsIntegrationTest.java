@@ -5,6 +5,7 @@ import com.auraboot.framework.auth.dto.CustomUserDetails;
 import com.auraboot.framework.common.util.UniqueIdGenerator;
 import com.auraboot.framework.integration.BaseIntegrationTest;
 import com.auraboot.framework.permission.service.UserPermissionService;
+import com.auraboot.framework.workbench.mapper.AnnouncementReleaseMapper;
 import com.auraboot.framework.workbench.mapper.AnnouncementStatisticsMapper;
 import com.auraboot.framework.workbench.service.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -43,6 +44,7 @@ class AnnouncementStatisticsIntegrationTest extends BaseIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired AnnouncementLifecycleService lifecycle;
     @Autowired AnnouncementReleaseService releases;
+    @Autowired AnnouncementReleaseMapper releaseMapper;
     @Autowired AnnouncementReaderService readers;
     @Autowired AnnouncementStatisticsService statistics;
     @Autowired AnnouncementStatisticsExportSource exports;
@@ -429,6 +431,28 @@ class AnnouncementStatisticsIntegrationTest extends BaseIntegrationTest {
             releases.perform(claim);
         }
         throw new AssertionError("The exact owned recovery fixture was not claimed");
+    }
+
+    @Test void releaseClaimCannotCrossScopeOrBlockAfterExpiry() {
+        String version=(String)acceptRecoveryFixture().get("versionPid");
+        long tenant=getTestTenant().getId();
+        assertThat(MetaContext.runWithoutTenantFilter(() -> releaseMapper.claimScoped(Long.MAX_VALUE))).isNull();
+        assertThat(jdbc.queryForObject("SELECT attempts FROM ab_announcement_release WHERE tenant_id=? AND version_pid=?",
+                Integer.class,tenant,version)).isZero();
+        var claim=claimRecoveryFixture(version);
+        assertThat(jdbc.update("""
+                UPDATE ab_announcement_release SET lease_until=clock_timestamp()-interval '1 second'
+                WHERE tenant_id=? AND version_pid=? AND status='running'
+                """,tenant,version)).isOne();
+        releases.fail(claim,"blocked","EXECUTION_FAILURE");
+        assertThat(jdbc.queryForObject("SELECT status FROM ab_announcement_release WHERE tenant_id=? AND version_pid=?",
+                String.class,tenant,version)).isEqualTo("running");
+        var next=claimRecoveryFixture(version);
+        assertThat(((Number)next.get("fencing_token")).longValue())
+                .isGreaterThan(((Number)claim.get("fencing_token")).longValue());
+        releases.perform(next);
+        assertThat(jdbc.queryForObject("SELECT status FROM ab_announcement_release WHERE tenant_id=? AND version_pid=?",
+                String.class,tenant,version)).isEqualTo("succeeded");
     }
 
     @Test void publicationRecoveryFencesOldWorkersAndKeepsTheOriginalVersionActorAndWindow() throws Exception {
@@ -912,6 +936,135 @@ class AnnouncementStatisticsIntegrationTest extends BaseIntegrationTest {
                 getTestTenant().getId(),pid)).isZero();
     }
 
+    @Test void concurrentExportPublicationsSurviveRenewalContention() throws Exception {
+        importExportTranslations();
+        org.springframework.context.i18n.LocaleContextHolder.setLocale(Locale.US);
+        String snapshot=(String)statistics.capture(publish(),AnnouncementStatistics.Filters.all()).get("snapshotToken");
+        long tenant=getTestTenant().getId(),actor=getTestUser().getId();
+        var pool=Objects.requireNonNull(jdbc.getDataSource()).unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        var peak=new java.util.concurrent.atomic.AtomicInteger();
+        var publications=new java.util.concurrent.ConcurrentLinkedQueue<Long>();
+        var timings=new org.springframework.transaction.TransactionExecutionListener() {
+            final ThreadLocal<Long> start=new ThreadLocal<>();
+            public void beforeBegin(org.springframework.transaction.TransactionExecution tx) {
+                if (tx.getTransactionName().endsWith("AsyncTaskCompletionService.complete"))
+                    start.set(System.nanoTime());
+            }
+            public void afterCommit(org.springframework.transaction.TransactionExecution tx,Throwable failure) {
+                if (tx.getTransactionName().endsWith("AsyncTaskCompletionService.complete")) {
+                    if (failure==null) publications.add(System.nanoTime()-start.get());
+                    start.remove();
+                }
+            }
+        };
+        var manager=(org.springframework.transaction.ConfigurableTransactionManager)transactions;
+        record Wave(java.util.concurrent.CountDownLatch arrived,java.util.concurrent.CountDownLatch go) {}
+        var wave=new java.util.concurrent.atomic.AtomicReference<Wave>();
+        String prefix="exports/"+tenant+"/"+actor+"/";
+        org.mockito.Mockito.doAnswer(call->{
+            var current=wave.get();
+            if(current!=null && call.<String>getArgument(0).startsWith(prefix)) {
+                current.arrived().countDown();
+                if(!current.go().await(45,java.util.concurrent.TimeUnit.SECONDS))
+                    throw new IllegalStateException("Export barrier timeout");
+            }
+            return call.callRealMethod();
+        }).when(privateStorage).upload(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any(java.io.InputStream.class),
+                org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyString());
+        int workers=4,rounds=16;
+        var exportsSeen=new HashSet<String>();
+        var keys=new HashSet<String>();
+        var renewals=new ArrayList<Long>();
+        long scheduledMs=0;
+        var monitor=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+        var heartbeat=java.util.concurrent.Executors.newSingleThreadExecutor();
+        monitor.scheduleAtFixedRate(()->peak.accumulateAndGet(pool.getHikariPoolMXBean().getActiveConnections(),Math::max),
+                0,5,java.util.concurrent.TimeUnit.MILLISECONDS);
+        manager.addListener(timings);
+        try {
+            for(int round=0;round<rounds;round++) {
+                var current=new Wave(new java.util.concurrent.CountDownLatch(workers),new java.util.concurrent.CountDownLatch(1));
+                wave.set(current);
+                List<String> ids;
+                try {
+                    ids=new TransactionTemplate(transactions).execute(tx->{
+                        var batch=new ArrayList<String>();
+                        for(int n=0;n<workers;n++) batch.add(exportTasks.submit(AnnouncementStatisticsExportSource.CODE,snapshot).getPid());
+                        return batch;
+                    });
+                    assertThat(current.arrived().await(20,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                    assertThat(ids).doesNotHaveDuplicates();
+                    String active="""
+                            SELECT count(*) FROM ab_async_task WHERE tenant_id=? AND status='running' AND task_type='domain-export'
+                            AND input_params->>'exportTaskPid' IN (?,?,?,?) AND lease_until>?::timestamptz+interval '90 seconds'
+                            """;
+                    if(round==0) {
+                        var floor=jdbc.queryForObject("SELECT clock_timestamp()",java.sql.Timestamp.class);
+                        long started=System.nanoTime();
+                        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(23)).until(()->
+                                jdbc.queryForObject(active,Integer.class,tenant,ids.get(0),ids.get(1),ids.get(2),ids.get(3),floor)==workers);
+                        scheduledMs=(System.nanoTime()-started)/1_000_000;
+                    }
+                    var floor=jdbc.queryForObject("SELECT clock_timestamp()",java.sql.Timestamp.class);
+                    var renewal=new TransactionTemplate(transactions).execute(tx->{
+                        Integer blocker=jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class);
+                        jdbc.queryForObject("""
+                                SELECT id FROM ab_async_task WHERE tenant_id=? AND status='running' AND task_type='domain-export'
+                                AND input_params->>'exportTaskPid'=? FOR UPDATE
+                                """,Long.class,tenant,ids.get(0));
+                        var future=heartbeat.submit(()->{
+                            long start=System.nanoTime();
+                            backgroundTasks.renewExecutionLeases();
+                            return System.nanoTime()-start;
+                        });
+                        org.awaitility.Awaitility.await().pollInSameThread().pollInterval(Duration.ofMillis(10))
+                                .atMost(Duration.ofMillis(800)).until(()->jdbc.queryForObject("""
+                                    SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                                    WHERE datname=current_database() AND ?=ANY(pg_blocking_pids(pid)))
+                                    """,Boolean.class,blocker));
+                        return future;
+                    });
+                    renewals.add(renewal.get(3,java.util.concurrent.TimeUnit.SECONDS));
+                    assertThat(jdbc.queryForObject(active,Integer.class,tenant,ids.get(0),ids.get(1),ids.get(2),ids.get(3),floor)).isEqualTo(workers);
+                } finally {
+                    current.go().countDown();
+                }
+                for(String pid:ids) {
+                    assertThat(exportsSeen.add(pid)).isTrue();
+                    org.awaitility.Awaitility.await().pollInSameThread().pollInterval(Duration.ofMillis(20))
+                        .atMost(Duration.ofSeconds(10)).until(()->jdbc.queryForObject("""
+                            SELECT count(*) FROM ab_async_task q JOIN ab_export_task e
+                            ON q.tenant_id=e.tenant_id AND q.task_code=e.request_params->>'asyncTaskCode'
+                            JOIN ab_domain_export_attempt a ON e.tenant_id=a.tenant_id AND e.pid=a.export_task_pid
+                            WHERE e.pid=? AND e.tenant_id=? AND e.created_by=? AND q.created_by=e.created_by
+                            AND q.status='completed' AND q.execution_token IS NULL AND q.lease_until IS NULL AND q.retry_count=0
+                            AND e.status='completed' AND e.file_key=a.file_key AND e.xmin=q.xmin AND a.cleaned_at IS NULL
+                            """,Integer.class,pid,tenant,actor)==1);
+                    var stored=exportRegistry.findByPid(pid);
+                    assertThat(keys.add(stored.getFileKey())).isTrue();
+                    try(var file=privateStorage.download(stored.getFileKey())) {
+                        var bytes=file.readAllBytes();
+                        assertThat(bytes.length).isEqualTo(stored.getFileSize().intValue());
+                        assertThat(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)))
+                                .isEqualTo(stored.getRequestParams().required("checksumSha256").asText());
+                    }
+                }
+            }
+        } finally {
+            manager.getTransactionExecutionListeners().remove(timings);
+            monitor.shutdownNow();
+            heartbeat.shutdownNow();
+        }
+        assertThat(publications).hasSize(workers*rounds);
+        assertThat(Collections.max(publications)).isLessThan(Duration.ofSeconds(1).toNanos());
+        assertThat(Collections.max(renewals)).isLessThan(Duration.ofSeconds(3).toNanos());
+        var evidence=java.nio.file.Path.of(System.getenv("AURA_EVIDENCE_ROOT"),"measurements");
+        java.nio.file.Files.createDirectories(evidence);
+        java.nio.file.Files.writeString(evidence.resolve("export-load.json"),json.writeValueAsString(
+                Map.of("workers",workers,"rounds",rounds,"objects",keys.size(),"initialHeartbeatMs",scheduledMs,
+                        "publicationNs",publications,"renewalNs",renewals,"poolLimit",pool.getMaximumPoolSize(),"observedPeak",peak.get())));
+    }
+
     private com.auraboot.framework.meta.entity.ExportTask completedPrivateExport() {
         String version=publish();String token=(String)statistics.capture(version,AnnouncementStatistics.Filters.all()).get("snapshotToken");
         var submitted=new TransactionTemplate(transactions).execute(state->exportTasks.submit(AnnouncementStatisticsExportSource.CODE,token));
@@ -949,9 +1102,9 @@ class AnnouncementStatisticsIntegrationTest extends BaseIntegrationTest {
     @Test void canceledUploadCannotPublishAndRetainedCleanupRetriesRemoveAnObjectThatArrivesAfterCleanup() throws Exception {
         importExportTranslations();org.springframework.context.i18n.LocaleContextHolder.setLocale(Locale.US);
         var paused=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
-        var completed=new java.util.concurrent.CountDownLatch(1);var uploaded=new java.util.concurrent.CountDownLatch(1);
+        var uploaded=new java.util.concurrent.CountDownLatch(1);
         var armed=new java.util.concurrent.atomic.AtomicBoolean(true);var key=new java.util.concurrent.atomic.AtomicReference<String>();
-        var completionAccepted=new java.util.concurrent.atomic.AtomicReference<Boolean>();
+        var publicationCalls=new java.util.concurrent.atomic.AtomicInteger();
         String prefix="exports/"+getTestTenant().getId()+"/"+getTestUser().getId()+"/";
         org.mockito.Mockito.doAnswer(call->{
             String candidate=call.getArgument(0);
@@ -972,8 +1125,8 @@ class AnnouncementStatisticsIntegrationTest extends BaseIntegrationTest {
         org.mockito.Mockito.doAnswer(call->{
             var task=(com.auraboot.framework.meta.entity.AsyncTask)call.getArgument(0);
             boolean owned=key.get()!=null && key.get().contains("/"+task.getInputParams().path("exportTaskPid").asText()+"/");
-            try {Object result=call.callRealMethod();if(owned) completionAccepted.set((Boolean)result);return result;}
-            finally {if(owned) completed.countDown();}
+            if (owned) publicationCalls.incrementAndGet();
+            return call.callRealMethod();
         }).when(queueCompletion).complete(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(Runnable.class));
         try {
             String version=publish(),token=(String)statistics.capture(version,AnnouncementStatistics.Filters.all()).get("snapshotToken");
@@ -1004,8 +1157,14 @@ class AnnouncementStatisticsIntegrationTest extends BaseIntegrationTest {
             assertThat(java.nio.file.Files.exists(java.nio.file.Path.of((String)attempt.get("temp_path")))).isFalse();
             assertThat(jdbc.queryForObject("SELECT cleanup_count FROM ab_domain_export_attempt WHERE tenant_id=? AND pid=?",Integer.class,getTestTenant().getId(),attemptPid)).isEqualTo(2);
             release.countDown();assertThat(uploaded.await(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            assertThat(completed.await(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            assertThat(completionAccepted.get()).isFalse();assertThat(privateStorage.exists(key.get())).isTrue();
+            // The cancellation signal now stops publication before the completion proxy.
+            var attempts = (java.util.Map<?,?>) org.springframework.test.util.ReflectionTestUtils.getField(
+                    backgroundTasks,"executions");
+            String tokenId = jdbc.queryForObject("SELECT execution_token FROM ab_domain_export_attempt WHERE pid=? AND tenant_id=?",
+                    String.class,attemptPid,getTestTenant().getId());
+            assertThat(tokenId).isNotBlank();
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(15)).until(() -> !attempts.containsKey(tokenId));
+            assertThat(publicationCalls).hasValue(0);assertThat(privateStorage.exists(key.get())).isTrue();
             try(var lateObject=privateStorage.download(key.get())) {assertThat(lateObject.readAllBytes()).isEqualTo(expectedBytes);}
             assertThat(exportRegistry.findByPid(task.getPid()).getFileKey()).isNull();
             assertThat(exportTasks.status(task.getPid()).getStatus()).isEqualTo("cancelled");

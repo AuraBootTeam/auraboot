@@ -56,12 +56,17 @@ class AuraBootScheduledTaskJobHandlerTest {
         ScheduledTask task = new ScheduledTask();
         task.setPid("task-1");
         task.setTenantId(1L);
+        task.setEnabled(true);
+        task.setSchedulerType("xxl");
+        task.setExternalSyncStatus("synced");
+        task.setDefinitionRevision(3L);
         when(taskMapper.findByPid("task-1")).thenReturn(task);
 
         handler.execute("""
                 {
                   "taskPid": "task-1",
                   "tenantId": 1,
+                  "definitionRevision": 3,
                   "traceId": "trace-1",
                   "triggerType": "scheduled",
                   "params": {"source":"test"},
@@ -72,6 +77,28 @@ class AuraBootScheduledTaskJobHandlerTest {
 
         verify(taskMapper).findByPid("task-1");
         verify(taskExecutor).execute(task);
+    }
+
+    @Test
+    void rejectsLegacyPayloadStaleRevisionWrongTenantAndInactiveOwner() {
+        var task = new ScheduledTask();
+        task.setTenantId(7L);
+        task.setDefinitionRevision(3L);
+        task.setEnabled(true);
+        task.setSchedulerType("xxl");
+        task.setExternalSyncStatus("synced");
+        when(taskMapper.findByPid("p")).thenReturn(task);
+        String valid = "{\"taskPid\":\"p\",\"tenantId\":7,\"definitionRevision\":3}";
+        for (String invalid : java.util.List.of("{\"taskPid\":\"p\",\"tenantId\":7}",
+                valid.replace(":3",":2"),valid.replace(":7",":8"))) {
+            assertThatThrownBy(()->handler.execute(invalid)).hasMessageContaining("stale");
+        }
+        task.setSchedulerType("local");
+        assertThatThrownBy(()->handler.execute(valid)).hasMessageContaining("stale");
+        task.setSchedulerType("xxl");
+        task.setEnabled(false);
+        assertThatThrownBy(()->handler.execute(valid)).hasMessageContaining("stale");
+        verifyNoInteractions(taskExecutor);
     }
 
     @Test

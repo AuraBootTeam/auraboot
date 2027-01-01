@@ -37,6 +37,23 @@ aura:
       # remaining keys: see XxlJobProperties
 ```
 
+## Definition revisions and rollout
+
+Apply OSS migration `V20261229233000__scheduler_definition_history.sql` before
+starting the revised engine. Stop older executors and pause remote triggers
+during the upgrade. Refresh enabled jobs through the XXL engine and confirm
+the binding is synced before resuming delivery. The job payload now includes
+`definitionRevision` and the original tenant scope. The handler rejects older
+payloads, inactive jobs, stale revisions and mismatched tenants. Refresh the
+remote registration instead of replaying an old payload.
+
+The external owner and executor app are bound before publishing the job.
+An edit may race the remote call. Only the matching revision may record the
+response. A stale remote request can still reach the admin server, so inspect
+its actual job configuration after a timeout or concurrent edit. Reconcile
+disabled and deleted jobs separately. Startup reload enumerates enabled jobs
+only. Switching back to Local requires explicit ownership reconciliation.
+
 ## License notice
 
 Adding this module to a distribution makes the combined work subject to

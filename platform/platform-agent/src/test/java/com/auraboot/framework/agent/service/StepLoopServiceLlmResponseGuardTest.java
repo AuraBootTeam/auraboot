@@ -496,7 +496,7 @@ class StepLoopServiceLlmResponseGuardTest {
     private StepLoopService newService(DynamicDataMapper dynamicDataMapper,
                                        AgentApprovalGateService approvalGate,
                                        ToolLoopService toolLoopService) {
-        return new StepLoopService(
+        return new StepLoopService(org.mockito.Mockito.mock(AgentRunTerminalStore.class),
                 toolLoopService,
                 dynamicDataMapper,
                 new ObjectMapper().registerModule(new JavaTimeModule()),

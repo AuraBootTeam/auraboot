@@ -223,14 +223,15 @@ public class PlanService {
     /**
      * Save plan to ab_agent_run.execution_plan.
      */
-    void persistPlan(String runPid, List<AgentPlanStep> plan, int currentStep) {
+    void persistPlan(Long tenantId, String runPid, List<AgentPlanStep> plan, int currentStep) {
         try {
             String planJson = objectMapper.writeValueAsString(plan);
             Map<String, Object> data = new HashMap<>();
             data.put("execution_plan", planJson);
             data.put("current_step", currentStep);
             data.put("updated_at", LocalDateTime.now());
-            int updated = dynamicDataMapper.updateWithJsonb("ab_agent_run", data, Map.of("pid", runPid),
+            int updated = dynamicDataMapper.updateWithJsonb("ab_agent_run", data,
+                    Map.of("tenant_id", tenantId, "pid", runPid, "run_status", "running"),
                     Set.of("execution_plan"));
             if (updated <= 0) {
                 throw new IllegalStateException(

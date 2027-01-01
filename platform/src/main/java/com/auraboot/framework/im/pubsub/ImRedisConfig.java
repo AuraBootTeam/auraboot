@@ -23,10 +23,12 @@ public class ImRedisConfig {
     @Bean
     public RedisMessageListenerContainer imRedisListenerContainer(
             RedisConnectionFactory connectionFactory,
-            RedisBroadcaster redisBroadcaster) {
+            RedisBroadcaster redisBroadcaster, ImPresenceProbe presence) {
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         container.setConnectionFactory(connectionFactory);
         container.addMessageListener(redisBroadcaster, new ChannelTopic(RedisBroadcaster.CHANNEL));
+        container.addMessageListener(presence, new ChannelTopic(ImPresenceProbe.REQUEST));
+        container.addMessageListener(presence, new ChannelTopic(presence.replyChannel()));
         return container;
     }
 }

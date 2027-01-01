@@ -530,7 +530,7 @@ public class AgentRunService {
                     runUpdate.put("run_model", model);
                 }
                 runUpdate.put("updated_at", LocalDateTime.now());
-                dynamicDataMapper.update("ab_agent_run", runUpdate, Map.of("pid", runPid));
+                dynamicDataMapper.update("ab_agent_run", runUpdate, Map.of("tenant_id",tenantId,"task_id",taskPid,"pid",runPid,"run_status","running"));
             }
 
             runCreated = true;
@@ -548,10 +548,11 @@ public class AgentRunService {
                 String concurrencyMsg = "Concurrency limit: " + activeRuns + "/" + maxConcurrent + " runs active";
                 log.info("Agent '{}' concurrency limit reached ({}/{}), queuing run {}",
                         agentCode, activeRuns, maxConcurrent, runPid);
-                dynamicDataMapper.update("ab_agent_run",
+                int queued = dynamicDataMapper.update("ab_agent_run",
                         Map.of("run_status", "queued", "error_message", concurrencyMsg,
                                 "updated_at", LocalDateTime.now()),
-                        Map.of("pid", runPid));
+                        Map.of("tenant_id",tenantId,"task_id",taskPid,"pid",runPid,"run_status","running"));
+                if (queued == 0) return runLifecycleService.readTerminalOutcome(tenantId,runPid,taskPid);
                 return new RunOutcome.Failed(runPid, concurrencyMsg);
             }
 
@@ -824,7 +825,7 @@ public class AgentRunService {
             runSetupUpdate.put("run_model", model);
             runSetupUpdate.put("metadata", objectMapper.writeValueAsString(runtimeMetadata));
             runSetupUpdate.put("updated_at", LocalDateTime.now());
-            dynamicDataMapper.update("ab_agent_run", runSetupUpdate, Map.of("pid", runPid));
+            dynamicDataMapper.update("ab_agent_run", runSetupUpdate, Map.of("tenant_id",tenantId,"task_id",taskPid,"pid",runPid,"run_status","running"));
 
             // Admission and setup succeeded; persist the execution fact before plan work.
             runLifecycleService.recordExecutionStarted(tenantId, runPid, taskPid);
@@ -855,11 +856,12 @@ public class AgentRunService {
                 planService.validatePlan(plan, tools, runPid);
             }
 
+            runLifecycleService.requireRunning(tenantId, runPid, taskPid);
             // Persist initial plan
-            planService.persistPlan(runPid, plan, startStep);
+            planService.persistPlan(tenantId, runPid, plan, startStep);
 
             // Start heartbeat to keep run alive (updated_at refreshed every 30s)
-            runLifecycleService.startHeartbeat(runPid);
+            runLifecycleService.startHeartbeat(tenantId,runPid,taskPid);
             AgentLoopResult result;
             RunOutcome terminalOutcome;
             try {
@@ -879,7 +881,7 @@ public class AgentRunService {
                         skipApprovalForResumedStep, catalog);
 
                 // Persist final plan state
-                planService.persistPlan(runPid, plan, plan.size());
+                planService.persistPlan(tenantId, runPid, plan, plan.size());
 
                 terminalOutcome = completeRun(tenantId, runPid, taskPid, agentCode, plan, startedAt, result, model);
                 String terminalStatus = terminalOutcome instanceof RunOutcome.Success ? "success"
@@ -902,7 +904,7 @@ public class AgentRunService {
                         terminalStatus); }
                 catch (Exception traceEx) { log.debug("Failed to end trace for run {}: {}", runPid, traceEx.getMessage()); }
             } finally {
-                runLifecycleService.stopHeartbeat(runPid);
+                runLifecycleService.stopHeartbeat(tenantId,runPid,taskPid);
             }
 
             if (terminalOutcome instanceof RunOutcome.Success success && traceCtx != null) {

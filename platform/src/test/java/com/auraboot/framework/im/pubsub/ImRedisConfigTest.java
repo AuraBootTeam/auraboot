@@ -15,7 +15,9 @@ class ImRedisConfigTest {
         RedisConnectionFactory cf = mock(RedisConnectionFactory.class);
         RedisBroadcaster broadcaster = mock(RedisBroadcaster.class);
 
-        RedisMessageListenerContainer container = config.imRedisListenerContainer(cf, broadcaster);
+        var presence = mock(ImPresenceProbe.class);
+        org.mockito.Mockito.when(presence.replyChannel()).thenReturn("trial");
+        RedisMessageListenerContainer container = config.imRedisListenerContainer(cf, broadcaster, presence);
 
         assertThat(container).isNotNull();
         assertThat(container.getConnectionFactory()).isSameAs(cf);

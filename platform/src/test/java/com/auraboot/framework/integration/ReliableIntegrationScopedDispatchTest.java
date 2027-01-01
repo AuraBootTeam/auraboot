@@ -54,6 +54,17 @@ class ReliableIntegrationScopedDispatchTest {
     }
 
     @Test
+    void drainStopsBothGlobalAndTenantClaims() {
+        var runtime = new com.auraboot.framework.runtime.LocalRuntime();
+        org.springframework.test.util.ReflectionTestUtils.setField(worker, "runtime", runtime);
+        when(registry.consumersFor("commerce.event")).thenReturn(List.of(consumer));
+        runtime.drain();
+        worker.pollAndDispatch();
+        assertThat(worker.dispatchCurrentTenant("commerce", Set.of("commerce.event"), 1).claimed()).isZero();
+        verifyNoInteractions(claims);
+    }
+
+    @Test
     void missingOrUnverifiedFrameCannotClaimWork() {
         MetaContext.clear();
         assertThatThrownBy(() -> worker.dispatchCurrentTenant("commerce", Set.of("commerce.event"), 1))

@@ -25,7 +25,10 @@ public class AnnouncementReleaseWorker {
             if(claim==null || claim.isEmpty()) return;
             // CATCH: this boundary has no transaction; perform has already rolled back before failure evidence is stored.
             try { releases.perform(claim); }
-            catch(AccessDeniedException | BusinessException error) {
+            catch(AnnouncementReleaseAdmission.Denied denied) {
+                // A rejected commit must leave the durable lease for a qualified replacement.
+                throw denied;
+            } catch(AccessDeniedException | BusinessException error) {
                 String reason=failureCode(error);
                 releases.fail(claim,"blocked",reason);
                 log.warn("Announcement release blocked: release={}, reason={}",claim.get("pid"),reason);

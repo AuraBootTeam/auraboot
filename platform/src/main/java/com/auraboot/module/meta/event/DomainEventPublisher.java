@@ -52,8 +52,18 @@ public class DomainEventPublisher {
                                          String modelCode, Map<String, Object> payload,
                                          Long actorId, String actorName,
                                          Map<String, Object> extraMetadata) {
+        publishCommandCompleted(commandCode, operationType, tenantId, recordId, modelCode, payload,
+                actorId, actorName, extraMetadata, null);
+    }
+
+    /** Only the host supplies the server-side ledger ID. Replay must preserve it. */
+    public void publishCommandCompleted(String commandCode, String operationType,
+                                         Long tenantId, String recordId,
+                                         String modelCode, Map<String, Object> payload,
+                                         Long actorId, String actorName,
+                                         Map<String, Object> extraMetadata, Long claimId) {
         var event = new CommandCompletedEvent(
-                tenantId, recordId, modelCode, payload, commandCode, operationType);
+                tenantId, recordId, modelCode, payload, commandCode, operationType, claimId);
         if (actorId != null) {
             event.addMetadata("actorId", actorId);
         }

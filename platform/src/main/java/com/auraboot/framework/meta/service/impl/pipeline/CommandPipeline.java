@@ -18,6 +18,13 @@ import java.util.List;
 @Slf4j
 @Component
 public class CommandPipeline {
+    /** Only the authorized pre-dispatch comparison may issue this signal. */
+    public static final class DeferredVersionConflict extends com.auraboot.framework.exception.CasVersionConflictException {
+        private DeferredVersionConflict() {
+            super("Deferred target version changed", java.util.Map.of("errorCode", "CAS_VERSION_CONFLICT"));
+        }
+    }
+
 
     private final List<CommandPhase> preGuardPhases;
     private final List<CommandPhase> guardedPhases;
@@ -116,9 +123,12 @@ public class CommandPipeline {
         if (ctx.getAuthorizationVerdict() == null || !ctx.getAuthorizationVerdict().isAuthorized()
                 || ctx.getPermitPlan() == null || !ctx.getPermitPlan().isPermitted()) throw deferredDenied();
         Integer expected = ctx.getRequest().getExpectedVersion();
-        if (expected != null && ctx.getTargetRecordVersion() != null
-                && expected.longValue() != ctx.getTargetRecordVersion())
-            throw new com.auraboot.framework.exception.CasVersionConflictException("Deferred target version changed", java.util.Map.of("errorCode", "CAS_VERSION_CONFLICT"));
+        if (expected != null) {
+            if (ctx.getTargetRecordVersion() == null || ctx.getTargetRecordVersion() < 0
+                    || !java.util.Objects.equals(ctx.getPermitPlan().expectedVersion(), ctx.getTargetRecordVersion())
+                    || ctx.getPermitPlan().scope() == null) throw deferredDenied();
+            if (expected.longValue() != ctx.getTargetRecordVersion()) throw new DeferredVersionConflict();
+        }
     }
 
     private void requireDeferredDefinition(CommandPipelineContext ctx, String handlerCode, String modelCode) {

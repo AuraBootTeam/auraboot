@@ -2,6 +2,8 @@ package com.auraboot.framework.meta.service.impl.pipeline.phases;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.dto.AsyncTaskDTO;
+import com.auraboot.framework.meta.service.CommandTaskSubmission;
+import com.auraboot.framework.runtime.RuntimeIdentity;
 import com.auraboot.framework.meta.dto.AsyncTaskSubmitRequest;
 import com.auraboot.framework.meta.dto.CommandExecuteRequest;
 import com.auraboot.framework.meta.dto.DynamicQueryRequest;
@@ -898,6 +900,94 @@ class HandlerPhaseTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("MCP stdio shell executables are forbidden: sh")
                 .hasMessageNotContaining("internalSecretHandlerBean");
+    }
+
+    @Test
+    void clusteredAsyncCommandRequiresApiAndBoundSubmission() throws Exception {
+        var runtime = org.mockito.Mockito.mock(com.auraboot.framework.runtime.RuntimeAdmission.class);
+        ReflectionTestUtils.setField(phase, "runtime", runtime);
+        var handler = new RecordingPluginHandler(PLUGIN_HANDLER_CODE);
+        when(extensionRegistry.getCommandHandler(PLUGIN_HANDLER_CODE)).thenReturn(Optional.of(handler));
+        when(objectMapper.valueToTree(any())).thenAnswer(i -> new ObjectMapper().valueToTree(i.getArgument(0)));
+        MetaContext.setContext(1L, 2L, "user-pid", "tester");
+        var config = Map.<String,Object>of("type", "custom", "handler", PLUGIN_HANDLER_CODE,
+                "handlerParams", Map.of("async", true));
+        ReflectionTestUtils.setField(phase, "asyncTaskService", null);
+        var incarnation = java.util.UUID.randomUUID();
+        var api = new RuntimeIdentity(RuntimeIdentity.Topology.CLUSTER, "node", incarnation,
+                java.util.Set.of(RuntimeIdentity.Role.API));
+        var worker = new RuntimeIdentity(RuntimeIdentity.Topology.CLUSTER, "node", incarnation,
+                java.util.Set.of(RuntimeIdentity.Role.WORKER));
+        var store = org.mockito.Mockito.mock(com.auraboot.framework.meta.service.IdempotencyService.class);
+        when(store.claimScopedIdempotency(any(), any(), any(), any())).thenReturn(null);
+        var claims = new IdempotencyPhase(store);
+        java.util.function.Supplier<CommandPipelineContext> claimed = () -> {
+            var ctx = buildContext(BUSINESS_COMMAND_CODE, "pr_purchase_order", config);
+            claims.execute(ctx);
+            return ctx;
+        };
+        org.assertj.core.api.ThrowableAssert.ThrowingCallable execute = () -> phase.execute(claimed.get());
+        when(runtime.identity()).thenReturn(api);
+        org.assertj.core.api.Assertions.assertThatThrownBy(execute)
+                .hasMessageContaining("Command submission unavailable");
+        CommandTaskSubmission submitter = (task, tenant, user) -> {
+            assertThat(tenant).isEqualTo(1L);
+            assertThat(user).isEqualTo(2L);
+            assertThat(task.getInputParams().path("handlerCode").asText()).isEqualTo(PLUGIN_HANDLER_CODE);
+            return "BOUND";
+        };
+        var forbidden = org.mockito.Mockito.mock(CommandTaskSubmission.class);
+        ReflectionTestUtils.setField(phase, "commandSubmission", forbidden);
+        var unclaimed = buildContext(BUSINESS_COMMAND_CODE, "pr_purchase_order", config);
+        var preview = claimed.get();
+        preview.getRequest().setDryRun(true);
+        var changed = claimed.get();
+        changed.getRequest().setClientRequestId("different");
+        var redirected = claimed.get();
+        redirected.getRequest().setTargetRecordId("po-2");
+        var inline = claimed.get();
+        inline.getRulesByType().put("handler", List.of(new BindingRule()));
+        var uncached = claimed.get();
+        uncached.getExecConfig().put("type", "query");
+        uncached.getExecConfig().put("cacheResult", false);
+        var workflow = claimed.get();
+        workflow.getExecConfig().put("bpmTrigger", Map.of("processKey","test"));
+        var webhook = claimed.get();
+        webhook.getRulesByType().put("webhook", List.of(new BindingRule()));
+        var replay = claimed.get();
+        when(store.claimScopedIdempotency(any(), any(), any(), any())).thenReturn(Map.of("taskCode","OLD"));
+        claims.execute(replay);
+        assertThat(replay.isShortCircuited()).isTrue();
+        when(store.claimScopedIdempotency(any(), any(), any(), any())).thenReturn(null);
+        for (var invalid : List.of(unclaimed, preview, changed, redirected, inline, uncached, workflow, webhook, replay)) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> phase.execute(invalid))
+                    .hasMessageContaining("new direct request claim");
+        }
+        when(extensionRegistry.getSecondaryCommandHandlers(PLUGIN_HANDLER_CODE)).thenReturn(List.of(handler));
+        org.assertj.core.api.Assertions.assertThatThrownBy(execute).hasMessageContaining("exactly one primary");
+        when(extensionRegistry.getSecondaryCommandHandlers(PLUGIN_HANDLER_CODE)).thenReturn(List.of());
+        when(extensionRegistry.getCommandHandler(PLUGIN_HANDLER_CODE)).thenReturn(Optional.empty());
+        org.assertj.core.api.Assertions.assertThatThrownBy(execute).hasMessageContaining("exactly one primary");
+        when(extensionRegistry.getCommandHandler(PLUGIN_HANDLER_CODE)).thenReturn(Optional.of(handler));
+        org.mockito.Mockito.verifyNoInteractions(forbidden);
+        ReflectionTestUtils.setField(phase, "commandSubmission", submitter);
+        var context = claimed.get();
+        phase.execute(context);
+        assertThat(context.getHandlerResults()).containsEntry("taskCode", "BOUND");
+
+        ReflectionTestUtils.setField(phase, "asyncTaskService", asyncTaskService);
+        when(runtime.identity()).thenReturn(worker);
+        org.assertj.core.api.Assertions.assertThatThrownBy(execute)
+                .hasMessageContaining("Command submission unavailable");
+        when(runtime.identity()).thenReturn(api);
+        ReflectionTestUtils.setField(phase, "commandSubmission", (CommandTaskSubmission) (task, tenant, user) -> " ");
+        org.assertj.core.api.Assertions.assertThatThrownBy(execute)
+                .hasMessageContaining("Missing command tracking code");
+        MetaContext.setContext(1L, 3L, "another-pid", "another");
+        org.assertj.core.api.Assertions.assertThatThrownBy(execute)
+                .hasMessageContaining("Command submission unavailable");
+        org.mockito.Mockito.verifyNoInteractions(asyncTaskService);
+        assertThat(handler.capturedContext.get()).isNull();
     }
 
     @Test

@@ -48,6 +48,18 @@ public interface UserSessionMapper extends BaseMapper<UserSession> {
     @Select("SELECT * FROM ab_user_session WHERE pid = #{pid} LIMIT 1")
     UserSession findByPid(@Param("pid") String pid);
 
+    /** Recheck the same login on the writer and hold it until renewal commits. */
+    @Select("""
+            SELECT id FROM ab_user_session
+            WHERE id = #{id} AND pid = #{pid} AND user_id = #{userId}
+              AND tenant_id IS NOT DISTINCT FROM #{tenantId}
+              AND revoked = false AND revoked_at IS NULL
+            FOR UPDATE
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE, timeout = 3)
+    Long lockActiveForRenewal(@Param("id") Long id, @Param("pid") String pid,
+                              @Param("userId") Long userId, @Param("tenantId") Long tenantId);
+
     @Update("UPDATE ab_user_session SET revoked = true, revoked_at = NOW() WHERE id = #{id}")
     int revokeSession(@Param("id") Long id);
 
