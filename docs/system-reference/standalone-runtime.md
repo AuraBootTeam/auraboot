@@ -1,3 +1,8 @@
+---
+type: system-reference
+status: active
+---
+
 # Standalone runtime
 
 Existing installations can leave `aura.runtime.topology` unset. The host accepts `local` and
