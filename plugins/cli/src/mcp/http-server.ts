@@ -78,7 +78,7 @@ export async function startHttpMcpServer(opts: {
       const client = new ApiClient({ token: auth.token, env: opts.env, interactive: false });
       const audit = makeAuditWrapper(auth.ctx, { remoteClient: client });
 
-      const mcpServer = new McpServer({ name: 'aura', version: '2.0.1' });
+      const mcpServer = new McpServer({ name: 'aura', version: '2.0.2' });
       const discovery = await discoverAgent(client);
       buildToolRegistry(client, { profile: requestProfile, agentState: discovery.state }).attachTo(mcpServer, audit);
 

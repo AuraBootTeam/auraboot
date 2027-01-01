@@ -1,6 +1,6 @@
 {
   "name": "@auraboot/cli",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "AuraBoot CLI — the agent-native console: skills, MCP, DSL authoring, plugins, and runtime ops",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.txt",

@@ -25,3 +25,19 @@ To add a customer lot number, add an optional text field to the item, bind it to
 ### Runtime compatibility
 
 The pinned trial image may lack installed localization and command metadata needed for reconciliation. First import and verified upgrade are separate checks. Stop if the plan reports an unknown baseline. Use a runtime with matching resource export support for the upgrade exercise. Never replace a live installation with a fresh import. A workflow application also requires the independently installed BPM runtime.
+
+## Before staging the creator
+
+After the CLI is approved and the versioned Compose files are publicly readable,
+verify the exact creator tarball against the CLI SHA-512 integrity from the
+reviewed npm staging receipt and the intended trial revision.
+
+~~~sh
+export AURA_CLI_ARCHIVE="$DOWNLOADED_CLI_TGZ" AURA_CLI_INTEGRITY="$APPROVED_CLI_INTEGRITY"
+npm test
+npm pack --pack-destination "$OUTPUT_DIR"
+node verify-release.mjs "$CREATOR_TGZ" "$APPROVED_CLI_INTEGRITY" "$TRIAL_REVISION"
+~~~
+
+Use the absolute path to the downloaded CLI. Set CREATOR_TGZ to the resulting archive in OUTPUT_DIR. With neither variable set, local development builds the CLI from source. Supplying only one variable fails. Stop on any mismatch. Keep the verified archive and use its digest for the
+publication review. Rebuilding requires another verification.

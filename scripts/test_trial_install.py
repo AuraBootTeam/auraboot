@@ -53,3 +53,21 @@ class TrialTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 start.install({'mode': 'demo'})
             self.assertFalse((self.root / 'started').exists())
+
+    def test_local_build_compose_and_offline_packager_share_revision(self):
+        import importlib.util
+        from zipfile import ZipFile
+        trial = Path(__file__).resolve().parents[1] / 'distribution/trial'
+        spec = importlib.util.spec_from_file_location('offline', trial / 'package-offline.py')
+        offline = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(offline)
+        archive = self.root / 'images.tar.gz'
+        archive.write_bytes(b'fixture')
+        output = self.root / 'offline.zip'
+        offline.package(archive, output, trial.parents[1])
+        with ZipFile(output) as bundle:
+            compose = bundle.read('auraboot-trial/compose.yaml').decode()
+        build = (trial / 'build.sh').read_text()
+        self.assertIn('trial-${pair#*:}:1.0.0-3', build)
+        for image in ('db', 'core', 'web'):
+            self.assertIn('image: auraboot-local/trial-' + image + ':1.0.0-3', compose)
