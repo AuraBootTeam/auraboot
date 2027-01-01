@@ -93,17 +93,17 @@ try {
   assert.equal(actor.status(), 200);
   assert.equal(String((await actor.json()).data.user.tenantId), tenant);
   const button = name => page.getByRole('button', { name, exact: true }).first();
-  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  const name = page.getByRole('textbox', { name: '名称', exact: true });
   const title = 'Ticket ' + ns;
   const row = page.getByRole('row').filter({ hasText: title });
   await page.goto(web + '/p/' + model);
   await button('新建').click();
   await button('提交').click();
-  await expect(page.getByText('请填写Name', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('请填写名称', { exact: true })).toBeVisible();
   assert.deepEqual(await records(), []);
   await name.fill(title);
   async function select(status) {
-    await page.getByRole('combobox', { name: 'Status' }).click();
+    await page.getByRole('combobox', { name: '状态', exact: true }).click();
     await page.getByRole('option', { name: status, exact: true }).click();
     await button('提交').click();
     await expect(row.getByRole('cell', { name: status, exact: true })).toBeVisible({ timeout: 12000 });
