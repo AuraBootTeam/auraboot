@@ -59,7 +59,8 @@ public class OutboxWriterImpl implements OutboxWriter {
             outboxEvent.setNextRetryAt(Instant.now());
             outboxEvent.setCreatedAt(Instant.now());
 
-            outboxEventMapper.insertEvent(outboxEvent);
+            if (outboxEventMapper.insertEvent(outboxEvent) != 1)
+                throw new IllegalStateException("Outbox insertion did not create exactly one event");
             log.debug("Wrote event {} to outbox for command {}", eventId, commandCode);
         } catch (Exception e) {
             log.error("Failed to write event to outbox: {}", e.getMessage(), e);

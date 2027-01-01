@@ -102,12 +102,16 @@ public interface AnnouncementReleaseMapper {
         UPDATE ab_announcement_release SET status='running',lease_until=clock_timestamp()+INTERVAL '2 minutes',
             fencing_token=fencing_token+1,attempts=attempts+1
         WHERE (tenant_id,pid) IN (SELECT tenant_id,pid FROM ab_announcement_release
-            WHERE scheduled_at<=clock_timestamp() AND next_attempt_at<=clock_timestamp()
+            WHERE (CAST(#{scope} AS bigint) IS NULL OR tenant_id=#{scope})
+              AND scheduled_at<=clock_timestamp() AND next_attempt_at<=clock_timestamp()
               AND (status IN ('queued','retryable_failed') OR (status='running' AND lease_until<=clock_timestamp()))
             ORDER BY scheduled_at,pid FOR UPDATE SKIP LOCKED LIMIT 1)
         RETURNING tenant_id,pid,version_pid,actor_user_id,fencing_token,attempts
         """,affectData=true)
-    Map<String,Object> claim();
+    @Options(flushCache=Options.FlushCachePolicy.TRUE,useCache=false)
+    Map<String,Object> claimScoped(@Param("scope") Long scope);
+
+    default Map<String,Object> claim() { return claimScoped(null); }
 
     @Select("""
         SELECT v.snapshot::text AS snapshot,v.snapshot_hash,v.announcement_pid,c.* FROM ab_announcement_version v
@@ -165,7 +169,7 @@ public interface AnnouncementReleaseMapper {
         UPDATE ab_announcement_release SET status=#{state},error_code=#{error},finished_at=CURRENT_TIMESTAMP,lease_until=NULL,
             next_attempt_at=CURRENT_TIMESTAMP+CASE attempts WHEN 1 THEN INTERVAL '5 seconds' WHEN 2 THEN INTERVAL '30 seconds' ELSE INTERVAL '120 seconds' END
         WHERE tenant_id=#{tenant} AND pid=#{release} AND status='running' AND fencing_token=#{fence}
-            AND (#{state}!='succeeded' OR lease_until>clock_timestamp())
+            AND lease_until>clock_timestamp()
         """)
     int finish(@Param("tenant") Long tenant,@Param("release") String release,@Param("fence") long fence,@Param("state") String state,@Param("error") String error);
 

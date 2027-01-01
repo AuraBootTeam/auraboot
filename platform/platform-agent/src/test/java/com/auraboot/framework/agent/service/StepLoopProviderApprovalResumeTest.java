@@ -75,7 +75,7 @@ class StepLoopProviderApprovalResumeTest {
                 DurableToolExecutionClaim.acquired(((DurableToolExecutionRequest) call.getArgument(0)).executionKey()));
         when(providers.execute(eq(7L), eq("custom:receipt"), eq(input)))
                 .thenReturn(ProviderExecutionResult.builder().success(true).data(Map.of("receipt", "one")).build());
-        return new StepLoopService(tools, mapper, json, mock(LlmProviderFactory.class),
+        return new StepLoopService(org.mockito.Mockito.mock(AgentRunTerminalStore.class), tools, mapper, json, mock(LlmProviderFactory.class),
                 mock(AiTraceService.class), gate, new AgentProperties(), Runnable::run,
                 mock(ParallelToolMetrics.class), mock(DurableWorkflowCheckpointStore.class));
     }

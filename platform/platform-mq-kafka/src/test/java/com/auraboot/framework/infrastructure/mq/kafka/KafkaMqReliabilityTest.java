@@ -109,6 +109,12 @@ class KafkaMqReliabilityTest {
 
     @Test
     void durableConsumerDisablesAutoCommitWithoutChangingLegacyMode() {
+        var durable = KafkaMqProvider.consumerProperties("broker:9092", GROUP, true);
+        assertEquals("none", durable.getProperty(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG));
+        assertEquals("earliest", KafkaMqProvider.consumerProperties("broker:9092", GROUP, false)
+                .getProperty(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG));
+        assertEquals("read_committed", durable.getProperty(ConsumerConfig.ISOLATION_LEVEL_CONFIG));
+        assertEquals("false", durable.getProperty(ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG));
         assertEquals("false", KafkaMqProvider.consumerProperties("broker:9092", GROUP, true)
                 .getProperty(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG));
         assertEquals("true", KafkaMqProvider.consumerProperties("broker:9092", GROUP, false)

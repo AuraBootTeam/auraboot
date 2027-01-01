@@ -136,7 +136,7 @@ class ScheduledTaskServiceIntegrationTest extends BaseIntegrationTest {
     // ==================== Task Execution ====================
 
     @Test
-    @DisplayName("Manual trigger executes task")
+    @DisplayName("Manual trigger rejects disabled task")
     void testManualTrigger() {
         ScheduledTaskCreateRequest request = new ScheduledTaskCreateRequest();
         request.setName("Trigger Test");
@@ -147,13 +147,7 @@ class ScheduledTaskServiceIntegrationTest extends BaseIntegrationTest {
 
         ScheduledTask task = taskService.create(request);
 
-        // Manual trigger may throw if bean doesn't exist - that's expected
-        try {
-            taskService.triggerManually(task.getPid());
-        } catch (Exception e) {
-            // Expected if noOpTestHandler bean doesn't exist
-            assertTrue(e.getMessage().contains("noOpTestHandler") || e.getMessage().contains("No bean"));
-        }
+        assertThrows(IllegalStateException.class, () -> taskService.triggerManually(task.getPid()));
     }
 
     @Test

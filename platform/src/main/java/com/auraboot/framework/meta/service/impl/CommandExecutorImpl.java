@@ -160,6 +160,12 @@ public class CommandExecutorImpl implements CommandExecutor {
     }
 
     private CommandExecuteResult executeInTransaction(String commandCode, CommandExecuteRequest request) {
+        var review=AsyncTaskExecutionContext.pipelineReview();
+        if (review!=null) return review.execute(commandCode,request,()->runPipeline(commandCode,request));
+        return runPipeline(commandCode,request);
+    }
+
+    private CommandExecuteResult runPipeline(String commandCode, CommandExecuteRequest request) {
         log.info("Executing command: {}", commandCode);
         long startTime = System.currentTimeMillis();
         io.micrometer.core.instrument.Timer.Sample metricsSample = commandMetrics != null ? commandMetrics.startTimer() : null;

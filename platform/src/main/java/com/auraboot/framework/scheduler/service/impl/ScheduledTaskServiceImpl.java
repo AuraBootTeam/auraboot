@@ -27,6 +27,7 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
 
     private final ScheduledTaskMapper taskMapper;
     private final SchedulerEngine schedulerEngine;
+    private final ScheduleChangeListener changes;
 
     @Override
     @Transactional
@@ -63,9 +64,8 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
 
         taskMapper.insert(entity);
 
-        if (entity.getEnabled()) {
-            schedulerEngine.scheduleTask(entity);
-        }
+        entity.setDefinitionRevision(1L);
+        if (entity.getEnabled()) changes.changed(entity.getPid());
 
         log.info("Created scheduled task: pid={}, name={}, type={}", entity.getPid(), entity.getName(), entity.getTaskType());
         return entity;
@@ -98,6 +98,7 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
             }
         }
 
+        checkRevision(existing, request.getExpectedRevision());
         existing.setName(request.getName());
         existing.setDescription(request.getDescription());
         existing.setTaskType(request.getTaskType());
@@ -112,44 +113,51 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
         existing.setTimeoutMs(request.getTimeoutMs());
         existing.setEnabled(request.isEnabled());
 
-        taskMapper.updateById(existing);
+        requireChange(taskMapper.editDefinition(existing));
+        changes.changed(pid);
+        return taskMapper.findByPid(pid);
+    }
 
-        // Re-schedule
-        schedulerEngine.unscheduleTask(pid);
-        if (existing.getEnabled()) {
-            schedulerEngine.scheduleTask(existing);
+    private static void checkRevision(ScheduledTask task, Long expected) {
+        if (task.getDefinitionRevision() == null || (expected != null && !expected.equals(task.getDefinitionRevision())))
+            throw new org.springframework.dao.OptimisticLockingFailureException("Stale scheduled task definition");
+    }
+
+    private static void requireChange(int rows) {
+        if (rows != 1)
+            throw new org.springframework.dao.OptimisticLockingFailureException("Scheduled task changed concurrently");
+    }
+
+    private void changeState(String pid, Long expected, Boolean enabled) {
+        var task = taskMapper.findByPid(pid);
+        if (task == null) {
+            if (expected != null) requireChange(0);
+            return;
         }
-
-        log.info("Updated scheduled task: pid={}", pid);
-        return existing;
+        checkRevision(task, expected);
+        long revision = task.getDefinitionRevision();
+        requireChange(enabled == null ? taskMapper.deleteDefinition(pid, revision)
+                : taskMapper.updateEnabled(pid, enabled, revision));
+        changes.changed(pid);
     }
 
-    @Override
-    @Transactional
-    public void delete(String pid) {
-        schedulerEngine.unscheduleTask(pid);
-        taskMapper.deleteByPid(pid);
-        log.info("Deleted scheduled task: pid={}", pid);
-    }
+    @Override @Transactional
+    public void delete(String pid) { delete(pid, null); }
 
-    @Override
-    @Transactional
-    public void enable(String pid) {
-        taskMapper.updateEnabled(pid, true);
-        ScheduledTask task = taskMapper.findByPid(pid);
-        if (task != null) {
-            schedulerEngine.scheduleTask(task);
-        }
-        log.info("Enabled scheduled task: pid={}", pid);
-    }
+    @Override @Transactional
+    public void delete(String pid, Long expectedRevision) { changeState(pid, expectedRevision, null); }
 
-    @Override
-    @Transactional
-    public void disable(String pid) {
-        taskMapper.updateEnabled(pid, false);
-        schedulerEngine.unscheduleTask(pid);
-        log.info("Disabled scheduled task: pid={}", pid);
-    }
+    @Override @Transactional
+    public void enable(String pid) { enable(pid, null); }
+
+    @Override @Transactional
+    public void enable(String pid, Long expectedRevision) { changeState(pid, expectedRevision, true); }
+
+    @Override @Transactional
+    public void disable(String pid) { disable(pid, null); }
+
+    @Override @Transactional
+    public void disable(String pid, Long expectedRevision) { changeState(pid, expectedRevision, false); }
 
     @Override
     public ScheduledTaskLog triggerManually(String pid) {
@@ -157,6 +165,8 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
         if (task == null) {
             throw new IllegalArgumentException("Scheduled task not found: " + pid);
         }
+        if (!Boolean.TRUE.equals(task.getEnabled())) throw new IllegalStateException("Scheduled task is disabled");
+        if ("cluster".equals(task.getSchedulerType())) throw new IllegalStateException("Cluster request ID required");
         log.info("Manually triggering task: pid={}, name={}", pid, task.getName());
         schedulerEngine.triggerTask(task);
         return null; // Log is created within the executor

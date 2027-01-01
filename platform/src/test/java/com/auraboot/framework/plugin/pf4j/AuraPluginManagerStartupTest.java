@@ -258,6 +258,7 @@ class AuraPluginManagerStartupTest {
     @Test void initializationFailurePreventsSpringContextRefresh() throws Exception {
         Files.writeString(directory.resolve("broken.jar"), "not a jar");
         try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            context.register(com.auraboot.framework.application.config.RuntimeConfiguration.class);
             context.registerBean(AuraPluginManager.class, () -> new AuraPluginManager(directory.toString()));
             assertThrows(org.springframework.beans.factory.BeanCreationException.class, context::refresh);
             assertFalse(context.isActive());

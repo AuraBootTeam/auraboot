@@ -18,10 +18,11 @@ public class DataSyncRedisConfig {
     @Bean
     public RedisMessageListenerContainer dataSyncRedisListenerContainer(
             RedisConnectionFactory connectionFactory,
-            DataSyncRedisSubscriber subscriber) {
+            DataSyncRedisSubscriber subscriber, DataSyncBindingRelay relay) {
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         container.setConnectionFactory(connectionFactory);
         container.addMessageListener(subscriber, new ChannelTopic(DataSyncEventListener.CHANNEL));
+        container.addMessageListener(relay, new ChannelTopic(DataSyncBindingRelay.CHANNEL));
         return container;
     }
 }

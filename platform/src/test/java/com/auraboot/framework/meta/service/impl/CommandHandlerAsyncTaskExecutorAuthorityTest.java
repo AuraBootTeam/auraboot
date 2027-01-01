@@ -23,12 +23,26 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import javax.sql.DataSource;
 
 /** Delivery installs a fresh boundary decision; serialized permits cannot authorize a job. */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("Async command handler uses current delivery authority")
 class CommandHandlerAsyncTaskExecutorAuthorityTest {
+    private AsyncTaskExecutionContext.Scope claim;
+
+    @org.junit.jupiter.api.BeforeEach
+    void installClaim() {
+        claim = AsyncTaskExecutionContext.enter(new AsyncTaskExecutionContext.Snapshot(
+                10L,"job",1L,42L,"claim"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void releaseClaim() { claim.close(); }
+
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -154,6 +168,49 @@ class CommandHandlerAsyncTaskExecutorAuthorityTest {
      * handler, so a manually-built executor needs those collaborators stubbed with an
      * active member for the task identity used by {@code input(...)}.
      */
+    @Test void rejectionAuditRequiresTheClaimAndWriterAndRunsOnlyOnce() {
+        DataSource writer = org.mockito.Mockito.mock(DataSource.class);
+        var owner = new AsyncTaskExecutionContext.Snapshot(1L,"task",2L,3L,"owner");
+        var other = new AsyncTaskExecutionContext.Snapshot(1L,"task",2L,3L,"replacement");
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var result = ClaimedCommandRunner.pendingVersionRejection(owner,writer,calls::incrementAndGet);
+        assertThat(ClaimedCommandRunner.isVersionRejection(result)).isFalse();
+        Runnable write = () -> ClaimedCommandRunner.writeVersionRejectionAudit(result,owner);
+        assertThatThrownBy(write::run).isInstanceOf(IllegalStateException.class);
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            assertThatThrownBy(write::run).isInstanceOf(IllegalStateException.class);
+            TransactionSynchronizationManager.bindResource(writer,new Object());
+            TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+            assertThatThrownBy(write::run).isInstanceOf(IllegalStateException.class);
+            TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+            assertThatThrownBy(() -> ClaimedCommandRunner.writeVersionRejectionAudit(result,other))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(calls.get()).isZero();
+            write.run();
+            assertThat(ClaimedCommandRunner.isPendingVersionRejection(result)).isFalse();
+            assertThatThrownBy(write::run).isInstanceOf(IllegalStateException.class);
+            assertThat(calls.get()).isOne();
+        } finally {
+            TransactionSynchronizationManager.unbindResourceIfPossible(writer);
+            TransactionSynchronizationManager.clear();
+        }
+    }
+
+    @Test void onlyAnUnmodifiedInternalVersionRejectionIsRecognized() {
+        var result=ClaimedCommandRunner.versionRejected();
+        assertThat(ClaimedCommandRunner.isVersionRejection(result)).isTrue();
+        assertThat(ClaimedCommandRunner.isMembershipRejection(result)).isFalse();
+        assertThat(ClaimedCommandRunner.isVersionRejection(
+                AsyncTaskResult.nonRetryableFailure(result.getErrorMessage()))).isFalse();
+        assertThat(ClaimedCommandRunner.isVersionRejection(ClaimedCommandRunner.membershipRejected())).isFalse();
+        result.setRetryable(true);
+        assertThat(ClaimedCommandRunner.isVersionRejection(result)).isFalse();
+        result.setRetryable(false);
+        result.setData(objectMapper.createObjectNode());
+        assertThat(ClaimedCommandRunner.isVersionRejection(result)).isFalse();
+    }
+
     private CommandHandlerAsyncTaskExecutor injectedExecutor() {
         CommandHandlerAsyncTaskExecutor executor =
                 new CommandHandlerAsyncTaskExecutor(extensionRegistry, objectMapper, dynamicDataService);

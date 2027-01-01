@@ -235,9 +235,17 @@ public class FileUploadController {
             return ResponseEntity.notFound().build();
         }
 
+        InputStream stream;
         try {
-            // StorageProvider.download() validates path traversal for local storage
-            InputStream stream = storageProvider.download(storageKey);
+            stream = storageProvider.openIfPresent(storageKey).orElse(null);
+        } catch (SecurityException e) {
+            LOG.warn("Storage access blocked for file {}", fileId);
+            return ResponseEntity.notFound().build();
+        }
+        if (stream == null) {
+            return ResponseEntity.notFound().build();
+        }
+        try {
             Resource resource = new InputStreamResource(stream);
             MediaType contentType = resolveDownloadContentType(fileEntity);
             String dispositionType = isInlineDisplayType(contentType) ? "inline" : "attachment";
@@ -254,9 +262,14 @@ public class FileUploadController {
                     .header(HttpHeaders.CONTENT_DISPOSITION,
                             FileNameEncodingSupport.contentDisposition(dispositionType, downloadFileName(fileEntity, fileId)))
                     .body(resource);
-        } catch (SecurityException e) {
-            LOG.warn("Path traversal attempt blocked for file {}: {}", fileId, e.getMessage());
-            return ResponseEntity.notFound().build();
+        } catch (RuntimeException failure) {
+            // Only a successfully returned response hands stream ownership to Spring.
+            try {
+                stream.close();
+            } catch (java.io.IOException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
         }
     }
 

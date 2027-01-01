@@ -1,5 +1,7 @@
 package com.auraboot.framework.meta.service.impl.pipeline.phases;
 
+import com.auraboot.framework.meta.service.impl.AsyncTaskExecutionContext;
+import com.auraboot.framework.meta.service.impl.AsyncPipelineReview;
 import com.auraboot.framework.meta.dto.CommandExecuteResult;
 import com.auraboot.framework.meta.constant.CommandResultCachePolicy;
 import com.auraboot.framework.meta.service.IdempotencyService;
@@ -130,23 +132,34 @@ public class IdempotencyPhase implements CommandPhase {
 
     @Override
     public boolean shouldSkip(CommandPipelineContext ctx) {
-        return !CommandResultCachePolicy.enabled(ctx.getExecConfig())
+        boolean skip=!CommandResultCachePolicy.enabled(ctx.getExecConfig())
                 || !StringUtils.hasText(ctx.getRequest().getClientRequestId());
+        if (skip && AsyncTaskExecutionContext.pipelineReview()!=null)
+            throw new IllegalStateException("Reviewed pipeline requires a durable outcome");
+        return skip;
     }
 
     @Override
     public void execute(CommandPipelineContext ctx) {
+        ctx.setClaimedRequestId(null);
         if (shouldSkip(ctx)) return;
         var reads = cachedReads(ctx);
         if (!reads.isEmpty() && recordScopeFactory == null) throw cachedReadDenied();
         Map<String, Object> intent = CommandIdempotencyIntent.snapshot(ctx);
+        var review=AsyncTaskExecutionContext.pipelineReview();
+        if (review!=null) intent=review.intent(ctx,intent);
         ctx.setIdempotencyIntent(intent);
-        Map<String, Object> cachedResult = idempotencyService.claimScopedIdempotency(
+        Map<String, Object> cachedResult = review!=null
+                ? idempotencyService.claimRetainedScopedIdempotency(ctx.getRequest().getClientRequestId(),
+                        AsyncPipelineReview.OPERATION,intent,ctx.getTenantId())
+                : idempotencyService.claimScopedIdempotency(
                 ctx.getRequest().getClientRequestId(),
                 ctx.getCommandCode(),
                 intent,
                 ctx.getTenantId());
-        if (cachedResult != null) {
+        if (cachedResult == null) {
+            ctx.setClaimedRequestId(ctx.getRequest().getClientRequestId());
+        } else {
             if (com.auraboot.framework.meta.security.NativeBusinessCommandContract.declaresCreation(ctx)) {
                 if (nativeCreation == null) throw cachedReadDenied();
                 nativeCreation.authorizeOutcome(ctx, cachedResult);

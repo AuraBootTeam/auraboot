@@ -9,6 +9,7 @@ public class AuraBootScheduledTaskJobPayload {
 
     private String taskPid;
     private Long tenantId;
+    private Long definitionRevision;
     private String traceId;
     private String triggerType;
     private Map<String, Object> params;

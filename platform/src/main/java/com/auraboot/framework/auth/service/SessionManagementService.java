@@ -35,6 +35,14 @@ public interface SessionManagementService {
     UserSession findByToken(String token);
 
     /**
+     * Hold the matching active row through the caller's renewal transaction.
+     * Custom stores must provide equivalent ordering with revocation to enable renewal.
+     */
+    default boolean lockForRenewal(UserSession snapshot, Long userId, Long tenantId) {
+        return false;
+    }
+
+    /**
      * Revoke a specific session by PID.
      */
     void revokeSession(Long userId, String sessionPid);

@@ -56,7 +56,16 @@ class AsyncTaskServiceImplTest {
     @BeforeEach
     void setUp() {
         asyncTaskMapper = mock(AsyncTaskMapper.class);
-        when(asyncTaskMapper.claimPending(any(), any(), any())).thenReturn(1);
+        when(asyncTaskMapper.claimPending(any(), any(), any())).thenAnswer(call -> {
+            if (call.getArgument(2) == null) return 0;
+            var claimed = asyncTaskMapper.selectById((Long) call.getArgument(0));
+            if (claimed != null) {
+                claimed.setExecutionToken(call.getArgument(2));
+                claimed.setStatus(AsyncTask.STATUS_RUNNING);
+            }
+            return 1;
+        });
+        when(asyncTaskMapper.liveExecution(any(),any(),any())).thenReturn(1L);
         when(asyncTaskMapper.finishOwned(any())).thenReturn(1);
         executor = mock(AsyncTaskExecutor.class);
         when(executor.getTaskType()).thenReturn("command-handler");
@@ -67,7 +76,9 @@ class AsyncTaskServiceImplTest {
         // Replace the self-proxy with a mock so we can verify kickoff invocations
         // without actually running on the @Async thread pool.
         selfProxy = mock(AsyncTaskServiceImpl.class);
-        ReflectionTestUtils.setField(service, "self", selfProxy);
+        ReflectionTestUtils.setField(service, "dispatcher",
+                (com.auraboot.framework.meta.service.AsyncTaskDispatcher)
+                        (tenantId, taskId) -> selfProxy.executeTaskAsync(taskId, tenantId));
 
         // MyBatis assigns the generated id onto the entity on insert; simulate that.
         doAnswer(inv -> {
@@ -107,7 +118,9 @@ class AsyncTaskServiceImplTest {
                 .isInstanceOf(com.auraboot.framework.exception.BusinessException.class);
         verify(asyncTaskMapper, never()).deleteById(anyLong());
         task.setCreatedAt(java.time.Instant.now().minus(java.time.Duration.ofHours(25)));
-        service.deleteTask("retained");verify(asyncTaskMapper).deleteById(102L);
+        task.setTenantId(1L);
+        when(asyncTaskMapper.deleteUnprotected(102L,1L,"retained")).thenReturn(1);
+        service.deleteTask("retained");verify(asyncTaskMapper).deleteUnprotected(102L,1L,"retained");
     }
 
     private AsyncTaskSubmitRequest request() {
@@ -246,6 +259,7 @@ class AsyncTaskServiceImplTest {
             worker.join(5000);
             assertThat(worker.isAlive()).isFalse();
             service.renewExecutionLeases();
+            verify(asyncTaskMapper, never()).finishOwned(any());
             verify(asyncTaskMapper, times(1)).renewLease(eq(1L), eq(123L), eq(task.getExecutionToken()));
         } finally {
             worker.interrupt();
@@ -345,4 +359,125 @@ class AsyncTaskServiceImplTest {
             .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
+
+    @Test void drainDuringClaimHandsBackOnlyTheNewToken() throws Exception {
+        var runtime = new com.auraboot.framework.runtime.LocalRuntime();
+        ReflectionTestUtils.setField(service, "runtime", runtime);
+        var task = new AsyncTask();
+        task.setId(11L);
+        task.setTenantId(10L);
+        task.setTaskType("command-handler");
+        task.setStatus(AsyncTask.STATUS_PENDING);
+        when(asyncTaskMapper.selectById(11L)).thenReturn(task);
+        var token = new java.util.concurrent.atomic.AtomicReference<String>();
+        when(asyncTaskMapper.claimPending(eq(11L), eq(10L), any())).thenAnswer(call -> {
+            token.set(call.getArgument(2));
+            runtime.drain();
+            assertThat(runtime.snapshot().reserved()).isOne();
+            return 1;
+        });
+        service.executeTaskAsync(11L, 10L);
+        verify(asyncTaskMapper).releaseUnstarted(11L, 10L, token.get());
+        verify(executor, org.mockito.Mockito.never()).execute(any(), any());
+        assertThat(runtime.snapshot().drained()).isTrue();
+        service.recoverResumablePendingTasks();
+        verify(asyncTaskMapper, org.mockito.Mockito.never()).requeueExpiredResumableTasks();
+    }
+
+    @Test void claimResponseLossKeepsDrainOpenUntilReconciled() {
+        var runtime = new com.auraboot.framework.runtime.LocalRuntime();
+        ReflectionTestUtils.setField(service, "runtime", runtime);
+        var task = new AsyncTask();
+        task.setId(11L);
+        task.setTenantId(10L);
+        when(asyncTaskMapper.selectById(11L)).thenReturn(task);
+        when(asyncTaskMapper.claimPending(eq(11L), eq(10L), any())).thenThrow(new IllegalStateException("unknown"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> service.executeTaskAsync(11L, 10L));
+        runtime.drain();
+        assertThat(runtime.snapshot().unknown()).isOne();
+        when(asyncTaskMapper.probeClaim(11L, 10L))
+                .thenThrow(new org.springframework.dao.CannotAcquireLockException("claim in flight"))
+                .thenReturn(11L);
+        service.renewExecutionLeases();
+        assertThat(runtime.snapshot().unknown()).isOne();
+        verify(asyncTaskMapper, org.mockito.Mockito.never()).releaseUnstarted(eq(11L), eq(10L), any());
+        service.renewExecutionLeases();
+        verify(asyncTaskMapper).releaseUnstarted(eq(11L), eq(10L), any());
+        assertThat(runtime.snapshot().drained()).isTrue();
+    }
+
+    @Test void clusterCannotReachLegacyScansDirectDispatchOrCleanup() {
+        var runtime = mock(com.auraboot.framework.runtime.RuntimeLifecycle.class);
+        when(runtime.identity()).thenReturn(new com.auraboot.framework.runtime.RuntimeIdentity(
+                com.auraboot.framework.runtime.RuntimeIdentity.Topology.CLUSTER,"worker",java.util.UUID.randomUUID(),
+                java.util.Set.of(com.auraboot.framework.runtime.RuntimeIdentity.Role.WORKER)));
+        ReflectionTestUtils.setField(service,"runtime",runtime);
+        service.executeTaskAsync(1L,123L);
+        service.recoverResumablePendingTasks();
+        service.cleanupOldTasks();
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> service.deleteTask("job"));
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> service.cancelTask("job"));
+        org.mockito.Mockito.verifyNoInteractions(asyncTaskMapper);
+    }
+
+    @Test void expiredClaimCannotEnterTheHandler() throws Exception {
+        when(asyncTaskMapper.selectById(1L)).thenReturn(executableTask());
+        when(asyncTaskMapper.liveExecution(any(),any(),any())).thenReturn(null);
+        service.executeTaskAsync(1L,123L);
+        verify(executor,never()).execute(any(),any());
+        verify(asyncTaskMapper).releaseUnstarted(eq(1L),eq(123L),any());
+    }
+
+    @Test void lostRenewalResponseCannotBecomeCancellationOrRetryEvenIfInterruptIsCleared() throws Exception {
+        AsyncTask task = executableTask();
+        when(asyncTaskMapper.selectById(1L)).thenReturn(task);
+        var started = new java.util.concurrent.CountDownLatch(1);
+        when(executor.execute(any(),any())).thenAnswer(call -> {
+            started.countDown();
+            try {
+                new java.util.concurrent.CountDownLatch(1).await(5,java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException stopped) {
+                return AsyncTaskResult.retryableFailure("response unknown");
+            }
+            return AsyncTaskResult.ok(null);
+        });
+        when(asyncTaskMapper.renewLease(any(),any(),any())).thenThrow(new IllegalStateException("lost response"));
+        var worker = Thread.ofPlatform().start(() -> service.executeTaskAsync(1L,123L));
+        assertThat(started.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        service.renewExecutionLeases();
+        worker.join(5000);
+        assertThat(worker.isAlive()).isFalse();
+        verify(asyncTaskMapper,never()).finishOwned(any());
+        verify(selfProxy,never()).executeTaskAsync(any(),any());
+    }
+
+    @Test void lateRenewalCannotInterruptAnExitedAttemptOrItsReusedThread() throws Exception {
+        AsyncTask task=executableTask();
+        when(asyncTaskMapper.selectById(1L)).thenReturn(task);
+        var running = new java.util.concurrent.CountDownLatch(1);
+        var renewStarted = new java.util.concurrent.CountDownLatch(1);
+        var exit = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        when(executor.execute(any(),any())).thenAnswer(call -> {
+            running.countDown();
+            assertThat(renewStarted.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return AsyncTaskResult.ok(null);
+        });
+        when(asyncTaskMapper.renewLease(any(),any(),any())).thenAnswer(call -> {
+            renewStarted.countDown();
+            assertThat(exit.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return 0;
+        });
+        try (var pool=java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var finished = pool.submit(() -> {
+                service.executeTaskAsync(1L,123L);
+                exit.countDown();
+                return release.await(5,java.util.concurrent.TimeUnit.SECONDS);
+            });
+            assertThat(running.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            service.renewExecutionLeases();
+            release.countDown();
+            assertThat(finished.get()).isTrue();
+        }
+    }
 }

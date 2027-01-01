@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -174,6 +175,17 @@ public class SessionManagementServiceImpl implements SessionManagementService, c
             String sid = extractSidClaim(token);
             return sid == null ? userSessionMapper.findByTokenHash(hashToken(token)) : userSessionMapper.findByPid(sid);
         });
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockForRenewal(UserSession snapshot, Long userId, Long tenantId) {
+        if (snapshot == null || snapshot.getId() == null || snapshot.getPid() == null || userId == null) {
+            return false;
+        }
+        Long locked = MetaContext.runWithoutTenantFilter(() -> userSessionMapper.lockActiveForRenewal(
+                snapshot.getId(), snapshot.getPid(), userId, tenantId));
+        return snapshot.getId().equals(locked);
     }
 
     @Override

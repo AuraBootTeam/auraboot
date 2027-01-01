@@ -2351,6 +2351,30 @@ describe('useActionHandler dynamic choices fail before submission', () => {
     },
   );
 
+  it.each([false, true])('never rebases a keyed write on CAS_VERSION_REQUIRED after network loss %s', async (lost) => {
+    fetchResultMock.mockReset();
+    if (lost) fetchResultMock.mockResolvedValueOnce({ code: 'network_error' });
+    fetchResultMock.mockResolvedValueOnce({ code: '40900', context: { errorCode: 'CAS_VERSION_REQUIRED', modelCode: 'example' } });
+    fetchResultMock.mockResolvedValue({ code: '200', data: { row_version: 9 } });
+    const runtime = makeRuntime({ state: {} });
+    runtime.getSchema = () => ({ modelCode: 'example', extension: { commandRequestByCommand: {
+      'example:start': { idempotent: true, retryOnceOnNetworkError: true },
+    } } }) as any;
+    const { result } = renderHook(() => useActionHandler({ runtime, navigate: vi.fn() as any,
+      tableName: 'example', locale: 'en-US', t: ((key: string) => key) as any }));
+    const action = { code: 'start', action: { type: 'command', command: 'example:start',
+      includeRecordPayload: false } } as unknown as ButtonConfig;
+    await act(async () => result.current.handleAction(action, { pid: 'original' }));
+    expect(fetchResultMock).toHaveBeenCalledTimes(lost ? 2 : 1);
+    const first = fetchResultMock.mock.calls[0][1].params;
+    expect(first.clientRequestId).toBeTruthy();
+    expect(first).not.toHaveProperty('expectedVersion');
+    for (const [path, options] of fetchResultMock.mock.calls) {
+      expect(path).toBe('/api/meta/commands/execute/example:start');
+      expect(options.params).toEqual(first);
+    }
+  });
+
   it.each([
     ['network_error', true, true, 2],
     ['NETWORK_ERROR', false, true, 1],

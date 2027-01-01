@@ -47,7 +47,7 @@ class CrmLoopComparisonIT {
                         var config = LlmProviderFactory.ProviderConfig.builder().providerCode("deepseek")
                                 .apiKey(System.getenv("DEEPSEEK_API_KEY")).baseUrl("https://api.deepseek.com/v1")
                                 .defaultModel(model).maxTokens(2048).build();
-                        var agent = new StepLoopService(null,mock(DynamicDataMapper.class),json,factory,
+                        var agent = new StepLoopService(org.mockito.Mockito.mock(AgentRunTerminalStore.class), null,mock(DynamicDataMapper.class),json,factory,
                                 null,null,new AgentProperties(),Runnable::run,null,null) {
                             @Override List<ToolResult> processToolUseBlocksParallel(
                                     List<LlmChatResponse.ContentBlock> blocks, List<AgentToolDefinition> catalog,

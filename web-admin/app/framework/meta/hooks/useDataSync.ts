@@ -18,18 +18,30 @@ export function useDataSync(manager: DataSourceManager | null, modelCodes: Set<s
   useEffect(() => {
     if (!manager || modelCodes.size === 0) return;
 
+    let generation = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const cancel = () => {
+      generation++;
+      clearTimeout(retry);
+    };
     const doSubscribe = () => {
+      cancel();
       const connectionId = (window as any).__auraSSEConnectionId;
       if (!connectionId) return;
-      fetchResult('/api/data-sync/subscribe', {
-        method: 'post',
-        params: {
-          connectionId,
-          modelCodes: [...modelCodes],
-        },
-      }).catch(() => {
-        // Silent — non-critical
-      });
+      const current = generation;
+      const attempt = async (number: number) => {
+        const relevant = () =>
+          current === generation && connectionId === (window as any).__auraSSEConnectionId;
+        if (!relevant() || navigator.onLine === false || document.hidden) return;
+        const result = await fetchResult('/api/data-sync/subscribe', {
+          method: 'post',
+          params: { connectionId, modelCodes: [...modelCodes] },
+        }).catch(() => null);
+        if (!relevant() || (result !== null && result.success !== false)) return;
+        if (number >= 3 || (result?.httpStatus && result.httpStatus < 500)) return;
+        retry = setTimeout(() => void attempt(number + 1), 500 * 2 ** number);
+      };
+      void attempt(0);
     };
 
     // A new record has no persisted changes to receive. Keep the existing
@@ -48,6 +60,7 @@ export function useDataSync(manager: DataSourceManager | null, modelCodes: Set<s
     const onReconnect = () => {
       active = hasSource();
       if (active) doSubscribe();
+      else cancel();
     };
     window.addEventListener('aura:sse-connected', onReconnect);
 
@@ -82,6 +95,7 @@ export function useDataSync(manager: DataSourceManager | null, modelCodes: Set<s
     window.addEventListener('aura:data-changed', onDataChanged);
 
     return () => {
+      cancel();
       stopWaiting?.();
       window.removeEventListener('aura:data-changed', onDataChanged);
       window.removeEventListener('aura:sse-connected', onReconnect);

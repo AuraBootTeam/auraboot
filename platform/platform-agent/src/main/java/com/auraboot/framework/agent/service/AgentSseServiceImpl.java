@@ -2,7 +2,7 @@ package com.auraboot.framework.agent.service;
 
 import com.auraboot.framework.agent.event.AgentEvent;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.event.EventListener;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -37,7 +37,11 @@ public class AgentSseServiceImpl implements AgentSseService {
     public SseEmitter subscribe(Long tenantId) {
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT);
 
-        tenantEmitters.computeIfAbsent(tenantId, k -> new CopyOnWriteArrayList<>()).add(emitter);
+        tenantEmitters.compute(tenantId, (id, existing) -> {
+            var list = existing == null ? new CopyOnWriteArrayList<SseEmitter>() : existing;
+            list.add(emitter);
+            return list;
+        });
         log.debug("Agent SSE connection established for tenant {}, total connections: {}",
                 tenantId, getActiveConnectionCount(tenantId));
 
@@ -54,7 +58,7 @@ public class AgentSseServiceImpl implements AgentSseService {
             emitter.send(SseEmitter.event()
                     .name("connected")
                     .data(Map.of("status", "connected")));
-        } catch (IOException e) {
+        } catch (IOException | IllegalStateException e) {
             log.warn("Failed to send initial agent SSE event to tenant {}: {}", tenantId, e.getMessage());
             removeEmitter(tenantId, emitter);
         }
@@ -75,7 +79,7 @@ public class AgentSseServiceImpl implements AgentSseService {
                 emitter.send(SseEmitter.event()
                         .name(eventType)
                         .data(data));
-            } catch (IOException e) {
+            } catch (IOException | IllegalStateException e) {
                 log.debug("Failed to broadcast to tenant {}, removing connection: {}", tenantId, e.getMessage());
                 removeEmitter(tenantId, emitter);
             }
@@ -93,7 +97,7 @@ public class AgentSseServiceImpl implements AgentSseService {
      * Runs async to avoid blocking the event publisher.
      */
     @Async
-    @EventListener
+    @TransactionalEventListener(fallbackExecution = true)
     public void onAgentEvent(AgentEvent event) {
         Map<String, Object> eventData = Map.of(
                 "type", event.getAgentEventType(),
@@ -122,7 +126,7 @@ public class AgentSseServiceImpl implements AgentSseService {
                     emitter.send(SseEmitter.event()
                             .name("heartbeat")
                             .data(Map.of("timestamp", System.currentTimeMillis())));
-                } catch (IOException e) {
+                } catch (IOException | IllegalStateException e) {
                     log.debug("Agent SSE heartbeat failed for tenant {}, removing connection", tenantId);
                     removeEmitter(tenantId, emitter);
                 }
@@ -134,16 +138,9 @@ public class AgentSseServiceImpl implements AgentSseService {
      * Remove an emitter from the tenant's connection list.
      */
     private void removeEmitter(Long tenantId, SseEmitter emitter) {
-        CopyOnWriteArrayList<SseEmitter> emitters = tenantEmitters.get(tenantId);
-        if (emitters != null) {
-            emitters.remove(emitter);
-            log.debug("Agent SSE connection removed for tenant {}, remaining connections: {}",
-                    tenantId, emitters.size());
-
-            // Clean up empty lists
-            if (emitters.isEmpty()) {
-                tenantEmitters.remove(tenantId);
-            }
-        }
+        tenantEmitters.computeIfPresent(tenantId, (id, list) -> {
+            list.remove(emitter);
+            return list.isEmpty() ? null : list;
+        });
     }
 }

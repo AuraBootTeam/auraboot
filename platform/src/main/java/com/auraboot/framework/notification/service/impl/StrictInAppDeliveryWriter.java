@@ -42,6 +42,8 @@ public class StrictInAppDeliveryWriter {
         row.setCategory("business"); row.setPriority("normal"); row.setIsRead(false);
         row.setSourceType(plan.sourceType()); row.setSourceId(plan.sourceId());
         row.setMiniProgramPath(plan.miniProgramPath());
+        // Standalone consumers have no application MetaObjectHandler.
+        row.setCreatedAt(java.time.Instant.now());
         if (mapper.insert(row) != 1 || row.getId() == null)
             throw new IllegalStateException("NOTIFICATION_PERSISTENCE_FAILED");
         MetaContext.Snapshot snapshot = MetaContext.snapshot();

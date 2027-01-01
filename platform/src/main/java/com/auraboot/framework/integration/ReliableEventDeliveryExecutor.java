@@ -70,6 +70,17 @@ public class ReliableEventDeliveryExecutor {
     public void deliver(IntegrationEventEnvelope envelope,
                         ReliableEventConsumerExtension consumer,
                         String leaseToken) {
+        deliverInternal(envelope,consumer,leaseToken,null);
+    }
+
+    /** A guarded delivery always keeps the host proof inside the consumer transaction. */
+    public void deliverGuarded(IntegrationEventEnvelope envelope, ReliableEventConsumerExtension consumer,
+                               String leaseToken, Runnable proof) {
+        deliverInternal(envelope,consumer,leaseToken,java.util.Objects.requireNonNull(proof));
+    }
+
+    private void deliverInternal(IntegrationEventEnvelope envelope, ReliableEventConsumerExtension consumer,
+                                 String leaseToken, Runnable proof) {
         boolean hostSerializable = consumer instanceof HostSerializableEventConsumer hostConsumer
                 && consumer.getClass().getClassLoader() == getClass().getClassLoader()
                 && hostConsumer.requiresSerializableTransaction(envelope);
@@ -82,9 +93,15 @@ public class ReliableEventDeliveryExecutor {
                 metrics.record("lease_fence_lost");
                 throw new IllegalStateException("Reliable integration delivery lease is not active");
             }
+            String code = consumer.consumerCode();
             int claimed = outboxEventMapper.claimReceipt(
-                    envelope.tenantId(), envelope.eventId(), consumer.consumerCode(), leaseToken);
+                    envelope.tenantId(), envelope.eventId(), code, leaseToken);
             if (claimed == 0) {
+                if (proof != null) {
+                    if (outboxEventMapper.appliedReceipt(envelope.tenantId(),envelope.eventId(),code)!=1)
+                        throw new IllegalStateException("Existing receipt is not applied");
+                    verifyBeforeCommit(envelope,leaseToken,proof);
+                }
                 metrics.record("duplicate_suppressed");
                 return;
             }
@@ -101,12 +118,25 @@ public class ReliableEventDeliveryExecutor {
                     throw new IllegalStateException("Reliable integration delivery lease expired before effect commit");
                 }
                 int applied = outboxEventMapper.markReceiptApplied(
-                        envelope.tenantId(), envelope.eventId(), consumer.consumerCode(), leaseToken);
+                        envelope.tenantId(), envelope.eventId(), code, leaseToken);
                 if (applied != 1) {
                     throw new IllegalStateException("Reliable integration receipt fence was lost");
                 }
+                if (proof != null) verifyBeforeCommit(envelope,leaseToken,proof);
                 metrics.record("receipt_applied");
             });
         });
+    }
+
+    private void verifyBeforeCommit(IntegrationEventEnvelope envelope,String token,Runnable proof) {
+        TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void beforeCommit(boolean readOnly) {
+                        proof.run();
+                        if (readOnly || outboxEventMapper.countActiveDeliveryLease(
+                                envelope.tenantId(),envelope.eventId(),token)!=1)
+                            throw new IllegalStateException("Outbox lease expired during publication");
+                    }
+                });
     }
 }

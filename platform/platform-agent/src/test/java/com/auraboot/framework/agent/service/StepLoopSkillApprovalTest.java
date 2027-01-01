@@ -24,7 +24,7 @@ class StepLoopSkillApprovalTest {
         var tools = mock(ToolLoopService.class);
         var config = new AgentProperties();
         config.getParallel().setEnabled(parallel);
-        var service = new StepLoopService(tools, mock(DynamicDataMapper.class), new ObjectMapper(),
+        var service = new StepLoopService(org.mockito.Mockito.mock(AgentRunTerminalStore.class), tools, mock(DynamicDataMapper.class), new ObjectMapper(),
                 mock(LlmProviderFactory.class), mock(AiTraceService.class), mock(AgentApprovalGateService.class),
                 config, work -> { throw new AssertionError("write dispatched away from its step"); },
                 mock(ParallelToolMetrics.class), mock(DurableWorkflowCheckpointStore.class));
@@ -50,7 +50,7 @@ class StepLoopSkillApprovalTest {
         var tools = mock(ToolLoopService.class);
         var gate = mock(AgentApprovalGateService.class);
         var json = new ObjectMapper();
-        var service = new StepLoopService(tools, mock(DynamicDataMapper.class), json,
+        var service = new StepLoopService(org.mockito.Mockito.mock(AgentRunTerminalStore.class), tools, mock(DynamicDataMapper.class), json,
                 mock(LlmProviderFactory.class), mock(AiTraceService.class), gate,
                 new AgentProperties(), Runnable::run, mock(ParallelToolMetrics.class),
                 mock(DurableWorkflowCheckpointStore.class));
@@ -99,7 +99,7 @@ class StepLoopSkillApprovalTest {
         var mapper = mock(DynamicDataMapper.class);
         when(mapper.selectByQuery(anyString(), anyMap())).thenReturn(List.of());
         when(mapper.updateWithJsonb(anyString(), anyMap(), anyMap(), anySet())).thenReturn(1);
-        var service = new StepLoopService(tools, mapper, new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule()), mock(LlmProviderFactory.class),
+        var service = new StepLoopService(org.mockito.Mockito.mock(AgentRunTerminalStore.class), tools, mapper, new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule()), mock(LlmProviderFactory.class),
                 mock(AiTraceService.class), gate, new AgentProperties(), Runnable::run,
                 mock(ParallelToolMetrics.class), mock(DurableWorkflowCheckpointStore.class));
         when(tools.executeToolCall(any(), any(), any(), any(), eq("skill"), any(), any(), any())).thenReturn(preview());
@@ -135,7 +135,7 @@ class StepLoopSkillApprovalTest {
     }
 
     private StepLoopService service(ToolLoopService tools, AgentApprovalGateService gate) {
-        return new StepLoopService(tools, mock(DynamicDataMapper.class), new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule()), mock(LlmProviderFactory.class),
+        return new StepLoopService(org.mockito.Mockito.mock(AgentRunTerminalStore.class), tools, mock(DynamicDataMapper.class), new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule()), mock(LlmProviderFactory.class),
                 mock(AiTraceService.class), gate, new AgentProperties(), Runnable::run,
                 mock(ParallelToolMetrics.class), mock(DurableWorkflowCheckpointStore.class));
     }

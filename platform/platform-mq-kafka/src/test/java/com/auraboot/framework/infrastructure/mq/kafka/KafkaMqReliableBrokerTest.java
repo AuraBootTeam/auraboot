@@ -4,6 +4,7 @@ import com.auraboot.framework.infrastructure.mq.MqProperties;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.admin.RecordsToDelete;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
@@ -14,13 +15,16 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -133,6 +137,170 @@ class KafkaMqReliableBrokerTest {
         awaitCommitted(partition, metadata.offset() + 1);
         assertEquals(1, receiptCount());
         assertEquals(List.of("rollback-event"), receiptBodies());
+    }
+
+    @Test
+    void lostGroupOffsetReplaysRetainedPrefixWithoutDuplicatingReceipt() throws Exception {
+        TopicPartition partition = seedAndStop();
+        admin.deleteConsumerGroupOffsets(group, Set.of(partition)).all().get(15, TimeUnit.SECONDS);
+        assertNull(committed(partition));
+        sendNext(1);
+        var deliveries = new AtomicInteger();
+        provider.subscribeDurably(topic, group, record -> {
+            assertEquals(deliveries.getAndIncrement(), record.offset());
+            assertEquals(record.offset() == 0 ? 0 : 1, persist(record, false));
+        });
+        awaitCommitted(partition, 2);
+        assertEquals(2, deliveries.get());
+        assertEquals(List.of("first", "next-1"), receiptBodies());
+    }
+
+    @Test
+    void lostOffsetAndTruncatedPrefixStopsBeforeDeliveringRemainingRecords() throws Exception {
+        TopicPartition partition = seedAndStop();
+        admin.deleteConsumerGroupOffsets(group, Set.of(partition)).all().get(15, TimeUnit.SECONDS);
+        sendNext(1);
+        trim(partition, 1);
+        assertStopped(partition, "missing");
+        assertNull(committed(partition));
+    }
+
+    @Test
+    void expiredCommittedPositionCannotSkipUnavailableReceipt() throws Exception {
+        TopicPartition partition = seedAndStop();
+        sendNext(1);
+        sendNext(2);
+        trim(partition, 2);
+        assertStopped(partition, "1");
+        assertEquals(1L, committed(partition).offset());
+    }
+
+    @Test
+    void validCheckpointAtRetentionBoundaryStillAdvances() throws Exception {
+        TopicPartition partition = seedAndStop();
+        sendNext(1);
+        trim(partition, 1);
+        provider.subscribeDurably(topic, group, record -> persist(record, false));
+        awaitCommitted(partition, 2);
+        assertEquals(List.of("first", "next-1"), receiptBodies());
+    }
+
+    @Test
+    void committedPositionBeyondVisibleEndStopsWithoutReset() throws Exception {
+        TopicPartition partition = seedAndStop();
+        admin.alterConsumerGroupOffsets(group, Map.of(partition, new OffsetAndMetadata(9L)))
+                .all().get(15, TimeUnit.SECONDS);
+        assertStopped(partition, "9");
+        assertEquals(9L, committed(partition).offset());
+    }
+
+    @Test
+    void activeMembersTransferAllPartitionsAndResumeEachCheckpoint() throws Exception {
+        MqProperties properties = new MqProperties();
+        properties.getKafka().setBootstrapServers(required("KAFKA_BOOTSTRAP_SERVERS"));
+        var other = new KafkaMqProvider(properties);
+        Set<String> first = ConcurrentHashMap.newKeySet();
+        Set<String> second = ConcurrentHashMap.newKeySet();
+        try {
+            var original = provider.subscribeDurably(topic, group, record -> {
+                assertTrue(first.add(record.value()));
+                assertEquals(1, persist(record, false));
+            });
+            round(0);
+            assertEquals(3, first.size());
+            var takeover = other.subscribeDurably(topic, group, record -> {
+                assertTrue(second.add(record.value()));
+                assertEquals(1, persist(record, false));
+            });
+            awaitOwners(2);
+            round(1);
+            assertTrue(first.size() > 3 && !second.isEmpty(), "Both members must persist records");
+            assertEquals(6, first.size() + second.size());
+            provider.unsubscribe(topic, group);
+            original.toCompletableFuture().get(20, TimeUnit.SECONDS);
+            awaitOwners(1);
+            round(2);
+            assertTrue(second.containsAll(List.of("2:0", "2:1", "2:2")));
+            assertEquals(9, first.size() + second.size());
+            assertEquals(9, receiptCount());
+            assertEquals(9, Set.copyOf(receiptBodies()).size());
+            other.unsubscribe(topic, group);
+            takeover.toCompletableFuture().get(20, TimeUnit.SECONDS);
+        } finally {
+            other.destroy();
+        }
+    }
+
+    private void round(int offset) throws Exception {
+        for (int partition = 0; partition < 3; partition++) {
+            String key = keyFor(partition);
+            var sent = provider.sendConfirmed(topic, key, offset + ":" + partition, Map.of())
+                    .toCompletableFuture().get(15, TimeUnit.SECONDS);
+            assertEquals(partition, sent.partition());
+            assertEquals(offset, sent.offset());
+        }
+        for (int partition = 0; partition < 3; partition++) {
+            awaitCommitted(new TopicPartition(topic, partition), offset + 1L);
+        }
+    }
+
+    private static String keyFor(int partition) {
+        for (int i = 0; i < 1000; i++) {
+            String key = "partition-" + i;
+            int hash = org.apache.kafka.common.utils.Utils.murmur2(key.getBytes(StandardCharsets.UTF_8));
+            if ((hash & Integer.MAX_VALUE) % 3 == partition) return key;
+        }
+        throw new AssertionError("Partition key not found");
+    }
+
+    private void awaitOwners(int expected) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline) {
+            var members = admin.describeConsumerGroups(List.of(group)).all().get(5, TimeUnit.SECONDS)
+                    .get(group).members();
+            if (members.size() == expected
+                    && members.stream().allMatch(m -> !m.assignment().topicPartitions().isEmpty())
+                    && members.stream().flatMap(m -> m.assignment().topicPartitions().stream()).distinct().count() == 3)
+                return;
+            Thread.sleep(100);
+        }
+        fail("Expected all three partitions assigned across " + expected + " active members");
+    }
+
+    private TopicPartition seedAndStop() throws Exception {
+        var first = provider.sendConfirmed(topic, "retention", "first", Map.of())
+                .toCompletableFuture().get(15, TimeUnit.SECONDS);
+        assertEquals(0, first.offset());
+        var partition = new TopicPartition(topic, first.partition());
+        var active = provider.subscribeDurably(topic, group, record -> persist(record, false));
+        awaitCommitted(partition, 1);
+        provider.unsubscribe(topic, group);
+        active.toCompletableFuture().get(20, TimeUnit.SECONDS);
+        assertEquals(List.of("first"), receiptBodies());
+        return partition;
+    }
+
+    private void sendNext(int offset) throws Exception {
+        var next = provider.sendConfirmed(topic, "retention", "next-" + offset, Map.of())
+                .toCompletableFuture().get(15, TimeUnit.SECONDS);
+        assertEquals(offset, next.offset());
+    }
+
+    private void trim(TopicPartition partition, long offset) throws Exception {
+        var result = admin.deleteRecords(Map.of(partition, RecordsToDelete.beforeOffset(offset)));
+        assertEquals(offset, result.lowWatermarks().get(partition).get(15, TimeUnit.SECONDS).lowWatermark());
+    }
+
+    private void assertStopped(TopicPartition partition, String checkpoint) throws Exception {
+        var calls = new AtomicInteger();
+        var active = provider.subscribeDurably(topic, group, record -> calls.incrementAndGet());
+        Throwable cause = assertThrows(ExecutionException.class,
+                () -> active.toCompletableFuture().get(30, TimeUnit.SECONDS)).getCause();
+        while (cause.getCause() != null) cause = cause.getCause();
+        assertTrue(cause.getMessage().contains("KAFKA_RECEIPT_POSITION_UNAVAILABLE partition=" + partition
+                + " checkpoint=" + checkpoint + " "), cause.toString());
+        assertEquals(0, calls.get());
+        assertEquals(List.of("first"), receiptBodies());
     }
 
     @Test

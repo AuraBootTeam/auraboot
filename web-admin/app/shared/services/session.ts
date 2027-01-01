@@ -15,11 +15,22 @@ import { internalRequest } from '~/shared/services/http-client/internal-api';
 import { ResultHelper } from '~/utils/type';
 
 const processEnv = typeof process !== 'undefined' ? process.env : undefined;
-const NODE_ENV = processEnv?.NODE_ENV ?? 'development';
-const SESSION_SECRET = processEnv?.SESSION_SECRET;
-
-if (!SESSION_SECRET && NODE_ENV === 'production') {
-  throw new Error('SESSION_SECRET environment variable must be set in production');
+// React Router signs with the first key. The second key is only for a rolling
+// deployment in which both generations must accept the same cookies.
+function sessionSigningKeys(env: Record<string, string | undefined> | undefined): string[] {
+  const primary = env?.SESSION_SECRET;
+  const secondary = env?.SESSION_SECRET_SECONDARY;
+  if (!primary?.trim()) {
+    if (env?.NODE_ENV === 'production' || primary !== undefined || secondary !== undefined) {
+      throw new Error('SESSION_SECRET must be set for production or explicit session configuration');
+    }
+    return ['dev-only-secret-do-not-use-in-production'];
+  }
+  if (secondary === undefined) return [primary];
+  if (!secondary.trim() || secondary === primary) {
+    throw new Error('SESSION_SECRET_SECONDARY must be nonempty and distinct from SESSION_SECRET');
+  }
+  return [primary, secondary];
 }
 
 /**
@@ -93,7 +104,7 @@ export const sessionStorage = createCookieSessionStorage({
     httpOnly: true,
     path: '/',
     sameSite: 'lax',
-    secrets: [SESSION_SECRET || 'dev-only-secret-do-not-use-in-production'],
+    secrets: sessionSigningKeys(processEnv),
     secure: resolveSessionCookieSecure(processEnv),
   },
 });

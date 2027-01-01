@@ -29,4 +29,25 @@ public final class SystemConfigKeys {
     public static final String MARKETPLACE_MODE = "marketplace.mode";
     public static final String MARKETPLACE_MIRROR_PATH = "marketplace.mirror_path";
     public static final String MARKETPLACE_ALLOW_UPLOAD = "marketplace.allow_upload";
+
+    /** Business settings only. Bootstrap credentials and runtime policy never belong here. */
+    public static final java.util.Set<String> REGISTERED = java.util.Set.of(
+            SYSTEM_MODE,
+            SYSTEM_INITIALIZED,
+            SYSTEM_SETUP_AT,
+            SYSTEM_DEFAULT_TENANT_ID,
+            SYSTEM_DB_UUID,
+            SYSTEM_INSTANCE_URL,
+            SYSTEM_PLATFORM_NAME,
+            SYSTEM_ALLOW_SELF_REGISTRATION,
+            SYSTEM_USER_REGISTRATION_POLICY,
+            SYSTEM_TENANT_PROVISIONING_POLICY,
+            SYSTEM_PARTY_CREATION_POLICY,
+            SYSTEM_PARTY_INVITATION_ENABLED,
+            SYSTEM_ACTOR_SWITCH_ENABLED,
+            AI_NBA_ENABLED,
+            MARKETPLACE_URL,
+            MARKETPLACE_MODE,
+            MARKETPLACE_MIRROR_PATH,
+            MARKETPLACE_ALLOW_UPLOAD);
 }

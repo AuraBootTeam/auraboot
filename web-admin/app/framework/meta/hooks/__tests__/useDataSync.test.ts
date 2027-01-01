@@ -54,3 +54,41 @@ it('cleans up a pending create subscription and keeps ordinary pages eager', () 
   renderHook(() => useDataSync(manager, new Set(['customers'])));
   expect(fetchResult).toHaveBeenCalledTimes(1);
 });
+
+it('retries unconfirmed subscriptions but cancels old retries on replacement or unmount', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('__auraSSEConnectionId', 10);
+  const manager = new DataSourceManager(createExpressionContext());
+  vi.mocked(fetchResult).mockRejectedValueOnce(new Error('unavailable'))
+    .mockRejectedValueOnce(new Error('unavailable')).mockRejectedValueOnce(new Error('unavailable'));
+  const { unmount } = renderHook(() => useDataSync(manager, new Set(['orders'])));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(fetchResult).toHaveBeenCalledTimes(2);
+  vi.stubGlobal('__auraSSEConnectionId', 11);
+  window.dispatchEvent(new Event('aura:sse-connected'));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(fetchResult).toHaveBeenCalledTimes(4);
+  expect(fetchResult).toHaveBeenLastCalledWith('/api/data-sync/subscribe',
+    { method: 'post', params: { connectionId: 11, modelCodes: ['orders'] } });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(fetchResult).toHaveBeenCalledTimes(4);
+  vi.mocked(fetchResult).mockRejectedValueOnce(new Error('unavailable'));
+  window.dispatchEvent(new Event('aura:sse-connected'));
+  await vi.advanceTimersByTimeAsync(0);
+  unmount();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(fetchResult).toHaveBeenCalledTimes(5);
+});
+
+it('does not retry a rejected subscription', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('__auraSSEConnectionId', 12);
+  vi.mocked(fetchResult).mockResolvedValueOnce({
+    code: '403', success: false, httpStatus: 403, message: 'denied', desc: '', data: null,
+  });
+  const manager = new DataSourceManager(createExpressionContext());
+  const { unmount } = renderHook(() => useDataSync(manager, new Set(['orders'])));
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(fetchResult).toHaveBeenCalledTimes(1);
+  unmount();
+});

@@ -12,6 +12,7 @@ import com.auraboot.framework.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.auraboot.framework.tenant.service.TenantService;
 import com.auraboot.framework.tenant.service.TenantMemberService;
@@ -27,8 +28,8 @@ public class SessionRenewalServiceImpl implements SessionRenewalService {
     private final TenantService tenantService;
     private final TenantMemberService tenantMemberService;
 
-
     @Override
+    @Transactional
     public TokenRenewResponse renew(String bearerToken, String ipAddress, String userAgent) {
         UserSession session = sessionManagementService.findByToken(bearerToken);
         if (session == null || Boolean.TRUE.equals(session.getRevoked())) {
@@ -59,6 +60,11 @@ public class SessionRenewalServiceImpl implements SessionRenewalService {
         int currentVersion = user.getSecurityVersion() == null ? 0 : user.getSecurityVersion();
         if (jwtUtil.extractSecurityVersion(bearerToken) != currentVersion) {
             throw new BusinessException(ResponseCode.Unauthorized, "Session security version changed");
+        }
+        // The earlier lookup is a snapshot. Serialize only the final decision with
+        // revocation, after the account and membership lookups have completed.
+        if (!sessionManagementService.lockForRenewal(session, user.getId(), tenantId)) {
+            throw new BusinessException(ResponseCode.Unauthorized, "Session is no longer valid, please login again");
         }
         // Keep the same server-side session. Revoking it invalidates every token
         // from this login, including tokens held by concurrent browser tabs.

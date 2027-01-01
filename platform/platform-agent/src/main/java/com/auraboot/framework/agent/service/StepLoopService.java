@@ -39,6 +39,7 @@ import java.util.stream.Collectors;
 @Service
 public class StepLoopService {
 
+    private final AgentRunTerminalStore terminalStore;
     private final GovernedAgentTools governedTools;
     private final DynamicDataMapper dynamicDataMapper;
     private final ObjectMapper objectMapper;
@@ -52,7 +53,8 @@ public class StepLoopService {
 
     static final int MAX_TOOL_LOOPS = 20;
 
-    public StepLoopService(ToolLoopService toolLoopService,
+    public StepLoopService(AgentRunTerminalStore terminalStore,
+                           ToolLoopService toolLoopService,
                            DynamicDataMapper dynamicDataMapper,
                            ObjectMapper objectMapper,
                            LlmProviderFactory providerFactory,
@@ -62,6 +64,7 @@ public class StepLoopService {
                            @Qualifier("asyncTaskExecutor") Executor asyncTaskExecutor,
                            ParallelToolMetrics parallelToolMetrics,
                            DurableWorkflowCheckpointStore checkpointStore) {
+        this.terminalStore = java.util.Objects.requireNonNull(terminalStore);
         this.governedTools = new GovernedAgentTools(toolLoopService, approvalGate, objectMapper);
         this.dynamicDataMapper = dynamicDataMapper;
         this.objectMapper = objectMapper;
@@ -176,7 +179,7 @@ public class StepLoopService {
         try {
         for (int loop = 0; loop < maxLoops; loop++) {
             // Timeout check
-            checkTimeout(runPid, LocalDateTime.now());
+            checkExecution(tenantId,runPid,taskPid);
 
             var visible = window.visible(null);
             List<LlmChatRequest.Tool> llmTools = window.expose(modelTools(visible));
@@ -193,6 +196,7 @@ public class StepLoopService {
             LlmChatResponse response = LlmResponseGuard.requireContent(
                     provider.chat(request, config.getApiKey(), config.getBaseUrl()),
                     "ACP agent loop");
+            checkExecution(tenantId,runPid,taskPid);
 
             totalInputTokens += response.getInputTokens();
             totalOutputTokens += response.getOutputTokens();
@@ -222,7 +226,7 @@ public class StepLoopService {
             ToolBlockBatch batch = collectToolBlocks(response, assistantContent);
             lastTextResponse = batch.lastText != null ? batch.lastText : lastTextResponse;
 
-            checkTimeout(runPid, LocalDateTime.now());
+            checkExecution(tenantId,runPid,taskPid);
             List<ToolResult> results = window.search(batch.toolBlocks);
             if (results == null) results = processToolUseBlocksParallel(
                     batch.toolBlocks, visible, tenantId, runPid, taskPid, agentCode, traceCtx);
@@ -252,7 +256,7 @@ public class StepLoopService {
             StepContext.clear();
         }
 
-        updateRunToolCalls(runPid, toolCallLog);
+        updateRunToolCalls(tenantId,runPid, toolCallLog);
 
         AgentRunService.AgentLoopResult result = new AgentRunService.AgentLoopResult();
         result.success = failure == null;
@@ -336,7 +340,7 @@ public class StepLoopService {
         if (requests == null || requests.isEmpty() || requests.stream().noneMatch(row ->
                 row != null && runPid.equals(row.get("pid")))) return;
         persistPlan(tenantId, runPid, plan, index, "user_pause");
-        updateRunToolCalls(runPid, calls);
+        updateRunToolCalls(tenantId,runPid, calls);
         int changed = dynamicDataMapper.updateByQuery("""
                 UPDATE ab_agent_run SET run_status = 'pending', error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = #{params.tenant} AND pid = #{params.pid} AND run_status = 'running'
@@ -506,6 +510,7 @@ public class StepLoopService {
             if (step.isTerminal()) {
                 continue;
             }
+            checkExecution(tenantId,runPid,taskPid);
             if (step.getStatus() != AgentPlanStep.StepStatus.AWAITING_APPROVAL) {
                 pauseAtCheckpoint(tenantId, runPid, plan, i, toolCallLog);
             }
@@ -613,10 +618,11 @@ public class StepLoopService {
                             .thinking(thinkingConfig)
                             .build();
 
-                    checkTimeout(runPid, LocalDateTime.now());
+                    checkExecution(tenantId,runPid,taskPid);
                     LlmChatResponse response = LlmResponseGuard.requireContent(
                             provider.chat(request, config.getApiKey(), config.getBaseUrl()),
                             "ACP plan step");
+                    checkExecution(tenantId,runPid,taskPid);
                     totalInputTokens += response.getInputTokens();
                     totalOutputTokens += response.getOutputTokens();
                     totalCacheCreationTokens += response.getCacheCreationInputTokens();
@@ -647,7 +653,7 @@ public class StepLoopService {
                         ToolBlockBatch batch = collectToolBlocks(response, assistantContent);
                         lastTextResponse = batch.lastText != null ? batch.lastText : lastTextResponse;
 
-                        checkTimeout(runPid, LocalDateTime.now());
+                        checkExecution(tenantId,runPid,taskPid);
                         List<ToolResult> results = window.search(batch.toolBlocks);
                         if (results == null) results = processToolUseBlocksParallel(
                                 batch.toolBlocks, visible, tenantId, runPid, taskPid, agentCode, traceCtx);
@@ -700,6 +706,8 @@ public class StepLoopService {
             } catch (AgentApprovalPendingException e) {
                 checkpointApproval(step, plan, i, tenantId, runPid, stepStart, e);
                 throw e;
+            } catch (java.util.concurrent.CancellationException stopped) {
+                throw stopped;
             } catch (Exception e) {
                 step.setStatus(AgentPlanStep.StepStatus.FAILED);
                 step.setError(e.getMessage());
@@ -714,6 +722,7 @@ public class StepLoopService {
                 // resolved per-step (skill overlay applied above), so the
                 // replan LLM call inherits the failed step's skill-level
                 // thinking budget — not a hoisted agent-only value.
+                checkExecution(tenantId,runPid,taskPid);
                 boolean replanned = !(e instanceof java.util.concurrent.CancellationException)
                         && attemptReplan(plan, i, e.getMessage(), provider, config, model, systemPrompt, tools, messages, thinkingConfig);
                 if (!replanned) {
@@ -725,7 +734,7 @@ public class StepLoopService {
             }
         }
 
-        updateRunToolCalls(runPid, toolCallLog);
+        updateRunToolCalls(tenantId,runPid, toolCallLog);
 
         AgentRunService.AgentLoopResult result = new AgentRunService.AgentLoopResult();
         result.success = !plan.isEmpty() && plan.stream().allMatch(s -> s.getStatus() == AgentPlanStep.StepStatus.COMPLETED);
@@ -848,6 +857,13 @@ public class StepLoopService {
 
     String truncate(String text, int maxLen) {
         return text != null && text.length() > maxLen ? text.substring(0, maxLen) + "..." : text;
+    }
+
+    private void checkExecution(Long tenantId, String runPid, String taskPid) {
+        if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Agent execution interrupted");
+        // Standalone skill invocations do not own a durable task.
+        if (taskPid == null) checkTimeout(runPid,LocalDateTime.now());
+        else terminalStore.requireRunning(tenantId,runPid,taskPid);
     }
 
     void checkTimeout(String runPid, LocalDateTime startedAt) {
@@ -1048,7 +1064,8 @@ public class StepLoopService {
             data.put("execution_plan", planJson);
             data.put("current_step", currentStep);
             data.put("updated_at", LocalDateTime.now());
-            int updated = dynamicDataMapper.updateWithJsonb("ab_agent_run", data, Map.of("pid", runPid),
+            int updated = dynamicDataMapper.updateWithJsonb("ab_agent_run", data,
+                    Map.of("tenant_id", tenantId, "pid", runPid, "run_status", "running"),
                     Set.of("execution_plan"));
             if (updated <= 0) {
                 throw new IllegalStateException(
@@ -1062,11 +1079,11 @@ public class StepLoopService {
         }
     }
 
-    private void updateRunToolCalls(String runPid, List<Map<String, Object>> toolCallLog) {
+    private void updateRunToolCalls(Long tenantId,String runPid, List<Map<String, Object>> toolCallLog) {
         try {
             String json = objectMapper.writeValueAsString(toolCallLog);
             dynamicDataMapper.update("ab_agent_run", Map.of("tool_calls", json, "updated_at", LocalDateTime.now()),
-                    Map.of("pid", runPid));
+                    Map.of("tenant_id",tenantId,"pid",runPid,"run_status","running"));
         } catch (Exception e) {
             log.error("Failed to update tool_calls: {}", e.getMessage());
         }
@@ -1194,8 +1211,10 @@ public class StepLoopService {
                     results[i] = new ToolResult(b.getId(), b.getName(), "Error: not executed after unverified command");
                     continue;
                 }
+                checkExecution(tenantId,runPid,taskPid);
                 String r = governedTools.execute(tenantId, runPid, taskPid, agentCode,
                         b.getName(), b.getInput(), tools, traceCtx);
+                checkExecution(tenantId,runPid,taskPid);
                 results[i] = new ToolResult(b.getId(), b.getName(), r);
                 stop = unverifiedCommand(results[i]);
             }
@@ -1221,6 +1240,7 @@ public class StepLoopService {
         //    let other tools fire while the human is still deciding.
         for (int i : approvalIdx) {
             LlmChatResponse.ContentBlock b = toolBlocks.get(i);
+            checkExecution(tenantId,runPid,taskPid);
             String r = governedTools.execute(tenantId, runPid, taskPid, agentCode,
                     b.getName(), b.getInput(), tools, traceCtx);
             results[i] = new ToolResult(b.getId(), b.getName(), r);
@@ -1232,6 +1252,7 @@ public class StepLoopService {
         if (parallelIdx.size() == 1) {
             int i = parallelIdx.get(0);
             LlmChatResponse.ContentBlock b = toolBlocks.get(i);
+            checkExecution(tenantId,runPid,taskPid);
             String r = governedTools.execute(tenantId, runPid, taskPid, agentCode,
                     b.getName(), b.getInput(), tools, traceCtx);
             results[i] = new ToolResult(b.getId(), b.getName(), r);
@@ -1258,6 +1279,7 @@ public class StepLoopService {
                     StepContext.setParallel(groupId, parallelIndex);
                     long t0 = System.currentTimeMillis();
                     try {
+                        checkExecution(tenantId,runPid,taskPid);
                         String r = governedTools.executeBatchMember(tenantId, runPid, taskPid, agentCode,
                                 b.getName(), b.getInput(), tools, traceCtx);
                         results[slot] = new ToolResult(b.getId(), b.getName(), r);
@@ -1293,11 +1315,7 @@ public class StepLoopService {
                 // P0-5 metric: one increment per batch that hit totalTimeoutMs.
                 parallelToolMetrics.recordTimeout(tenantId);
                 log.warn("Parallel tool batch timed out after {}ms: run={}, group={}", totalTimeoutMs, runPid, groupId);
-                // M5 fix: cancel still-running futures so worker threads do not
-                // continue chewing connections / per-tool 60s timeouts after we
-                // have already given up on the batch. cancel(true) interrupts
-                // the worker; ToolLoopService boundary returns "Error: ..." on
-                // catch, so we still leave the audit trail consistent.
+                // Cancelling a CompletableFuture cannot recall an external call already in flight.
                 for (CompletableFuture<Void> f : futures) {
                     if (!f.isDone()) {
                         f.cancel(true);
@@ -1322,6 +1340,7 @@ public class StepLoopService {
             }
         }
 
+        checkExecution(tenantId,runPid,taskPid);
         for (int i = 0; i < results.length; i++) {
             ToolResult result = results[i];
             if (result != null) {
@@ -1362,8 +1381,10 @@ public class StepLoopService {
         step.setStartedAt(LocalDateTime.now());
         String previewToken = output.get("approvalPreviewToken") instanceof String token ? token : null;
         String approvalPid = output.get("approvalPid") instanceof String pid ? pid : null;
+        checkExecution(tenantId,runPid,taskPid);
         String result = governedTools.resume(tenantId, runPid, taskPid, agentCode,
                 toolName, approvedInput, tools, traceCtx, approvalPid, previewToken);
+        checkExecution(tenantId,runPid,taskPid);
         if (!ToolResultOutcome.isSuccess(result, objectMapper)) {
             String failure = "Approved tool execution failed: " + toolName;
             step.setStatus(AgentPlanStep.StepStatus.FAILED);

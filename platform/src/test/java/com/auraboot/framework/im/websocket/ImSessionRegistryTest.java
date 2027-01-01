@@ -9,6 +9,9 @@ import org.springframework.web.socket.WebSocketSession;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +35,15 @@ class ImSessionRegistryTest {
 
     @Mock
     private WebSocketSession sessionC;
+
+    @Test
+    void presenceRequiresOpenSessionInRequestedTenant() {
+        org.mockito.Mockito.when(sessionA.isOpen()).thenReturn(true, false);
+        org.mockito.Mockito.when(sessionA.getAttributes()).thenReturn(java.util.Map.of("tenantId",1L));
+        registry.register(100L,sessionA);
+        assertThat(registry.isOnline(2L,100L)).isFalse();
+        assertThat(registry.isOnline(1L,100L)).isFalse();
+    }
 
     @BeforeEach
     void setUp() {
@@ -128,5 +140,41 @@ class ImSessionRegistryTest {
     void getOnlineUserIds_initiallyEmpty() {
         Collection<Long> ids = registry.getOnlineUserIds();
         assertThat(ids).isEmpty();
+    }
+
+    @Test
+    void repeatedRegistrationIsIdempotentAndReadersKeepTheirSnapshot() {
+        registry.register(100L, sessionA);
+        registry.register(100L, sessionA);
+        var previous = registry.getSessions(100L);
+        registry.register(100L, sessionB);
+        registry.unregister(100L, sessionA);
+        assertThat(previous).containsExactly(sessionA);
+        assertThat(registry.getSessions(100L)).containsExactly(sessionB);
+        assertThat(registry.getOnlineUserIds()).isUnmodifiable();
+    }
+
+    @Test
+    void closingLastConnectionCannotRemoveAConcurrentReplacement() throws Exception {
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            for (int i = 0; i < 250; i++) {
+                registry.register(100L, sessionA);
+                var start = new CyclicBarrier(2);
+                var close = pool.submit(() -> {
+                    start.await(3, TimeUnit.SECONDS);
+                    registry.unregister(100L, sessionA);
+                    return null;
+                });
+                var open = pool.submit(() -> {
+                    start.await(3, TimeUnit.SECONDS);
+                    registry.register(100L, sessionB);
+                    return null;
+                });
+                open.get(5, TimeUnit.SECONDS);
+                close.get(5, TimeUnit.SECONDS);
+                assertThat(registry.getSessions(100L)).containsExactly(sessionB);
+                registry.unregister(100L, sessionB);
+            }
+        }
     }
 }

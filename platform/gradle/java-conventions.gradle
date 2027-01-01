@@ -20,3 +20,10 @@ tasks.withType(AbstractArchiveTask).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
 }
+
+// Project JARs must not inherit permissions from a developer's umask.
+// Scope this to JARs so distribution scripts retain executable permissions.
+tasks.withType(Jar).configureEach {
+    filePermissions { unix('rw-r--r--') }
+    dirPermissions { unix('rwxr-xr-x') }
+}

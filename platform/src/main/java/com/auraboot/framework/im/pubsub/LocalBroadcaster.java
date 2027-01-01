@@ -12,6 +12,7 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.io.IOException;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 /**
@@ -54,14 +55,12 @@ public class LocalBroadcaster implements ImMessageBroadcaster {
             return;
         }
         TextMessage message = new TextMessage(payload);
-        for (Long userId : targetUserIds) {
+        for (Long userId : new LinkedHashSet<>(targetUserIds)) {
             for (WebSocketSession session : sessionRegistry.getSessions(userId)) {
-                if (session.isOpen() && (tenantId == null || tenantId.equals(session.getAttributes().get("tenantId")))) {
-                    try {
-                        session.sendMessage(message);
-                    } catch (IOException e) {
-                        log.warn("LocalBroadcaster failed to push to session for user={}: {}", userId, e.getMessage());
-                    }
+                try {
+                    ImSessionRegistry.sendIfOpen(session, message, tenantId);
+                } catch (IOException | IllegalStateException e) {
+                    log.warn("LocalBroadcaster failed to push to session for user={}: {}", userId, e.getMessage());
                 }
             }
         }

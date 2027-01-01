@@ -60,6 +60,12 @@ public class DefaultTaskExecutor implements TaskExecutor {
         MetaContext.runWithoutTenantFilter(() -> executeScoped(task));
     }
 
+    private void recordCompletion(ScheduledTask task, Instant finished) {
+        if (task.getDefinitionRevision() != null) {
+            taskMapper.recordCompletion(task.getPid(), task.getDefinitionRevision(), finished);
+        }
+    }
+
     private void executeScoped(ScheduledTask task) {
         ScheduledTaskLog logEntry = new ScheduledTaskLog();
         logEntry.setTenantId(task.getTenantId());
@@ -79,20 +85,16 @@ public class DefaultTaskExecutor implements TaskExecutor {
                 Future<?> future = executorService.submit(() -> invokeHandler(task));
                 future.get(timeout, TimeUnit.MILLISECONDS);
 
-                // Success
-                Instant now = Instant.now();
                 logEntry.setStatus(StatusConstants.SUCCESS);
-                logEntry.setFinishedAt(now);
-                logEntry.setDurationMs(now.toEpochMilli() - logEntry.getStartedAt().toEpochMilli());
-                logEntry.setRetryCount(retries);
-                logMapper.updateById(logEntry);
-
-                taskMapper.updateRunTimes(task.getPid(), now, null);
-                return;
-
+                break;
             } catch (TimeoutException e) {
                 logEntry.setStatus("timeout");
                 logEntry.setErrorMessage("Task timed out after " + task.getTimeoutMs() + "ms");
+                break;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                logEntry.setStatus("timeout");
+                logEntry.setErrorMessage("Interrupted while waiting for scheduled task");
                 break;
             } catch (Exception e) {
                 retries++;
@@ -106,14 +108,14 @@ public class DefaultTaskExecutor implements TaskExecutor {
             }
         }
 
-        // Update log entry on failure
+        // A history or projection failure must never rerun a completed business handler.
         Instant now = Instant.now();
         logEntry.setFinishedAt(now);
         logEntry.setDurationMs(now.toEpochMilli() - logEntry.getStartedAt().toEpochMilli());
         logEntry.setRetryCount(retries);
         logMapper.updateById(logEntry);
 
-        taskMapper.updateRunTimes(task.getPid(), now, null);
+        recordCompletion(task, now);
     }
 
     /**

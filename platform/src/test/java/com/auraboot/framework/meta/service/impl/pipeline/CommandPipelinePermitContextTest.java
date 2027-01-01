@@ -185,6 +185,7 @@ class CommandPipelinePermitContextTest {
         AtomicReference<Map<String, Object>> claimedIntent = new AtomicReference<>();
         AtomicReference<Map<String, Object>> wireOutcome = new AtomicReference<>();
         IdempotencyService service = mock(IdempotencyService.class);
+        when(service.processingClaimId("same-intent", "invoice:update", 1L)).thenReturn(41L);
         when(service.claimScopedIdempotency(eq("same-intent"), eq("invoice:update"),
                 anyMap(), eq(1L))).thenAnswer(call -> {
                     if (wireOutcome.get() == null) claimedIntent.set(call.getArgument(2));

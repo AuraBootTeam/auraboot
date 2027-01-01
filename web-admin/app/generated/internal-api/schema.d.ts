@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: eda9857667226e70f15154ce5a4311b49cbf869ff3b1766c59ec9335bb07d032
+ * Contract SHA-256: e94671d49412c1850aa1e9fd25774f0eb4dd4dbf3c639c575a91650aac06c571
  */
 export interface paths {
     "/api/activities": {
@@ -33002,6 +33002,10 @@ export interface components {
             validationRules?: string;
             visible?: boolean;
         };
+        BindingResult: {
+            code?: string;
+            success?: boolean;
+        };
         BindingRuleDTO: {
             /** Format: int64 */
             commandId?: number;
@@ -45264,6 +45268,8 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             cronExpression?: string;
+            /** Format: int64 */
+            definitionRevision?: number;
             description?: string;
             enabled?: boolean;
             externalExecutorApp?: string;
@@ -45302,6 +45308,8 @@ export interface components {
             cronExpression?: string;
             description?: string;
             enabled?: boolean;
+            /** Format: int64 */
+            expectedRevision?: number;
             handlerBean: string;
             handlerMethod?: string;
             /** Format: int64 */
@@ -60063,7 +60071,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "*/*": components["schemas"]["BindingResult"];
+                };
             };
         };
     };
@@ -87107,7 +87117,9 @@ export interface operations {
     };
     delete_3: {
         parameters: {
-            query?: never;
+            query?: {
+                expectedRevision?: number;
+            };
             header?: never;
             path: {
                 pid: string;
@@ -87129,7 +87141,9 @@ export interface operations {
     };
     disable_1: {
         parameters: {
-            query?: never;
+            query?: {
+                expectedRevision?: number;
+            };
             header?: never;
             path: {
                 pid: string;
@@ -87151,7 +87165,9 @@ export interface operations {
     };
     enable_1: {
         parameters: {
-            query?: never;
+            query?: {
+                expectedRevision?: number;
+            };
             header?: never;
             path: {
                 pid: string;

@@ -151,7 +151,7 @@ class AgentRunTerminalStoreIT {
         assertThat(controls.progress(tenant, 91, runPid)).isEmpty();
         assertThat(controls.progress(tenant, 92, runPid).orElseThrow().pauseRequested()).isTrue();
         var json = new ObjectMapper().findAndRegisterModules();
-        var loop = new StepLoopService(null, data, json, null, null, null,
+        var loop = new StepLoopService(store, null, data, json, null, null, null,
                 new com.auraboot.framework.agent.config.AgentProperties(), Runnable::run, null,
                 new com.auraboot.framework.agent.runtime.JdbcDurableWorkflowCheckpointStore(jdbc, json));
         var step = new com.auraboot.framework.agent.dto.AgentPlanStep(0, "Execute task directly");
@@ -213,8 +213,18 @@ class AgentRunTerminalStoreIT {
         assertThat(controls.progress(tenant, 93, runPid)).isEmpty();
         var progress = controls.progress(tenant, 92, runPid).orElseThrow();
         assertThat(progress.runPid()).isEqualTo(next);
-        assertThat(progress.state()).isEqualTo(RunProgress.State.RUNNING);
+        assertThat(progress.state()).isEqualTo(RunProgress.State.QUEUED);
+        readySuccessor(next);
+        assertThat(controls.progress(tenant,92,runPid).orElseThrow().state()).isEqualTo(RunProgress.State.RUNNING);
         assertThatThrownBy(() -> store.createClaimed(tenant, next, taskPid, child, update, 1)).hasMessageContaining("claim");
+    }
+
+    private void readySuccessor(String next) {
+        var controls = new AgentRuntimeDataService(data);
+        assertThat(controls.progress(tenant,92,runPid).orElseThrow().state()).isEqualTo(RunProgress.State.QUEUED);
+        assertThat(jdbc.update("UPDATE ab_agent_run SET context_envelope='{}' WHERE tenant_id=? AND pid=?",tenant,next)).isOne();
+        assertThat(controls.progress(tenant,92,runPid).orElseThrow().state()).isEqualTo(RunProgress.State.QUEUED);
+        assertThat(jdbc.update("UPDATE ab_agent_run SET execution_plan='[]'::jsonb WHERE tenant_id=? AND pid=?",tenant,next)).isOne();
     }
 
     @Test void workerAdmissionRacingAbandonedClaimRecoveryHasOneWinner() throws Exception {
@@ -247,6 +257,7 @@ class AgentRunTerminalStoreIT {
             assertThat(inserted + recovery.get(15, java.util.concurrent.TimeUnit.SECONDS)).isOne();
             assertThat(jdbc.queryForObject("select count(*) from ab_agent_run where tenant_id=? and resumed_from=?",
                     Integer.class, tenant, runPid)).isEqualTo(inserted);
+            if (inserted == 1) readySuccessor(next);
             assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state())
                     .isEqualTo(inserted == 1 ? RunProgress.State.RUNNING : RunProgress.State.WAITING_USER);
         } finally {
@@ -517,6 +528,78 @@ class AgentRunTerminalStoreIT {
 
     private CommandWriteJournal reserve() {
         return CommandWriteJournal.begin(data, tenant, runPid, taskPid, 2, "fixture:create", "fixture", runPid);
+    }
+
+    @Test void otherJvmStopsBetweenToolsAndCannotOverwriteCancellation(@org.junit.jupiter.api.io.TempDir java.nio.file.Path work) throws Exception {
+        var loader = AgentRunTerminalStoreIT.class.getClassLoader();
+        String cp = loader instanceof java.net.URLClassLoader urls
+                ? Arrays.stream(urls.getURLs()).filter(u -> "file".equals(u.getProtocol()))
+                    .map(u -> java.nio.file.Path.of(java.net.URI.create(u.toString())).toString())
+                    .collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator))
+                : System.getProperty("java.class.path");
+        var child = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"),"bin","java").toString(),
+                "-Xmx192m","-XX:ActiveProcessorCount=2","-cp",cp,AgentStopWorker.class.getName(),
+                Long.toString(tenant),runPid,taskPid).directory(work.toFile())
+                .redirectErrorStream(true).redirectOutput(work.resolve("worker.log").toFile()).start();
+        try {
+            org.awaitility.Awaitility.await().atMost(15,java.util.concurrent.TimeUnit.SECONDS)
+                    .until(() -> !child.isAlive() || java.nio.file.Files.exists(work.resolve("first")));
+            assertThat(child.isAlive()).as("worker entered first tool").isTrue();
+            var result = dispatcher(new AtomicInteger()).dispatch(tenant,taskPid,runPid,"stop",replaceIntent());
+            assertThat(result.getActionTaken()).isEqualTo("cancelled_run");
+            child.getOutputStream().close();
+            assertThat(child.waitFor(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(child.exitValue()).isZero();
+            assertThat(work.resolve("second")).doesNotExist();
+            assertThat(work.resolve("observed")).exists();
+            assertThat(runStatus()).isEqualTo("cancelled");
+            assertThat(taskStatus()).isEqualTo("cancelled");
+            assertThat(events()).isOne();
+            var plan = new PlanService(data,new ObjectMapper(),null);
+            assertThatThrownBy(() -> plan.persistPlan(tenant,runPid,List.of(),0)).isInstanceOf(IllegalStateException.class);
+            assertThat(jdbc.queryForObject("SELECT execution_plan IS NULL FROM ab_agent_run WHERE tenant_id=? AND pid=?",
+                    Boolean.class,tenant,runPid)).isTrue();
+        } finally {
+            if (child.isAlive()) child.destroyForcibly().waitFor();
+        }
+    }
+
+    @Test void heartbeatAndExecutionCheckRespectScopeDeadlineAndCommittedCancellation() {
+        expireHeartbeat();
+        assertThat(store.heartbeat(tenant+1,runPid,taskPid)).isFalse();
+        assertThat(store.heartbeat(tenant,runPid,"wrong")).isFalse();
+        assertThatThrownBy(() -> store.requireRunning(tenant+1,runPid,taskPid))
+                .isInstanceOf(java.util.concurrent.CancellationException.class);
+        assertThat(store.heartbeat(tenant,runPid,taskPid)).isTrue();
+        store.requireRunning(tenant,runPid,taskPid);
+        assertThat(store.failStale(tenant,runPid,taskPid,() -> fail("fresh"))).isFalse();
+        jdbc.update("UPDATE ab_agent_run SET timeout_at=now()-interval '1 minute' WHERE tenant_id=? AND pid=?",tenant,runPid);
+        assertThatThrownBy(() -> store.requireRunning(tenant,runPid,taskPid)).hasMessageContaining("timeout");
+        assertThat(store.heartbeat(tenant,runPid,taskPid)).isFalse();
+        jdbc.update("UPDATE ab_agent_run SET timeout_at=NULL WHERE tenant_id=? AND pid=?",tenant,runPid);
+        assertThat(lifecycle(new AtomicInteger()).cancelRun(tenant,runPid)).isTrue();
+        assertThatThrownBy(() -> store.requireRunning(tenant,runPid,taskPid))
+                .isInstanceOf(java.util.concurrent.CancellationException.class);
+        assertThat(store.heartbeat(tenant,runPid,taskPid)).isFalse();
+        assertThat(runStatus()).isEqualTo("cancelled");
+        assertThat(taskStatus()).isEqualTo("cancelled");
+        assertThat(events()).isEqualTo(1);
+    }
+
+    @Test void workerSeesRemoteCancelEvenInsideAnOlderRepeatableReadSnapshot() throws Exception {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(context.getBean(DataSourceTransactionManager.class));
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        try (var peer = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            tx.executeWithoutResult(status -> {
+                assertThat(runStatus()).isEqualTo("running");
+                assertThat(java.util.concurrent.CompletableFuture.supplyAsync(
+                        () -> lifecycle(new AtomicInteger()).cancelRun(tenant,runPid),peer).join()).isTrue();
+                assertThat(runStatus()).isEqualTo("running");
+                assertThatThrownBy(() -> store.requireRunning(tenant,runPid,taskPid))
+                        .isInstanceOf(java.util.concurrent.CancellationException.class);
+            });
+        }
+        assertThat(runStatus()).isEqualTo("cancelled");
     }
 
     private void expireHeartbeat() {

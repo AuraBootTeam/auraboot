@@ -36,7 +36,8 @@ class RedisReceiptClusterIT {
             connection = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(port));
             connection.afterPropertiesSet();
             broadcaster = new RedisBroadcaster(new StringRedisTemplate(connection), sessions, json);
-            listener = new ImRedisConfig().imRedisListenerContainer(connection, broadcaster);
+            listener = new ImRedisConfig().imRedisListenerContainer(connection, broadcaster,
+                    new ImPresenceProbe(sessions, new StringRedisTemplate(connection), json));
             // Wait for the entire callback, including any erroneous additional sends.
             listener.setTaskExecutor(task -> {
                 task.run();

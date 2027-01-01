@@ -1,5 +1,9 @@
 package com.auraboot.framework.plugin.pf4j;
 
+import com.auraboot.framework.runtime.LocalRuntime;
+import com.auraboot.framework.runtime.RuntimeLifecycle;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Capability.PLUGIN_BACKGROUND;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Intent.REGISTER;
 import lombok.extern.slf4j.Slf4j;
 import org.pf4j.*;
 import org.pf4j.spring.SpringPluginManager;
@@ -35,6 +39,8 @@ import com.auraboot.framework.plugin.extension.integration.ReliableEventConsumer
 @Slf4j
 @Component
 public class AuraPluginManager extends SpringPluginManager {
+    @org.springframework.beans.factory.annotation.Autowired
+    private RuntimeLifecycle runtime = new LocalRuntime();
 
     private final Path pluginsRoot;
     private final Map<ClassLoader, LoadedPluginArtifact> loadedArtifacts = Collections.synchronizedMap(new WeakHashMap<>());
@@ -192,9 +198,34 @@ public class AuraPluginManager extends SpringPluginManager {
         }
     }
 
-    /** PF4J's default batch loader logs malformed plugins and continues; deployments must fail. */
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.auraboot.framework.plugin.mapper.PluginRecordMapper> pluginRecords;
+
+    /** Only the boolean lifecycle check crosses the tenant boundary. */
+    public boolean isSharedBackend(String pluginId) {
+        if (pluginRecords == null) return false; // Direct, unmanaged PF4J hosts have no tenant registry.
+        Long tenantId = com.auraboot.framework.application.tenant.MetaContext.getCurrentTenantId();
+        return com.auraboot.framework.application.tenant.MetaContext.runWithoutTenantFilter(
+                () -> pluginRecords.getObject().usedByOtherTenant(pluginId, tenantId));
+    }
+
+    public void requireExclusiveBackend(String pluginId) {
+        if (isSharedBackend(pluginId)) {
+            throw new IllegalStateException("Shared plugin cannot be replaced or unloaded");
+        }
+    }
+
+    public void requireRuntimeRegistration() {
+        var decision = runtime.evaluate(PLUGIN_BACKGROUND, REGISTER);
+        if (!decision.allowed() || runtime.identity().topology() != com.auraboot.framework.runtime.RuntimeIdentity.Topology.LOCAL) {
+            throw new IllegalStateException("Plugin registration not admitted: " + decision.reason());
+        }
+    }
+
+    /** PF4J's default loader logs malformed plugins and continues. Deployments must fail. */
     @Override
     public void loadPlugins() {
+        requireRuntimeRegistration();
         for (Path path : pluginRepository.getPluginPaths()) {
             loadPluginFromPath(path);
         }
@@ -262,6 +293,7 @@ public class AuraPluginManager extends SpringPluginManager {
      * @return the loaded plugin ID, or null if loading failed
      */
     public String hotLoadPlugin(Path jarPath) {
+        requireRuntimeRegistration();
         log.info("Hot-loading plugin from: {}", jarPath);
 
         try {
@@ -325,7 +357,9 @@ public class AuraPluginManager extends SpringPluginManager {
      * @return true if reload was successful
      */
     public boolean hotReloadPlugin(String pluginId) {
+        requireRuntimeRegistration();
         requireTenantLifecycleChange(pluginId);
+        requireExclusiveBackend(pluginId);
         log.info("Hot-reloading plugin: {}", pluginId);
 
         PluginWrapper wrapper = getPlugin(pluginId);
@@ -372,6 +406,7 @@ public class AuraPluginManager extends SpringPluginManager {
      */
     public boolean hotUnloadPlugin(String pluginId) {
         requireTenantLifecycleChange(pluginId);
+        requireExclusiveBackend(pluginId);
         log.info("Hot-unloading plugin: {}", pluginId);
 
         PluginWrapper wrapper = getPlugin(pluginId);

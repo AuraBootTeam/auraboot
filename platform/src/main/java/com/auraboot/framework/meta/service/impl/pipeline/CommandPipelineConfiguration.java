@@ -13,6 +13,9 @@ import java.util.List;
 @Configuration
 public class CommandPipelineConfiguration {
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private List<CommandEventSourceGuard> eventSourceGuards = List.of();
+
     @Bean
     public CommandPipeline commandPipeline(
             // Pre-guard phases (Order 100-400)
@@ -74,6 +77,20 @@ public class CommandPipelineConfiguration {
                 completionPhase
         );
 
+        if (!eventSourceGuards.isEmpty()) {
+            var guards = List.copyOf(eventSourceGuards);
+            var phases = new java.util.ArrayList<>(guardedPhases);
+            phases.add(phases.indexOf(permitPlanAssemblyPhase) + 1, new CommandPhase() {
+                @Override public String name() { return "event_source_readiness"; }
+                @Override public boolean shouldSkip(CommandPipelineContext ctx) {
+                    return ctx.getRequest() != null && ctx.getRequest().isDryRun();
+                }
+                @Override public void execute(CommandPipelineContext ctx) {
+                    for (var guard : guards) guard.requireReady(ctx.getTenantId(), ctx.getCommand().getCode());
+                }
+            });
+            guardedPhases = List.copyOf(phases);
+        }
         return new CommandPipeline(preGuardPhases, guardedPhases);
     }
 }

@@ -206,7 +206,7 @@ class CrmHarnessIT extends GovernanceFixture {
                     when(factory.getDefaultModel(provider)).thenReturn(model);
                     var props = new AgentProperties();
                     props.getParallel().setEnabled(false);
-                    var steps = new StepLoopService(loop,mapper,json,factory,new AiTraceService(null,null,json),
+                    var steps = new StepLoopService(org.mockito.Mockito.mock(AgentRunTerminalStore.class), loop,mapper,json,factory,new AiTraceService(null,null,json),
                             approvals,props,Runnable::run,mock(ParallelToolMetrics.class),null);
                     var result = steps.executeAgentLoop(tenant,run,task,"orders",
                             "Use the supplied business tools. Never guess a result.",prompt,catalog,Map.of(),

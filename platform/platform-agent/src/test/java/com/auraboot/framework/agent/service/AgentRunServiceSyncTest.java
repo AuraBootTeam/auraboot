@@ -409,6 +409,9 @@ class AgentRunServiceSyncTest {
         when(providerFactory.getDefaultModel(anyString())).thenReturn("model-under-test");
         when(runLifecycleService.countActiveRuns(eq(TENANT_ID), eq(AGENT_CODE), anyString()))
                 .thenReturn(99); // way over cap
+        when(dynamicDataMapper.update(eq("ab_agent_run"),argThat(row -> "queued".equals(row.get("run_status"))),
+                argThat(where -> TENANT_ID.equals(where.get("tenant_id")) && TASK_PID.equals(where.get("task_id"))
+                        && "running".equals(where.get("run_status"))))).thenReturn(1);
 
         RunOutcome outcome = service.executeTaskSync(TENANT_ID, TASK_PID, AGENT_CODE, null);
 

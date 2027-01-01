@@ -47,8 +47,8 @@ class FileUploadControllerTest {
         var file = storedFile("generated.txt", "text/plain", "/tmp/generated.txt");
         file.setCreatedBy(42L); file.setArtifactAuthorization("host-owned-provenance");
         when(fileService.getFileById("file-pid")).thenReturn(file);
-        org.mockito.Mockito.lenient().when(storageProvider.download("/tmp/generated.txt"))
-                .thenReturn(new ByteArrayInputStream("secret".getBytes(StandardCharsets.UTF_8)));
+        org.mockito.Mockito.lenient().when(storageProvider.openIfPresent("/tmp/generated.txt"))
+                .thenReturn(java.util.Optional.of(new ByteArrayInputStream("secret".getBytes(StandardCharsets.UTF_8))));
         org.mockito.Mockito.doThrow(new org.springframework.security.access.AccessDeniedException("revoked"))
                 .when(fileService).assertFileReadAllowed(file);
         assertThatThrownBy(() -> controller.downloadFile("file-pid",42L))
@@ -146,11 +146,30 @@ class FileUploadControllerTest {
     }
 
     @Test
+    void downloadFile_missingObjectReturnsNotFoundWithoutSuccessAudit() throws Exception {
+        when(fileService.getFileById("file-pid")).thenReturn(storedFile("gone.pdf", "application/pdf", "gone"));
+        when(storageProvider.openIfPresent("gone")).thenReturn(java.util.Optional.empty());
+        mvc.perform(get("/api/file/download/file-pid")).andExpect(status().isNotFound());
+        verify(storageProvider).openIfPresent("gone");
+        verifyNoInteractions(adminEventLogService);
+    }
+
+    @Test
+    void downloadFile_closesStreamIfAuditFails() throws Exception {
+        var stream = org.mockito.Mockito.mock(java.io.InputStream.class);
+        when(fileService.getFileById("file-pid")).thenReturn(storedFile("file.pdf", "application/pdf", "key"));
+        when(storageProvider.openIfPresent("key")).thenReturn(java.util.Optional.of(stream));
+        org.mockito.Mockito.doThrow(new IllegalStateException("audit failed")).when(adminEventLogService).record(any());
+        assertThatThrownBy(() -> controller.downloadFile("file-pid", 42L)).hasMessage("audit failed");
+        verify(stream).close();
+    }
+
+    @Test
     void downloadFile_svgImage_returnsInlineSvgResponse() throws Exception {
         FileEntity file = storedFile("board.svg", "image/svg+xml", "/tmp/board.svg");
         when(fileService.getFileById("01KV22CQ7PKX3W50Y7MM575ACK")).thenReturn(file);
-        when(storageProvider.download("/tmp/board.svg"))
-                .thenReturn(new ByteArrayInputStream("<svg/>".getBytes(StandardCharsets.UTF_8)));
+        when(storageProvider.openIfPresent("/tmp/board.svg"))
+                .thenReturn(java.util.Optional.of(new ByteArrayInputStream("<svg/>".getBytes(StandardCharsets.UTF_8))));
 
         mvc.perform(get("/api/file/download/01KV22CQ7PKX3W50Y7MM575ACK"))
                 .andExpect(status().isOk())
@@ -163,8 +182,8 @@ class FileUploadControllerTest {
     void downloadFile_pdf_returnsInlineDispositionForBrowserPreview() throws Exception {
         FileEntity file = storedFile("quote.pdf", "application/pdf", "/tmp/quote.pdf");
         when(fileService.getFileById("file-pid")).thenReturn(file);
-        when(storageProvider.download("/tmp/quote.pdf"))
-                .thenReturn(new ByteArrayInputStream("pdf".getBytes(StandardCharsets.UTF_8)));
+        when(storageProvider.openIfPresent("/tmp/quote.pdf"))
+                .thenReturn(java.util.Optional.of(new ByteArrayInputStream("pdf".getBytes(StandardCharsets.UTF_8))));
 
         mvc.perform(get("/api/file/download/file-pid"))
                 .andExpect(status().isOk())
@@ -179,8 +198,8 @@ class FileUploadControllerTest {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 "/tmp/source.xlsx");
         when(fileService.getFileById("file-pid")).thenReturn(file);
-        when(storageProvider.download("/tmp/source.xlsx"))
-                .thenReturn(new ByteArrayInputStream("xlsx".getBytes(StandardCharsets.UTF_8)));
+        when(storageProvider.openIfPresent("/tmp/source.xlsx"))
+                .thenReturn(java.util.Optional.of(new ByteArrayInputStream("xlsx".getBytes(StandardCharsets.UTF_8))));
 
         mvc.perform(get("/api/file/download/file-pid"))
                 .andExpect(status().isOk())
@@ -195,8 +214,8 @@ class FileUploadControllerTest {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 "/tmp/source.xlsx");
         when(fileService.getFileById("file-pid")).thenReturn(file);
-        when(storageProvider.download("/tmp/source.xlsx"))
-                .thenReturn(new ByteArrayInputStream("xlsx".getBytes(StandardCharsets.UTF_8)));
+        when(storageProvider.openIfPresent("/tmp/source.xlsx"))
+                .thenReturn(java.util.Optional.of(new ByteArrayInputStream("xlsx".getBytes(StandardCharsets.UTF_8))));
 
         mvc.perform(get("/api/file/download/file-pid"))
                 .andExpect(status().isOk())
@@ -262,8 +281,8 @@ class FileUploadControllerTest {
         when(dataAccessAuthorizationHelper.authorizeRecordId(
                 eq("crm_account_common"), eq("read"), eq("account-pid"), any()))
                 .thenReturn(true);
-        when(storageProvider.download("/tmp/private.txt"))
-                .thenReturn(new ByteArrayInputStream("private".getBytes(StandardCharsets.UTF_8)));
+        when(storageProvider.openIfPresent("/tmp/private.txt"))
+                .thenReturn(java.util.Optional.of(new ByteArrayInputStream("private".getBytes(StandardCharsets.UTF_8))));
 
         ResponseEntity<org.springframework.core.io.Resource> response =
                 controller.downloadFile("file-pid", 42L);
@@ -296,7 +315,7 @@ class FileUploadControllerTest {
         assertThatThrownBy(() -> controller.downloadFile("file-pid", 42L))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
                 .hasMessage("revoked");
-        verify(storageProvider, org.mockito.Mockito.never()).download(any());
+        verify(storageProvider, org.mockito.Mockito.never()).openIfPresent(any());
         verifyNoInteractions(adminEventLogService);
     }
 

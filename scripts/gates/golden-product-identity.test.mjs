@@ -81,6 +81,12 @@ test('production proof requires both live frontend listeners to run in productio
   const f = fixture();
   for (const key of ['web', 'bff']) Object.assign(f.environments[key], { AURA_WEB_MODE: 'production', NODE_ENV: 'production' });
   assert.equal(verifyGoldenProduct(f).frontendMode, 'production');
+  for (const input of ['SESSION_SECRET_FILE', 'SESSION_SECRET_SECONDARY_FILE']) {
+    f.environments.web[input] = '/mounted/' + input;
+    assert.throws(() => verifyGoldenProduct(f), /session mount drift/);
+    f.environments.bff[input] = f.environments.web[input];
+    assert.equal(verifyGoldenProduct(f).frontendMode, 'production');
+  }
   f.environments.bff.NODE_ENV = 'development';
   assert.throws(() => verifyGoldenProduct(f), /mode drift/);
 });

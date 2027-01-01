@@ -54,6 +54,43 @@ function makeRuntime(overrides: Partial<any> = {}): SchemaRuntime {
 }
 
 describe('workbenchBlockUtils action runner', () => {
+  it('preserves the legacy version handshake for an unkeyed action with no prior version', async () => {
+    fetchResultMock.mockReset();
+    fetchResultMock
+      .mockResolvedValueOnce({ code: '40900', context: { errorCode: 'CAS_VERSION_REQUIRED', modelCode: 'catalog' } })
+      .mockResolvedValueOnce({ code: '0', data: { row_version: 0 } })
+      .mockResolvedValueOnce({ code: '0', data: {} });
+    await executeSimpleWorkbenchAction(makeRuntime(), {
+      action: 'command.execute',
+      args: { command: 'catalog:edit_media', targetRecordPid: 'catalog-1' },
+    });
+    expect(fetchResultMock.mock.calls.map(([path]) => path)).toEqual([
+      '/api/meta/commands/execute/catalog:edit_media',
+      '/api/dynamic/catalog/catalog-1',
+      '/api/meta/commands/execute/catalog:edit_media',
+    ]);
+    expect(fetchResultMock.mock.calls[2][1].params.expectedVersion).toBe(0);
+  });
+
+  it.each([{ expectedVersion: 0 }, { expectedVersion: 7 }, { idempotent: true }])(
+    'does not rebase a reviewed or keyed write %j',
+    async (options) => {
+      fetchResultMock.mockReset();
+      fetchResultMock.mockResolvedValueOnce({
+        code: '40900',
+        context: { errorCode: 'CAS_VERSION_REQUIRED', modelCode: 'catalog' },
+      });
+      await expect(executeSimpleWorkbenchAction(makeRuntime(), {
+        action: 'command.execute',
+        args: { command: 'catalog:edit_media', targetRecordPid: 'catalog-1', ...options },
+      })).rejects.toThrow();
+      expect(fetchResultMock).toHaveBeenCalledTimes(1);
+      const sent = fetchResultMock.mock.calls[0][1].params;
+      if ('expectedVersion' in options) expect(sent.expectedVersion).toBe(options.expectedVersion);
+      else expect(sent.clientRequestId).toBeTruthy();
+    },
+  );
+
   it.each([['zh-CN', '请勿重复提交。联网后用原账号核对作业状态'], ['en-US', 'Do not submit again. Reconnect with the same account']])(
     'keeps device captures pending without running success or failure actions in %s',
     async (locale, text) => {

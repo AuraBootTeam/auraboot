@@ -7,7 +7,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
 import java.util.List;
 
 /**
@@ -82,26 +81,17 @@ public class SystemTaskInitializer {
     private void initializeSystemTasksScoped() {
         int created = 0;
         for (TaskDef def : SYSTEM_TASKS) {
-            ScheduledTask existing = taskMapper.findByPid(def.pid);
-            if (existing == null) {
-                ScheduledTask task = new ScheduledTask();
-                task.setTenantId(null); // System-level task
-                task.setPid(def.pid);
-                task.setName(def.name);
-                task.setDescription(def.description);
-                task.setTaskType(def.taskType);
-                task.setCronExpression(def.cronExpression);
-                task.setIntervalMs(def.intervalMs);
-                task.setHandlerBean(def.handlerBean);
-                task.setHandlerMethod(def.handlerMethod);
-                task.setMaxRetries(0);
-                task.setTimeoutMs(300000L); // 5 min default timeout
-                task.setEnabled(true);
-                task.setCreatedAt(Instant.now());
-                task.setUpdatedAt(Instant.now());
-                taskMapper.insert(task);
-                created++;
-            }
+            ScheduledTask task = new ScheduledTask();
+            task.setTenantId(null); // System-level task
+            task.setPid(def.pid);
+            task.setName(def.name);
+            task.setDescription(def.description);
+            task.setTaskType(def.taskType);
+            task.setCronExpression(def.cronExpression);
+            task.setIntervalMs(def.intervalMs);
+            task.setHandlerBean(def.handlerBean);
+            task.setHandlerMethod(def.handlerMethod);
+            created += taskMapper.initializeSystemTask(task);
         }
         if (created > 0) {
             log.info("Initialized {} system scheduled tasks", created);

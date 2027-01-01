@@ -52,7 +52,8 @@ public class RunLifecycleService {
                 t.setDaemon(true);
                 return t;
             });
-    final ConcurrentHashMap<String, ScheduledFuture<?>> activeHeartbeats = new ConcurrentHashMap<>();
+    private record HeartbeatKey(Long tenant, String run, String task) {}
+    private final ConcurrentHashMap<HeartbeatKey, ScheduledFuture<?>> activeHeartbeats = new ConcurrentHashMap<>();
 
     // =========================================================================
     // Run record CRUD
@@ -109,7 +110,12 @@ public class RunLifecycleService {
     }
 
     void recordExecutionStarted(Long tenantId, String runPid, String taskPid) {
+        requireRunning(tenantId, runPid, taskPid);
         terminalStore.started(tenantId, runPid, taskPid);
+    }
+
+    void requireRunning(Long tenantId, String runPid, String taskPid) {
+        terminalStore.requireRunning(tenantId, runPid, taskPid);
     }
 
     private String serializeContextEnvelope(ContextEnvelope envelope) {
@@ -493,20 +499,6 @@ public class RunLifecycleService {
     }
 
     // =========================================================================
-    // Tool call log
-    // =========================================================================
-
-    void updateRunToolCalls(String runPid, List<Map<String, Object>> toolCallLog) {
-        try {
-            String json = objectMapper.writeValueAsString(toolCallLog);
-            dynamicDataMapper.update("ab_agent_run", Map.of("tool_calls", json, "updated_at", LocalDateTime.now()),
-                    Map.of("pid", runPid));
-        } catch (Exception e) {
-            log.error("Failed to update tool_calls: {}", e.getMessage());
-        }
-    }
-
-    // =========================================================================
     // Concurrency control & heartbeat
     // =========================================================================
 
@@ -527,27 +519,30 @@ public class RunLifecycleService {
     /**
      * Start a periodic heartbeat that updates updated_at every 30 seconds for the given run.
      */
-    void startHeartbeat(String runPid) {
-        ScheduledFuture<?> future = heartbeatExecutor.scheduleAtFixedRate(() -> {
+    void startHeartbeat(Long tenantId, String runPid, String taskPid) {
+        var key = new HeartbeatKey(tenantId,runPid,taskPid);
+        activeHeartbeats.computeIfAbsent(key, ignored -> heartbeatExecutor.scheduleWithFixedDelay(() -> {
             try {
-                dynamicDataMapper.update("ab_agent_run",
-                        Map.of("updated_at", LocalDateTime.now()),
-                        Map.of("pid", runPid));
-            } catch (Exception e) {
-                log.debug("Heartbeat update failed for run {}: {}", runPid, e.getMessage());
+                if (!terminalStore.heartbeat(tenantId, runPid, taskPid)) stopHeartbeat(tenantId,runPid,taskPid);
+            } catch (RuntimeException unavailable) {
+                log.warn("Agent heartbeat unavailable for {} ({})",runPid,unavailable.getClass().getSimpleName());
             }
-        }, HEARTBEAT_INTERVAL_SECONDS, HEARTBEAT_INTERVAL_SECONDS, TimeUnit.SECONDS);
-        activeHeartbeats.put(runPid, future);
+        }, HEARTBEAT_INTERVAL_SECONDS, HEARTBEAT_INTERVAL_SECONDS, TimeUnit.SECONDS));
     }
 
-    /**
-     * Stop the heartbeat for a completed/failed run.
-     */
-    void stopHeartbeat(String runPid) {
-        ScheduledFuture<?> future = activeHeartbeats.remove(runPid);
-        if (future != null) {
-            future.cancel(false);
-        }
+    @jakarta.annotation.PreDestroy
+    void shutdownHeartbeats() {
+        heartbeatExecutor.shutdownNow();
+        activeHeartbeats.clear();
+    }
+
+    boolean hasHeartbeat(Long tenantId, String runPid, String taskPid) {
+        return activeHeartbeats.containsKey(new HeartbeatKey(tenantId,runPid,taskPid));
+    }
+
+    void stopHeartbeat(Long tenantId, String runPid, String taskPid) {
+        var future = activeHeartbeats.remove(new HeartbeatKey(tenantId,runPid,taskPid));
+        if (future != null) future.cancel(false);
     }
 
     /**
@@ -561,8 +556,8 @@ public class RunLifecycleService {
             var queued = dynamicDataMapper.selectByQueryWithoutTenant("""
                     SELECT tenant_id, pid FROM ab_agent_run
                     WHERE run_status = 'pending' AND error_message = 'RESUME_DISPATCHED'
-                      AND updated_at < #{params.threshold} AND metadata::jsonb->>'resumeClaim' IS NOT NULL
-                    """, Map.of("threshold", LocalDateTime.now().minusMinutes(STALE_RUN_THRESHOLD_MINUTES)));
+                      AND updated_at < CURRENT_TIMESTAMP - (#{params.minutes} * INTERVAL '1 minute') AND metadata::jsonb->>'resumeClaim' IS NOT NULL
+                    """, Map.of("minutes", STALE_RUN_THRESHOLD_MINUTES));
             for (var row : queued) {
                 recovered += terminalStore.recoverAbandonedResume(((Number) row.get("tenant_id")).longValue(),
                         (String) row.get("pid"));
@@ -574,10 +569,9 @@ public class RunLifecycleService {
         try {
             String sql = "SELECT pid, tenant_id, task_id FROM ab_agent_run " +
                     "WHERE run_status = 'running' " +
-                    "AND updated_at < #{params.threshold}";
-            LocalDateTime threshold = LocalDateTime.now().minusMinutes(STALE_RUN_THRESHOLD_MINUTES);
+                    "AND updated_at < CURRENT_TIMESTAMP - (#{params.minutes} * INTERVAL '1 minute')";
             List<Map<String, Object>> staleRuns = dynamicDataMapper.selectByQueryWithoutTenant(sql,
-                    Map.of("threshold", threshold));
+                    Map.of("minutes", STALE_RUN_THRESHOLD_MINUTES));
 
             int failed = 0;
             for (Map<String, Object> run : staleRuns) {
@@ -594,7 +588,7 @@ public class RunLifecycleService {
                         if (terminalStore.failStale(tenantId, pid, taskPid,
                                 () -> publishTaskCompleted(tenantId, taskPid, "blocked"))) {
                             failed++;
-                            stopHeartbeat(pid);
+                            stopHeartbeat(tenantId,pid,taskPid);
                             cancelChildTasks(tenantId, taskPid);
                         }
                     } finally {

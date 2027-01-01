@@ -11,6 +11,10 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import com.auraboot.framework.workbench.service.AnnouncementReleaseAdmission.*;
 import java.time.*;
 import java.util.*;
 
@@ -34,8 +38,22 @@ public class AnnouncementReleaseService {
     private final AnnouncementTenantPolicyService tenantPolicies;
     private final AnnouncementApprovalProofService approvalProof;
     private final ReliableIntegrationAccessor outbox;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AnnouncementPublicationStreams publicationStreams;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AnnouncementReleaseAdmission admission;
     private final com.auraboot.framework.permission.service.UserPermissionService permissions;
     @Value("${aura.notification.plugin-delivery.enabled:false}") private boolean deliveryEnabled;
+
+    @Value("${auraboot.announcement.require-release-admission:false}") private boolean admissionRequired;
+
+    @jakarta.annotation.PostConstruct
+    void validateReleaseBindings() {
+        if (admissionRequired && admission==null)
+            throw new IllegalStateException("Release admission required");
+        if (admission!=null && publicationStreams==null)
+            throw new IllegalStateException("Release admission requires strict publication streams");
+    }
 
     public long authorizeTarget(String pid) { return access.manage(pid,"publish",false).getRowVersion(); }
 
@@ -161,19 +179,63 @@ public class AnnouncementReleaseService {
         return preparation.authorization(resolution,member);
     }
 
+    // Preserve the existing standalone API. A clustered claim cannot be copied,
+    // edited, deserialized, or passed to a different worker incarnation.
+    private static final class BoundClaim extends AbstractMap<String,Object> {
+        private final Map<String,Object> values;
+        private final UUID incarnation;
+
+        BoundClaim(Map<String,Object> row, Permit permit) {
+            values=Map.copyOf(row);
+            incarnation=permit.incarnation();
+        }
+
+        @Override public Set<Entry<String,Object>> entrySet() { return values.entrySet(); }
+        @Override public String toString() { return "BoundReleaseClaim"; }
+    }
+
+    private Permit admit(Map<String,Object> claim) {
+        if (admission==null) {
+            if (claim instanceof BoundClaim) throw new Denied(null);
+            return null;
+        }
+        try {
+            if (publicationStreams==null || !TransactionAspectSupport.currentTransactionStatus().isNewTransaction()
+                    || !TransactionSynchronizationManager.isActualTransactionActive())
+                throw new IllegalStateException("Release requires an independent strict transaction");
+            Permit permit=Objects.requireNonNull(admission.prepare());
+            publicationStreams.contract(permit.tenant());
+            if (claim!=null && (!(claim instanceof BoundClaim owned)
+                    || !owned.incarnation.equals(permit.incarnation())
+                    || ((Number)owned.get("tenant_id")).longValue()!=permit.tenant()))
+                throw new IllegalStateException("Release claim mismatch");
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void beforeCommit(boolean readOnly) {
+                    if (readOnly) throw new Denied(null);
+                    try { permit.verify().run(); }
+                    catch (RuntimeException failure) { throw new Denied(failure); }
+                }
+            });
+            return permit;
+        } catch (RuntimeException failure) { throw new Denied(failure); }
+    }
+
     @Transactional
     public Map<String,Object> claim(){
-        // Only the durable task registry is global; business execution restores the captured tenant below.
-        return MetaContext.runWithoutTenantFilter(releases::claim);
+        Permit permit=admit(null);
+        Map<String,Object> row=MetaContext.runWithoutTenantFilter(() ->
+                permit==null ? releases.claim() : releases.claimScoped(permit.tenant()));
+        return permit==null || row==null ? row : new BoundClaim(row,permit);
     }
 
     @Transactional(isolation=Isolation.REPEATABLE_READ)
     public void perform(Map<String,Object> claim) {
+        admit(Objects.requireNonNull(claim));
         Long tenant=((Number)claim.get("tenant_id")).longValue(),actor=((Number)claim.get("actor_user_id")).longValue();
         String version=(String)claim.get("version_pid"),release=(String)claim.get("pid");
         long fence=((Number)claim.get("fencing_token")).longValue();
         Map<String,Object> member=MetaContext.runWithoutTenantFilter(()->releases.actor(tenant,actor));
-        if(member==null) { fail(claim,"blocked","ACTOR_INACTIVE");return; }
+        if(member==null) { finishFailure(claim,"blocked","ACTOR_INACTIVE");return; }
         MetaContext.Snapshot previous=MetaContext.snapshot();
         try {
             Long memberId=((Number)member.get("member_id")).longValue();
@@ -189,12 +251,12 @@ public class AnnouncementReleaseService {
             Map<String,Object> job=releases.lock(tenant,version);
             if(job==null || !"running".equals(job.get("status")) || ((Number)job.get("fence")).longValue()!=fence
                 || !Boolean.TRUE.equals(job.get("lease_valid"))) return;
-            if(!version.equals(record.getCurrentVersionPid()) || record.getActiveVersionPid()!=null) { fail(claim,"canceled","VERSION_SUPERSEDED");return; }
+            if(!version.equals(record.getCurrentVersionPid()) || record.getActiveVersionPid()!=null) { finishFailure(claim,"canceled","VERSION_SUPERSEDED");return; }
             Instant now=Instant.now(),latest=time(job.get("latest_allowed_at"));
             if(now.isAfter(latest)) {
                 releases.stopControl(tenant,version,"missed");releases.stopRecord(tenant,pid,version,"missed");
                 records.audit(UniqueIdGenerator.generate(),tenant,actor,pid,version,"announcement:publication_missed",release,record.getRowVersion(),record.getRowVersion()+1);
-                fail(claim,"missed","SCHEDULE_MISSED");return;
+                finishFailure(claim,"missed","SCHEDULE_MISSED");return;
             }
             if(!deliveryEnabled) invalid("delivery_disabled");
             Map<String,Object> snapshot=codec.object(frozen.get("snapshot").toString());
@@ -232,8 +294,10 @@ public class AnnouncementReleaseService {
                 throw new org.springframework.dao.CannotAcquireLockException("Announcement release lease was lost before commit");
             if(reminders.createPlan(tenant,version,release)!=1) throw new IllegalStateException("Reminder plan was not persisted");
             records.audit(UniqueIdGenerator.generate(),tenant,actor,pid,version,"announcement:publication_completed",release,record.getRowVersion(),record.getRowVersion()+1);
-            outbox.enqueueIdempotent(new IntegrationEventEnvelope("1.0",release,RELEASED_EVENT,"auraboot.announcement",version,now,tenant,
-                release,null,"announcement:"+version,1,Map.of("versionPid",version,"batchPid",release,"recipientSnapshotPid",recipientSnapshot,"announcementPid",pid),Map.of()));
+            var published = new IntegrationEventEnvelope("1.0",release,RELEASED_EVENT,"auraboot.announcement",version,now,tenant,
+                release,null,"announcement:"+version,1,Map.of("versionPid",version,"batchPid",release,"recipientSnapshotPid",recipientSnapshot,"announcementPid",pid),Map.of());
+            if (publicationStreams == null) outbox.enqueueIdempotent(published);
+            else publicationStreams.append(published);
         } finally {MetaContext.clear();MetaContext.restore(previous);}
     }
 
@@ -245,6 +309,13 @@ public class AnnouncementReleaseService {
 
     @Transactional
     public void fail(Map<String,Object> claim,String state,String error) {
+        admit(Objects.requireNonNull(claim));
+        if (!Set.of("blocked","retryable_failed").contains(state))
+            throw new IllegalArgumentException("Invalid release failure state");
+        finishFailure(claim,state,error);
+    }
+
+    private void finishFailure(Map<String,Object> claim,String state,String error) {
         // This updates only the trusted claimed task's exact tenant/pid/fence after a rolled-back business transaction.
         MetaContext.runWithoutTenantFilter(()->releases.finish(((Number)claim.get("tenant_id")).longValue(),(String)claim.get("pid"),
             ((Number)claim.get("fencing_token")).longValue(),state,error));

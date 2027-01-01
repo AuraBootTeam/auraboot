@@ -76,9 +76,30 @@ class DeferredCommandPipelineTest {
         assertThatThrownBy(this::authorize).isInstanceOf(AccessDeniedException.class);
     }
 
+    @Test void missingVersionIsNotAnAttestedConflict() {
+        context.getRequest().setExpectedVersion(7);
+        assertThatThrownBy(this::authorize).isInstanceOf(AccessDeniedException.class);
+        verify(writer,never()).execute(any());
+    }
+
+    @Test void mismatchedPlanIsNotAnAttestedConflict() {
+        context.getRequest().setExpectedVersion(7);
+        context.setTargetRecordVersion(7L);
+        assertThatThrownBy(this::authorize).isInstanceOf(AccessDeniedException.class);
+        verify(writer,never()).execute(any());
+    }
+
+    @Test void matchingExplicitVersionAuthorizesDelivery() {
+        context.getRequest().setExpectedVersion(11);
+        context.setTargetRecordVersion(11L);
+        authorize();
+        assertThat(context.getPermitPlan().expectedVersion()).isEqualTo(11L);
+        verify(writer,never()).execute(any());
+    }
+
     @Test void staleExplicitVersionIsRefusedWithoutLockingOrWriting() {
         context.getRequest().setExpectedVersion(7); context.setTargetRecordVersion(11L);
-        assertThatThrownBy(this::authorize).isInstanceOf(com.auraboot.framework.exception.CasVersionConflictException.class);
+        assertThatThrownBy(this::authorize).isExactlyInstanceOf(CommandPipeline.DeferredVersionConflict.class);
         verify(lock,never()).execute(any()); verify(writer,never()).execute(any());
     }
 

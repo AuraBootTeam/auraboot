@@ -85,31 +85,62 @@ public class CommandEffectExecutor {
                       long executionTimeMs, String phaseReached,
                       Map<String, Long> phaseTimings) {
         try {
-            CommandAuditLog auditLog = new CommandAuditLog();
-            auditLog.setTenantId(tenantId);
-            auditLog.setCommandCode(commandCode);
-            auditLog.setCommandPid(commandPid);
-            auditLog.setUserId(userId);
-            auditLog.setRequestPayload(requestPayload != null ? objectMapper.writeValueAsString(requestPayload) : null);
-            auditLog.setExecutionResult(executionResult != null ? objectMapper.writeValueAsString(executionResult) : null);
-            auditLog.setSuccess(success);
-            auditLog.setErrorMessage(errorMessage);
-            auditLog.setExecutionTimeMs(executionTimeMs);
-            auditLog.setPhaseReached(phaseReached);
-            auditLog.setPhaseTimings(phaseTimings != null ? objectMapper.writeValueAsString(phaseTimings) : null);
-            auditLog.setCreatedAt(Instant.now());
-            // Anchor the audit row to the request's OTel trace (A-G2, P1). Synchronous
-            // command path -> the request span is active on this thread. Null otherwise.
-            auditLog.setTraceId(TraceCorrelation.traceId(tracer));
-            auditLog.setSpanId(TraceCorrelation.spanId(tracer));
-
-            commandAuditLogMapper.insertLog(auditLog);
+            insertAudit(tenantId,commandCode,commandPid,userId,requestPayload,executionResult,
+                    success,errorMessage,executionTimeMs,phaseReached,phaseTimings);
         } catch (Exception e) {
             // CATCH: safe — the audit insert owns a REQUIRES_NEW transaction, so a failed
             // business command cannot roll the evidence back with its domain transaction.
             // Audit log failure must not mask the original command error.
             log.warn("Failed to save audit log for command {}: {}", commandCode, e.getMessage());
         }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveJoinedAudit(Long tenantId,String commandCode,String commandPid,Long userId,
+                                Map<String,Object> payload,Map<String,Object> result,long duration,
+                                String phase,Map<String,Long> timings) {
+        try {
+            insertAudit(tenantId,commandCode,commandPid,userId,payload,result,true,null,duration,phase,timings);
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("Cannot serialize command audit",failure);
+        }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveJoinedVersionRejection(Long tenantId, String commandCode, Long userId,
+                                           Map<String,Object> payload, String taskCode, String reason, long duration) {
+        try {
+            insertAudit(tenantId, commandCode, null, userId, payload,
+                    Map.of("taskCode", taskCode, "errorCode", "COMMAND_TARGET_VERSION_CONFLICT"),
+                    false, reason, duration, "async_handler", Map.of());
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("Cannot serialize version rejection audit", failure);
+        }
+    }
+
+    private void insertAudit(Long tenantId,String commandCode,String commandPid,Long userId,
+                             Map<String,Object> requestPayload,Map<String,Object> executionResult,
+                             boolean success,String errorMessage,long executionTimeMs,String phaseReached,
+                             Map<String,Long> phaseTimings) throws JsonProcessingException {
+        CommandAuditLog auditLog = new CommandAuditLog();
+        auditLog.setTenantId(tenantId);
+        auditLog.setCommandCode(commandCode);
+        auditLog.setCommandPid(commandPid);
+        auditLog.setUserId(userId);
+        auditLog.setRequestPayload(requestPayload != null ? objectMapper.writeValueAsString(requestPayload) : null);
+        auditLog.setExecutionResult(executionResult != null ? objectMapper.writeValueAsString(executionResult) : null);
+        auditLog.setSuccess(success);
+        auditLog.setErrorMessage(errorMessage);
+        auditLog.setExecutionTimeMs(executionTimeMs);
+        auditLog.setPhaseReached(phaseReached);
+        auditLog.setPhaseTimings(phaseTimings != null ? objectMapper.writeValueAsString(phaseTimings) : null);
+        auditLog.setCreatedAt(Instant.now());
+        // Anchor the audit row to the request's OTel trace (A-G2, P1). Synchronous
+        // command path -> the request span is active on this thread. Null otherwise.
+        auditLog.setTraceId(TraceCorrelation.traceId(tracer));
+        auditLog.setSpanId(TraceCorrelation.spanId(tracer));
+        if (commandAuditLogMapper.insertLog(auditLog)!=1)
+            throw new IllegalStateException("Command audit was not persisted");
     }
 
     private void recordStateTransitionEvent(CommandDefinition command, Long tenantId, Long userId,
@@ -152,6 +183,8 @@ public class CommandEffectExecutor {
                     "Concurrent modification detected: " + e.getMessage());
         } catch (JsonProcessingException e) {
             // CATCH: JSON serialization only, no SQL — safe to log and skip
+            if (AsyncTaskExecutionContext.pipelineReview()!=null)
+                throw new IllegalStateException("Cannot serialize pipeline event",e);
             log.warn("Failed to serialize event payload: {}", e.getMessage());
         }
     }

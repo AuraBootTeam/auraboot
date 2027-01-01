@@ -1,5 +1,9 @@
 package com.auraboot.framework.scheduler.service.impl;
 
+import com.auraboot.framework.runtime.LocalRuntime;
+import com.auraboot.framework.runtime.RuntimeLifecycle;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Capability.SCHEDULER;
+import static com.auraboot.framework.runtime.RuntimeAdmission.Intent.REGISTER;
 import com.auraboot.framework.common.util.TenantClock;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.scheduler.entity.ScheduledTask;
@@ -7,7 +11,7 @@ import com.auraboot.framework.scheduler.mapper.ScheduledTaskMapper;
 import com.auraboot.framework.scheduler.service.SchedulerEngine;
 import com.auraboot.framework.scheduler.service.TaskExecutor;
 import jakarta.annotation.PreDestroy;
-import lombok.RequiredArgsConstructor;
+import com.auraboot.framework.scheduler.service.TriggerSink;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,15 +39,31 @@ import java.util.concurrent.ScheduledFuture;
 @Slf4j
 @Service
 @ConditionalOnProperty(name = "aura.scheduler.engine", havingValue = "local", matchIfMissing = true)
-@RequiredArgsConstructor
 public class DatabaseSchedulerEngine implements SchedulerEngine {
+    private final RuntimeLifecycle runtime;
+
 
     private static final ZoneId UTC = ZoneId.of("UTC");
 
     private final ScheduledTaskMapper taskMapper;
-    private final TaskExecutor taskExecutor;
+    private final TriggerSink triggerSink;
     private final TaskScheduler taskScheduler;
     private final TenantClock tenantClock;
+
+    public DatabaseSchedulerEngine(ScheduledTaskMapper mapper, TaskExecutor executor,
+                                   TaskScheduler scheduler, TenantClock tenantClock) {
+        this(mapper, new LocalTriggerSink(executor), scheduler, tenantClock, new LocalRuntime());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DatabaseSchedulerEngine(ScheduledTaskMapper mapper, TriggerSink triggerSink,
+                                   TaskScheduler scheduler, TenantClock tenantClock, RuntimeLifecycle runtime) {
+        this.taskMapper = mapper;
+        this.triggerSink = triggerSink;
+        this.taskScheduler = scheduler;
+        this.tenantClock = tenantClock;
+        this.runtime = runtime;
+    }
 
     /** Operational exclusion only; persisted task definitions are left intact. */
     @Value("${aura.scheduler.excluded-task-pids:}")
@@ -66,6 +86,12 @@ public class DatabaseSchedulerEngine implements SchedulerEngine {
 
     @Value("${aura.scheduler.claim-key-prefix:${REDIS_KEY_PREFIX:aura:}sched:claim:}")
     private String claimKeyPrefix = CLAIM_KEY_PREFIX;
+
+    private boolean currentLocal(ScheduledTask task) {
+        Long revision = task.getDefinitionRevision();
+        return revision != null && !excludedTaskPids.contains(task.getPid())
+                && MetaContext.runWithoutTenantFilter(() -> taskMapper.currentLocal(task.getPid(), revision)) == 1;
+    }
 
     private boolean claimTrigger(ScheduledTask task) {
         if (claimRedis == null) {
@@ -106,7 +132,8 @@ public class DatabaseSchedulerEngine implements SchedulerEngine {
     }
 
     @Override
-    public void start() {
+    public synchronized void start() {
+        if (!runtime.evaluate(SCHEDULER, REGISTER).allowed()) return;
         log.info("Starting database scheduler engine...");
         // Engine lifecycle threads have no MetaContext; the task registry itself
         // is scheduler-plane state (tenant-exemption cleanup W3).
@@ -126,24 +153,26 @@ public class DatabaseSchedulerEngine implements SchedulerEngine {
     }
 
     @Override
-    public void stop() {
+    public synchronized void stop() {
         log.info("Stopping scheduler engine...");
         scheduledFutures.values().forEach(future -> future.cancel(false));
         scheduledFutures.clear();
     }
 
     @Override
-    public void reload() {
+    public synchronized void reload() {
         stop();
         start();
     }
 
     @Override
-    public void scheduleTask(ScheduledTask task) {
+    public synchronized void scheduleTask(ScheduledTask task) {
         if (task == null || task.getPid() == null) return;
 
+        if (!runtime.evaluate(SCHEDULER, REGISTER).allowed()) return;
         // Remove existing schedule if present
         unscheduleTask(task.getPid());
+        if ("cluster".equals(task.getSchedulerType())) return;
 
         if (excludedTaskPids.contains(task.getPid())) {
             log.warn("Scheduled task excluded by startup configuration: pid={}", task.getPid());
@@ -151,12 +180,15 @@ public class DatabaseSchedulerEngine implements SchedulerEngine {
         }
 
         Runnable runnable = () -> {
-            if (!claimTrigger(task)) {
-                log.debug("Task tick claimed by another instance: pid={}", task.getPid());
-                return;
-            }
-            try {
-                taskExecutor.execute(task);
+            var permit = runtime.begin(SCHEDULER);
+            if (permit.isEmpty()) return;
+            try (var trigger = permit.get()) {
+                if (!currentLocal(task)) return;
+                if (!claimTrigger(task)) {
+                    log.debug("Task tick claimed by another instance: pid={}", task.getPid());
+                    return;
+                }
+                triggerSink.trigger(task);
             } catch (Exception e) {
                 log.error("Task execution failed: pid={}, error={}", task.getPid(), e.getMessage());
             }
@@ -197,7 +229,7 @@ public class DatabaseSchedulerEngine implements SchedulerEngine {
     }
 
     @Override
-    public void unscheduleTask(String taskPid) {
+    public synchronized void unscheduleTask(String taskPid) {
         ScheduledFuture<?> future = scheduledFutures.remove(taskPid);
         if (future != null) {
             future.cancel(false);
@@ -210,7 +242,11 @@ public class DatabaseSchedulerEngine implements SchedulerEngine {
         if (task == null || task.getPid() == null) {
             return;
         }
-        taskExecutor.execute(task);
+        try (var trigger = runtime.begin(SCHEDULER)
+                .orElseThrow(() -> new IllegalStateException("Scheduler is not accepting new triggers"))) {
+            if (!currentLocal(task)) throw new IllegalStateException("Inactive scheduled task definition");
+            triggerSink.trigger(task);
+        }
     }
 
     /**

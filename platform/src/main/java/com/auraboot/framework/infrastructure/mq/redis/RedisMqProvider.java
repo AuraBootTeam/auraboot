@@ -6,13 +6,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.data.redis.connection.stream.*;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.stream.StreamMessageListenerContainer;
-import org.springframework.data.redis.stream.StreamMessageListenerContainer.StreamMessageListenerContainerOptions;
 
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Objects;
 
 /**
  * Redis Streams implementation of {@link MqProvider}.
@@ -27,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <ul>
  *   <li>topic → Redis Stream key (prefixed: {@code aura:mq:{topic}})</li>
  *   <li>groupId → Consumer Group</li>
- *   <li>message → Stream entry with {@code body} + {@code headers} fields</li>
+ *   <li>message → Stream entry with {@code _body} + {@code h:key} fields</li>
  * </ul>
  */
 @Slf4j
@@ -36,15 +34,20 @@ public class RedisMqProvider implements MqProvider, DisposableBean {
     private static final String STREAM_PREFIX = "aura:mq:";
     private static final String FIELD_BODY = "_body";
     private static final String FIELD_HEADER_PREFIX = "h:";
-    private static final String CONSUMER_NAME = "aura-worker";
+    private record Subscription(String topic, String group) {}
 
     private final StringRedisTemplate redis;
-    private final Map<String, StreamMessageListenerContainer<String, MapRecord<String, String, String>>> containers
-            = new ConcurrentHashMap<>();
+    private final Duration idle;
+    private final Map<Subscription, RedisStreamSubscription> subscriptions = new HashMap<>();
+    private boolean closed;
 
     public RedisMqProvider(StringRedisTemplate redis) {
+        this(redis, Duration.ofMinutes(1));
+    }
+
+    RedisMqProvider(StringRedisTemplate redis, Duration idle) {
         this.redis = redis;
-        log.info("RedisMqProvider initialized — using Redis Streams for message delivery");
+        this.idle = idle;
     }
 
     @Override
@@ -59,100 +62,38 @@ public class RedisMqProvider implements MqProvider, DisposableBean {
         }
 
         RecordId recordId = redis.opsForStream().add(StreamRecords.string(fields).withStreamKey(streamKey));
+        if (recordId == null) throw new IllegalStateException("Missing Redis stream receipt");
         log.debug("Redis MQ sent: stream={}, id={}, bodyLength={}", streamKey, recordId, messageBody.length());
     }
 
     @Override
-    public void subscribe(String topic, String groupId, MqMessageHandler handler) {
-        String streamKey = streamKey(topic);
-        String containerKey = topic + ":" + groupId;
-
-        // Ensure stream and consumer group exist
-        ensureStreamAndGroup(streamKey, groupId);
-
-        // Create listener container
-        var options = StreamMessageListenerContainerOptions
-                .<String, MapRecord<String, String, String>>builder()
-                .pollTimeout(Duration.ofSeconds(2))
-                .batchSize(10)
-                .build();
-
-        StreamMessageListenerContainer<String, MapRecord<String, String, String>> container =
-                StreamMessageListenerContainer.create(redis.getConnectionFactory(), options);
-
-        // Register listener with consumer group
-        container.receive(
-                Consumer.from(groupId, CONSUMER_NAME),
-                StreamOffset.create(streamKey, ReadOffset.lastConsumed()),
-                message -> {
-                    try {
-                        Map<String, String> value = message.getValue();
-                        String body = value.getOrDefault(FIELD_BODY, "");
-
-                        // Extract headers
-                        Map<String, String> headers = new HashMap<>();
-                        value.forEach((k, v) -> {
-                            if (k.startsWith(FIELD_HEADER_PREFIX)) {
-                                headers.put(k.substring(FIELD_HEADER_PREFIX.length()), v);
-                            }
-                        });
-
-                        handler.handle(topic, body, headers);
-
-                        // ACK after successful processing
-                        redis.opsForStream().acknowledge(streamKey, groupId, message.getId());
-                    } catch (Exception e) {
-                        log.error("Redis MQ handler error: stream={}, group={}, id={}",
-                                streamKey, groupId, message.getId(), e);
-                        // Message stays pending — will be re-delivered on next read
-                    }
-                });
-
-        container.start();
-        containers.put(containerKey, container);
-        log.info("Redis MQ subscribed: stream={}, group={}", streamKey, groupId);
+    public synchronized void subscribe(String topic, String groupId, MqMessageHandler handler) {
+        Objects.requireNonNull(handler);
+        if (closed) throw new IllegalStateException("Redis MQ stopped");
+        var key = new Subscription(topic, groupId);
+        if (subscriptions.containsKey(key)) throw new IllegalStateException("Duplicate Redis MQ subscription");
+        subscriptions.put(key, new RedisStreamSubscription(redis, streamKey(topic), groupId, idle, fields -> {
+            String body = fields.get(FIELD_BODY);
+            if (body == null) throw new IllegalArgumentException("Missing message body");
+            Map<String, String> headers = new HashMap<>();
+            fields.forEach((k, v) -> {
+                if (k.startsWith(FIELD_HEADER_PREFIX)) headers.put(k.substring(FIELD_HEADER_PREFIX.length()), v);
+            });
+            handler.handle(topic, body, headers);
+        }));
     }
 
     @Override
-    public void unsubscribe(String topic, String groupId) {
-        String containerKey = topic + ":" + groupId;
-        var container = containers.remove(containerKey);
-        if (container != null) {
-            container.stop();
-            log.info("Redis MQ unsubscribed: topic={}, group={}", topic, groupId);
-        }
+    public synchronized void unsubscribe(String topic, String groupId) {
+        var subscription = subscriptions.remove(new Subscription(topic, groupId));
+        if (subscription != null) subscription.close();
     }
 
     @Override
-    public void destroy() {
-        log.info("Shutting down RedisMqProvider — stopping {} listener containers", containers.size());
-        containers.values().forEach(c -> {
-            try {
-                c.stop();
-            } catch (Exception e) {
-                log.warn("Error stopping Redis Stream listener: {}", e.getMessage());
-            }
-        });
-        containers.clear();
-    }
-
-    /**
-     * Ensure the stream and consumer group exist.
-     * XGROUP CREATE creates the stream implicitly with MKSTREAM.
-     */
-    private void ensureStreamAndGroup(String streamKey, String groupId) {
-        try {
-            redis.opsForStream().createGroup(streamKey, ReadOffset.from("0"), groupId);
-            log.debug("Created consumer group: stream={}, group={}", streamKey, groupId);
-        } catch (Exception e) {
-            // Group already exists — this is expected on reconnect
-            if (e.getMessage() != null && e.getMessage().contains("busygroup")) {
-                log.debug("Consumer group already exists: stream={}, group={}", streamKey, groupId);
-            } else {
-                log.warn("Failed to create consumer group: stream={}, group={}: {}",
-                        streamKey, groupId, e.getMessage());
-            }
-        }
+    public synchronized void destroy() {
+        closed = true;
+        subscriptions.values().forEach(RedisStreamSubscription::close);
+        subscriptions.clear();
     }
 
     private String streamKey(String topic) {

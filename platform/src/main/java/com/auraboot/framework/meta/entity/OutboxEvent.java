@@ -30,6 +30,9 @@ public class OutboxEvent {
     @TableField("tenant_id")
     private Long tenantId;
 
+    /** Non-null only for the explicit strict producer. */
+    private Long strictStreamId;
+
     @TableField("event_id")
     private String eventId;
 

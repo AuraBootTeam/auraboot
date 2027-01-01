@@ -37,6 +37,7 @@ import com.auraboot.framework.user.dao.entity.User;
 import com.auraboot.framework.user.mapper.UserMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.auraboot.framework.automation.trigger.AutomationTriggerService;
+import com.auraboot.framework.automation.trigger.RecordAutomationPublisher;
 import com.auraboot.framework.plugin.extension.WorkflowCapability;
 import com.auraboot.framework.plugin.pf4j.WorkflowCapabilityRegistry;
 import com.auraboot.framework.meta.constant.SystemFieldConstants;
@@ -178,6 +179,28 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
             materialized.add(copy);
         }
         return materialized;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RecordAutomationPublisher recordPublisher;
+
+    private void publishRecordAutomation(RecordAutomationPublisher.Operation operation,
+                                         String model, String pid, Map<String,Object> before, Map<String,Object> after) {
+        if (recordPublisher != null) {
+            if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                    || org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly())
+                throw new IllegalStateException("Record event requires a writable business transaction");
+            recordPublisher.append(operation,model,pid,before,after);
+            return;
+        }
+        String description="automations for " + operation.name().toLowerCase(java.util.Locale.ROOT)
+                + ": model=" + logSafe(model) + ", id=" + logSafe(pid);
+        triggerAutomationAfterCommit(description, () -> {
+            switch (operation) {
+                case CREATE -> getAutomationTriggerService().onRecordCreate(model,pid,after);
+                case UPDATE -> getAutomationTriggerService().onRecordUpdate(model,pid,before,after);
+            }
+        });
     }
 
     // Lazy lookup to break circular dependency: DynamicDataService → AutomationTriggerService → CreateRecordExecutor → DynamicDataService
@@ -1206,11 +1229,8 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
 
         // Trigger automations for record creation
         Map<String, Object> automationRecord = new LinkedHashMap<>(createdRecord);
-        triggerAutomationAfterCommit(
-                "automations for create: model=" + logSafe(modelCode)
-                        + ", id=" + logSafe(recordIdValue),
-                () -> getAutomationTriggerService()
-                        .onRecordCreate(modelCode, recordIdValue, automationRecord));
+        publishRecordAutomation(RecordAutomationPublisher.Operation.CREATE,
+                modelCode,recordIdValue,Map.of(),automationRecord);
 
         // Optional product lifecycle hook. The platform remains valid without a workflow provider.
         WorkflowCapabilityRegistry workflowCapabilities = getWorkflowCapabilityRegistry();
@@ -1551,11 +1571,8 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
             // Trigger automations for record update
             Map<String, Object> automationBefore = new LinkedHashMap<>(existingRecord);
             Map<String, Object> automationAfter = new LinkedHashMap<>(updatedRecord);
-            triggerAutomationAfterCommit(
-                    "automations for update: model=" + logSafe(modelCode)
-                            + ", id=" + logSafe(recordId),
-                    () -> getAutomationTriggerService().onRecordUpdate(
-                            modelCode, recordId, automationBefore, automationAfter));
+            publishRecordAutomation(RecordAutomationPublisher.Operation.UPDATE,
+                    modelCode,recordId,automationBefore,automationAfter);
 
             MetaContext.advanceCommandExpectedVersion(modelCode, recordId);
             return nativeReadFields.publicWriteResult(model, updatedRecord,

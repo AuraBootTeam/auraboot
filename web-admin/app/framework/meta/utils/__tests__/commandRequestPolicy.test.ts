@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { commandRequestMetadata, projectCommandPayload, commandPolicyFor, completeCommandRequestIdentity } from '../commandRequestPolicy';
+import { commandRequestMetadata, projectCommandPayload, toExpectedVersion, commandPolicyFor, completeCommandRequestIdentity } from '../commandRequestPolicy';
 
 describe('command-owned request policy', () => {
   it('retains the identity of an uncertain request and changes it with the intent', () => {
@@ -21,6 +21,20 @@ describe('command-owned request policy', () => {
     );
     expect(edit.metadata.clientRequestId).not.toBe(first.metadata.clientRequestId);
   });
+  it.each([null, undefined, false, true, '', ' ', -1, '-1', 1.5, '1.5', '0x10', '1e1', Number.MAX_SAFE_INTEGER + 1])(
+    'never coerces an invalid action version %j to a record version',
+    (input) => expect(toExpectedVersion(input)).toBeUndefined(),
+  );
+
+  it('preserves zero as the initial record version on idempotent form submissions', () => {
+    const policy = { idempotent: true, versionField: 'row_version' };
+    const first = commandRequestMetadata(policy, { row_version: 0 }, { version: 0 });
+    expect(first.metadata.expectedVersion).toBe(0);
+    const retry = commandRequestMetadata(policy, { row_version: 0 }, { version: 0 }, first.identity);
+    expect(retry.metadata).toEqual(first.metadata);
+    expect(commandRequestMetadata(policy, undefined, {}).metadata).not.toHaveProperty('expectedVersion');
+  });
+
   it('projects only declared inputs, preserving explicit clearing and false', () => {
     expect(
       projectCommandPayload(

@@ -157,4 +157,31 @@ class CommandPipelinePhaseOrderTest {
         field.setAccessible(true);
         return (List<CommandPhase>) field.get(pipeline);
     }
+
+    @Test
+    void optionalReadinessGuardRunsAfterPermitBeforeMutationAndSkipsDryRun() throws Exception {
+        var configuration = new CommandPipelineConfiguration();
+        var guard = mock(CommandEventSourceGuard.class);
+        var field = CommandPipelineConfiguration.class.getDeclaredField("eventSourceGuards");
+        field.setAccessible(true);
+        field.set(configuration, List.of(guard));
+        var factory = CommandPipelineConfiguration.class.getDeclaredMethod(
+                "commandPipeline", CONFIGURED_ORDER.toArray(Class[]::new));
+        var instances = CONFIGURED_ORDER.stream().map(type -> (CommandPhase) mock(type)).toList();
+        var pipeline = (CommandPipeline) factory.invoke(configuration, instances.toArray());
+        var phases = readPhases(pipeline, "guardedPhases");
+        int index = phases.indexOf(instances.get(CONFIGURED_ORDER.indexOf(PermitPlanAssemblyPhase.class))) + 1;
+        var phase = phases.get(index);
+        assertThat(phase.name()).isEqualTo("event_source_readiness");
+        assertThat(phases.get(index + 1)).isSameAs(instances.get(CONFIGURED_ORDER.indexOf(StateCheckPhase.class)));
+        var request = new com.auraboot.framework.meta.dto.CommandExecuteRequest();
+        var command = new com.auraboot.framework.meta.entity.CommandDefinition();
+        command.setCode("org:create_position");
+        var context = CommandPipelineContext.builder().tenantId(17L).request(request).command(command).build();
+        assertThat(phase.shouldSkip(context)).isFalse();
+        phase.execute(context);
+        org.mockito.Mockito.verify(guard).requireReady(17L, "org:create_position");
+        request.setDryRun(true);
+        assertThat(phase.shouldSkip(context)).isTrue();
+    }
 }

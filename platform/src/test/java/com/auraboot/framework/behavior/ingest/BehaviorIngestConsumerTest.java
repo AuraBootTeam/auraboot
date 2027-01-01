@@ -114,4 +114,14 @@ class BehaviorIngestConsumerTest {
         order.verify(scope).close();
         order.verify(consumerSpan).end();
     }
+
+    @Test void drainBlocksSubscriptionBeforeProviderSideEffects() {
+        var runtime = new com.auraboot.framework.runtime.LocalRuntime();
+        var provider = mock(InMemoryMqProvider.class);
+        var consumer = new BehaviorIngestConsumer(provider, mock(BehaviorEventPersister.class), objectMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(consumer, "runtime", runtime);
+        runtime.drain();
+        consumer.subscribe();
+        org.mockito.Mockito.verifyNoInteractions(provider);
+    }
 }

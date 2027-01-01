@@ -38,6 +38,11 @@ public interface StorageProvider {
     /** Download a file by key. */
     InputStream download(String key);
 
+    /** Open a private download. Remote providers should resolve absence in the GET itself. */
+    default java.util.Optional<InputStream> openIfPresent(String key) {
+        return exists(key) ? java.util.Optional.of(download(key)) : java.util.Optional.empty();
+    }
+
     /** Delete a file by key. */
     void delete(String key);
 

@@ -62,6 +62,14 @@ public class CommandInputFieldAuthorizationPhase implements CommandPhase {
                     rootModel, MetaContext.getCurrentUserId());
             if (restricted != null && submittedKeys(context).stream().anyMatch(restricted::contains)) deny();
         }
+        // Direct custom handlers receive the complete submitted payload, even when
+        // a binding maps only some keys. A worker must recheck the delivered input.
+        var config = context.getExecConfig();
+        if (StringUtils.hasText(rootModel) && config != null && "custom".equals(config.get("type"))
+                && (context.isDeferredHandlerAuthorization()
+                    || config.get("handlerParams") instanceof Map<?,?> params
+                        && "true".equalsIgnoreCase(String.valueOf(params.get("async"))))
+                && !permitsDirectAsyncInput(rootModel, submittedKeys(context))) deny();
         var writes = mappedInputs(context);
         if (complete != null && complete.grants().stream().noneMatch(grant -> grant.fields().unrestricted())
                 && writes.isEmpty()) deny();
@@ -79,6 +87,21 @@ public class CommandInputFieldAuthorizationPhase implements CommandPhase {
                 }
             }
         }
+    }
+
+    /** Re-evaluate user-supplied model fields before direct enqueue, replay or delivery.
+     * Handler-only parameters still require their own schema and business authorization. */
+    public boolean permitsDirectAsyncInput(String model, Set<String> submitted) {
+        if (!StringUtils.hasText(model) || submitted == null || !MetaContext.exists()
+                || MetaContext.getCurrentUserId() == null
+                || MetaContext.getCurrentMemberId() == null
+                || com.auraboot.framework.application.security.MachineDataAccessContext.isActive()
+                || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) return false;
+        com.auraboot.framework.meta.service.impl.NativeHumanActor.requireCompleteIdentity();
+        return MetaContext.runWithoutCommandPermit(() ->
+                com.auraboot.framework.meta.service.impl.DynamicDataQueryScope.inFreshSnapshot(() ->
+                    new FieldWriteAuthorizationSupport(metadata, fields, policies)
+                            .nonWritableInputKeys(model, submitted).isEmpty()));
     }
 
     private boolean authorizeControlInputs(CommandPipelineContext context) {

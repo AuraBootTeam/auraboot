@@ -66,6 +66,7 @@ public class ImWebSocketHandler extends TextWebSocketHandler {
             closeQuietly(session);
             return;
         }
+        ImSocketWriter.install(session);
         sessionRegistry.register(userId, session);
         log.info("IM WebSocket connected: userId={}, sessionId={}", userId, session.getId());
     }
@@ -73,6 +74,8 @@ public class ImWebSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         Long userId = getUserId(session);
+        var writer = ImSocketWriter.get(session);
+        if (writer != null) writer.stop();
         if (userId != null) {
             sessionRegistry.unregister(userId, session);
             log.info("IM WebSocket disconnected: userId={}, status={}", userId, status);
@@ -142,7 +145,7 @@ public class ImWebSocketHandler extends TextWebSocketHandler {
         // Push MESSAGE to all other members in the conversation via WebSocket
         broadcastMessage(saved, userId, tenantId);
 
-        // Push notification to offline members (async, non-blocking)
+        // Filter recipients and issue device notifications after the sender ACK
         try {
             var chatPushService = applicationContext.getBean(ImChatPushService.class);
             chatPushService.pushToOfflineMembers(saved, userId, tenantId);
@@ -376,10 +379,8 @@ public class ImWebSocketHandler extends TextWebSocketHandler {
 
     private void sendFrame(WebSocketSession session, WsFrame frame) {
         try {
-            if (session.isOpen()) {
-                session.sendMessage(new TextMessage(objectMapper.writeValueAsString(frame)));
-            }
-        } catch (IOException e) {
+            ImSessionRegistry.sendIfOpen(session, new TextMessage(objectMapper.writeValueAsString(frame)), null);
+        } catch (IOException | IllegalStateException e) {
             log.warn("Failed to send WebSocket frame to session {}", session.getId(), e);
         }
     }

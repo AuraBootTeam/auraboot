@@ -56,7 +56,7 @@ public class XxlJobSchedulerEngine implements SchedulerEngine {
     }
 
     @Override
-    public void reload() {
+    public synchronized void reload() {
         List<ScheduledTask> tasks = taskMapper.findAllEnabled();
         for (ScheduledTask task : tasks) {
             scheduleTask(task);
@@ -65,8 +65,17 @@ public class XxlJobSchedulerEngine implements SchedulerEngine {
 
     @Override
     public void scheduleTask(ScheduledTask task) {
-        if (task == null || task.getPid() == null || task.getPid().isBlank()) {
+        if (task == null || "cluster".equals(task.getSchedulerType()) || task.getPid() == null || task.getPid().isBlank()) {
             return;
+        }
+        if (!Boolean.TRUE.equals(task.getEnabled()) || task.getDefinitionRevision() == null) return;
+        String app = properties.getExecutorAppName();
+        if (!"xxl".equals(task.getSchedulerType()) || !app.equals(task.getExternalExecutorApp())) {
+            // Persist the owner before publishing a payload. The binding itself increments the revision.
+            if (taskMapper.bindExternal(task.getPid(), task.getDefinitionRevision(), app) != 1) return;
+            task = taskMapper.findByPid(task.getPid());
+            if (task == null || !Boolean.TRUE.equals(task.getEnabled()) || !"xxl".equals(task.getSchedulerType())
+                    || !app.equals(task.getExternalExecutorApp())) return;
         }
         XxlJobAdminResponse response = adminClient.upsertJob(toAdminRequest(task));
         if (response.isSuccess()) {
@@ -75,7 +84,7 @@ public class XxlJobSchedulerEngine implements SchedulerEngine {
             task.setExternalExecutorApp(properties.getExecutorAppName());
             task.setExternalSyncStatus("synced");
             task.setExternalSyncError(null);
-            taskMapper.updateById(task);
+            taskMapper.recordExternalState(task);
         }
     }
 
@@ -84,17 +93,18 @@ public class XxlJobSchedulerEngine implements SchedulerEngine {
         if (taskPid == null || taskPid.isBlank()) {
             return;
         }
-        adminClient.disableJob(taskPid);
         ScheduledTask task = taskMapper.findByPid(taskPid);
+        if (task != null && "cluster".equals(task.getSchedulerType())) return;
+        adminClient.disableJob(taskPid);
         if (task != null) {
             task.setExternalSyncStatus("disabled");
-            taskMapper.updateById(task);
+            taskMapper.recordExternalState(task);
         }
     }
 
     @Override
     public void triggerTask(ScheduledTask task) {
-        if (task == null || task.getPid() == null || task.getPid().isBlank()) {
+        if (task == null || "cluster".equals(task.getSchedulerType()) || task.getPid() == null || task.getPid().isBlank()) {
             return;
         }
         adminClient.triggerJob(task.getPid(), toExecutorPayload(task, "manual"));
@@ -216,6 +226,7 @@ public class XxlJobSchedulerEngine implements SchedulerEngine {
         AuraBootScheduledTaskJobPayload payload = new AuraBootScheduledTaskJobPayload();
         payload.setTaskPid(task.getPid());
         payload.setTenantId(task.getTenantId());
+        payload.setDefinitionRevision(task.getDefinitionRevision());
         payload.setTriggerType(triggerType);
         try {
             return objectMapper.writeValueAsString(payload);

@@ -61,20 +61,20 @@ public class ScheduledTaskController {
     }
 
     @DeleteMapping("/{pid}")
-    public ApiResponse<Void> delete(@PathVariable String pid) {
-        taskService.delete(pid);
+    public ApiResponse<Void> delete(@PathVariable String pid, @RequestParam(required = false) Long expectedRevision) {
+        taskService.delete(pid, expectedRevision);
         return ApiResponse.success();
     }
 
     @PutMapping("/{pid}/enable")
-    public ApiResponse<Void> enable(@PathVariable String pid) {
-        taskService.enable(pid);
+    public ApiResponse<Void> enable(@PathVariable String pid, @RequestParam(required = false) Long expectedRevision) {
+        taskService.enable(pid, expectedRevision);
         return ApiResponse.success();
     }
 
     @PutMapping("/{pid}/disable")
-    public ApiResponse<Void> disable(@PathVariable String pid) {
-        taskService.disable(pid);
+    public ApiResponse<Void> disable(@PathVariable String pid, @RequestParam(required = false) Long expectedRevision) {
+        taskService.disable(pid, expectedRevision);
         return ApiResponse.success();
     }
 

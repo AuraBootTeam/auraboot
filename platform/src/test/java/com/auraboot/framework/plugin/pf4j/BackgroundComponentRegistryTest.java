@@ -157,4 +157,18 @@ class BackgroundComponentRegistryTest {
             throw new IllegalStateException("boom");
         }
     }
+
+    @Test void drainRejectsBeforeDiscoveryAndStillAllowsDestruction() {
+        var runtime = new com.auraboot.framework.runtime.LocalRuntime();
+        org.springframework.test.util.ReflectionTestUtils.setField(registry, "runtime", runtime);
+        var ext = new TestExtension();
+        when(pluginManager.getExtensionsOfType(BackgroundComponentExtension.class, "p1")).thenReturn(List.of(ext));
+        registry.register("p1");
+        runtime.drain();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> registry.register("p2"));
+        org.mockito.Mockito.verify(pluginManager, org.mockito.Mockito.never())
+                .getExtensionsOfType(BackgroundComponentExtension.class, "p2");
+        registry.unregister("p1");
+        assertThat(ext.preDestroyCount).isOne();
+    }
 }

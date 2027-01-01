@@ -71,6 +71,36 @@ describe('useSSE', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps a quiet notification stream alive across delayed named heartbeats', () => {
+    const { unmount } = renderHook(() => useSSE({ url: '/api/notifications/stream', listeners: [] }));
+    const stream = MockEventSource.instances[0];
+    stream.triggerOpen();
+    for (const delay of [31_000, 61_000, 33_000]) {
+      vi.advanceTimersByTime(delay);
+      expect(stream.closed).toBe(false);
+      stream.emit('heartbeat', { timestamp: Date.now() });
+    }
+    vi.advanceTimersByTime(75_000);
+    expect(stream.closed).toBe(true);
+    vi.advanceTimersByTime(1_000);
+    expect(MockEventSource.instances).toHaveLength(2);
+    unmount();
+  });
+
+  it('bounds a stalled handshake and ignores late heartbeats from a retired socket', () => {
+    const { unmount } = renderHook(() =>
+      useSSE({ url: '/api/events', listeners: [], heartbeatTimeoutMs: 500, initialDelay: 50 }),
+    );
+    vi.advanceTimersByTime(550);
+    const [retired, current] = MockEventSource.instances;
+    expect(retired.closed).toBe(true);
+    vi.advanceTimersByTime(400);
+    retired.emit('heartbeat', {});
+    vi.advanceTimersByTime(100);
+    expect(current.closed).toBe(true);
+    unmount();
+  });
+
   it('creates an EventSource on mount when enabled=true', () => {
     renderHook(() =>
       useSSE({ url: '/api/events', listeners: [] }),

@@ -25,3 +25,37 @@ test('production and retained entry use compiled SSR and never start a dev serve
   const missing = spawnSync('bash', [entry, 'retained'], { cwd: root, env, encoding: 'utf8' });
   assert.notEqual(missing.status, 0); assert.match(missing.stderr, /build missing/);
 });
+
+test('production accepts only the configured secondary file during overlap', t => {
+  const root = mkdtempSync(join(tmpdir(), 'oss-cookie-overlap-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'bin'));
+  mkdirSync(join(root, 'build/server'), { recursive: true });
+  writeFileSync(join(root, 'build/server/index.js'), 'compiled SSR');
+  const primary = join(root, 'current');
+  const secondary = join(root, 'other');
+  writeFileSync(primary, 'a'.repeat(40), { mode: 0o600 });
+  writeFileSync(join(root, 'bin/pnpm'), [
+    '#!/bin/sh',
+    'if test -n "$SESSION_SECRET_SECONDARY_FILE"; then',
+    '  test "$SESSION_SECRET_SECONDARY" = "$(cat "$SESSION_SECRET_SECONDARY_FILE")"',
+    'else',
+    '  test -z "$SESSION_SECRET_SECONDARY"',
+    'fi',
+  ].join('\n'), { mode: 0o755 });
+  const env = { PATH: root + '/bin:' + process.env.PATH, AURA_WEB_MODE: 'production',
+    SESSION_SECRET_FILE: primary, SESSION_SECRET_SECONDARY: 'inherited-value' };
+  function run(phase) {
+    return spawnSync('bash', [entry, phase], { cwd: root, env, encoding: 'utf8' });
+  }
+  assert.equal(run('retained').status, 0);
+  env.SESSION_SECRET_SECONDARY_FILE = secondary;
+  assert.notEqual(run('fresh').status, 0);
+  for (const value of ['short', 'a'.repeat(40)]) {
+    writeFileSync(secondary, value, { mode: 0o600 });
+    assert.notEqual(run('fresh').status, 0);
+  }
+  writeFileSync(secondary, 'b'.repeat(40), { mode: 0o600 });
+  assert.equal(run('fresh').status, 0);
+  assert.equal(run('retained').status, 0);
+});

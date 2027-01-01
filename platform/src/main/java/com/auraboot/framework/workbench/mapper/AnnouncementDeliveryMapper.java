@@ -21,9 +21,10 @@ public interface AnnouncementDeliveryMapper {
         JOIN ab_user u ON u.id=m.user_id AND u.pid=r.user_pid AND u.is_enabled=TRUE AND u.deleted_flag=FALSE
         WHERE r.tenant_id=#{tenant} AND r.version_pid=#{version} AND c.publication_state='published'
             AND (c.expires_at IS NULL OR c.expires_at>CURRENT_TIMESTAMP) AND r.user_pid>#{after}
-        ORDER BY r.user_pid LIMIT 500
+        ORDER BY r.user_pid LIMIT #{pageSize}
         """)
-    List<Map<String,Object>> recipients(@Param("tenant") Long tenant,@Param("version") String version,@Param("after") String after);
+    List<Map<String,Object>> recipients(@Param("tenant") Long tenant,@Param("version") String version,@Param("after") String after,
+                                        @Param("pageSize") int pageSize);
 
     @Insert("""
         INSERT INTO ab_announcement_delivery(tenant_id,batch_pid,version_pid,user_pid,channel,kind)

@@ -29,6 +29,29 @@ public class AgentRunTerminalStore {
     private final DynamicDataMapper data;
     private final BehaviorOutcomePublisher outcomes;
 
+    // Use an independent database view even if the caller has a long-lived transaction.
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public void requireRunning(long tenant, String run, String task) {
+        var active = jdbc.queryForList("""
+                SELECT r.timeout_at IS NULL OR r.timeout_at > clock_timestamp()
+                FROM ab_agent_run r JOIN ab_agent_task t ON t.tenant_id=r.tenant_id AND t.pid=r.task_id
+                WHERE r.tenant_id=? AND r.pid=? AND t.pid=? AND NOT t.deleted_flag
+                  AND r.run_status='running' AND t.task_status='in_progress'
+                """, Boolean.class,tenant,run,task);
+        if (active.size()!=1) throw new java.util.concurrent.CancellationException("Agent run no longer active");
+        if (!Boolean.TRUE.equals(active.getFirst())) throw new java.util.concurrent.CancellationException("Agent run exceeded timeout");
+    }
+
+    public boolean heartbeat(long tenant, String run, String task) {
+        return jdbc.update("""
+                UPDATE ab_agent_run r SET updated_at=clock_timestamp()
+                FROM ab_agent_task t
+                WHERE r.tenant_id=? AND r.pid=? AND r.task_id=? AND r.run_status='running'
+                  AND t.tenant_id=r.tenant_id AND t.pid=r.task_id AND NOT t.deleted_flag
+                  AND t.task_status='in_progress' AND (r.timeout_at IS NULL OR r.timeout_at > clock_timestamp())
+                """,tenant,run,task)==1;
+    }
+
     /** Recover only abandoned dispatches. The parent row lock serializes this update with admission. */
     public int recoverAbandonedResume(long tenantId, String source) {
         return jdbc.update("""

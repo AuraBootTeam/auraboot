@@ -1219,7 +1219,7 @@ cmd_resume_retained() {
     || die "resumed backend listener identity mismatch"
   # Execute the existing frontend commands directly; dev:full would sync/generate plugins.
   spawn_detached "$sd/frontend.pid" "$REPO_ROOT/web-admin" "$sd/frontend.log" \
-    env ${telemetry_env_args[@]+"${telemetry_env_args[@]}"} AURA_RUNTIME_NAME="$name" AURA_RUNTIME_OWNERSHIP_TOKEN="$runtime_token" AURA_VITE_CACHE_DIR="${AURA_VITE_CACHE_DIR:-$REPO_ROOT/web-admin/.vite/$vite_port}" VITE_PORT="$vite_port" VITE_HOST=127.0.0.1 BFF_PORT="$bff_port" BFF_HOST=127.0.0.1 \
+    env -u SESSION_SECRET_SECONDARY_FILE ${telemetry_env_args[@]+"${telemetry_env_args[@]}"} AURA_RUNTIME_NAME="$name" AURA_RUNTIME_OWNERSHIP_TOKEN="$runtime_token" AURA_VITE_CACHE_DIR="${AURA_VITE_CACHE_DIR:-$REPO_ROOT/web-admin/.vite/$vite_port}" VITE_PORT="$vite_port" VITE_HOST=127.0.0.1 BFF_PORT="$bff_port" BFF_HOST=127.0.0.1 \
       SPRING_BOOT_URL="http://127.0.0.1:$server_port" BFF_INTERNAL_URL="http://127.0.0.1:$server_port" \
       bash "$SCRIPT_DIR/dev/start-web-stack.sh" retained
   node "$SCRIPT_DIR/lib/golden-process-stop.mjs" register-supervisor "$name" "$REPO_ROOT" "$DEV" "$(cat "$sd/frontend.pid")" \

@@ -43,6 +43,40 @@ class CommandInputFieldAuthorizationPhaseTest {
         context.setPayload(Map.of()); phase.execute(context); verifyNoInteractions(policies);
     }
 
+    @Test void asyncCustomAndDeferredInputsRecheckMetadataEvenWithoutMappings() {
+        dsl("orders");
+        var submitted = new HashMap<String,Object>();
+        submitted.put("cost_column",null);
+        context.setPayload(submitted);
+        context.setExecConfig(Map.of("type","custom","handlerParams",Map.of("async",true)));
+        assertThatThrownBy(()->phase.execute(context)).isInstanceOf(com.auraboot.framework.exception.BusinessException.class);
+        context.setExecConfig(Map.of("type","custom","handlerParams",Map.of("async",false)));
+        phase.execute(context);
+        context.setDeferredHandlerAuthorization(true);
+        assertThatThrownBy(()->phase.execute(context)).isInstanceOf(com.auraboot.framework.exception.BusinessException.class);
+        context.setPayload(Map.of("description","ok","controlParameter",1));
+        phase.execute(context);
+    }
+
+    @Test void directInputRechecksHiddenFieldsAndDoesNotInheritTheCommandPermit() {
+        dsl("orders");
+        when(policies.getNonWritableFields(7L,"orders",20L)).thenAnswer(call -> {
+            assertThat(MetaContext.getCommandPermitScope()).isNull();
+            return Set.of();
+        });
+        MetaContext.runWithCommandPermitPlan("TARGET",1L,"orders","root",()->{
+            assertThat(phase.permitsDirectAsyncInput("orders",Set.of("description"))).isTrue();
+            when(fields.getFieldPermissions(30L,"orders")).thenReturn(
+                    new com.auraboot.framework.permission.engine.model.FieldPermissionSet(
+                            Set.of("description"),Set.of("description"),Set.of("description")));
+            assertThat(phase.permitsDirectAsyncInput("orders",Set.of("description"))).isFalse();
+            assertThat(MetaContext.getCommandPermitScope()).isEqualTo("TARGET");
+            return null;
+        });
+        MetaContext.clear();
+        assertThat(phase.permitsDirectAsyncInput("orders", Set.of("description"))).isFalse();
+    }
+
     private void dsl(String model) {
         lenient().when(policies.getNonWritableFields(7L,"orders",20L)).thenReturn(Set.of());
         lenient().when(metadata.getModelFields(model)).thenReturn(List.of(

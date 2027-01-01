@@ -121,7 +121,7 @@ public class EventConfiguration {
 
     // ── Transport beans (GAP-105) ───────────────────────────────────
 
-    @Bean
+    @Bean(destroyMethod = "shutdown")
     @ConditionalOnProperty(name = "aura.event.transport", havingValue = "redis")
     public EventBusTransport redisStreamTransport(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
         log.info("Initializing Redis Streams event transport");

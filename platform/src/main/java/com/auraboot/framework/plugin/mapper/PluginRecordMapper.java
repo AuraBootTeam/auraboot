@@ -4,6 +4,7 @@ import com.auraboot.framework.plugin.entity.PluginRecord;
 import com.auraboot.framework.plugin.dto.imports.PluginMetadataRollbackSnapshot;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.ResultMap;
 import org.apache.ibatis.annotations.Select;
@@ -17,6 +18,18 @@ import java.util.List;
  */
 @Mapper
 public interface PluginRecordMapper extends BaseMapper<PluginRecord> {
+
+    /** Host lifecycle guard only. Never expose any other tenant's rows to the caller. */
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    @Select("""
+            SELECT EXISTS (SELECT 1 FROM ab_plugin
+                WHERE deleted_flag = false AND status = 'enabled'
+                AND (backend_plugin_id = #{backendId}
+                    OR (plugin_id = #{backendId} AND (backend_plugin_id IS NULL OR backend_plugin_id = '')))
+                AND (#{tenantId,jdbcType=BIGINT}::bigint IS NULL OR tenant_id <> #{tenantId,jdbcType=BIGINT}))
+            """)
+    boolean usedByOtherTenant(@Param("backendId") String backendId, @Param("tenantId") Long tenantId);
+
 
     @Update("UPDATE ab_plugin SET manifest = manifest - 'rules' - 'slaConfigs', updated_at = NOW() "
             + "WHERE tenant_id = #{tenantId} AND pid = #{pid} AND deleted_flag = false")

@@ -98,6 +98,17 @@ public class IdempotencyServiceImpl implements IdempotencyService {
         return claimScoped(clientRequestId, operationCode, payload, tenantId, true);
     }
 
+    @Override
+    public long processingClaimId(String requestId, String operation, Long tenantId) {
+        requireActiveTransaction();
+        if (tenantId == null || operation == null || operation.isBlank() || requestId == null || requestId.isBlank()) {
+            throw new IllegalArgumentException("Missing command claim scope");
+        }
+        Long id = idempotencyRecordMapper.processingClaimId(tenantId, scopedKey(operation, requestId), operation.trim());
+        if (id == null || id <= 0) throw new IllegalStateException("Missing processing command claim");
+        return id;
+    }
+
     private Map<String, Object> claimScoped(String clientRequestId, String operationCode,
             Map<String, Object> payload, Long tenantId, boolean retained) {
         if (clientRequestId == null || clientRequestId.isBlank()

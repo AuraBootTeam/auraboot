@@ -32,6 +32,19 @@ class ImChatPushServiceTest {
     @Mock private ImConversationMemberMapper memberMapper;
     @Mock private ImConversationService conversationService;
 
+    @Mock private com.auraboot.framework.im.pubsub.ImPresenceProbe presence;
+
+    @Test
+    void skipsVerifiedRemoteMembersAndDeduplicatesBeforeProbe() {
+        when(memberMapper.findHumanMemberIds(50L, 1L)).thenReturn(List.of(10L,20L,20L,30L,40L,40L));
+        when(sessionRegistry.isOnline(1L,20L)).thenReturn(true);
+        when(presence.online(1L,List.of(30L,40L))).thenReturn(java.util.Set.of(30L));
+        service.pushToOfflineMembers(message("hello","TEXT"),10L,1L);
+        var captor = ArgumentCaptor.forClass(NotificationMessage.class);
+        verify(pushNotificationChannel).send(captor.capture());
+        assertThat(captor.getValue().getRecipientUserIds()).containsExactly(40L);
+    }
+
     @InjectMocks private ImChatPushService service;
 
     private ImMessage message(String content, String type) {
@@ -65,8 +78,8 @@ class ImChatPushServiceTest {
     void noop_when_all_recipients_online() {
         ImMessage msg = message("hello", "TEXT");
         when(memberMapper.findHumanMemberIds(50L, 1L)).thenReturn(List.of(10L, 20L, 30L));
-        when(sessionRegistry.isOnline(20L)).thenReturn(true);
-        when(sessionRegistry.isOnline(30L)).thenReturn(true);
+        when(sessionRegistry.isOnline(1L, 20L)).thenReturn(true);
+        when(sessionRegistry.isOnline(1L, 30L)).thenReturn(true);
 
         service.pushToOfflineMembers(msg, 10L, 1L);
 
@@ -77,9 +90,9 @@ class ImChatPushServiceTest {
     void pushes_to_offline_members_excluding_sender_and_online() {
         ImMessage msg = message("hello world", "TEXT");
         when(memberMapper.findHumanMemberIds(50L, 1L)).thenReturn(List.of(10L, 20L, 30L, 40L));
-        when(sessionRegistry.isOnline(20L)).thenReturn(true);   // online
-        when(sessionRegistry.isOnline(30L)).thenReturn(false);  // offline
-        when(sessionRegistry.isOnline(40L)).thenReturn(false);  // offline
+        when(sessionRegistry.isOnline(1L, 20L)).thenReturn(true);   // online
+        when(sessionRegistry.isOnline(1L, 30L)).thenReturn(false);  // offline
+        when(sessionRegistry.isOnline(1L, 40L)).thenReturn(false);  // offline
         when(conversationService.getMembers(50L, 1L)).thenReturn(List.of(
                 member(10L, "Alice")
         ));
@@ -102,7 +115,7 @@ class ImChatPushServiceTest {
         ImMessage msg = message("hi", "TEXT");
         msg.setSenderId(0L);
         when(memberMapper.findHumanMemberIds(50L, 1L)).thenReturn(List.of(0L, 20L));
-        when(sessionRegistry.isOnline(20L)).thenReturn(false);
+        when(sessionRegistry.isOnline(1L, 20L)).thenReturn(false);
 
         service.pushToOfflineMembers(msg, 0L, 1L);
 
@@ -115,7 +128,7 @@ class ImChatPushServiceTest {
     void falls_back_when_member_lookup_throws() {
         ImMessage msg = message("hi", "TEXT");
         when(memberMapper.findHumanMemberIds(50L, 1L)).thenReturn(List.of(10L, 20L));
-        when(sessionRegistry.isOnline(20L)).thenReturn(false);
+        when(sessionRegistry.isOnline(1L, 20L)).thenReturn(false);
         when(conversationService.getMembers(50L, 1L)).thenThrow(new RuntimeException("boom"));
 
         service.pushToOfflineMembers(msg, 10L, 1L);
@@ -129,7 +142,7 @@ class ImChatPushServiceTest {
     void sender_name_falls_back_to_user_id_when_not_in_member_list() {
         ImMessage msg = message("hi", "TEXT");
         when(memberMapper.findHumanMemberIds(50L, 1L)).thenReturn(List.of(10L, 20L));
-        when(sessionRegistry.isOnline(20L)).thenReturn(false);
+        when(sessionRegistry.isOnline(1L, 20L)).thenReturn(false);
         // members list does not include the sender
         when(conversationService.getMembers(50L, 1L)).thenReturn(List.of(member(99L, "Other")));
 
@@ -144,7 +157,7 @@ class ImChatPushServiceTest {
     void body_uses_image_placeholder_for_image_type_with_blank_content() {
         ImMessage msg = message("", "image");
         when(memberMapper.findHumanMemberIds(50L, 1L)).thenReturn(List.of(10L, 20L));
-        when(sessionRegistry.isOnline(20L)).thenReturn(false);
+        when(sessionRegistry.isOnline(1L, 20L)).thenReturn(false);
         when(conversationService.getMembers(50L, 1L)).thenReturn(List.of(member(10L, "Alice")));
 
         service.pushToOfflineMembers(msg, 10L, 1L);
@@ -164,10 +177,10 @@ class ImChatPushServiceTest {
 
     private void runTypePlaceholder(String type, String expected) {
         ImChatPushService localService = new ImChatPushService(
-                pushNotificationChannel, sessionRegistry, memberMapper, conversationService);
+                pushNotificationChannel, sessionRegistry, memberMapper, conversationService, null);
         ImMessage msg = message(null, type);
         when(memberMapper.findHumanMemberIds(50L, 1L)).thenReturn(List.of(10L, 20L));
-        when(sessionRegistry.isOnline(20L)).thenReturn(false);
+        when(sessionRegistry.isOnline(1L, 20L)).thenReturn(false);
         when(conversationService.getMembers(50L, 1L)).thenReturn(List.of(member(10L, "Alice")));
 
         localService.pushToOfflineMembers(msg, 10L, 1L);
@@ -184,7 +197,7 @@ class ImChatPushServiceTest {
         for (int i = 0; i < 250; i++) sb.append('x');
         ImMessage msg = message(sb.toString(), "TEXT");
         when(memberMapper.findHumanMemberIds(50L, 1L)).thenReturn(List.of(10L, 20L));
-        when(sessionRegistry.isOnline(20L)).thenReturn(false);
+        when(sessionRegistry.isOnline(1L, 20L)).thenReturn(false);
         when(conversationService.getMembers(50L, 1L)).thenReturn(List.of(member(10L, "Alice")));
 
         service.pushToOfflineMembers(msg, 10L, 1L);

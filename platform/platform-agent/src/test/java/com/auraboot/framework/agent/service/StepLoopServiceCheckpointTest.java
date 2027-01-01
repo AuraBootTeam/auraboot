@@ -65,7 +65,7 @@ class StepLoopServiceCheckpointTest {
         DurableWorkflowCheckpointStore checkpointStore = mock(DurableWorkflowCheckpointStore.class);
         when(dynamicDataMapper.selectByQuery(anyString(), anyMap())).thenReturn(List.of());
         when(dynamicDataMapper.updateWithJsonb(anyString(), anyMap(), anyMap(), anySet())).thenReturn(1);
-        StepLoopService service = new StepLoopService(
+        StepLoopService service = new StepLoopService(org.mockito.Mockito.mock(AgentRunTerminalStore.class),
                 mock(ToolLoopService.class),
                 dynamicDataMapper,
                 new ObjectMapper().registerModule(new JavaTimeModule()),

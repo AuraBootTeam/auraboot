@@ -20,6 +20,8 @@ import java.util.Map;
  */
 public class AsyncTaskAccessorImpl implements AsyncTaskAccessor {
 
+    private final com.auraboot.framework.meta.service.impl.AsyncTaskExecutionContext.Checkpoint checkpoint =
+            new com.auraboot.framework.meta.service.impl.AsyncTaskExecutionContext.Checkpoint();
     private final AsyncTaskServiceImpl asyncTaskService;
     private final ObjectMapper objectMapper;
     private final Long tenantId;
@@ -36,17 +38,29 @@ public class AsyncTaskAccessorImpl implements AsyncTaskAccessor {
     @Override
     public String submitCommandTask(String commandCode, String modelCode, String recordPid,
                                     Map<String, Object> payload) {
-        return submit(commandCode, modelCode, recordPid, payload, false);
+        return submit(commandCode, modelCode, recordPid, payload, false, null, null);
     }
 
     @Override
     public String submitResumableCommandTask(String commandCode, String modelCode, String recordPid,
                                               Map<String, Object> payload) {
-        return submit(commandCode, modelCode, recordPid, payload, true);
+        return submit(commandCode, modelCode, recordPid, payload, true, null, null);
+    }
+
+    @Override
+    public String submitCheckpointCommandTask(String operationKey, String contractRevision,
+            String commandCode, String modelCode, String recordPid, Map<String,Object> payload) {
+        var parent = checkpoint.requireParent();
+        if (!parent.tenantId().equals(tenantId) || !parent.createdBy().equals(userId)
+                || asyncTaskService == null || operationKey == null || contractRevision == null
+                || commandCode == null || commandCode.isBlank() || modelCode == null || modelCode.isBlank()
+                || recordPid == null || recordPid.isBlank())
+            throw new IllegalArgumentException("Incomplete checkpoint child identity");
+        return submit(commandCode,modelCode,recordPid,payload,true,operationKey,contractRevision);
     }
 
     private String submit(String commandCode, String modelCode, String recordPid,
-                          Map<String, Object> payload, boolean resumable) {
+                          Map<String, Object> payload, boolean resumable, String operationKey, String revision) {
         if (asyncTaskService == null || commandCode == null || commandCode.isBlank()) {
             return null;
         }
@@ -84,6 +98,8 @@ public class AsyncTaskAccessorImpl implements AsyncTaskAccessor {
         request.setTaskName(commandCode);
         request.setInputParams(objectMapper.valueToTree(input));
 
+        if (operationKey != null)
+            return asyncTaskService.submitCheckpointChild(request, operationKey, revision, checkpoint);
         AsyncTaskDTO dto = asyncTaskService.submitTask(request, tenantId, userId);
         return dto != null ? dto.getTaskCode() : null;
     }

@@ -14,6 +14,8 @@ import java.io.IOException;
 @RequiredArgsConstructor
 @Slf4j
 public class DomainExportArtifactCleanup {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.auraboot.framework.runtime.RuntimeLifecycle runtime = new com.auraboot.framework.runtime.LocalRuntime();
     private final DomainExportMapper attempts;
     private final ExportArtifactStore artifacts;
     private final MeterRegistry metrics;
@@ -28,6 +30,8 @@ public class DomainExportArtifactCleanup {
         }
     }
     public void cleanup() {
+        // A shared registry may refer to another host's local files.
+        if (runtime.identity().topology()==com.auraboot.framework.runtime.RuntimeIdentity.Topology.CLUSTER) return;
         var now=clock.now();
         for(var attempt:attempts.dueCleanup(now)) {
             Long tenant=((Number)attempt.get("tenant_id")).longValue();String pid=(String)attempt.get("pid");

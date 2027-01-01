@@ -354,14 +354,13 @@ class AcpKernelServicesIntegrationTest extends BaseIntegrationTest {
         String taskPid = seedTask(tenantId);
         String runPid = seedRun(tenantId, taskPid, "test_heartbeat_agent", "running");
 
-        runLifecycleService.startHeartbeat(runPid);
-
-        // Brief pause to confirm no exception
-        Thread.sleep(100);
-
-        runLifecycleService.stopHeartbeat(runPid);
-
-        // Verify heartbeat was cleaned up from active map
-        assertThat(runLifecycleService.activeHeartbeats).doesNotContainKey(runPid);
+        runLifecycleService.startHeartbeat(tenantId,runPid,taskPid);
+        try {
+            runLifecycleService.stopHeartbeat(tenantId+1,runPid,taskPid);
+            assertThat(runLifecycleService.hasHeartbeat(tenantId,runPid,taskPid)).isTrue();
+        } finally {
+            runLifecycleService.stopHeartbeat(tenantId,runPid,taskPid);
+        }
+        assertThat(runLifecycleService.hasHeartbeat(tenantId,runPid,taskPid)).isFalse();
     }
 }

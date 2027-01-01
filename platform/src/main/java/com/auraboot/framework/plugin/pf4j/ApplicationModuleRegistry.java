@@ -10,6 +10,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.RestrictedTransactionalEventListenerFactory;
+import org.springframework.transaction.event.TransactionalEventListenerFactory;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
@@ -45,6 +47,7 @@ public class ApplicationModuleRegistry {
     }
 
     public void register(String pluginId) {
+        pluginManager.requireRuntimeRegistration();
         if (registerModules(pluginId)) {
             // Notify only after the live module map is visible and its monitor is released.
             hostContext.publishEvent(new ApplicationModulesChangedEvent(pluginId));
@@ -67,6 +70,14 @@ public class ApplicationModuleRegistry {
                 child.setParent(hostContext);
                 child.setClassLoader(extension.getClass().getClassLoader());
                 extension.configurationTypes().forEach(child::register);
+                // EventListenerMethodProcessor discovers factories locally. Wait for module
+                // configuration classes to register their own factories before supplying a default.
+                child.addBeanFactoryPostProcessor(factory -> {
+                    if (factory.getBeanNamesForType(TransactionalEventListenerFactory.class, false, false).length == 0) {
+                        factory.registerSingleton(ApplicationModuleRegistry.class.getName() + ".transactionalEvents",
+                                new RestrictedTransactionalEventListenerFactory());
+                    }
+                });
                 child.refresh();
 
                 List<Object> controllers = new ArrayList<>();

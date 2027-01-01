@@ -49,6 +49,14 @@ public class DomainExportTaskService {
         Long tenant=MetaContext.getCurrentTenantId(),actor=MetaContext.getCurrentUserId();
         if(tenant==null || actor==null) throw new AccessDeniedException("An authenticated export owner is required");
         var prepared=source(sourceCode).prepare(reference);
+        return view(enqueuePrepared(exports,json,tenant,actor,sourceCode,prepared,
+                request->tasks.submitTask(request,tenant,actor).getTaskCode()));
+    }
+
+    /** Host-only composition point after authorization and private-storage validation. */
+    public static ExportTask enqueuePrepared(ExportTaskMapper exports,ObjectMapper json,long tenant,long actor,
+            String sourceCode,DomainExportSource.Prepared prepared,
+            java.util.function.Function<AsyncTaskSubmitRequest,String> enqueue) {
         var task=new ExportTask();task.setPid(UlidGenerator.generate());task.setTenantId(tenant);task.setCreatedBy(actor);
         task.setQueryCode("domain:"+sourceCode);task.setStatus(ExportTask.STATUS_PENDING);task.setProgress(0);
         task.setTotalRows(prepared.rowCount());task.setProcessedRows(0L);task.setFormat(prepared.format());
@@ -59,13 +67,24 @@ public class DomainExportTaskService {
         var request=new AsyncTaskSubmitRequest();request.setTaskType(TASK_TYPE);request.setTaskName(prepared.fileName());
         request.setMaxRetries(2);request.setTimeoutSeconds(3600);
         request.setInputParams(json.createObjectNode().put("exportTaskPid",task.getPid()).put("resumeOnRestart",true));
-        var queued=tasks.submitTask(request,tenant,actor);
-        ((com.fasterxml.jackson.databind.node.ObjectNode)metadata).put("asyncTaskCode",queued.getTaskCode());
+        String code=enqueue.apply(request);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)metadata).put("asyncTaskCode",Objects.requireNonNull(code));
         if(exports.updateById(task)!=1) throw new IllegalStateException("Domain export queue binding failed");
-        return view(task);
+        return task;
     }
 
     public AsyncTaskResult execute(JsonNode input,AsyncTaskExecutor.ProgressCallback progress) throws IOException {
+        return generate(input,progress,null);
+    }
+
+    /** The host supplies the immutable registry projection from the reviewed writer snapshot. */
+    public AsyncTaskResult executeReviewed(JsonNode input,AsyncTaskExecutor.ProgressCallback progress,
+                                           String registrySnapshot) throws IOException {
+        return generate(input,progress,Objects.requireNonNull(registrySnapshot));
+    }
+
+    private AsyncTaskResult generate(JsonNode input,AsyncTaskExecutor.ProgressCallback progress,
+                                     String registrySnapshot) throws IOException {
         if(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Domain export file generation must run outside a transaction");
         requirePrivateStorage();var execution=AsyncTaskExecutionContext.require();
@@ -74,6 +93,21 @@ public class DomainExportTaskService {
         var task=registry.owned(execution.tenantId(),execution.createdBy(),input.path("exportTaskPid").textValue());
         if(!isDomain(task) || !execution.taskCode().equals(task.getRequestParams().path("asyncTaskCode").textValue()))
             throw new AccessDeniedException("Domain export queue owner binding is unavailable");
+        // Check the exact object used below before resolving the source or touching the filesystem.
+        if (registrySnapshot!=null) {
+            var expires=task.getExpiresAt();
+            if (expires==null || !ExportTask.STATUS_PENDING.equals(task.getStatus()) || task.getFileKey()!=null ||
+                    !Instant.now().isBefore(expires) || !Objects.equals(task.getTenantId(),execution.tenantId()) ||
+                    !Objects.equals(task.getCreatedBy(),execution.createdBy()) ||
+                    !Objects.equals(task.getPid(),input.path("exportTaskPid").textValue()))
+                throw new AccessDeniedException("Reviewed export registry unavailable");
+            var actual=json.createObjectNode().put("pid",task.getPid()).put("queryCode",task.getQueryCode())
+                    .put("format",task.getFormat()).put("expiresMicros",expires.getEpochSecond()*1_000_000L + expires.getNano()/1000)
+                    .put("totalRows",task.getTotalRows());
+            actual.set("request",task.getRequestParams());
+            if (!json.readTree(registrySnapshot).equals(json.readTree(actual.toString())))
+                throw new AccessDeniedException("Reviewed export registry changed before generation");
+        }
         var prepared=prepared(task);var source=source(sourceCode(task));
         var owner=new DomainExportSource.Owner(task.getTenantId(),task.getCreatedBy(),prepared.memberPid());
         source.authorizeForOwner(prepared,owner);
@@ -86,16 +120,37 @@ public class DomainExportTaskService {
             if(!Boolean.TRUE.equals(result.getSuccess()) || !temporary.toString().equals(result.getFilePath())
                 || !Objects.equals(result.getRecordCount(),prepared.rowCount()))
                 throw new IllegalStateException("Domain export source violated its registered artifact contract");
+            AsyncTaskExecutionContext.require();
+            source.authorizeForOwner(prepared,owner);
+            if (MetaContext.runWithoutTenantFilter(() -> queue.liveExecution(execution.taskId(),execution.tenantId(),execution.token())) == null)
+                throw new IllegalStateException("Domain export upload lost ownership");
             var stored=artifacts.upload(temporary,key);
             return AsyncTaskResult.ok(json.createObjectNode().put("exportTaskPid",task.getPid()))
-                .withTransactionalCompletion(()->{
-                    source.authorizeForOwner(prepared,owner);
-                    persistence.complete(task,stored);
-                });
+                .withTransactionalCompletion(new PublishExport(execution,source,prepared,owner,persistence,task,stored));
         } finally {
             try {Files.deleteIfExists(temporary);}
             // Best-effort local cleanup: the durable attempt retains the exact path for later deletion.
             catch(IOException cleanupFailure) {log.warn("Private export temporary cleanup deferred: attempt={}",attempt,cleanupFailure);}
+        }
+    }
+
+    /** Stable implementation identity for host review. Never accept a callback from another attempt. */
+    @RequiredArgsConstructor
+    private static final class PublishExport implements Runnable {
+        private final AsyncTaskExecutionContext.Snapshot execution;
+        private final DomainExportSource source;
+        private final DomainExportSource.Prepared prepared;
+        private final DomainExportSource.Owner owner;
+        private final DomainExportPersistence persistence;
+        private final ExportTask task;
+        private final ExportArtifactStore.Stored stored;
+
+        @Override public void run() {
+            if (!execution.equals(AsyncTaskExecutionContext.require())
+                    || !org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+                throw new IllegalStateException("Export publication requires its original attempt and transaction");
+            source.authorizeForOwner(prepared,owner);
+            persistence.complete(task,stored);
         }
     }
 

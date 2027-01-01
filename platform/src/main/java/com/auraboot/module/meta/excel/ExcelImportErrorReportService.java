@@ -169,6 +169,9 @@ public class ExcelImportErrorReportService {
      * Resolve a report only when tenant, creator, model, and public task id all match.
      */
     public ReportDownload findDownload(String modelCode, String taskId) {
+        if (!MetaContext.exists()) {
+            return null;
+        }
         Long tenantId = MetaContext.getCurrentTenantId();
         Long userId = MetaContext.getCurrentUserId();
         if (tenantId == null || userId == null) {
@@ -185,11 +188,9 @@ public class ExcelImportErrorReportService {
             return null;
         }
         String key = storageKey(tenantId, userId, taskId);
-        if (!storageProvider.exists(key)) {
-            return null;
-        }
-        return new ReportDownload(storageProvider.download(key),
-                modelCode + "-import-errors.xlsx");
+        return storageProvider.openIfPresent(key)
+                .map(content -> new ReportDownload(content, modelCode + "-import-errors.xlsx"))
+                .orElse(null);
     }
 
     public boolean isReportExpired(ImportJob job) {

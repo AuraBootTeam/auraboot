@@ -28,6 +28,50 @@ class CommandExecutionTransactionTest {
 
     @AfterEach void clear() { TransactionSynchronizationManager.clear(); }
 
+    @Test void snapshotSourcesOnlyAffectSelectedRealCommands() {
+        transaction.configureSnapshotEventSources("sales:approve, org:create_department");
+        when(manager.getTransaction(any())).thenReturn(status);
+        transaction.execute("org:create_department", false, () -> {
+            assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())
+                    .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            return true;
+        });
+        transaction.execute("org:create_department", true, () -> true);
+        transaction.execute("org:other", false, () -> true);
+        verify(manager).getTransaction(argThat(tx -> tx.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+        verify(manager,times(2)).getTransaction(argThat(tx -> tx.getIsolationLevel() == TransactionDefinition.ISOLATION_DEFAULT));
+        assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()).isNull();
+    }
+
+    @Test void snapshotSourceRejectsWeakCallerBeforeExecution() {
+        transaction.configureSnapshotEventSources("sales:approve");
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        assertThatThrownBy(() -> transaction.execute("sales:approve", false, () -> fail("must not run")))
+                .isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(manager);
+    }
+
+    @Test void snapshotSourceNeverOverridesExplicitOwnerIsolation() {
+        transaction.configureSnapshotEventSources("sales:approve");
+        var handler = mock(CommandHandlerExtension.class);
+        when(handler.commandReadIsolation()).thenReturn(BusinessResourceAuthorization.ReadIsolation.READ_COMMITTED);
+        when(extensions.getCommandHandler("sales:approve")).thenReturn(Optional.of(handler));
+        assertThatThrownBy(() -> transaction.execute("sales:approve", false, () -> fail("must not run")))
+                .isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(manager);
+        when(handler.commandReadIsolation()).thenReturn(BusinessResourceAuthorization.ReadIsolation.SERIALIZABLE);
+        when(manager.getTransaction(any())).thenReturn(status);
+        transaction.execute("sales:approve", false, () -> true);
+        verify(manager).getTransaction(argThat(tx -> tx.getIsolationLevel() == TransactionDefinition.ISOLATION_SERIALIZABLE));
+    }
+
+    @Test void snapshotSourcesRejectAmbiguousConfiguration() {
+        for (String invalid : java.util.List.of("org:*", "a,a", "a, ", ",b")) {
+            assertThatIllegalArgumentException().isThrownBy(() -> transaction.configureSnapshotEventSources(invalid));
+        }
+    }
+
     @Test void commitSerializationFailuresUseTheConflictContract() {
         when(manager.getTransaction(any())).thenReturn(status);
         var failure = new CannotAcquireLockException("JDBC commit", new SQLException("commit rejected", "40001"));
