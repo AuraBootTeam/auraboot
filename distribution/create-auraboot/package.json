@@ -1,6 +1,6 @@
 {
   "name": "create-auraboot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Create an independent AuraBoot application with a project-local CLI",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.txt",

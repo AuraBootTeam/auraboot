@@ -104,5 +104,5 @@ console.log(
     (values["no-install"]
       ? "Run pnpm install --ignore-scripts and pnpm run setup first. "
       : "") +
-    "Run pnpm dev inside the project.",
+    "Run pnpm dev inside the project. After web setup, follow README.md to sign in with the CLI before importing plugins.",
 );

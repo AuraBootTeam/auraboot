@@ -148,6 +148,37 @@ docker compose up -d --wait
 
 打开 [localhost:3000](http://localhost:3000)，设置组织和管理员账号，选择「官方案例」体验项目交付、报价和驾驶舱，或选择空白工作区。再次启动执行 `docker compose up -d --wait`。仅供本机试用，请勿用于升级。
 
+### 创建本地应用
+
+准备 Node.js 22+、npm、支持 Linux AMD64 容器的 Docker 和支持 `--wait` 的 Compose v2。用 Bash 或 Zsh 打开空目录，Windows 可用 WSL2。先在当前目录安装 pnpm，避免 Corepack 自动下载其他版本。确认版本为 `9.15.9` 后再创建项目。
+
+```bash
+npm install --prefix .auraboot-tools --ignore-scripts --no-audit --no-fund pnpm@9.15.9
+export PATH="$PWD/.auraboot-tools/node_modules/.bin:$PATH"
+pnpm --version
+pnpm create auraboot my-app
+cd my-app
+pnpm check
+pnpm bundle tickets
+pnpm dev
+```
+
+打开终端打印的地址，创建管理员，选择空白工作区，名称填写 `Huachen`。继续在原终端操作。登录和导入共用同一地址，若改过端口，请替换 3000。按 CLI 提示输入管理员邮箱和密码。
+
+```bash
+export AURA_API_URL=http://127.0.0.1:3000
+pnpm exec aura login --tenant Huachen
+pnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --dry-run
+```
+
+确认目标地址、工作区和 20 项资源后，在这个全新试用实例执行导入。
+
+```bash
+pnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --yes
+```
+
+退出网页并重新登录即可查看工单。遇到 401 时用工作区名称重新登录 CLI。运行 `pnpm stop` 可停止项目并保留数据。
+
 <details>
 <summary>从源码构建</summary>
 

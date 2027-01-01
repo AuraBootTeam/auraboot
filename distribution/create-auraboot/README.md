@@ -1,10 +1,41 @@
 # create-auraboot
 
+Use Node.js 22+, npm, Linux AMD64 containers and Docker Compose v2 with `--wait`. Start in an empty directory in Bash or Zsh (WSL2 on Windows). The local install pins pnpm before Corepack can pick a different version. Check for `9.15.9` before creating the project.
+
+```bash
+npm install --prefix .auraboot-tools --ignore-scripts --no-audit --no-fund pnpm@9.15.9
+export PATH="$PWD/.auraboot-tools/node_modules/.bin:$PATH"
+pnpm --version
+pnpm create auraboot my-app
+cd my-app
+pnpm check
+pnpm bundle tickets
+pnpm dev
+```
+
+Open the printed URL, create an administrator and choose a blank workspace named `Huachen`. Keep this terminal open. Set the same origin for login and import. Replace 3000 if you changed the port. Enter the administrator email and password at the CLI prompts.
+
+```bash
+export AURA_API_URL=http://127.0.0.1:3000
+pnpm exec aura login --tenant Huachen
+pnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --dry-run
+```
+
+Check the target, workspace and 20 resources before applying to this fresh trial.
+
+```bash
+pnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --yes
+```
+
+Sign out and back in to see Tickets. If you see 401, log in again with the workspace name. Use `pnpm stop` to stop the project and retain data.
+
+## Local builds
+
 Build a local candidate from the Core checkout with Node 22+, npm and pnpm 9.15.9. Install the CLI build dependencies first with npm ci --ignore-scripts in plugins/cli. Run npm pack here. The pack step builds and bundles the local CLI and its Skills. The generated app pins the Compose configuration and tool archive. The CN option selects the domestic mirror for the same digests.
 
-Run pnpm dlx /absolute/path/to/create-auraboot-0.1.0.tgz my-app --cn. Choose --client codex, --client claude or --client cursor. Use --blank to skip the local plugin scaffold. Use --no-install to inspect the template before installing dependencies. Run pnpm dev in the generated directory. See template/README.md for validation and business changes.
+Run pnpm dlx /absolute/path/to/create-auraboot-0.1.1.tgz my-app --cn. Choose --client codex, --client claude or --client cursor. Use --blank to skip the local plugin scaffold. Use --no-install to inspect the template before installing dependencies. Run pnpm dev in the generated directory. See template/README.md for validation and business changes.
 
-The public pnpm create auraboot command requires a separately approved registry publication. No publication occurs during pack or tests.
+No publication occurs during pack or tests.
 
 ## Reproduce an application change
 

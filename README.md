@@ -148,6 +148,37 @@ docker compose up -d --wait
 
 Open [localhost:3000](http://localhost:3000), create your administrator account and choose the project delivery example (Chinese records) or a blank workspace. Restart with `docker compose up -d --wait`. For local trials only. Do not use for upgrades.
 
+### Create a local application
+
+Use Node.js 22+, npm, Linux AMD64 containers and Docker Compose v2 with `--wait`. Start in an empty directory in Bash or Zsh (WSL2 on Windows). The local install pins pnpm before Corepack can pick a different version. Check for `9.15.9` before creating the project.
+
+```bash
+npm install --prefix .auraboot-tools --ignore-scripts --no-audit --no-fund pnpm@9.15.9
+export PATH="$PWD/.auraboot-tools/node_modules/.bin:$PATH"
+pnpm --version
+pnpm create auraboot my-app
+cd my-app
+pnpm check
+pnpm bundle tickets
+pnpm dev
+```
+
+Open the printed URL, create an administrator and choose a blank workspace named `Huachen`. Keep this terminal open. Set the same origin for login and import. Replace 3000 if you changed the port. Enter the administrator email and password at the CLI prompts.
+
+```bash
+export AURA_API_URL=http://127.0.0.1:3000
+pnpm exec aura login --tenant Huachen
+pnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --dry-run
+```
+
+Check the target, workspace and 20 resources before applying to this fresh trial.
+
+```bash
+pnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --yes
+```
+
+Sign out and back in to see Tickets. If you see 401, log in again with the workspace name. Use `pnpm stop` to stop the project and retain data.
+
 <details>
 <summary>Build from source</summary>
 
