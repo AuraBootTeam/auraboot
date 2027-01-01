@@ -501,7 +501,7 @@
     "platform/src/main/java/com/auraboot/framework/plugin/service/impl/PluginPackageReplacements.java": "12670df8248d3652d9fc141fa4c06df1fc90754883a820c24b9591f686085f2e",
     "platform/src/main/java/com/auraboot/framework/plugin/dto/PluginPolicies.java": "3bb136f8cc5217ec7a9cb00033c9283b8aacc46a5173753eee09e5620915fac2",
     "platform/src/main/java/com/auraboot/framework/plugin/service/PluginPolicyRuntime.java": "c426e38bbdf27b4f49e1157428397c20585d5e5a200a2fae856e53d0b9f23c67",
-    "platform/src/main/java/com/auraboot/framework/plugin/mapper/PluginRecordMapper.java": "a1c1492cf24ba738af044f36163dc2e5e74fe36c927348deae047ab1fd89e1bd",
+    "platform/src/main/java/com/auraboot/framework/plugin/mapper/PluginRecordMapper.java": "76a42fe028030859620c5c777d5c1888c7a48cc0be8b90f3edaf748890a02af2",
     "plugins/cli/src/commands/impact.ts": "449a6d35a436289f15fab26c1b447891f687e3c69142954e8639d48fac74e177",
     "plugins/cli/src/commands/delivery.ts": "94cda5707ec66980fbaa1b56b39ca77c44d83ef6123d389e14bfc8b862546211"
   }
