@@ -264,7 +264,7 @@ test('delivery viewer can inspect progress but cannot edit or complete @smoke', 
   await page.goto('/login');
   await expect(page.getByTestId('login-page-root')).toHaveAttribute('data-hydrated', 'true');
   await page.locator('#identifier').fill(fixture.viewerEmail);
-  await page.locator('#password').fill(process.env.ADMIN_PASSWORD!);
+  await page.locator('#password').fill(process.env.DELIVERY_SAMPLE_PASSWORD || process.env.ADMIN_PASSWORD!);
   await page.locator('form button[type=submit]').click();
   await page.waitForURL(url => !url.pathname.includes('/login'));
   await page.getByTestId('sidebar').getByRole('link', { name: '项目', exact: true }).click();
@@ -298,7 +298,7 @@ test('assigned view resolves the signed-in member and preserves shared attachmen
   await page.goto('/login');
   await expect(page.getByTestId('login-page-root')).toHaveAttribute('data-hydrated', 'true');
   await page.locator('#identifier').fill('delivery-lin');
-  await page.locator('#password').fill(process.env.ADMIN_PASSWORD!);
+  await page.locator('#password').fill(process.env.DELIVERY_SAMPLE_PASSWORD || process.env.ADMIN_PASSWORD!);
   await page.locator('form button[type=submit]').click();
   await page.waitForURL(url => !url.pathname.includes('/login'));
   await page.getByTestId('sidebar').getByRole('link', { name: '项目', exact: true }).click();

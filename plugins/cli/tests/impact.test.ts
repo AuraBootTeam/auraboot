@@ -50,3 +50,28 @@ it.each(['processes', 'savedViews', 'i18nResources', 'notificationTemplates', 'a
   'blocks untracked %s before apply',
   (key) => expect(() => compare({ [key]: [{ code: 'x' }] }, {})).toThrow('Cannot verify'),
 );
+
+it('requires an exported translation baseline and reports changed and deleted labels', () => {
+  const label = {key: 'model.demo._meta.label', 'zh-CN': '客户', 'fr-FR': 'Client'};
+  const want = {i18nResources:[label]};
+  expect(() => compare(want, {})).toThrow('Cannot verify i18nResources');
+  expect(compare(want, {i18n:[label]})).toEqual([]);
+  expect(compare(want, {i18n:[{...label,'fr-FR':'Société'}]})).toMatchObject([
+    {type:'i18n', key:label.key, action:'update', fields:['fr-FR']},
+  ]);
+  expect(compare({}, {i18n:[label]})).toMatchObject([{type:'i18n',action:'delete'}]);
+  expect(() => compare(want, {i18n:[label,label]})).toThrow('Ambiguous');
+});
+
+it('requires installed capability baselines and compares type, code and optionality', () => {
+  const model = { type: 'model', code: 'sample' };
+  const query = { type: 'query', code: 'sample' };
+  const want = { requires: [model, query], provides: [model] };
+  expect(() => compare(want, {})).toThrow(/capability export/);
+  expect(() => compare(want, { requires: [] })).toThrow(/provides/);
+  expect(compare(want, { requires: [query, { ...model, optional: false }], provides: [model] })).toEqual([]);
+  const changes = compare(want, { requires: [query, { ...model, optional: true }], provides: [model] });
+  expect(changes).toHaveLength(1);
+  expect(changes[0].fields).toEqual(['optional']);
+  expect(() => compare({ requires: [model, model] }, { requires: [] })).toThrow(/Ambiguous/);
+});

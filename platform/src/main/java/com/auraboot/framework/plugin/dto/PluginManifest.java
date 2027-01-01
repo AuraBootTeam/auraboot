@@ -1,5 +1,6 @@
 package com.auraboot.framework.plugin.dto;
 
+import com.auraboot.framework.plugin.dto.imports.I18nDefinitionDTO;
 import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
@@ -23,6 +24,8 @@ import java.util.Map;
 public class PluginManifest {
     private List<PluginPolicies.PluginPolicyRule> rules;
     private List<PluginPolicies.PluginSlaConfig> slaConfigs;
+    /** Tenant-scoped import baseline, distinct from compiled translations. */
+    private List<I18nDefinitionDTO> i18nResources;
 
     @JsonIgnore
     public boolean hasPolicies() {

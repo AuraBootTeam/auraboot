@@ -2,6 +2,8 @@
 
 The release audit checks the family list, CLI mappings and backend entry points. This table is a source review. A snapshot describes imported declarations and can differ from live rows. The procurement rehearsal checks the eleven families marked with *. Only the two policy families have a dedicated uninstall probe. Test deletion separately before relying on it.
 
+Translation keys and declared capabilities (requires and provides, keyed by type and code) are compared against the matching installed plugin manifest. They do not attest to live translation edits or capability availability. Verification stops if a required export baseline is unavailable.
+
 | Family | Create | Update | Export | Reconcile key | Resource uninstall | Import anchor |
 |---|---|---|---|---|---|---|
 | models | entity* | conflict policy, additive sync | snapshot | model | soft delete, data separate | importModels |
@@ -24,7 +26,7 @@ The release audit checks the family list, CLI mappings and backend entry points.
 | publicQueries | publication draft | publication lifecycle | draft | blocked | publication lifecycle | importDeclarations |
 | savedViews | view | view update | untracked | blocked | untracked | importSavedViews |
 | notificationTemplates | template | template update | untracked | blocked | untracked | importNotificationTemplates |
-| i18nResources | batch | upsert | untracked | blocked | untracked | importI18nResources |
+| i18nResources | batch | upsert | installed manifest | i18n | untracked | importI18nResources |
 | automations | seed | seed upgrade | untracked | blocked | untracked | importAutomations |
 | conditionFragments | seed | seed upgrade | untracked | blocked | untracked | importConditionFragments |
 | decisionDefinitions | seed | seed upgrade | untracked | blocked | untracked | importDecisionDefinitions |

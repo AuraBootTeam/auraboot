@@ -130,6 +130,13 @@ ls dist
 
 ## Quick Start
 
+|Goal|Where to start|
+|---|---|
+|Try locally and keep changes|Use the two Docker commands below. Choose the sample project or an empty workspace. No host Node.js or global Aura CLI required.|
+|Build a business plugin|Use an existing instance. [Install the CLI and Skills in your project](docs/system-reference/agent/README.md) and run `pnpm exec aura` locally.|
+|Change platform code|Use the separate source build below. Allow time for dependency downloads and compilation on the first run.|
+|Verify a native foundation package|[Verification steps](distribution/application/native-install.md) require an existing candidate and its receipt. The candidate excludes sample data and has no public download.|
+
 The [browser demo](https://auraboot.com/#interactive) resets on refresh. To save changes, use the local project demo. No model key is required.
 
 Run in a new, empty directory with an unused Compose project name. Use Linux AMD64 containers, Docker Compose v2 with `--wait`, curl and a free port 3000.

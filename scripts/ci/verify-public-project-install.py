@@ -10,6 +10,7 @@ import os
 import re
 from urllib.parse import urlsplit
 from pathlib import Path
+import secrets
 import shutil
 import socket
 import subprocess
@@ -137,7 +138,8 @@ def main():
                DELIVERY_WEB_URL=f'http://127.0.0.1:{web_port}',
                AURABOOT_BIND_ADDRESS='127.0.0.1', POSTGRES_BIND_ADDRESS='127.0.0.1',
                DELIVERY_EVIDENCE_ROOT=str(output), ADMIN_EMAIL='admin@auraboot.com',
-               ADMIN_PASSWORD='Test2026x', AURA_E2E_VIDEO='off', AURA_E2E_BROWSER_CHANNEL='chrome', COMPOSE_PARALLEL_LIMIT='1', NO_PROXY='localhost,127.0.0.1')
+               ADMIN_PASSWORD='Test2026x', DELIVERY_SAMPLE_PASSWORD='Aa9!' + secrets.token_hex(12),
+               AURA_E2E_VIDEO='off', AURA_E2E_BROWSER_CHANNEL='chrome', COMPOSE_PARALLEL_LIMIT='1', NO_PROXY='localhost,127.0.0.1')
     for key in ['JWT_SECRET', 'SESSION_SECRET', 'POSTGRES_PASSWORD', 'OPEN_PLATFORM_PROTOCOL_SIGNING_KEY',
                 'FIELD_ENCRYPTION_KEY', 'POSTGRES_USER', 'POSTGRES_DB']:
         env.pop(key, None)

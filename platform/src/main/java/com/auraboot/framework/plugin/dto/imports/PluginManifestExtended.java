@@ -121,11 +121,6 @@ public class PluginManifestExtended extends PluginManifest {
     private List<DictDefinitionDTO> dicts;
 
     /**
-     * i18n resource definitions to import.
-     */
-    private List<I18nDefinitionDTO> i18nResources;
-
-    /**
      * Named query definitions to import.
      */
     private List<NamedQueryDefinitionDTO> namedQueries;
@@ -683,7 +678,7 @@ public class PluginManifestExtended extends PluginManifest {
                 || (pages != null && !pages.isEmpty())
                 || (pageContributions != null && !pageContributions.isEmpty())
                 || (dicts != null && !dicts.isEmpty())
-                || (i18nResources != null && !i18nResources.isEmpty())
+                || (getI18nResources() != null && !getI18nResources().isEmpty())
                 || (namedQueries != null && !namedQueries.isEmpty())
                 || (publicResources != null && !publicResources.isEmpty())
                 || (publicQueries != null && !publicQueries.isEmpty())
@@ -717,7 +712,7 @@ public class PluginManifestExtended extends PluginManifest {
                 Map.entry("pages", pages != null ? pages.size() : 0),
                 Map.entry("pageContributions", pageContributions != null ? pageContributions.size() : 0),
                 Map.entry("dicts", dicts != null ? dicts.size() : 0),
-                Map.entry("i18nResources", i18nResources != null ? i18nResources.size() : 0),
+                Map.entry("i18nResources", getI18nResources() != null ? getI18nResources().size() : 0),
                 Map.entry("namedQueries", namedQueries != null ? namedQueries.size() : 0),
                 Map.entry("publicResources", publicResources != null ? publicResources.size() : 0),
                 Map.entry("publicQueries", publicQueries != null ? publicQueries.size() : 0),
@@ -768,7 +763,7 @@ public class PluginManifestExtended extends PluginManifest {
                 p -> isCommentObject(p.getPolicyCode(), p.getUnknownFields()));
         automations = sanitized(automations,
                 a -> isCommentObject(a.getAutomationKey(), a.getUnknownFields()));
-        i18nResources = sanitized(i18nResources, i -> i.getKey() == null || i.getKey().isBlank());
+        setI18nResources(sanitized(getI18nResources(), i -> i.getKey() == null || i.getKey().isBlank()));
     }
 
     private static <T> List<T> sanitized(List<T> source, Predicate<T> shouldRemove) {

@@ -9,6 +9,20 @@ created: 2026-12-29
 
 Use **@auraboot/cli and its seven bundled Skills** for Agent + DSL development. No SDK, platform checkout or login is required to author, validate or package a configuration plugin. You need npm access for installation. Live integration requires a compatible instance and authorized test identities.
 
+## Use pnpm in a new application directory
+
+Use Node 22 LTS or newer and pnpm. Skip `pnpm init` for an existing pnpm project. Keep one lockfile in the project. Choose this route or the npm example below.
+
+```sh
+pnpm init
+pnpm add -D -E --ignore-scripts --registry=https://registry.npmjs.org @auraboot/cli@2.0.1
+pnpm exec aura --version
+pnpm exec aura skills install --client codex --root .
+pnpm exec aura skills check --client codex --root .
+```
+
+Prefix subsequent CLI commands with `pnpm exec`, for example `pnpm exec aura plugin init --help`. Installing the CLI does not start a platform instance.
+
 ## Start without a checkout
 
 Use Bash, Node 22 LTS or newer and npm. Run once from a writable parent directory. Choose codex, claude or cursor for both client flags. The steps create a new project and install the Skills in that workspace.

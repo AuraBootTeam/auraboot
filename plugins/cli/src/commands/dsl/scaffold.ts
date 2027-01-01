@@ -30,14 +30,8 @@ function parseFieldSpec(spec: string): ParsedField[] {
   return spec.split(',').map(s => {
     const parts = s.trim().split(':');
     const rawType = (parts[1] || 'string').toLowerCase();
-    // SELECT is the documented authoring shorthand for the platform's canonical
-    // enum data type. All other platform data types are case-insensitive here
-    // and must be emitted in the lower-case form accepted by the import API.
-    const dataType = rawType === 'select'
-      ? 'enum'
-      : rawType === 'textarea'
-        ? 'text'
-        : rawType;
+    const aliases = new Map([['select', 'enum'], ['textarea', 'text'], ['number', 'decimal']]);
+    const dataType = aliases.get(rawType) ?? rawType;
     const field: ParsedField = { code: parts[0], dataType };
     if (parts[2]) field.referenceModel = parts[2];
     return field;
@@ -55,16 +49,23 @@ function humanizeField(fieldCode: string, modelCode: string): string {
     .join(' ');
 }
 
-function pageTitle(modelCode: string, kind: 'list' | 'form' | 'detail') {
+type DisplayNames = { 'displayName:zh-CN'?: string; 'displayName:en'?: string };
+
+function pageTitle(modelCode: string, kind: 'list' | 'form' | 'detail', model: DisplayNames) {
   const suffix = kind.charAt(0).toUpperCase() + kind.slice(1);
-  const title = `${humanizeField(modelCode, '')} ${suffix}`;
-  return { 'zh-CN': title, en: title };
+  const fallback = humanizeField(modelCode, '');
+  const zh = { list: '列表', form: '表单', detail: '详情' };
+  return {
+    'zh-CN': (model['displayName:zh-CN'] || fallback) + zh[kind],
+    en: (model['displayName:en'] || fallback) + ' ' + suffix,
+  };
 }
 
 function generateV4Pages(
   modelCode: string,
   namespace: string,
-  fields: Array<{ code: string; dataType?: string; dictCode?: string; extension?: { dictCode?: string; referenceModel?: string }; binding?: { required?: boolean }; constraints?: { required?: boolean; maxLength?: number } }>,
+  fields: Array<DisplayNames & { code: string; dataType?: string; dictCode?: string; extension?: { dictCode?: string; referenceModel?: string }; binding?: { required?: boolean }; constraints?: { required?: boolean; maxLength?: number } }>,
+  model: DisplayNames = {},
 ) {
   const shortCode = modelCode.replace(`${namespace}_`, '');
   const permissionCode = `${namespace.toUpperCase()}.${shortCode}.manage`;
@@ -73,16 +74,17 @@ function generateV4Pages(
   const deleteCommand = `${namespace}:delete_${shortCode}`;
   const fieldLabel = (fieldCode: string) => {
     const label = humanizeField(fieldCode, modelCode);
-    return { 'zh-CN': label, en: label };
+    const field = fields.find(item => item.code === fieldCode);
+    return { 'zh-CN': field?.['displayName:zh-CN'] || label, en: field?.['displayName:en'] || label };
   };
   const pageBase = (kind: 'list' | 'form' | 'detail') => ({
     pageKey: `${modelCode}_${kind}`,
-    'name:zh-CN': pageTitle(modelCode, kind)['zh-CN'],
-    'name:en': pageTitle(modelCode, kind).en,
+    'name:zh-CN': pageTitle(modelCode, kind, model)['zh-CN'],
+    'name:en': pageTitle(modelCode, kind, model).en,
     kind,
     schemaVersion: 4,
     modelCode,
-    title: pageTitle(modelCode, kind),
+    title: pageTitle(modelCode, kind, model),
     layout: { type: 'stack' },
   });
 
@@ -416,7 +418,7 @@ export function generateCommandsForModel(modelCode: string, namespace: string, i
 
 function generatePagesForModel(modelCode: string, namespace: string, idx: any) {
   const fields = idx.fieldsByModel.get(modelCode) || [];
-  return generateV4Pages(modelCode, namespace, fields);
+  return generateV4Pages(modelCode, namespace, fields, idx.models.get(modelCode));
 }
 
 export async function scaffoldCommand(
@@ -432,6 +434,23 @@ export async function scaffoldCommand(
     const ns = options.namespace || code.split('_')[0];
     const parsedFields = parseFieldSpec(options.fields || 'name:STRING,description:TEXT');
     const scaffold = generateModelScaffold(code, ns, parsedFields);
+
+    // Resolve only known local bindings. External plugins may use a different display field.
+    const bindingsPath = join(dir, 'config', 'bindings.json');
+    if (parsedFields.some(f => f.referenceModel) && existsSync(bindingsPath)) {
+      const bindings = [JSON.parse(readFileSync(bindingsPath, 'utf8'))].flat();
+      for (const field of scaffold.fieldDefs) {
+        const model = field.extension.referenceModel;
+        if (!model || field.dataType !== 'reference') continue;
+        const label = [model + '_name', model + '_title'].find(candidate =>
+          bindings.some(b => b.modelCode === model && b.fieldCode === candidate));
+        if (!label) continue;
+        Object.assign(field, {
+          extension: { referenceModelCode: model },
+          refTarget: { targetModel: model, targetField: label, displayField: label, valueField: 'pid' },
+        });
+      }
+    }
 
     const generated: GeneratedFile[] = [];
     const filesToWrite: Array<{ path: string; resourceType: string; data: any[] }> = [

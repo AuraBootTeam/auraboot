@@ -29,6 +29,18 @@ describe('dsl scaffold emits an importable v4 plugin contract', () => {
   const read = (name: string) =>
     JSON.parse(readFileSync(join(target, 'config', `${name}.json`), 'utf8'));
 
+  it('links local reference selectors to a bound human label and stores the pid', async () => {
+    const opts = { dir: target, pretty: false, quiet: true };
+    await scaffoldCommand('model', 'feedback_order', { ...opts, fields: 'name:TEXT,hours:NUMBER' });
+    expect(read('fields')[1].dataType).toBe('decimal');
+    await scaffoldCommand('model', 'feedback_item', { ...opts, fields: 'order:REFERENCE:feedback_order' });
+    expect(read('fields').at(-1)).toMatchObject({
+      extension: { referenceModelCode: 'feedback_order' },
+      refTarget: { targetModel: 'feedback_order', targetField: 'feedback_order_name',
+        displayField: 'feedback_order_name', valueField: 'pid' },
+    });
+  });
+
   it('normalizes documented field shorthands and generates list/form/detail v4 pages', async () => {
     await scaffoldCommand('model', 'feedback_entry', {
       dir: target,
@@ -90,6 +102,11 @@ describe('dsl scaffold emits an importable v4 plugin contract', () => {
       namespace: 'feedback',
       fields: 'title:STRING,status:SELECT',
     });
+    for (const resource of ['models', 'fields']) {
+      const rows = read(resource);
+      rows[0]['displayName:zh-CN'] = resource === 'models' ? '工单' : '主题';
+      writeFileSync(join(target, 'config', resource + '.json'), JSON.stringify(rows));
+    }
     await scaffoldCommand('pages', 'feedback_entry', {
       dir: target,
       pretty: false,
@@ -98,6 +115,9 @@ describe('dsl scaffold emits an importable v4 plugin contract', () => {
 
     const pages = read('pages');
     expect(pages).toHaveLength(3);
+    const list = pages.find((page: any) => page.kind === 'list');
+    expect(list.title['zh-CN']).toBe('工单列表');
+    expect(list.blocks[1].columns[0].label['zh-CN']).toBe('主题');
     expect(new Set(pages.map((page: any) => page.pageKey)).size).toBe(3);
   });
 

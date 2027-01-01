@@ -118,6 +118,22 @@ export function validateStructural(plugin: PluginFiles): ValidationResult {
 
   // 3. Validate resource files against their schemas
   for (const [resourceType, resources] of plugin.resourceFiles) {
+    // The resource index is keyed by field code, before model bindings are resolved.
+    if (resourceType === 'fields' && Array.isArray(resources)) {
+      const first = new Map<string, number>();
+      resources.forEach((field, index) => {
+        const code = field?.code;
+        if (typeof code !== 'string' || !code) return;
+        const previous = first.get(code);
+        if (previous === undefined) first.set(code, index);
+        else addMessage(result, {
+          code: 'L1-DUPLICATE-FIELD', category: 'structural', severity: 'error',
+          path: `config/fields.json/${index}/code`,
+          message: `Duplicate field ${code}; first declared at config/fields.json/${previous}/code`,
+          agentInstruction: 'Keep one field definition and reference it from model bindings.',
+        });
+      });
+    }
     const publicDefinition = manifestDefinitions.get(resourceType);
     const schemaFile = publicDefinition ? 'plugin-manifest.schema.json' : RESOURCE_SCHEMAS[resourceType];
     if (!schemaFile) continue;
