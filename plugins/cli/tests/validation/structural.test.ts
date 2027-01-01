@@ -31,6 +31,16 @@ describe('validateStructural plugin manifest schema', () => {
     }
   });
 
+  it('rejects conflicting field declarations before indexing them by code', () => {
+    const plugin = pluginWithManifest({ id: 'com.acme.test', namespace: 'test', version: '1.0.0' });
+    const field = { code: 'test_name', dataType: 'text' };
+    plugin.resourceFiles.set('fields', [field, { ...field, constraints: { maxLength: 35 } }]);
+    expect(validateStructural(plugin).messages).toContainEqual(expect.objectContaining({
+      code: 'L1-DUPLICATE-FIELD', severity: 'error', path: 'config/fields.json/1/code',
+      message: expect.stringContaining('config/fields.json/0/code'),
+    }));
+  });
+
   const publicFixture = (type: 'resource' | 'query') => JSON.parse(readFileSync(
     resolve(import.meta.dirname, `../../../../platform/src/testFixtures/resources/plugin/public-${type}-contract.json`), 'utf8'));
 

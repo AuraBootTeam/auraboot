@@ -75,6 +75,11 @@ public class I18nDefinitionDTO {
     @JsonIgnore
     private Map<String, String> extraTranslations;
 
+    @com.fasterxml.jackson.annotation.JsonAnyGetter
+    public Map<String, String> extraLocales() {
+        return extraTranslations == null ? Map.of() : extraTranslations;
+    }
+
     @JsonAnySetter
     public void setExtra(String name, Object value) {
         // Capture locale-like keys (xx-XX pattern) as extra translations

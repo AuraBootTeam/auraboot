@@ -1,4 +1,4 @@
-import { deliveryTypes as types, impacts, bindingRuleId } from './impact.js';
+import { deliveryTypes as types, impacts, bindingRuleId, capabilityId } from './impact.js';
 import { createHash } from 'node:crypto';
 import { valid, lt, gt } from 'semver';
 import type { Command } from 'commander';
@@ -78,7 +78,7 @@ function matches(want: any, actual: any): boolean {
 function index(type: string, rows: any[]) {
   const map = new Map<string, any>();
   for (const item of rows) {
-    const key =
+    const key = type === 'requires' || type === 'provides' ? capabilityId(item) :
       type === 'binding_rule'
         ? bindingRuleId(item)
         : type === 'model_field_binding'
@@ -98,6 +98,18 @@ function index(type: string, rows: any[]) {
 type Change = { type: string; key: string; action: string; fields?: string[]; risks?: string[] };
 export function compare(want: any, remote: Record<string, any[]>) {
   const changes: Change[] = [];
+  for (const type of ['requires', 'provides']) {
+    if (want[type]?.length && !Array.isArray(remote[type]))
+      throw new Error('Cannot verify ' + type + ' without a capability export baseline.');
+  }
+  // Older runtimes import translations but cannot export their baseline.
+  // Never turn that gap into an apparent creation or a verified no-op.
+  if (want.i18nResources?.length && !Array.isArray(remote.i18n))
+    throw new Error('Cannot verify i18nResources without a translation export baseline.');
+  for (const row of [...(want.i18nResources ?? []), ...(remote.i18n ?? [])]) {
+    if (!row || typeof row.key !== 'string' || !row.key.trim() || row.code != null)
+      throw new Error('Cannot verify i18nResources without a unique translation key.');
+  }
   for (const [key, items] of Object.entries(want)) {
     if (
       Array.isArray(items) &&
@@ -113,6 +125,7 @@ export function compare(want: any, remote: Record<string, any[]>) {
       const previous = old.get(key);
       old.delete(key);
       const keys = new Set(Object.keys(item));
+      if (type === 'requires') keys.add('optional');
       if (previous) {
         for (const k of [
           'permissions',
@@ -127,6 +140,8 @@ export function compare(want: any, remote: Record<string, any[]>) {
         }
       }
       const fields = [...keys].filter((k) => {
+        if (type === 'requires' && k === 'optional')
+          return (item.optional ?? false) !== (previous?.optional ?? false);
         if (type === 'permission' && k === 'module') return false; // not exported by the DTO
         // DTO snapshots include nullable defaults. A removed non-null constraint
         // still changes the field, even if every retained property matches.
@@ -240,7 +255,7 @@ async function inspect(client: Client, want: any) {
     throw new Error('Namespace mismatch for ' + pluginId);
   const remote = installed
     ? await client.request('/api/plugins/resources/export?pluginId=' + encodeURIComponent(pluginId))
-    : {};
+    : { i18n: [], requires: [], provides: [] };
   const changes = compare(want, remote);
   const { drift: grants, upgrades } = await roleDrift(client, remote.role, want.roles ?? []);
   const eligible = (c: Change) =>

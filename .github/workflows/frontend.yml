@@ -7,6 +7,7 @@ on:
       - 'web-admin/**'
       - 'scripts/performance/**'
       - 'plugins/cli/**'
+      - 'distribution/create-auraboot/**'
       - 'plugins/schemas/**'
       - 'plugins/test-fixtures/**'
       - 'platform/src/testFixtures/resources/plugin/**'
@@ -46,6 +47,7 @@ on:
       - 'web-admin/**'
       - 'scripts/performance/**'
       - 'plugins/cli/**'
+      - 'distribution/create-auraboot/**'
       - 'plugins/schemas/**'
       - 'plugins/test-fixtures/**'
       - 'platform/src/testFixtures/resources/plugin/**'
@@ -150,6 +152,18 @@ jobs:
           npm run build
           npm test
           npm run test:consumer
+
+      - name: Verify independent application creation from the packed candidate
+        working-directory: distribution/create-auraboot
+        run: |
+          npm test
+          dest="$(mktemp -d)"
+          npm pack --pack-destination "$dest"
+          cd "$dest"
+          pnpm dlx "$dest"/create-auraboot-*.tgz example --blank
+          cd example
+          test -s AGENTS.md
+          pnpm exec aura skills check --client codex --root .
 
       - name: Check DSL coverage and publishable CLI contents
         run: |

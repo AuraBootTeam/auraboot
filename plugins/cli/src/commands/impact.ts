@@ -2,6 +2,9 @@ import { isDeepStrictEqual } from 'node:util';
 
 export const deliveryTypes: Record<string, string> = {
   models: 'model',
+  requires: 'requires',
+  provides: 'provides',
+  i18nResources: 'i18n',
   fields: 'field',
   modelFieldBindings: 'model_field_binding',
   commands: 'command',
@@ -16,6 +19,13 @@ export const deliveryTypes: Record<string, string> = {
   dashboards: 'dashboard',
   namedQueries: 'named_query',
 };
+export function capabilityId(item: any) {
+  if (!item || typeof item.type !== 'string' || !item.type.trim() ||
+      typeof item.code !== 'string' || !item.code.trim())
+    throw new Error('Invalid capability identity');
+  return JSON.stringify([item.type, item.code]);
+}
+
 export function bindingRuleId(item: any) {
   return [
     'commandCode',
@@ -87,7 +97,7 @@ function nodes(manifest: any) {
     const rows = integration ? manifest.metadata?.integrations : manifest[group];
     if (!Array.isArray(rows)) continue;
     rows.forEach((item, i) => {
-      const key =
+      const key = type === 'requires' || type === 'provides' ? capabilityId(item) :
         type === 'binding_rule'
           ? bindingRuleId(item)
           : type === 'model_field_binding'

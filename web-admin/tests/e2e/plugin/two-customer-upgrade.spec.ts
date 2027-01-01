@@ -14,10 +14,24 @@ function manifest(code: string, version: string, amount: number, invalid = false
     decisionDefinitions: [{ decisionCode: `${code}_approval`, decisionName: '验收审批分流', enabled: true, scopeType: 'GLOBAL', kind: 'SIMPLE_CONDITION', runtimeAdapter: invalid ? 'INVALID_ADAPTER' : 'AST_EVALUATOR', contentJson: ast(amount), publish: true }],
   };
 }
+// Use the signed-in browser for both fixture calls and readback. Chromium and
+// APIRequestContext can differ in their handling of secure cookies on loopback.
+async function browserRequest(page: Page, method: string, url: string, body?: unknown) {
+  return page.evaluate(async ({ method, url, body }) => {
+    const response = await fetch(url, {
+      method,
+      mode: 'same-origin',
+      ...(body === undefined ? {} : {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    });
+    return { status: response.status, ok: response.ok, result: await response.json() };
+  }, { method, url, body });
+}
 async function api(page: Page, method: string, url: string, body?: unknown) {
-  const response = await page.request.fetch(url, { method, ...(body === undefined ? {} : { data: body }) });
-  const result = await response.json();
-  expect(response.ok(), `${method} ${url}: ${result.message}`).toBeTruthy();
+  const { ok, result } = await browserRequest(page, method, url, body);
+  expect(ok, `${method} ${url}: ${result.message}`).toBeTruthy();
   expect(String(result.code), result.message).toBe('0');
   return result.data;
 }
@@ -152,8 +166,8 @@ test('customer A preserves customization, B upgrades, and failed import leaves b
   expect(String((await api(viewer, 'GET', '/api/auth/me')).user.tenantId)).toBe(String(b.tenantId));
   await viewer.goto('/plugins?tab=installed');
   await expect(viewer.getByRole('button', { name: /上传插件|上传安装/ })).toHaveCount(0);
-  const denied = await viewer.request.post('/api/plugins/import/execute-direct?conflictStrategy=OVERWRITE_SAFE', { data: manifest(`${code}_denied`, '1.0.0', 100000) });
-  expect(denied.status()).toBe(403);
+  const denied = await browserRequest(viewer, 'POST', '/api/plugins/import/execute-direct?conflictStrategy=OVERWRITE_SAFE', manifest(`${code}_denied`, '1.0.0', 100000));
+  expect(denied.status).toBe(403);
   await viewer.screenshot({ path: path.join(shots, '08-permission-denied.png'), fullPage: true });
   await viewerContext.close();
   fs.writeFileSync(path.join(shots, 'case-identity.json'), JSON.stringify({ code, tenantA: String(a.tenantId), tenantB: String(b.tenantId), entry: '/plugins', customizationDriver: 'real configuration API fixture', importDriver: 'browser upload/preview/execute', finalVersion: '1.2.0' }, null, 2));

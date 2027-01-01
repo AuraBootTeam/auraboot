@@ -1076,6 +1076,9 @@ public class PluginImportServiceImpl implements PluginImportService {
                 .providedCommands(extended.getProvidedCommands())
                 .rules(extended.getRules())
                 .slaConfigs(extended.getSlaConfigs())
+                .requires(extended.getRequires())
+                .provides(extended.getProvides())
+                .i18nResources(extended.getI18nResources())
                 .metadata(extended.getMetadata())
                 .build();
     }

@@ -130,6 +130,13 @@ ls dist
 
 ## 快速开始
 
+|你的目标|从哪里开始|
+|---|---|
+|本地体验并保存数据|下方两条 Docker 命令。选择官方案例或空白工作区，无需安装 Node.js 或全局 Aura CLI。|
+|开发业务插件|已有实例可直接使用。[项目内安装 CLI 和 Skills](docs/system-reference/agent/README.md)，用 `pnpm exec aura` 运行本地工具。|
+|修改平台源码|按下方源码步骤单独构建。首次启动需要下载依赖并编译，建议预留时间。|
+|验证原生基础包|仅限已取得完整候选包和收据的团队。[验证步骤](distribution/application/native-install.md)不含案例，当前没有公开下载。|
+
 [浏览器交互演示](https://auraboot.com/zh/#interactive) 刷新后会重置。想要保存修改，请在本地安装项目交付示例，无需模型密钥。
 
 在全新空目录中运行。需要 Linux AMD64 容器、支持 `--wait` 的 Docker Compose v2、curl 和空闲的 3000 端口。请使用未占用的目录名作为 Compose 项目名。
