@@ -17,6 +17,8 @@
 
 <p align="center"><strong>English</strong> | <a href="README.zh-CN.md">简体中文</a></p>
 
+**v1.0.0 license** · Platform-owned code is source-available under [Community License 3.0](./LICENSE.txt), not an OSI-approved license. Gitee may show Apache-2.0 from the historical `LICENSE-LEGACY-2.0.txt` file. [Terms by version and commercial scope](https://auraboot.com/license/).
+
 ## An enterprise application platform for developers and AI agents
 
 **Build the common parts once. Keep the business logic yours.** Define a model and AuraBoot gives you a list, forms and detail pages. A developer or an AI agent can change those definitions. When a customer needs a new operation, add a command or a plugin without rebuilding the application.
@@ -129,6 +131,11 @@ ls dist
 [Plugin tutorial](docs/system-reference/agent/development.md) · [Integration APIs](packages/open-platform-sdk/README.md) · [Extension examples](https://auraboot.com/showcase/extensions/)
 
 ## Quick Start
+
+**Choose one route.** The [browser demo](https://auraboot.com/#interactive) uses simulated data and resets on refresh. Use a fresh directory and a separate workspace for each local route.
+
+- **Explore delivery**. Run the two Docker commands below and choose the official demo. Complete a milestone, refresh, then update progress separately and reopen its history.
+- **Build a Tickets app**. [Jump to project creation](https://auraboot.com/docs/getting-started/installation/), choose a blank workspace and sign back in after import to see Tickets.
 
 |Goal|Where to start|
 |---|---|

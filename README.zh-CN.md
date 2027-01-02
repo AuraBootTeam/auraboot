@@ -17,6 +17,8 @@
 
 <p align="center"><a href="README.md">English</a> | <strong>简体中文</strong></p>
 
+**v1.0.0 许可提示**　平台自有部分采用 [Community License 3.0](./LICENSE.txt)，源码可用，非 OSI 开源。Gitee 可能显示历史文件 `LICENSE-LEGACY-2.0.txt` 的 Apache-2.0 标签。[按版本查看许可和商业范围](https://auraboot.com/zh/license/)。
+
 ## 面向 AI 时代的企业应用开发平台
 
 **把共性做进平台，把差异留给业务。** 定义好数据模型，就能生成列表、表单和详情页。开发者可以直接改，也可以让 AI 按工程规范改。客户有自己的核验方式？加一条业务命令，或把整套工作台做成插件。
@@ -129,6 +131,11 @@ ls dist
 [插件开发](docs/system-reference/agent/development.md) · [集成接口](packages/open-platform-sdk/README.md) · [扩展示例](https://auraboot.com/zh/showcase/extensions/)
 
 ## 快速开始
+
+**想亲手操作？先选一条路线。** [网页演示](https://auraboot.com/zh/#interactive)用模拟数据，刷新会重置。下面两条路线请分别使用新目录和独立工作区。
+
+- **看项目交付**：按下方两条 Docker 命令启动，选「官方案例」。完成一项里程碑、刷新，再单独更新项目进度并重开看历史。
+- **建工单应用**：[跳到创建本地应用](https://auraboot.com/docs/zh-CN/getting-started/installation/)，选空白工作区。导入后重新登录网页，查看工单菜单。
 
 |你的目标|从哪里开始|
 |---|---|
