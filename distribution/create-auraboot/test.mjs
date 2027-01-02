@@ -42,6 +42,20 @@ test("preserves existing directories, hidden files and symlink targets", (t) => 
 test("pins mirror images, checks the project lock before starting services", (t) => {
   const { app } = create(t, "--cn", "--blank", "--client", "claude");
   const read = (f) => readFileSync(join(app, f), "utf8");
+  const guide = read("README.md");
+  const steps = [
+    "export AURA_API_URL=http://127.0.0.1:3000",
+    "pnpm exec aura login --tenant Huachen",
+    'pnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --dry-run',
+    'pnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --yes',
+  ];
+  let position = -1;
+  for (const step of steps) {
+    const next = guide.indexOf(step);
+    assert.ok(next > position, step);
+    position = next;
+  }
+  assert.doesNotMatch(guide, /AURA_PASSWORD=/);
   const lock = JSON.parse(read("runtime.lock.json"));
   assert.equal(lock.client, "claude");
   assert.equal(lock.starter, false);

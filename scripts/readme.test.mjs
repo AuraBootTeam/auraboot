@@ -59,7 +59,7 @@ test('Localized links, release assets and executable examples stay in sync', () 
     .replace('auraboot.com/zh/', 'auraboot.com/').replace('/docs/zh-CN/', '/docs/')
     .replace('readme/zh-CN/', 'readme/en/').replace('#快速开始', '#quick-start'));
   assert.deepEqual(normalize(en), normalize(zh));
-  assert.equal(blocks(en).length, 6);
+  assert.equal(blocks(en).length, 9);
   assert.deepEqual(blocks(en), blocks(zh).map(block => block.replace('compose.cn.yaml', 'compose.yaml')));
   assert.ok(read('docs/system-reference/agent/development.md').includes(blocks(en).slice(0, 2).join('')));
   for (const text of [en, zh]) {
@@ -69,11 +69,16 @@ test('Localized links, release assets and executable examples stay in sync', () 
     assert.ok(text.includes('**source.sha256**'));
     const file = text === zh ? 'compose.cn.yaml' : 'compose.yaml';
     assert.equal(blocks(text)[2], 'curl -fsSL https://auraboot.com/install/1.0.0-3/' + file + ' -o compose.yaml &&\ndocker compose up -d --wait\n');
-    const quick = blocks(text)[3];
+    const [bootstrap, preview, apply] = blocks(text).slice(3, 6);
+    assert.ok(bootstrap.includes('pnpm@9.15.9') && bootstrap.indexOf('pnpm@9.15.9') < bootstrap.indexOf('pnpm create auraboot my-app'));
+    assert.ok(bootstrap.endsWith('pnpm check\npnpm bundle tickets\npnpm dev\n'));
+    assert.ok(preview.includes('pnpm exec aura login --tenant Huachen\npnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --dry-run'));
+    assert.equal(apply, 'pnpm exec aura plugin import plugins/tickets --target "$AURA_API_URL" --yes\n');
+    const quick = blocks(text)[6];
     assert.ok(quick.includes('git clone --depth 1 --branch v' + version + ' '));
     assert.match(quick, /test "\$\(git rev-parse HEAD\)" = "[a-f0-9]{40}" &&/);
     assert.ok(quick.endsWith('docker compose --profile full up --build -d --wait &&\nbash ./scripts/project-delivery-demo.sh\n'));
-    assert.ok(blocks(text)[4].includes('tar -xzf auraboot-' + version + '-source.tar.gz\ncd auraboot-' + version + '\n'));
-    assert.equal(blocks(text)[5].trim(), 'cd auraboot-' + version + ' && bash scripts/project-delivery-demo.sh');
+    assert.ok(blocks(text)[7].includes('tar -xzf auraboot-' + version + '-source.tar.gz\ncd auraboot-' + version + '\n'));
+    assert.equal(blocks(text)[8].trim(), 'cd auraboot-' + version + ' && bash scripts/project-delivery-demo.sh');
   }
 });
